@@ -1,0 +1,79 @@
+"""yadash/edit/batch: an edit-mode draft saved at once. One working copy, one write, one undo; nothing written when anything is wrong."""
+import asyncio
+import sys
+import types
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import test_yadash_edit as E  # noqa: E402
+
+
+class C:
+    def __init__(self, admin=True): self.user = types.SimpleNamespace(is_admin=admin); self.results = []; self.errors = []
+    def send_result(self, i, r=None): self.results.append(r)
+    def send_error(self, i, code, msg=""): self.errors.append((code, msg))
+
+
+def _setup(options=None):
+    ws = E._load_ws()
+    sys.modules["hdflow"].build_snapshot = lambda h: E.snap()
+    entry = types.SimpleNamespace(options=options if options is not None else {"general": {"title": "T"}})
+    writes = []
+    def update(e, options): writes.append(options); e.options = options
+    mgr = types.SimpleNamespace(entry=entry, url="home-b", result={})
+    hass = types.SimpleNamespace(data={"yadash": {"x": mgr}}, config_entries=types.SimpleNamespace(async_update_entry=update))
+    return ws, hass, mgr, writes
+
+
+def _batch(ws, hass, mgr, ops, conn=None, base=None):
+    c = conn or C()
+    asyncio.run(ws.ws_batch(hass, c, {"id": 1, "ops": ops, "base_revision": ws._rev(mgr) if base is None else base}))
+    return c
+
+
+def hide(area, hidden=True): return {"type": "yadash/edit/room_hide", "area_id": area, "hidden": hidden}
+
+
+def test_ops_run_in_order_on_one_working_copy_and_write_once():
+    ws, hass, mgr, writes = _setup()
+    c = _batch(ws, hass, mgr, [hide("living"), hide("bedroom")])
+    assert c.errors == [] and len(writes) == 1
+    assert [r["type"] for r in c.results[-1]["results"]] == ["room_hide", "room_hide"]
+    rooms = writes[0]["rooms"]
+    assert rooms["living"]["include"] is False and rooms["bedroom"]["include"] is False
+    assert c.results[-1]["undo"] == {"general": {"title": "T"}}   # one undo for the whole draft
+    assert mgr._batch is None
+
+
+def test_an_op_sees_the_earlier_ones_and_a_round_trip_writes_nothing():
+    ws, hass, mgr, writes = _setup()
+    c = _batch(ws, hass, mgr, [hide("living"), hide("living", False)])
+    assert c.errors == [] and writes == []   # hidden, then shown again: the options are the same as before
+
+
+def test_a_stale_base_revision_writes_nothing():
+    ws, hass, mgr, writes = _setup()
+    c = _batch(ws, hass, mgr, [hide("living")], base="0000")
+    assert [e[0] for e in c.errors] == ["stale"] and writes == []
+
+
+def test_an_unknown_or_non_layout_op_refuses_the_whole_batch():
+    ws, hass, mgr, writes = _setup()
+    for bad in ({"type": "yadash/edit/form/set"}, {"type": "nonsense"}, {}):
+        c = _batch(ws, hass, mgr, [hide("living"), bad])
+        assert [e[0] for e in c.errors] == ["invalid_op"], bad
+    assert writes == []
+
+
+def test_a_failing_op_rolls_everything_back():
+    ws, hass, mgr, writes = _setup()
+    c = _batch(ws, hass, mgr, [hide("living"), {"type": "yadash/edit/card/set", "area_id": "nope", "entity_id": "light.x", "shown": False}])
+    assert c.errors and c.errors[0][0] == "invalid_op" and "Nothing was saved" in c.errors[0][1]
+    assert writes == [] and mgr._batch is None
+    assert ws._opts(mgr).get("rooms") is None   # the first op's change is gone too
+
+
+def test_a_normal_user_cannot_put_free_cards_in_a_draft():
+    ws, hass, mgr, writes = _setup({"general": {"admin_edit": False}})
+    c = _batch(ws, hass, mgr, [{"type": "yadash/edit/room_cards/set", "area_id": "living", "cards": [{"type": "markdown", "content": "x"}]}], conn=C(admin=False))
+    assert [e[0] for e in c.errors] == ["unauthorized"] and writes == []

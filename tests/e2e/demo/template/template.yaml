@@ -1,0 +1,75 @@
+- lock:
+    - name: Entrance door
+      unique_id: demo_entrance_door
+      state: "{{ is_state('input_boolean.front_door_locked','on') }}"
+      lock:
+        service: input_boolean.turn_on
+        target: {entity_id: input_boolean.front_door_locked}
+      unlock:
+        service: input_boolean.turn_off
+        target: {entity_id: input_boolean.front_door_locked}
+    - name: Back door
+      unique_id: demo_back_door
+      state: "{{ is_state('input_boolean.kitchen_door_locked','on') }}"
+      lock:
+        service: input_boolean.turn_on
+        target: {entity_id: input_boolean.kitchen_door_locked}
+      unlock:
+        service: input_boolean.turn_off
+        target: {entity_id: input_boolean.kitchen_door_locked}
+
+# robot vacuum + the smart plug that charges it (the plug must not show up as an appliance)
+- vacuum:
+    - name: Robot vacuum
+      unique_id: demo_robot_vacuum
+      state: "{{ 'cleaning' if is_state('input_boolean.robot_vacuum_running','on') else 'docked' }}"
+      attributes:
+        battery_level: 80
+      start:
+        service: input_boolean.turn_on
+        target: {entity_id: input_boolean.robot_vacuum_running}
+      stop:
+        service: input_boolean.turn_off
+        target: {entity_id: input_boolean.robot_vacuum_running}
+      return_to_base:
+        service: input_boolean.turn_off
+        target: {entity_id: input_boolean.robot_vacuum_running}
+- switch:
+    - name: Vacuum charger plug
+      unique_id: demo_vacuum_charger_plug
+      state: "{{ is_state('input_boolean.vacuum_charger_plug','on') }}"
+      turn_on:
+        service: input_boolean.turn_on
+        target: {entity_id: input_boolean.vacuum_charger_plug}
+      turn_off:
+        service: input_boolean.turn_off
+        target: {entity_id: input_boolean.vacuum_charger_plug}
+- sensor:
+    - name: Vacuum charger plug power
+      unique_id: demo_vacuum_charger_plug_power
+      unit_of_measurement: W
+      device_class: power
+      state_class: measurement
+      state: "{{ 0 if is_state('input_boolean.vacuum_charger_plug','off') else (35 if is_state('input_boolean.robot_vacuum_running','on') else 4) }}"
+    - name: Plug 3 power
+      unique_id: demo_plug_3_power
+      unit_of_measurement: W
+      device_class: power
+      state_class: measurement
+      state: "{{ 0 if is_state('input_boolean.plug_3','off') else 12 }}"
+    - name: Washing machine power
+      unique_id: demo_washing_machine_power
+      unit_of_measurement: W
+      device_class: power
+      state_class: measurement
+      state: "{{ 410 if is_state('input_boolean.washer_running','on') else 2 }}"
+- switch:
+    - name: Plug 3
+      unique_id: demo_plug_3
+      state: "{{ is_state('input_boolean.plug_3','on') }}"
+      turn_on:
+        service: input_boolean.turn_on
+        target: {entity_id: input_boolean.plug_3}
+      turn_off:
+        service: input_boolean.turn_off
+        target: {entity_id: input_boolean.plug_3}

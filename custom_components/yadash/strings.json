@@ -1,0 +1,698 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "YADASH",
+        "description": "Builds a dashboard from your rooms, floors and devices: a tile and a pop-up for every room, your media players and a main screen. New devices appear by themselves.",
+        "menu_options": {
+          "quick": "Quick setup (recommended)",
+          "wiz_basics": "Step by step"
+        }
+      },
+      "wiz_basics": {
+        "title": "Dashboard",
+        "description": "Name and address of the dashboard. Everything else is set on the dashboard itself, in edit mode.{areas}",
+        "data": {
+          "title": "Dashboard name",
+          "url_path": "Web address",
+          "icon": "Sidebar icon"
+        },
+        "data_description": {
+          "url_path": "The last part of the address, for example home-dashboard. It needs a dash."
+        }
+      },
+      "wiz_summary": {
+        "title": "Summary",
+        "description": "Check the settings, then create the dashboard.\n\n{summary}",
+        "menu_options": {
+          "wiz_finish": "Create the dashboard",
+          "cards_pick": "Install custom cards",
+          "wiz_basics": "Change name and address",
+          "wiz_weather": "Change weather",
+          "wiz_media": "Change main screen players"
+        }
+      },
+      "cards_pick": {
+        "title": "Custom cards",
+        "description": "{intro}\n\n{links}",
+        "data": {
+          "cards": "Cards to install"
+        }
+      },
+      "cards_install": {
+        "title": "Installing cards",
+        "description": "Installing {cards}. This can take a minute."
+      },
+      "cards_done": {
+        "title": "Custom cards",
+        "description": "{result}\n\n{reload}"
+      },
+      "wiz_weather": {
+        "title": "Weather on the main screen",
+        "description": "Your home has more than one weather source. Pick the one for the main screen. The one with the most detailed forecast is selected.",
+        "data": {
+          "weather": "Weather"
+        },
+        "data_description": {
+          "weather": "Used for the weather tile and forecast."
+        }
+      },
+      "wiz_media": {
+        "title": "Main screen players",
+        "description": "The players at the top of the main screen. You swipe between them. Leave it empty for an automatic choice. Rooms keep their own players.",
+        "data": {
+          "players": "Main screen players"
+        },
+        "data_description": {
+          "players": "Speakers, TVs and other players. You can change the order later in edit mode."
+        }
+      },
+      "wiz_failed": {
+        "title": "Dashboard not created",
+        "description": "The dashboard could not be created with these settings.\n\nNothing was changed: a dashboard you already have stays as it is. Go back to change the settings, or save them anyway (the dashboard is tried again after every change). The details are in Settings, System, Logs: search for YADASH.\n\nTechnical detail: {reason}",
+        "menu_options": {
+          "wiz_summary": "Back to the summary",
+          "wiz_force": "Save the settings anyway"
+        }
+      },
+      "quick_cards": {
+        "title": "Custom cards",
+        "description": "The dashboard uses custom cards that are not installed yet: {list}\n\nWithout them those sections of the dashboard show an error. Install them now, or create the dashboard first and install them later (Configure, then Custom cards).",
+        "menu_options": {
+          "cards_pick": "Install custom cards",
+          "wiz_finish": "Create the dashboard now"
+        }
+      }
+    },
+    "error": {
+      "duplicate_room": "A room is in two groups. Pick each room once.",
+      "invalid_url": "The web address needs a dash, for example home-dashboard."
+    },
+    "abort": {
+      "single_instance_allowed": "YADASH is already set up."
+    },
+    "progress": {
+      "install": "Installing {cards}. This can take a minute."
+    },
+    "create_entry": {
+      "created": "Dashboard created with {rooms} room(s). Find it in the sidebar. To change it, open it and tap the gear at the bottom right.{hint}"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "YADASH",
+        "description": "Edit rooms, cards and players on the dashboard itself: open it, tap the gear, then tap what you want to change. The setup wizard asks the first questions again and keeps your edits. Closing this window with the cross discards your changes.",
+        "menu_options": {
+          "wizard": "Run the setup wizard again",
+          "behaviour": "Dashboard behaviour",
+          "community_cards": "Custom cards",
+          "save": "Save and close"
+        }
+      },
+      "community_cards": {
+        "title": "Custom cards",
+        "description": "All custom cards the dashboard uses are installed."
+      },
+      "home_edit": {
+        "title": "Main screen sections",
+        "data": {
+          "people": "People",
+          "weather": "Weather",
+          "cameras": "Cameras",
+          "snapshot_camera": "Camera on the main screen tile",
+          "vacuum": "Robot vacuum",
+          "person_popups": "Pop-up per person",
+          "outdoor_temperature": "Outside temperature",
+          "outdoor_humidity": "Outside humidity",
+          "climate_main": "Main thermostat",
+          "climate_acs": "Other climate devices",
+          "climate_details": "Name and pop-up per device",
+          "tts_players": "Announce field speakers",
+          "tts_hint": "Hint text in the announce field",
+          "text_outside": "Name of the Outside heading",
+          "doors_tile": "Show the doors and windows tile",
+          "openings": "Doors and windows",
+          "outside_doors": "Outside doors",
+          "doors_entity": "Sensor of the doors tile",
+          "exclude": "Never alert for",
+          "battery_threshold": "Low battery below (%)",
+          "safety_classes": "Alert for",
+          "alarm_entity": "Alarm panel",
+          "lock_entities": "Locks",
+          "assist_pipeline": "Voice assistant",
+          "tts_engine": "Speech service",
+          "tts_language": "Speech language",
+          "tts_voice": "Voice",
+          "tts_script": "Script that speaks (optional)",
+          "tts_intercom": "Microphone button",
+          "tts_intercom_max": "Microphone: longest recording (s)",
+          "tts_intercom_auto_send": "Microphone: send after silence (s)",
+          "tts_intercom_wait": "Microphone: wait for speech (s)",
+          "snapshot_interval": "Camera tile: refresh (seconds)",
+          "snapshot_fit": "Camera tile: picture fit",
+          "ev_cars": "Cars (battery sensors)",
+          "ev_chargers": "Chargers (power sensors)",
+          "ev_names": "Car names"
+        },
+        "data_description": {
+          "climate_main": "The thermostat on the main screen. Empty: the first thermostat found.",
+          "climate_acs": "Climate devices with their own tile on the main screen. Air conditioners are added automatically. Empty: none.",
+          "climate_details": "A name instead of the device's own, and what its pop-up shows (the thermostat card, or only the cards you add).",
+          "cameras": "Shown together in a Cameras pop-up.",
+          "tts_players": "The announce field on the main screen speaks on these speakers. TVs and other players that cannot speak are left out.",
+          "openings": "The sensors in the Doors and windows pop-up. Door, window and garage door sensors are found automatically. Add or remove sensors here.",
+          "outside_doors": "Shown red when open.",
+          "doors_entity": "The sensor the tile stands for. It still counts every door and window. Empty: the first one found.",
+          "safety_classes": "Empty: all of them.",
+          "alarm_entity": "The alarm on the main screen. A keypad shows only when the alarm asks for a code. The code is never stored. Empty: the first alarm found.",
+          "tts_engine": "The text-to-speech service every announce field uses. Empty: the one of your voice assistant, else the first one found.",
+          "tts_language": "A language code such as en-US or de-DE. Empty: the language of Home Assistant (or of your voice assistant).",
+          "tts_voice": "A voice name of the speech service. Empty: its default voice.",
+          "tts_script": "For experts: a script that speaks the text in place of the speech service. It receives players, message, language and voice.",
+          "snapshot_interval": "How often the picture of the camera tile is refreshed while it is visible. At least 5 seconds. Start value: 30.",
+          "snapshot_fit": "Fill the tile crops the edges of the picture. Show the whole picture keeps all of it.",
+          "tts_intercom_max": "A recording stops and is sent after this many seconds. Default 60.",
+          "tts_intercom_auto_send": "A recording is sent after this many seconds of silence once you spoke. 0: you send it yourself. Default 1.5.",
+          "tts_intercom_wait": "The recording stops when no word is heard within this many seconds. 0: wait until the longest recording. Default 5.",
+          "tts_intercom": "Show the microphone button (speech to text) in every announce field. Off: the announce fields only type and speak."
+        }
+      },
+      "carousel": {
+        "title": "Media players",
+        "data": {
+          "enabled": "Swipe between players",
+          "players": "Players",
+          "main": "Main player",
+          "behaviour": "When the dashboard opens, show",
+          "select_entity": "Dropdown helper",
+          "loop": "Loop back to the first player",
+          "hidden_players": "Players hidden everywhere",
+          "reset": "Reset the players of this room",
+          "home_auto": "Choose them automatically",
+          "home_players": "Show on the main screen while playing"
+        },
+        "data_description": {
+          "enabled": "Off: each player gets its own card in the room.",
+          "players": "Swipe between these, in this order. Players from other rooms can be added too.",
+          "main": "Shown first, and when nothing else plays.",
+          "behaviour": "Which player you see first. \"The same player on every screen\" needs a dropdown helper.",
+          "loop": "On: swiping past the last player gives the first one again. Off: the swipe stops at the ends.",
+          "select_entity": "A dropdown helper with one option per player. Only for \"The same player on every screen\".",
+          "hidden_players": "These players show nowhere on the dashboard. Their settings are kept. Turn one on to show it again.",
+          "reset": "The room shows all its players again, as at the start.",
+          "home_auto": "On: every player on the ground floor. Off: only the players you pick below.",
+          "home_players": "These players appear on the main screen only while they play and nothing in the main screen carousel plays."
+        }
+      },
+      "media_edit": {
+        "title": "All media players",
+        "data": {
+          "players": "Players",
+          "group_ignore": "Ignore these speakers in groups",
+          "music_assistant_entry": "Music Assistant server",
+          "keep_playing": "Keep the music going",
+          "tap_to_seek": "Tap the progress bar to jump"
+        },
+        "data_description": {
+          "players": "Drag to change the order. Tap a player on the dashboard for its own settings.",
+          "tap_to_seek": "On: a tap jumps to that point in the song. Off: hold the bar, then slide.",
+          "keep_playing": "Adds similar songs when the queue is almost empty. Only for a Sonos speaker that plays Apple Music itself. Needs Music Assistant.",
+          "group_ignore": "Speakers that always play along with another speaker. The group button ignores them. They stay in the group."
+        }
+      },
+      "wiz_basics": {
+        "title": "Dashboard",
+        "description": "Name and address of the dashboard. Everything else is set on the dashboard itself, in edit mode.{areas}",
+        "data": {
+          "title": "Dashboard name",
+          "url_path": "Web address",
+          "icon": "Sidebar icon"
+        },
+        "data_description": {
+          "url_path": "The last part of the address, for example home-dashboard. It needs a dash."
+        }
+      },
+      "wiz_summary": {
+        "title": "Summary",
+        "description": "Check the settings, then create the dashboard.\n\n{summary}",
+        "menu_options": {
+          "wiz_finish": "Create the dashboard",
+          "cards_pick": "Install custom cards",
+          "wiz_basics": "Change name and address",
+          "wiz_weather": "Change weather",
+          "wiz_media": "Change main screen players"
+        }
+      },
+      "room": {
+        "title": "Room: {room}",
+        "description": "What the tile and the pop-up of this room show. A device you turn off here keeps working.",
+        "data": {
+          "name": "Name",
+          "icon": "Icon",
+          "devices": "Devices shown",
+          "extra": "Also show from other rooms",
+          "temperature": "Temperature on the tile",
+          "humidity": "Humidity on the tile",
+          "light_group": "Main light",
+          "dial": "Two-finger dial in this room",
+          "dial_player": "Dial player in this room",
+          "reset": "Reset this room"
+        },
+        "data_description": {
+          "name": "Empty: the name in Home Assistant.",
+          "light_group": "Gets the big slider. Empty: found automatically.",
+          "dial": "Only when the two-finger volume dial is turned on in the integration settings or in edit mode. Off: two fingers keep their normal zoom and scroll in this room's pop-up.",
+          "dial_player": "Used when no player card is in the pop-up. Empty: the main player of this room.",
+          "reset": "Forget all changes for this room.",
+          "devices": "Devices hidden in Home Assistant start off (marked \"hidden in HA\"). Turn one on to show it. Drag the cards in the room pop-up to change their order."
+        }
+      },
+      "player": {
+        "title": "Media player",
+        "data": {
+          "entity": "Player",
+          "type": "Kind of player",
+          "name": "Name",
+          "room": "Room",
+          "idle_art": "Picture when nothing plays",
+          "input_icon": "Icon for the input button",
+          "tv": "Show the TV next to this player",
+          "shown": "Show this player",
+          "takeover": "Move to the front while playing",
+          "remote": "Remote card",
+          "tts_presets": "Show presets",
+          "fav_apple_direct": "Apple Music on the speaker itself",
+          "fav_ma_entity": "Linked Music Assistant player",
+          "fav_sonos_entity": "Linked speaker",
+          "card_hide": "Player card: hide parts",
+          "card_extra": "Player card: extra settings (YAML)",
+          "more": "More settings for this player",
+          "card_art": "Show album art",
+          "card_show_source": "Player card: show the source badge",
+          "card_source_pos": "Player card: source badge position",
+          "source_order": "Remote apps to show (in order)",
+          "hide_sources": "Remote apps to hide",
+          "live_tv": "Remote: Live TV button",
+          "tv_controls": "Remote: Live TV controls",
+          "pointer_speed": "Remote: pointer speed",
+          "volume_entity": "Remote: change the volume of",
+          "mute_entity": "Remote: the mute button switches",
+          "mute_button": "Remote: mute button",
+          "volume_row": "Remote: volume row",
+          "power_position": "Remote: power button",
+          "nav_order": "Remote: button order"
+        },
+        "data_description": {
+          "shown": "Off: this player shows nowhere on the dashboard. Its settings are kept. You can turn it on again.",
+          "tv": "On: the TV of this room shows next to this player in the carousel.",
+          "remote": "The card in the remote pop-up. Default: the LG webOS touchpad for LG TVs, the generic remote for every other TV.",
+          "name": "Empty: the name of the player.",
+          "fav_apple_direct": "On: Apple Music starts on the Sonos speaker itself, which is faster. Apple Music must be linked in the Sonos app. Off: Music Assistant always plays it.",
+          "fav_ma_entity": "The Music Assistant player that plays for this speaker. Found automatically. Empty it when there is none.",
+          "fav_sonos_entity": "The speaker that really plays the sound. Play, pause, next and previous go to it. Found automatically.",
+          "card_hide": "Pick the buttons and texts to leave off the player card, for example the previous and next buttons or the progress bar. Empty: show everything.",
+          "card_extra": "For experts: extra options for the player card, written as YAML (for example bg, fg or watermark). They override the settings above. Empty: none.",
+          "idle_art": "Automatic: a soundbar for a soundbar, an amplifier for an amplifier, the Apple logo for an Apple speaker, else none. None: no picture.",
+          "input_icon": "The icon of the input button on the player card (TV, line-in, optical). Empty: automatic, a television for TV and HDMI, a record player for phono and a plug for the others.",
+          "room": "This player has no room in Home Assistant, so pick the room here. Players with a room always use it.",
+          "card_show_source": "A small badge that says where the music comes from: the speaker itself, for example Sonos, or Music Assistant.",
+          "card_source_pos": "Only when the source badge is shown.",
+          "card_art": "On: the player card shows the cover of the album or station that plays. Off: only the card's own background.",
+          "source_order": "Only these apps show on the TV remote, in this order. Empty: all apps the TV lists.",
+          "hide_sources": "Apps the TV lists that the remote leaves out (used when no apps are picked above).",
+          "live_tv": "Shows a Live TV button on the remote.",
+          "tv_controls": "Channel up and down, previous channel, guide and keypad of the remote.",
+          "pointer_speed": "Speed of the touch pointer. 1 is normal, lower is slower and more precise, higher is faster.",
+          "volume_entity": "The player whose volume the remote changes, for example the soundbar or receiver. An Apple TV reports no volume itself. Empty: the Apple TV's own volume.",
+          "mute_entity": "What the mute button switches: a player, remote, button, script or switch. Empty: the Apple TV itself.",
+          "mute_button": "Shows the mute button on the remote.",
+          "volume_row": "Where the volume buttons sit on the remote.",
+          "power_position": "Where the power button sits on the remote.",
+          "nav_order": "Order of the back, home and play buttons."
+        }
+      },
+      "room_tile": {
+        "title": "Tile: {room}",
+        "data": {
+          "tile_alert": "Alert badge",
+          "alert_players": "Alert when a player is unavailable",
+          "alert_exclude": "Never alert for",
+          "tile_doors": "Door sensors",
+          "tile_windows": "Window sensors",
+          "appliances": "Appliances running",
+          "tile_lights": "Lights counted on the tile",
+          "tile_players": "Players shown as playing",
+          "motion": "Motion sensors"
+        },
+        "data_description": {
+          "alert_players": "Off: a TV or speaker of this room that is unavailable is no alert, here or in the main screen alerts. On: it is, after 10 minutes.",
+          "alert_exclude": "Devices or sensors of this room that never raise an alert: not on this tile and not in the main screen alerts (offline, leak, smoke, low battery).",
+          "tile_doors": "Pre-filled with the door sensors found in this room. Change it to choose your own.",
+          "tile_windows": "Pre-filled with the window sensors found in this room. Change it to choose your own.",
+          "appliances": "The appliances this room shows. Add the sensor that is on while the appliance runs. Icon, color and finish time are optional.",
+          "tile_lights": "Empty: the lights of the room.",
+          "tile_players": "Pre-filled with the media players found in this room. Change it to choose your own.",
+          "motion": "The motion sensors of this room. Add or remove sensors. They set the badge on the tile."
+        }
+      },
+      "room_details": {
+        "title": "Details: {room}",
+        "data": {
+          "featured_lights": "Lights with their own slider",
+          "color_popup": "Show the color button"
+        },
+        "data_description": {}
+      },
+      "cards_pick": {
+        "title": "Custom cards",
+        "description": "{intro}\n\n{links}",
+        "data": {
+          "cards": "Cards to install"
+        }
+      },
+      "cards_install": {
+        "title": "Installing cards",
+        "description": "Installing {cards}. This can take a minute."
+      },
+      "cards_done": {
+        "title": "Custom cards",
+        "description": "{result}\n\n{reload}"
+      },
+      "room_layout": {
+        "title": "Layout: {room}",
+        "data": {
+          "headers": "Headings",
+          "graphs": "One graph per kind of sensor",
+          "popup_width": "Pop-up width",
+          "popup_columns": "Pop-up columns"
+        },
+        "data_description": {
+          "headers": "The small subtitles that split the room into Lights, Motion, Shutters and Devices. No headings: none of them.",
+          "graphs": "One graph per kind of sensor (for example temperature and humidity) instead of one per sensor.",
+          "popup_width": "How wide this room pop-up is on wide screens. Empty: automatic (1.5 columns).",
+          "popup_columns": "How many columns the tiles in this room pop-up use (1-4). Empty: automatic."
+        }
+      },
+      "settings": {
+        "title": "Settings",
+        "data": {
+          "title": "Dashboard name",
+          "url_path": "Web address",
+          "icon": "Sidebar icon",
+          "theme": "Theme",
+          "autohide_header": "Hide the top bar",
+          "show_in_sidebar": "Show in the sidebar",
+          "require_admin": "Only administrators can open it",
+          "admin_edit": "Only administrators can edit",
+          "max_columns": "Main screen columns (wide screen)",
+          "room_lights_script": "Hold a room tile to run",
+          "strip_area_names": "Shorten device names",
+          "detect_appliances": "Detect appliances",
+          "currency": "Currency symbol",
+          "chips": "Top bar",
+          "background": "Custom background",
+          "background_preset": "Background",
+          "tile_columns": "Room tile width",
+          "haptics": "Vibrate on touch",
+          "slider_guard": "Protect sliders while scrolling",
+          "lazy_load": "Load big cards when needed",
+          "resume_blur": "Cover screen while reconnecting",
+          "warmup": "Prepare pop-ups in the background",
+          "esc_close": "Escape key closes pop-ups",
+          "chip_placement": "Hide card buttons until in place",
+          "two_finger_volume": "Two-finger volume dial",
+          "dial_player": "Dial player on the main screen",
+          "dial_turn": "Dial: degrees for full volume"
+        },
+        "data_description": {
+          "url_path": "The last part of the address, for example home-dashboard. It needs a dash.",
+          "theme": "Empty: the theme of each user.",
+          "admin_edit": "On: the edit button (the gear)",
+          "currency": "Empty: the currency set in Home Assistant (Settings, System, General).",
+          "chips": "The small status buttons at the top of the main screen, in this order. At most 6. Most show only when they have something to say.",
+          "autohide_header": "More room on phones and tablets. Pull down at the top to show it again.",
+          "room_lights_script": "A script. It receives the lights of that room, for example to turn them all off.",
+          "strip_area_names": "Drop the room name from device names (Kitchen Lamp becomes Lamp).",
+          "detect_appliances": "Shows washing machines, dryers and dishwashers that run, with the time left. Rooms where you picked appliances keep your choice.",
+          "background": "For experts: a CSS background value. It replaces the Background choice.",
+          "tile_columns": "3 is a quarter of the width, 6 is half, 12 is the full width.",
+          "haptics": "A short vibration when you press, hold or slide. Works in the Home Assistant app on phones and tablets.",
+          "slider_guard": "Sliders do not move by accident while you scroll. A sideways slide or a tap still works.",
+          "lazy_load": "Large cards, such as the weather chart, load the first time they show. The dashboard opens faster.",
+          "resume_blur": "Blurs the screen until the data is fresh again, so you cannot tap a switch that shows an old state.",
+          "warmup": "Fetches the weather forecast and the alert list shortly after loading, so those pop-ups open at once.",
+          "esc_close": "With a keyboard, Escape closes the open pop-up and never closes the app.",
+          "chip_placement": "Stops the small buttons on a media card from jumping when the page loads. Turn off only to find a display problem.",
+          "two_finger_volume": "Turn two fingers like a knob to change the volume. Move two fingers up or down to dim the light on screen. Pinch-zoom and two-finger scrolling stop working on this dashboard.",
+          "dial_player": "Used when no player card is on screen. Empty: the main player of the main screen carousel. Each room has its own choice in its room settings.",
+          "dial_turn": "How far you turn from silent to full volume. Default: 180 (half a turn)."
+        }
+      },
+      "behaviour": {
+        "title": "Dashboard behaviour",
+        "description": "How the dashboard reacts to touch and how it loads. Haptics, the Escape key and the volume dial are also in edit mode, under Settings.",
+        "data": {
+          "haptics": "Vibrate on touch",
+          "slider_guard": "Protect sliders while scrolling",
+          "lazy_load": "Load big cards when needed",
+          "resume_blur": "Cover screen while reconnecting",
+          "warmup": "Prepare pop-ups in the background",
+          "esc_close": "Escape key closes pop-ups",
+          "chip_placement": "Hide card buttons until in place",
+          "two_finger_volume": "Two-finger volume dial",
+          "dial_player": "Dial player on the main screen",
+          "dial_turn": "Dial: degrees for full volume"
+        },
+        "data_description": {
+          "haptics": "A short vibration when you press, hold or slide. Works in the Home Assistant app on phones and tablets.",
+          "slider_guard": "Sliders do not move by accident while you scroll. A sideways slide or a tap still works.",
+          "lazy_load": "Large cards, such as the weather chart, load the first time they show. The dashboard opens faster.",
+          "resume_blur": "Blurs the screen until the data is fresh again, so you cannot tap a switch that shows an old state.",
+          "warmup": "Fetches the weather forecast and the alert list shortly after loading, so those pop-ups open at once.",
+          "esc_close": "With a keyboard, Escape closes the open pop-up and never closes the app.",
+          "chip_placement": "Stops the small buttons on a media card from jumping when the page loads. Turn off only to find a display problem.",
+          "two_finger_volume": "Turn two fingers like a knob to change the volume. Move two fingers up or down to dim the light on screen. Pinch-zoom and two-finger scrolling stop working on this dashboard.",
+          "dial_player": "Used when no player card is on screen. Empty: the main player of the main screen carousel. Each room has its own choice in its room settings.",
+          "dial_turn": "How far you turn from silent to full volume. Default: 180 (half a turn)."
+        }
+      },
+      "room_groups": {
+        "title": "Room groups",
+        "description": "A group holds whole floors and extra rooms. New rooms on a floor join by themselves. To add a group, fill in the last, empty one. To remove a group, clear its fields.",
+        "data": {
+          "group_1_name": "Group 1: name",
+          "group_1_icon": "Group 1: icon",
+          "group_1_floors": "Group 1: floors",
+          "group_1_extra": "Group 1: extra rooms",
+          "group_1_rooms": "Group 1: rooms (drag to order)",
+          "group_1_hidden": "Group 1: hide the whole group",
+          "group_1_position": "Group 1: position",
+          "group_2_name": "Group 2: name",
+          "group_2_icon": "Group 2: icon",
+          "group_2_floors": "Group 2: floors in this group",
+          "group_2_extra": "Group 2: extra rooms",
+          "group_2_rooms": "Group 2: rooms shown, in order",
+          "group_2_hidden": "Group 2: hide the whole group",
+          "group_2_position": "Group 2: position",
+          "group_3_name": "Group 3: name",
+          "group_3_icon": "Group 3: icon",
+          "group_3_floors": "Group 3: floors in this group",
+          "group_3_extra": "Group 3: extra rooms",
+          "group_3_rooms": "Group 3: rooms shown, in order",
+          "group_3_hidden": "Group 3: hide the whole group",
+          "group_3_position": "Group 3: position",
+          "group_4_name": "Group 4: name",
+          "group_4_icon": "Group 4: icon",
+          "group_4_floors": "Group 4: floors in this group",
+          "group_4_extra": "Group 4: extra rooms",
+          "group_4_rooms": "Group 4: rooms shown, in order",
+          "group_4_hidden": "Group 4: hide the whole group",
+          "group_4_position": "Group 4: position",
+          "group_5_name": "Group 5: name",
+          "group_5_icon": "Group 5: icon",
+          "group_5_floors": "Group 5: floors in this group",
+          "group_5_extra": "Group 5: extra rooms",
+          "group_5_rooms": "Group 5: rooms shown, in order",
+          "group_5_hidden": "Group 5: hide the whole group",
+          "group_5_position": "Group 5: position",
+          "group_6_name": "Group 6: name",
+          "group_6_icon": "Group 6: icon",
+          "group_6_floors": "Group 6: floors in this group",
+          "group_6_extra": "Group 6: extra rooms",
+          "group_6_rooms": "Group 6: rooms shown, in order",
+          "group_6_hidden": "Group 6: hide the whole group",
+          "group_6_position": "Group 6: position",
+          "group_7_name": "Group 7: name",
+          "group_7_icon": "Group 7: icon",
+          "group_7_floors": "Group 7: floors in this group",
+          "group_7_extra": "Group 7: extra rooms",
+          "group_7_rooms": "Group 7: rooms shown, in order",
+          "group_7_hidden": "Group 7: hide the whole group",
+          "group_7_position": "Group 7: position",
+          "group_8_name": "Group 8: name",
+          "group_8_icon": "Group 8: icon",
+          "group_8_floors": "Group 8: floors in this group",
+          "group_8_extra": "Group 8: extra rooms",
+          "group_8_rooms": "Group 8: rooms shown, in order",
+          "group_8_hidden": "Group 8: hide the whole group",
+          "group_8_position": "Group 8: position",
+          "group_9_name": "Group 9: name",
+          "group_9_icon": "Group 9: icon",
+          "group_9_floors": "Group 9: floors in this group",
+          "group_9_extra": "Group 9: extra rooms",
+          "group_9_rooms": "Group 9: rooms shown, in order",
+          "group_9_hidden": "Group 9: hide the whole group",
+          "group_9_position": "Group 9: position",
+          "group_10_name": "Group 10: name",
+          "group_10_icon": "Group 10: icon",
+          "group_10_floors": "Group 10: floors in this group",
+          "group_10_extra": "Group 10: extra rooms",
+          "group_10_rooms": "Group 10: rooms shown, in order",
+          "group_10_hidden": "Group 10: hide the whole group",
+          "group_10_position": "Group 10: position",
+          "reset": "Reset room groups",
+          "review_devices": "Then choose the devices per room"
+        },
+        "data_description": {
+          "reset": "Back to automatic: one group per floor, as in Home Assistant. [Edit floors in Home Assistant](/config/areas/dashboard). Hidden rooms stay hidden.",
+          "review_devices": "Turn off to keep what is found automatically (recommended for a first try)."
+        }
+      },
+      "power": {
+        "title": "Energy",
+        "description": "Empty fields use the Energy dashboard of Home Assistant.",
+        "data": {
+          "home_power": "Home power",
+          "grid_import_power": "Grid import power",
+          "grid_export_power": "Grid export power",
+          "solar_power": "Solar power",
+          "home_daily": "Home energy today",
+          "grid_import_daily": "Grid import today",
+          "grid_cost_daily": "Grid cost today",
+          "solar_daily": "Solar today",
+          "price": "Electricity price",
+          "tariff_level": "Tariff level",
+          "gas_daily": "Gas today",
+          "gas_price": "Gas price",
+          "cost_entities": "Sensors for cost today",
+          "cost_name": "Name of the cost button",
+          "price_title": "Price graph title",
+          "price_hours": "Price bars: hours ahead",
+          "graph_hours": "Graph: hours shown"
+        },
+        "data_description": {
+          "home_power": "Empty: calculated from grid, solar and battery.",
+          "grid_import_power": "Power taken from the grid, in W or kW.",
+          "grid_export_power": "Power returned to the grid, in W or kW.",
+          "solar_power": "Power from your solar panels, in W or kW.",
+          "home_daily": "Energy your home used today, in kWh.",
+          "grid_import_daily": "Energy taken from the grid today, in kWh.",
+          "grid_cost_daily": "What the grid energy cost today. Empty: today's kWh times the price.",
+          "solar_daily": "Energy your solar panels made today, in kWh.",
+          "price": "The sensor with the current electricity price.",
+          "tariff_level": "A sensor that says whether power is cheap or expensive now, for example low, normal or high. It sets the color of the bolt.",
+          "gas_daily": "Gas used today.",
+          "gas_price": "The sensor with the current gas price.",
+          "cost_entities": "Sensors that show a cost today. They replace the grid cost in the total.",
+          "cost_name": "The name on the button for the sensors above. Empty: Electricity.",
+          "price_title": "The title of the price graph. Empty: Price.",
+          "price_hours": "How many hours of prices the pop-up shows.",
+          "graph_hours": "How many hours the power graph shows."
+        }
+      },
+      "room_talk": {
+        "title": "Announce field",
+        "data": {
+          "show_tts": "Show the announce field",
+          "tts_hint": "Hint text in the announce field",
+          "tts_players": "Speakers"
+        },
+        "data_description": {
+          "show_tts": "The text field under the media player of this room. You type and it is spoken.",
+          "tts_hint": "The grey text in the empty field.",
+          "tts_players": "Where it is spoken. Empty: the player above it."
+        }
+      },
+      "wiz_weather": {
+        "title": "Weather on the main screen",
+        "description": "Your home has more than one weather source. Pick the one for the main screen. The one with the most detailed forecast is selected.",
+        "data": {
+          "weather": "Weather"
+        },
+        "data_description": {
+          "weather": "Used for the weather tile and forecast."
+        }
+      },
+      "wiz_media": {
+        "title": "Main screen players",
+        "description": "The players at the top of the main screen. You swipe between them. Leave it empty for an automatic choice. Rooms keep their own players.",
+        "data": {
+          "players": "Main screen players"
+        },
+        "data_description": {
+          "players": "Speakers, TVs and other players. You can change the order later in edit mode."
+        }
+      },
+      "wiz_failed": {
+        "title": "Dashboard not created",
+        "description": "The dashboard could not be created with these settings.\n\nNothing was changed: a dashboard you already have stays as it is. Go back to change the settings, or save them anyway (the dashboard is tried again after every change). The details are in Settings, System, Logs: search for YADASH.\n\nTechnical detail: {reason}",
+        "menu_options": {
+          "wiz_summary": "Back to the summary",
+          "wiz_force": "Save the settings anyway"
+        }
+      }
+    },
+    "error": {
+      "duplicate_room": "A room is in two groups. Pick each room once.",
+      "invalid_url": "The web address needs a dash, for example home-dashboard."
+    },
+    "abort": {
+      "options_changed": "The dashboard settings were changed while this window was open. Nothing was saved. Open the settings again to make your changes."
+    },
+    "progress": {
+      "install": "Installing {cards}. This can take a minute."
+    },
+    "create_entry": {
+      "created": "Saved. Dashboard updated: {rooms} rooms."
+    }
+  },
+  "issues": {
+    "missing_cards": {
+      "title": "YADASH: cards not set up",
+      "description": "The dashboard uses cards from integrations that are not set up: {list}. Add them in Settings, Devices and services."
+    },
+    "missing_hacs_cards": {
+      "title": "YADASH: custom cards missing",
+      "description": "The dashboard uses cards that are not installed: {list}. Until then those cards show an error.",
+      "fix_flow": {
+        "step": {
+          "cards_pick": {
+            "title": "Custom cards",
+            "description": "{intro}\n\n{links}",
+            "data": {
+              "cards": "Cards to install"
+            }
+          },
+          "cards_done": {
+            "title": "Custom cards",
+            "description": "{result}\n\n{reload}"
+          }
+        },
+        "progress": {
+          "install": "Installing {cards}. This can take a minute."
+        }
+      }
+    },
+    "dashboard_not_saved": {
+      "title": "YADASH: dashboard not saved",
+      "description": "YADASH created the dashboard but could not store it. This can happen after a Home Assistant update. The dashboard stays as it was. The details are in Settings, System, Logs: search for YADASH."
+    }
+  },
+  "services": {
+    "regenerate": {
+      "name": "Rebuild the dashboard",
+      "description": "Builds the dashboard again from your rooms, devices and settings."
+    }
+  }
+}

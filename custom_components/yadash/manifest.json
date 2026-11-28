@@ -1,0 +1,24 @@
+{
+  "domain": "yadash",
+  "name": "YADASH",
+  "after_dependencies": [
+    "lovelace",
+    "frontend"
+  ],
+  "codeowners": [
+    "@vandalon"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http",
+    "frontend",
+    "lovelace"
+  ],
+  "documentation": "https://github.com/vandalon/ha-yadash",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/vandalon/ha-yadash/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.3.0"
+}

@@ -1,0 +1,2 @@
+# Substrings of KNOWN findings (type + title + evidence). Matching findings are listed under "Known" in report.md, not as NEW.
+# docs/yadash/code-review.md ids

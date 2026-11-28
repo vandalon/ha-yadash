@@ -1,0 +1,48 @@
+"""rooms.<r>.sizes[entity | 'carousel'] (the editor's grip on a room pop-up card): real generator output gets a column span in its tile grid, a width on a full-width card."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import test_yadash as T  # noqa: E402
+
+
+def pop(opts):
+    return T.popups(T.gen({"rooms": {"living": opts}}, T.snap()))["#room-living"]["cards"]
+
+
+def grid_with(cards, ent):
+    return next(c for c in cards if c.get("type") == "grid" and any(x.get("entity") == ent for x in c["cards"]))
+
+
+def test_no_sizes_changes_nothing():
+    assert pop({"sizes": {}}) == pop({})
+
+
+def test_grid_cell_spans_its_share():
+    base = grid_with(pop({}), "switch.living_plug")["styles"]
+    g = grid_with(pop({"sizes": {"switch.living_plug": 8, "sensor.living_humidity": 4}}), "switch.living_plug")
+    assert g["styles"] != base and "#root > :nth-child(1) { grid-column: span 2; }" in g["styles"]
+    t = grid_with(pop({"sizes": {"sensor.living_humidity": {"columns": 8}}}), "sensor.living_humidity")["styles"]
+    assert "#root > :nth-child(2) { grid-column: span 2; }" in t and ":nth-child(1)" not in t.split("min-width: 601px")[1]
+
+
+def test_columns_option_changes_the_span():
+    g = grid_with(pop({"popup_columns": 2, "sizes": {"switch.living_plug": 6}}), "switch.living_plug")
+    assert "span 1;" in g["styles"]
+
+
+def test_full_width_card_gets_a_width():
+    c = next(c for c in pop({"sizes": {"light.living_all": 6}}) if c.get("entity") == "light.living_all")
+    assert "width: 50%" in c["styles"]
+
+
+def test_full_width_is_the_default():
+    assert pop({"sizes": {"switch.living_plug": 12}}) == pop({})
+
+
+def test_saved_size_also_drawn_on_a_phone():
+    st = grid_with(pop({"sizes": {"switch.living_plug": 8}}), "switch.living_plug")["styles"]
+    ph = st.split("@media (max-width: 600px) {")[-1]
+    assert "#root > :nth-child(1) { grid-column: span 1; }" in ph and "span 2" in st.split("@media (min-width: 601px) {")[1].split("}\n@media")[0]
+    st2 = grid_with(pop({"popup_columns": 4, "sizes": {"switch.living_plug": 6}}), "switch.living_plug")["styles"]
+    assert "span 2;" in st2.split("@media (max-width: 600px) {")[-1]   # the stored columns also count on a phone

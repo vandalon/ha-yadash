@@ -1,0 +1,92 @@
+"""EnergyTodaySensor end to end with a fake hass: listeners are @callback (run in the loop), a run writes the state."""
+import asyncio
+import importlib
+import sys
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).parent))
+import ha_stub  # noqa: E402
+
+MID = datetime(2026, 11, 27, tzinfo=timezone.utc)
+ST = MID.timestamp()
+PREFS = {"energy_sources": [
+    {"type": "grid", "flow_from": [{"stat_energy_from": "sensor.in1", "entity_energy_price": "sensor.np"}], "flow_to": [{"stat_energy_to": "sensor.out1"}]},
+    {"type": "grid", "flow_from": [{"stat_energy_from": "sensor.in2", "entity_energy_price": "sensor.np"}]},
+    {"type": "gas", "stat_energy_from": "sensor.gas", "entity_energy_price": "sensor.gp"}]}
+
+
+def _load():
+    """sensor.py with Home Assistant mocked, `callback` tagging what it decorates; the mocks stay in sys.modules until cleanup."""
+    saved = {k: sys.modules.pop(k) for k in list(sys.modules) if ha_stub._mocked(k) or k.startswith("custom_components.yadash")}
+    finder = ha_stub._Finder(); sys.meta_path.insert(0, finder)
+    def callback(f): f._ha_callback = True; return f
+    importlib.import_module("homeassistant.core").callback = callback
+    importlib.import_module("homeassistant.helpers.restore_state").RestoreEntity = type("RestoreEntity", (), {})
+    importlib.import_module("homeassistant.components.sensor").SensorEntity = type("SensorEntity", (), {})
+    mod = importlib.import_module("custom_components.yadash.sensor")
+    for m in ("homeassistant.components.recorder", "homeassistant.helpers.start", "homeassistant.helpers.event"): importlib.import_module(m)   # imported inside the methods
+    sys.meta_path.remove(finder)
+    return mod, saved
+
+
+def _cleanup(saved):
+    for k in [k for k in sys.modules if ha_stub._mocked(k) or k.startswith("custom_components.yadash")]: del sys.modules[k]
+    sys.modules.update(saved)
+
+
+def test_listeners_are_callbacks_and_a_run_writes_the_state():
+    mod, saved = _load()
+    try:
+        loop = asyncio.new_event_loop(); main = {}
+        hooks = {}
+        ev = sys.modules["homeassistant.helpers.event"]
+        ev.async_track_state_change_event = lambda h, ids, cb: hooks.__setitem__("state", (ids, cb)) or (lambda: None)
+        ev.async_track_time_interval = lambda h, cb, d: hooks.__setitem__("interval", cb) or (lambda: None)
+        ev.async_track_time_change = lambda h, cb, **k: hooks.__setitem__("midnight", cb) or (lambda: None)
+        ev.async_call_later = lambda h, d, cb: hooks.__setitem__("later", cb) or (lambda: None)
+        sys.modules["homeassistant.helpers.start"].async_at_started = lambda h, cb: hooks.__setitem__("started", cb) or (lambda: None)
+        mod.dt_util = SimpleNamespace(start_of_local_day=lambda: MID, now=lambda: MID + timedelta(hours=3))
+        rows = {"sensor.in1": [(ST, 1.0), (ST + 3600, 0.5)], "sensor.in2": [(ST + 7200, 2.0)], "sensor.out1": [(ST, 1.0)], "sensor.gas": [(ST, 0.4)],
+                "sensor.in1_cost": [(ST, 0.2), (ST + 3600, 0.1)], "sensor.in2_cost": [(ST + 7200, 0.6)], "sensor.out1_comp": [(ST, 0.05)]}
+        mod._stats = lambda hass, start, ids: {k: rows[k] for k in ids if k in rows}
+        mod._history = lambda hass, start, ents: {"sensor.gp": [(ST, 0.5)]} if "sensor.gp" in ents else {}
+        sys.modules["homeassistant.components.recorder"].get_instance = lambda h: SimpleNamespace(async_add_executor_job=lambda f, *a: _done(f(*a)))
+        async def _done(v): return v
+        states = {"sensor.gp": SimpleNamespace(state="0.5", attributes={}), "sensor.gas": SimpleNamespace(state="1", attributes={"unit_of_measurement": "m³"})}
+        hass = SimpleNamespace(config=SimpleNamespace(currency="EUR"), states=SimpleNamespace(get=states.get),
+                               data={"energy": {"cost_sensors": {"sensor.in1": "sensor.in1_cost", "sensor.in2": "sensor.in2_cost", "sensor.out1": "sensor.out1_comp"}}})
+        def create_task(coro):
+            assert threading.get_ident() == main["tid"], "hass.async_create_task called outside the event loop"
+            return loop.create_task(coro)
+        hass.async_create_task = create_task
+        s = mod.EnergyTodaySensor(hass, SimpleNamespace(entry=SimpleNamespace(entry_id="e1")))
+        s.hass = hass
+        written = []
+        s.async_write_ha_state = lambda: written.append((s._attr_native_value, dict(s._attrs)))
+        async def prefs(): return PREFS
+        s._prefs = prefs
+        async def last(): return None
+        s.async_get_last_state = last
+        s.async_on_remove = lambda f: None
+
+        async def go():
+            main["tid"] = threading.get_ident()
+            await s.async_added_to_hass()
+            assert set(hooks) == {"state", "interval", "midnight", "started"}
+            for k, cb in [(k, v[1] if k == "state" else v) for k, v in hooks.items()]:
+                assert getattr(cb, "_ha_callback", False), "%s listener is not a @callback (HA would run it in a thread)" % k
+            assert set(hooks["state"][0]) == {"sensor.in1", "sensor.in2", "sensor.out1", "sensor.gas"}
+            hooks["started"](None)   # start-up: the first run
+            for _ in range(20):
+                await asyncio.sleep(0)
+                if written: break
+            return written[-1]
+        val, attrs = loop.run_until_complete(go())
+        assert attrs["import_kwh"] == 3.5 and attrs["export_kwh"] == 1.0 and attrs["import_cost"] == 0.9 and attrs["compensation"] == 0.05
+        assert attrs["gas_cost"] == 0.2 and attrs["electricity_cost"] == 0.85 and val == 1.05 and attrs["day"] == "2026-11-27" and attrs["gas_unit"] == "m³"
+        loop.close()
+    finally:
+        _cleanup(saved)

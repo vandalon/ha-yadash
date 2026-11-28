@@ -1,0 +1,18 @@
+[
+"text|Raw id shown in an item dialog: vacuum.\u2026",
+"request|Failed request: 404 /local/app-logos/netflix.svg",
+"text|Raw id shown in an item dialog: cover.\u2026",
+"text|Banned term shown: tts pill",
+"text|Raw value shown: null",
+"text|Raw id shown in an item dialog: switch.\u2026",
+"text|Raw id shown in an item dialog: fan.\u2026",
+"text|Raw id shown in an item dialog: light.\u2026",
+"layout-empty|Control without a label or icon",
+"layout-tap|Tap targets smaller than 44 px on the phone",
+"layout-clip|Text clipped by its box",
+"text|Banned term shown: entity",
+"console-warning|Console warning: YADASH edit: the bar was missing, rebuilt",
+"text|Banned term shown: Entities",
+"text|Banned term shown: Entity",
+"layout-outside|Element reaches outside the viewport"
+]

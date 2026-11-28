@@ -1,0 +1,111 @@
+/* price-bars: tiny bar graph of hourly electricity prices, past and future, coloured by price, with a marker at the current time.
+   config: { type: custom:price-bars, entity: sensor with attributes prices_today / prices_tomorrow = [{time, price}],
+             before?: hours shown before now, after?: hours shown after now (omit both = today 00-24 h),
+             style?: css for the card element (e.g. position:absolute to lay it over a tile),
+             labels?: true = hour labels under the bars, the lowest / highest price on the left and a tooltip (hover / touch) per hour,
+             title?: text = draw as a normal card (ha-card) with this title and the current price, height?: px of the bar area (default 96 with title) }
+   Colours: cheapest third green, middle amber, most expensive third red (of the hours shown). Past hours are dimmed.
+   Draws its own DOM (no HA internals). Auto-loaded by custom_components/price_bars (no dashboard resource). */
+// Numbers, hours and the currency follow the HA profile (number format, 12/24 h, language) and the HA currency.
+const pbLoc = h => { const nf = h && h.locale && h.locale.number_format; return nf === "comma_decimal" ? "en-US" : nf === "decimal_comma" ? "de-DE" : nf === "space_comma" ? "fr-FR" : (h && h.locale && h.locale.language) || (h && h.language) || navigator.language; };
+const pbNum = (h, x, d) => { try { return x.toLocaleString(pbLoc(h), { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false }); } catch (e) { return x.toFixed(d); } };
+const pbHour = (h, t) => { const tf = h && h.locale && h.locale.time_format; try { return new Date(t).toLocaleTimeString((h && h.locale && h.locale.language) || navigator.language, { hour: "2-digit", minute: "2-digit", ...(tf === "12" ? { hour12: true } : tf === "24" ? { hour12: false, hourCycle: "h23" } : {}) }); } catch (e) { return String(new Date(t).getHours()).padStart(2, "0") + ":00"; } };
+const pbUnit = (h, e) => { const u = ((h && h.states[e]) || { attributes: {} }).attributes.unit_of_measurement; if (u) return u; const c = h && h.config && h.config.currency; try { return c ? new Intl.NumberFormat(pbLoc(h), { style: "currency", currency: c }).formatToParts(0).find(p => p.type === "currency").value + "/kWh" : "/kWh"; } catch (x) { return c + "/kWh"; } };
+class PriceBars extends HTMLElement {
+  setConfig(c) {
+    if (!c || !c.entity) throw new Error("price-bars: entity is required");
+    this._c = c; this._key = "";
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this.style.cssText = "display:block;" + (c.style || "");
+    this.shadowRoot.innerHTML = `<style>
+      .w{position:relative;display:flex;align-items:flex-end;gap:1px;height:100%;min-height:24px;box-sizing:border-box;padding:6px 6px 0 0}
+      .b{flex:1;min-width:0;border-radius:2px 2px 0 0}
+      .b.past{opacity:.28}
+      .now{position:absolute;top:2px;bottom:0;width:0;border-left:1.5px solid var(--primary-text-color,#fff)}
+      .now::before{content:'';position:absolute;top:-2px;left:-4px;width:6.5px;height:6.5px;border-radius:50%;background:var(--primary-text-color,#fff)}
+      ha-card{padding:12px 12px 10px}
+      .hd{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;font-size:14px;color:var(--secondary-text-color)}
+      .hd b{font-size:16px;font-weight:500;color:var(--primary-text-color)}
+      .g{display:flex;gap:6px}
+      .y{display:flex;flex-direction:column;justify-content:space-between;font-size:10px;color:var(--secondary-text-color);text-align:right;padding-top:2px}
+      .c{flex:1;min-width:0}
+      .lab{position:relative;height:14px;margin-top:3px;font-size:10px;color:var(--secondary-text-color)}
+      .lab span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+      .lab span.cur{color:var(--primary-text-color);font-weight:600}
+      .lbl .w{padding:6px 0 0 0;gap:2px}
+      .c{position:relative}
+      .lbl .w{touch-action:pan-y;cursor:crosshair}
+      .b.sel{outline:1.5px solid #fff;outline-offset:-1px;opacity:1}
+      .tip{position:absolute;top:-6px;transform:translate(-50%,-100%);padding:4px 8px;border-radius:8px;background:rgba(20,20,22,.95);border:1px solid rgba(255,255,255,.15);
+        color:#fff;font-size:12px;white-space:nowrap;pointer-events:none;display:none;z-index:5}
+      .tip b{font-weight:600}
+    </style>` + (c.title
+      ? `<ha-card><div class="hd"><span>${c.title}</span><b class="p"></b></div><div class="g lbl"><div class="y"></div><div class="c"><div class="w" style="height:${c.height || 96}px"></div><div class="lab"></div></div></div></ha-card>`
+      : c.labels ? `<div class="g lbl"><div class="y"></div><div class="c"><div class="w" style="height:${c.height || 96}px"></div><div class="lab"></div></div></div>`
+      : `<div class="w"></div>`);
+    const w = this.shadowRoot.querySelector(".lbl .w");
+    if (w) {   // tooltip: hover (mouse) or touch / drag over the bars
+      const tip = document.createElement("div"); tip.className = "tip"; w.parentNode.appendChild(tip);
+      const f = x => pbNum(this._hass, x, 3), hh = t => pbHour(this._hass, t);
+      const hide = () => { tip.style.display = "none"; w.querySelectorAll(".sel").forEach(b => b.classList.remove("sel")); };
+      const show = e => {
+        const d = this._d || []; if (!d.length) return;
+        const r = w.getBoundingClientRect(), i = Math.max(0, Math.min(d.length - 1, Math.floor((e.clientX - r.left) / r.width * d.length)));
+        const bars = w.querySelectorAll(".b"); bars.forEach((b, k) => b.classList.toggle("sel", k === i));
+        const day = new Date(d[i][0]).toDateString() === new Date().toDateString() ? "" : "tomorrow ";
+        tip.innerHTML = `${day}${hh(d[i][0])}–${hh(d[i][0] + 3600000)} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>`;
+        tip.style.display = "block";
+        const x = (i + 0.5) / d.length * r.width, half = tip.offsetWidth / 2;
+        tip.style.left = Math.max(half, Math.min(r.width - half, x)) + "px";
+        clearTimeout(this._tt); if (e.pointerType !== "mouse") this._tt = setTimeout(hide, 3000);
+      };
+      w.addEventListener("pointerdown", show); w.addEventListener("pointermove", show);
+      w.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") hide(); });
+    }
+    this._draw();
+  }
+  set hass(h) { this._hass = h; this._draw(); }
+  connectedCallback() { this._t = setInterval(() => this._draw(true), 60000); }
+  disconnectedCallback() { clearInterval(this._t); }
+  _draw(force) {
+    const h = this._hass, c = this._c, w = this.shadowRoot && this.shadowRoot.querySelector(".w");
+    if (!h || !c || !w) return;
+    const st = h.states[c.entity]; if (!st) return;
+    const now = Date.now(), H = 3600000;
+    const key = st.last_updated + "|" + Math.floor(now / 60000);
+    if (!force && key === this._key) return; this._key = key;
+    let d = [...(st.attributes.prices_today || []), ...(st.attributes.prices_tomorrow || [])].map(p => [new Date(p.time).getTime(), +p.price]).filter(p => !isNaN(p[0]) && !isNaN(p[1]));
+    if (c.before != null || c.after != null) {
+      const a = Math.floor(now / H) * H - (c.before || 0) * H, b = Math.floor(now / H) * H + (c.after == null ? 12 : c.after) * H;
+      d = d.filter(p => p[0] >= a && p[0] <= b);
+    } else { const s = new Date(); s.setHours(0, 0, 0, 0); d = d.filter(p => p[0] >= s.getTime() && p[0] < s.getTime() + 24 * H); }
+    this._d = d;
+    if (!d.length) { w.innerHTML = ""; return; }
+    const v = d.map(p => p[1]).sort((x, y) => x - y), lo = v[Math.floor(v.length * 0.33)], hi = v[Math.floor(v.length * 0.66)];
+    const min = v[0] * 0.8, max = v[v.length - 1];
+    let html = "", nowPos = null;
+    d.forEach((p, i) => {
+      const col = p[1] <= lo ? "#4ade80" : p[1] >= hi ? "#f87171" : "#fbbf24";
+      const past = p[0] + H <= now;
+      if (now >= p[0] && now < p[0] + H) nowPos = (i + (now - p[0]) / H) / d.length;
+      html += `<div class="b${past ? " past" : ""}" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 100))}%;background:${col}"></div>`;
+    });
+    const full = !!(c.title || c.labels);   // labelled layout has no right padding
+    if (nowPos != null) html += `<div class="now" style="left:calc(${full ? "100%" : "(100% - 6px)"} * ${nowPos.toFixed(4)})"></div>`;
+    w.innerHTML = html;
+    if (full) {
+      const R = this.shadowRoot, f = x => pbNum(h, x, 2);
+      const step = d.length > 30 ? 6 : d.length > 20 ? 4 : d.length > 12 ? 3 : 2;
+      R.querySelector(".lab").innerHTML = d.map((p, i) => {
+        const dt = new Date(p[0]), cur = now >= p[0] && now < p[0] + H;
+        return dt.getHours() % step === 0 ? `<span class="${cur ? "cur" : ""}" style="left:${((i + 0.5) / d.length * 100).toFixed(2)}%">${pbHour(h, p[0])}</span>` : "";
+      }).join("");
+      R.querySelector(".y").innerHTML = `<span>${f(v[v.length - 1])}</span><span>${f(v[0])}</span>`;
+      const pe = R.querySelector(".p"), cp = d.find(p => now >= p[0] && now < p[0] + H);
+      if (pe) pe.textContent = cp ? f(cp[1]) + " " + pbUnit(h, c.entity) : "";
+    }
+  }
+  getCardSize() { return 1; }
+  getGridOptions() { return { columns: 6, rows: 1 }; }
+}
+if (!customElements.get("price-bars")) customElements.define("price-bars", PriceBars);

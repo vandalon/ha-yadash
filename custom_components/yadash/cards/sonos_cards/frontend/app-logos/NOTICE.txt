@@ -1,0 +1,10 @@
+App logos for the media card (advanced-media-card) and the TV launcher (tv-touchpad).
+
+Source: the Simple Icons project (https://github.com/simple-icons/simple-icons), released under CC0 1.0. The files are the
+original monochrome glyphs, with a white fill added so they show on the dark card background.
+
+The logos are trademarks of their owners. They only identify the apps the card shows. They do not mean that
+the owners endorse YADASH or this integration.
+
+A logo in your own Home Assistant folder www/app-logos/<name>.svg (served as /local/app-logos/) is used instead of these.
+Apps without a file here show their name as text.

@@ -1,0 +1,78 @@
+/* vacuum-rooms: custom:vacuum-rooms. Pick one or more rooms and send the vacuum there (vacuum.clean_area).
+   Config: entity (vacuum.*, its "clean areas" mapping must be set in the entity settings), select_all? (default true: all rooms of the shown floor start selected), map_entity? (select.* whose state is the map / floor name:
+   only the rooms of that floor are shown), label? (button text, default "Clean"). Theme hooks: glass-control-fill / -rim (room buttons), glass-go-bg (Clean button). Needs an admin user (reads the mapping from the entity registry). */
+// hassTrack: redraw only when something the last draw read has changed. It hands the card a hass whose states record which entities
+// the card looks at; the next update is skipped (returns null) when none of those, the theme, language or the config changed.
+const hassTrack = (el, h, cfg) => {
+  const p = el.__ht, K = ["themes", "locale", "language", "user", "config"];
+  if (p && p.c === cfg && !p.all && K.every(k => p.h[k] === h[k]) && [...p.keys].every(k => p.st[k] === h.states[k])) return null;
+  const keys = new Set(), rec = { h, st: h.states, keys, all: false, c: cfg }; el.__ht = rec;
+  const states = new Proxy(h.states, { get: (t, k) => { if (typeof k === "string") keys.add(k); return t[k]; },
+    has: (t, k) => { if (typeof k === "string") keys.add(k); return k in t; }, ownKeys: t => { rec.all = true; return Reflect.ownKeys(t); } });
+  return { ...h, states };
+};
+class VacuumRooms extends HTMLElement {
+  setConfig(c) {
+    if (!c || !c.entity) throw new Error("vacuum-rooms: entity is required");
+    this._c = c; this._sel = new Set(); this._seg = null; this._map = null; this._k = null;
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block}
+      .w{container-type:inline-size;display:flex;flex-wrap:nowrap;gap:6px;justify-content:center;padding:2px 0}
+      .r{display:flex;align-items:center;gap:6px;height:46px;padding:0 12px 0 8px;flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:23px;background:var(--glass-control-fill,rgba(127,127,127,.14));box-shadow:var(--glass-control-rim,none);font-size:14px;font-weight:600;cursor:pointer;user-select:none;-webkit-user-select:none;transition:background .15s}
+      .r ha-icon{--mdc-icon-size:22px;opacity:.7;flex:none}.r.on{background:var(--primary-color,#03a9f4);color:#fff}.r.on ha-icon{opacity:1}
+      @container (max-width:560px){.w .r{flex:1 1 0;justify-content:center;padding:0 6px;font-size:12.5px}.w .r ha-icon{display:none}}
+      .go{display:flex;align-items:center;justify-content:center;gap:8px;height:46px;margin-top:10px;border-radius:23px;font-weight:600;font-size:15px;cursor:pointer;background:var(--glass-go-bg,#22c55e);box-shadow:var(--glass-control-rim,none);color:#fff;transition:opacity .15s}
+      .go.off{opacity:.35;pointer-events:none}.go ha-icon{--mdc-icon-size:24px}
+      .ld{text-align:center;opacity:.6;padding:12px;font-size:13px}
+          .f{display:flex;gap:6px;justify-content:center;margin-bottom:8px}.f .r{height:36px;font-size:13px;padding:0 14px;flex:1 1 0;justify-content:center}.f .r.pend{opacity:.6;animation:pu 1s ease-in-out infinite}@keyframes pu{50%{opacity:.3}}
+    </style><div class="f"></div><div class="w"></div><div class="go off"></div>`;
+    this.shadowRoot.querySelector(".f").onclick = e => { const r = e.target.closest(".r"); if (!r || !this._c.map_entity) return; this._want = r.dataset.o; this._wantT = Date.now(); this._hass.callService("select", "select_option", { option: this._want }, { entity_id: this._c.map_entity }); this._k = null; this._draw(); clearTimeout(this._wt); this._wt = setTimeout(() => this._draw(), 20100); };
+    this.shadowRoot.querySelector(".w").onclick = e => { const r = e.target.closest(".r"); if (!r) return; const a = r.dataset.a; this._sel.has(a) ? this._sel.delete(a) : this._sel.add(a); this._draw(); };
+    this.shadowRoot.querySelector(".go").onclick = () => { if (!this._sel.size) return; this._hass.callService("vacuum", "clean_area", { cleaning_area_id: [...this._sel] }, { entity_id: this._c.entity }); this._sel.clear(); this._draw(); };
+    this._load();
+  }
+  set hass(h) { const first = !this._hass; if (!first) { const t = hassTrack(this, h, this._c); if (!t) return; h = t; } this._hass = h; if (first) this._load(); this._draw(); }   // redraw only when what it shows changed
+  async _load() {   // rooms ("segments", with their floor) and which HA area each one is mapped to
+    const h = this._hass; if (!h || !this._c || this._busy || this._seg) return; this._busy = true;
+    try {
+      let s, r;   // vacuum_tools/rooms works for every user who may see the vacuum; Home Assistant's own vacuum/get_segments is admin-only
+      try { s = r = await h.callWS({ type: "vacuum_tools/rooms", entity_id: this._c.entity }); }
+      catch (e) { [s, r] = await Promise.all([h.callWS({ type: "vacuum/get_segments", entity_id: this._c.entity }), h.callWS({ type: "config/entity_registry/get", entity_id: this._c.entity })]); }
+      const o = (r.options && r.options.vacuum) || {}, map = o.area_mapping || o, area = {};   // options.vacuum.area_mapping: { area_id: [segment ids] }
+      for (const a of Object.keys(map)) for (const id of map[a]) area[id] = a;
+      this._seg = (s.segments || []).filter(x => area[x.id]).map(x => ({ id: x.id, name: x.name, group: (x.group || "").trim(), area: area[x.id] }));
+    } catch (e) { this._seg = []; }
+    this._busy = false; this._draw();
+  }
+  _draw() {
+    const r = this.shadowRoot; if (!r || !this._hass) return;
+    const w = r.querySelector(".w"), go = r.querySelector(".go"), h = this._hass, c = this._c;
+    if (!this._seg) { w.innerHTML = `<div class="ld">Loading rooms…</div>`; return; }
+    const ms = c.map_entity && h.states[c.map_entity], real = ms ? ms.state.trim() : null;
+    if (this._want && (this._want.trim() === real || Date.now() - this._wantT > 20000)) this._want = null;   // the integration needs a few seconds: show the wanted floor at once
+    const map = this._want ? this._want.trim() : real; this._lock(!!this._want);
+    const fl = r.querySelector(".f"), flH = c.floors && ms ? (ms.attributes.options || []).map(o => `<div class="r ${o.trim() === map ? "on" : ""} ${this._want && o.trim() === map ? "pend" : ""}" data-o="${o}">${o.trim()}</div>`).join("") : "";
+    if (fl._h !== flH) { fl._h = flH; fl.innerHTML = flH; }   // rebuild only on change: a rebuild per state update restarted the pulse animation (erratic blinking)
+    let list = this._seg.filter(x => !map || !x.group || x.group === map);
+    const seen = new Set(); list = list.filter(x => !seen.has(x.area) && seen.add(x.area));
+    const ICON = [[/dining|eet/i, "silverware-fork-knife"], [/living|woon/i, "sofa"], [/kitchen|keuken/i, "fridge"], [/wc|toilet/i, "toilet"], [/bed|slaap/i, "bed"], [/bath|bad/i, "shower"], [/hall|gang|entr|overloop/i, "door"], [/office|kantoor|studeer/i, "desk"], [/library|biblio/i, "bookshelf"]];
+    if (this._c.select_all !== false && list.length && this._auto !== map) { this._auto = map; this._sel = new Set(list.map(x => x.area)); }   // default: every room of the shown floor selected (option select_all: false to turn off)
+    const key = [map, this._want,  [...this._sel].join(), list.map(x => x.area).join()].join("|"); if (key === this._k) return; this._k = key;
+    for (const a of [...this._sel]) if (!list.some(x => x.area === a)) this._sel.delete(a);
+    w.innerHTML = list.map(x => { const nm = (h.areas && h.areas[x.area] && h.areas[x.area].name) || x.name, ic = (ICON.find(i => i[0].test(nm + " " + x.name)) || [0, "door-open"])[1]; return `<div class="r ${this._sel.has(x.area) ? "on" : ""}" data-a="${x.area}"><ha-icon icon="mdi:${ic}"></ha-icon>${nm}</div>`; }).join("") || `<div class="ld">No rooms mapped</div>`;
+    go.className = "go" + (this._sel.size ? "" : " off"); go.innerHTML = `<ha-icon icon="mdi:play"></ha-icon>${c.label || "Clean"}${this._sel.size ? " (" + this._sel.size + ")" : ""}`;
+  }
+  _lock(on) {   // while the floor is switching: block all input in the pop-up (buttons, drop downs, map) with a transparent shield
+    if (!on) { if (this._shield) { this._shield.remove(); this._shield = null; } return; }
+    let n = this, box = null;
+    while (n && !box) { if (n.classList && (n.classList.contains("bubble-pop-up-container") || n.classList.contains("popup-card-body"))) box = n; n = n.parentNode || n.host || null; }
+    const r = (box || this).getBoundingClientRect();
+    if (!this._shield) { this._shield = document.createElement("div"); this._shield.style.cssText = "position:fixed;z-index:2147482000;cursor:progress;touch-action:none;background:rgba(0,0,0,.12)"; ["click", "pointerdown", "touchstart", "touchmove", "wheel"].forEach(e => this._shield.addEventListener(e, ev => { ev.stopPropagation(); if (ev.cancelable) ev.preventDefault(); }, { passive: false })); document.body.appendChild(this._shield); }
+    Object.assign(this._shield.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+  }
+  disconnectedCallback() { this._lock(false); }
+  getCardSize() { return 2; }
+  getGridOptions() { return { columns: 12, rows: "auto" }; }
+}
+if (!customElements.get("vacuum-rooms")) customElements.define("vacuum-rooms", VacuumRooms);

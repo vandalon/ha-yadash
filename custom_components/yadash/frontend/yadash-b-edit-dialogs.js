@@ -1,0 +1,767 @@
+/* YADASH edit mode: the dialogs (Settings, room, card, group, player, pick a card type, help ...). Loaded by yadash-edit.js on the first dialog (not at page load: it is
+ * about a quarter of the editor and most page loads never open it). Served by the integration like the other yadash-b-*.js files (no auto-load). It shares the editor's scope
+ * through X, an object of the editor's own functions and constants (the list in the destructuring below is checked by scripts/validate.py). Edit it like the editor: bump BUILD
+ * in yadash-edit.js with every change of this file. */
+window.__yadashDialogs = function (X) {
+  const { BUILD, S, BUILTIN, hass, el, info, label, openRoom, homeCards, nameOf, hintsOn, onMove, dr, hideKey, applyDraftHides, cancelDraftHide, flushDraft, addMark, draw, groupTiles, roomGetLite, loadRoomCards, setEdit, modal, closeDialog, UNDO_MOVE_MS, dropUndo, undoToast, leaveEdit, fail, confirmDialog, dbgOn, dbgSet, dbgShow, gridCell, run, open, lovelacePanel, phOn, phOff, phPend, phAdded, phRemoved, watchUpdates, nextUpdate, refreshSoon } = X;
+  const get_RUNNING = () => X.RUNNING;
+
+
+  async function form(step, spec) {   // ha-form with the options-flow labels and help texts
+    const f = document.createElement("ha-form");
+    const labels = {}; const helps = {};
+    await Promise.all(spec.schema.map(async (s) => { [labels[s.name], helps[s.name]] = await Promise.all([label(step, s.name), label(step, s.name, "data_description")]); }));   // all labels at once (they were fetched one by one)
+    const meta = spec.meta || {};
+    f.computeLabel = (s) => labels[s.name] || s.name;
+    f.computeHelper = (s) => [helps[s.name] || "", meta[s.name] && !/^(None|null)$/.test(String(meta[s.name])) ? "Default: " + meta[s.name] + "." : ""].filter(Boolean).join(" ");   // an empty field says what it uses
+    f.auto = spec.auto || {};
+    f.hass = hass(); f.data = { ...spec.data }; f.schema = spec.schema;
+    f.addEventListener("value-changed", (e) => { f.data = e.detail.value; });
+    return f;
+  }
+
+  const sameVal = (a, b) => { const n = (v) => Array.isArray(v) ? JSON.stringify(v.slice().sort()) : JSON.stringify(v == null ? "" : v); return n(a) === n(b); };
+  const QUIET = "font-size:12px;color:var(--secondary-text-color);text-decoration:underline;cursor:pointer;align-self:flex-start";   // a quiet text link, not a button
+  function autoRow(f) {   // "Back to automatic" for every field that differs from what is used automatically
+    const row = el("div", { class: "hd-auto", style: "display:flex;flex-direction:column;gap:2px;margin:0 0 6px" });
+    const draw = () => {
+      row.replaceChildren(...Object.keys(f.auto || {}).filter((k) => f.auto[k] != null && f.data && k in f.data && !sameVal(f.data[k], f.auto[k])).map((k) =>
+        el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { f.data = { ...f.data, [k]: f.auto[k] }; draw(); } }, "Reset to automatic: " + (f.computeLabel({ name: k }) || k))));
+    };
+    f.addEventListener("value-changed", () => setTimeout(draw, 0)); draw();
+    return row;
+  }   // true / false
+  function armed(armedLabel, run) {   // a button that asks "tap again" inside the open dialog (a second dialog would replace it); the label goes back after 4 s
+    let t = 0, orig = "";
+    return (ev) => { const b = ev.currentTarget; if (t) { clearTimeout(t); t = 0; b.textContent = orig; run(); return; } orig = b.textContent; b.textContent = armedLabel; t = setTimeout(() => { t = 0; b.textContent = orig; }, 4000); };
+  }
+  function savingOn() { if (document.querySelector(".hd-saving")) return; document.body.append(el("div", { class: "hd-saving", role: "status" }, [el("div", { class: "hd-spin" }), "Saving…"])); clearTimeout(S.savT); S.savT = setTimeout(savingOff, 15000); }
+  function savingOff() { clearTimeout(S.savT); document.querySelector(".hd-saving")?.remove(); }
+  async function save(call, panel, first, early) {   // early: the dialog closes at once (the change already shows optimistically); an error then comes as an alert   // first: a call sent before it (the room dialog's appliances)
+    panel.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    const T = { t0: performance.now() }; const ms = (x) => Math.round(x - T.t0); savingOn(); if (early) closeDialog();   // at once: the change can take seconds to show (regenerate, event, fetch, draw)
+    try {
+      await watchUpdates(); if (first) await hass().callWS(first); const upd = nextUpdate(); upd.then((got) => { T.event = got ? ms(performance.now()) : "timeout"; });
+      addMark("ws send"); const res = await hass().callWS(call); T.ws = ms(performance.now()); addMark("ws reply" + (res && res.draft ? " (draft)" : "")); closeDialog();
+      if (res && res.draft) { savingOff(); return true; }   // queued for Done: the lists the editor reads were updated by the queue, nothing to reload
+      refreshSoon(upd).then(() => { T.drawn = ms(performance.now()); savingOff(); console.debug("YADASH edit: save timings (ms from the tap)", T); dbgSet("save", T); });
+      S.roomCards = {}; S.pops = {}; await loadRoomCards(); if (res && res.undo) undoToast(res.undo); return true;
+    }
+    catch (e) {
+      savingOff();
+      if (early) { fail("Could not save.", e); return false; }
+      panel.querySelectorAll("button").forEach((b) => (b.disabled = false));
+      panel.append(el("div", { class: "hd-error" }, "Could not save: " + (e.message || e.code || e)));
+      return false;
+    }
+  }
+
+  // One drag-and-drop helper for every list of rows that has move buttons: drag the grip (touch and mouse; the rest of the row still scrolls),
+  // a dashed placeholder shows the drop slot; arrow keys on the grip are the keyboard fallback. onMove(from, to) stores the new order.
+  function sortable(box, onMove) {
+    box.classList.add("hd-sort");
+    const rowsOf = () => [...box.children].filter((r) => r.classList.contains("row") && r.querySelector(":scope > .hd-drag"));
+    const reorder = (from, to) => { const r = rowsOf(); const [m] = r.splice(from, 1); r.splice(to, 0, m); r.forEach((x) => box.append(x)); onMove(from, to); };
+    for (const row of rowsOf()) {
+      const grip = row.querySelector(":scope > .hd-drag");
+      grip.addEventListener("keydown", (e) => {
+        const rows = rowsOf(); const i = rows.indexOf(row); const j = i + (e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0);
+        if (j === i || j < 0 || j >= rows.length) return;
+        e.preventDefault(); reorder(i, j); row.querySelector(":scope > .hd-drag").focus();
+      });
+      grip.addEventListener("pointerdown", (e) => {
+        if (e.button > 0) return;
+        e.preventDefault(); grip.setPointerCapture(e.pointerId);
+        const rows = rowsOf(); const from = rows.indexOf(row); const y0 = e.clientY;
+        const base = box.getBoundingClientRect().top; const rects = rows.map((r) => r.getBoundingClientRect());
+        const ph = el("div", { class: "hd-ph" }); box.append(ph); row.classList.add("dragging");
+        let to = from;
+        const place = (dy) => {
+          const mid = rects[from].top + rects[from].height / 2 + dy;
+          const others = rows.filter((_, i) => i !== from);
+          to = others.filter((r) => { const q = rects[rows.indexOf(r)]; return q.top + q.height / 2 < mid; }).length;
+          const order = others.slice(); order.splice(to, 0, row);
+          let top = rects[0].top;
+          for (const r of order) {
+            const q = rects[rows.indexOf(r)];
+            if (r === row) { ph.style.top = top - base + "px"; ph.style.height = q.height + "px"; } else r.style.transform = `translateY(${top - q.top}px)`;
+            top += q.height;
+          }
+          row.style.transform = `translateY(${dy}px)`;
+        };
+        const move = (ev) => place(ev.clientY - y0);
+        const end = (ev) => {
+          grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", end); grip.removeEventListener("pointercancel", end);
+          rows.forEach((r) => { r.style.transform = ""; }); row.classList.remove("dragging"); ph.remove();
+          if (ev.type === "pointerup" && to !== from) reorder(from, to);
+        };
+        grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", end); grip.addEventListener("pointercancel", end);
+      });
+    }
+    return box;
+  }
+  const grip = () => el("span", { class: "hd-drag", title: "Drag to reorder (arrow keys also work)", role: "button", tabindex: "0", "aria-label": "Drag to reorder" }, el("ha-icon", { icon: "mdi:drag" }));
+
+  async function appliancesBox(area) {   // the room's appliances: a chip each (tap = shown / hidden), its own settings behind the cog; unset = detected
+    let d = null; try { d = await hass().callWS({ type: "yadash/edit/appliances/get", area_id: area }); } catch (e) { return null; }   // an older backend: no section
+    let list = d.items.map((a) => ({ ...a })), back = false, open = -1;
+    const start = JSON.stringify(list);
+    const det = (e) => d.detected.find((x) => x.entity === e) || {};
+    const fname = (e) => ((hass().states[e] || {}).attributes || {}).friendly_name || e;
+    const box = el("div", {});
+    const addF = document.createElement("ha-form");
+    addF.hass = hass(); addF.computeLabel = () => "Add an appliance";
+    addF.schema = [{ name: "add", selector: { entity: { domain: ["binary_sensor", "sensor"] } } }]; addF.data = { add: "" };
+    addF.addEventListener("value-changed", (e) => { const v = e.detail.value.add; if (v && !list.some((a) => a.entity === v)) { list.push({ entity: v, name: fname(v), shown: true }); back = false; } addF.data = { add: "" }; draw(); });
+    function settings(i) {   // one appliance: name, entities, icon, card type; empty fields use the detected value (shown as the default)
+      const a = list[i]; const D = det(a.entity);
+      const f = document.createElement("ha-form"); f.hass = hass();
+      const S_ = [["name", "Name", { text: {} }], ["entity", "Sensor that is on while it runs", { entity: { domain: ["binary_sensor", "sensor"] } }], ["remaining", "Remaining time sensor", { entity: { domain: "sensor" } }],
+        ["finish", "Finish time sensor", { entity: { domain: "sensor" } }], ["progress", "Progress sensor", { entity: { domain: "sensor" } }], ["icon", "Icon", { icon: {} }],
+        ["card", "Card in the pop-up", { select: { mode: "dropdown", options: [{ value: "compact", label: "Compact row (icon, name, state)" }, { value: "tile", label: "Tile card" }] } }]];
+      const dflt = { ...D, card: "compact", name: D.name || fname(a.entity) };
+      f.schema = S_.map(([n, , sel]) => ({ name: n, selector: sel })); f.data = { card: "compact", ...a };
+      f.computeLabel = (x) => (S_.find((y) => y[0] === x.name) || [])[1] || x.name;
+      f.computeHelper = (x) => "Default: " + (dflt[x.name] ? (x.name === "card" ? (dflt.card === "tile" ? "Tile card" : "Compact row") : dflt[x.name]) : "None") + ".";
+      f.addEventListener("value-changed", (e) => { list[i] = { ...list[i], ...e.detail.value }; back = false; });
+      return el("div", { style: "border-left:2px solid var(--divider-color);padding-left:10px;margin:4px 0 8px" }, [f,
+        el("div", { style: "display:flex;gap:12px;flex-wrap:wrap" }, [
+          d.detected.some((x) => x.entity === a.entity) ? el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list[i] = { ...D, shown: a.shown, detected: true }; draw(); } }, "Reset to automatic: " + (a.name || fname(a.entity))) : null,
+          d.detected.some((x) => x.entity === a.entity) ? null : el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list.splice(i, 1); open = -1; draw(); } }, "Remove")].filter(Boolean))]);
+    }
+    function draw() {
+      box.replaceChildren(
+        el("div", { class: "hd-sub" }, (d.detect ? "Tap an appliance to show it or hide it. Shown: highlighted, with a check mark. Hidden: dashed and dimmed. The gear opens its settings." : "Detect appliances is off (Settings > General): only the appliances set here show, on the tile.")
+          + " Shown ones get a compact row in the pop-up" + (d.detect ? "" : " when detection is on") + "."),
+        el("div", { class: "hd-chips" }, list.length ? list.map((a, i) => el("span", { class: "hd-chip" + (a.shown ? " on" : "") }, [
+          el("button", { title: a.shown ? "Shown: tap to hide" : "Hidden: tap to show", "aria-pressed": a.shown ? "true" : "false", onclick: () => { a.shown = !a.shown; back = false; draw(); } }, [el("ha-icon", { icon: a.shown ? (a.icon || det(a.entity).icon || "mdi:washing-machine") : "mdi:eye-off-outline" }), a.name || fname(a.entity), a.shown ? el("ha-icon", { icon: "mdi:check", class: "hd-tick" }) : null]),
+          el("button", { title: "Settings of this appliance", "aria-label": "Settings", onclick: () => { open = open === i ? -1 : i; draw(); } }, el("ha-icon", { icon: "mdi:cog-outline" }))])) : [el("span", { class: "hd-sub" }, "None found in this room.")]),
+        ...(open >= 0 && list[open] ? [settings(open)] : []), addF,
+        (d.customised && !back) || JSON.stringify(list) !== start ? el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list = d.detected.map((a) => ({ ...a, shown: true, detected: true })); back = d.customised; open = -1; draw(); } }, "Reset to automatic") : "");
+    }
+    draw();
+    return { node: el("details", list.some((a) => a.shown) ? { open: "" } : {}, [el("summary", {}, "Appliances" + (list.filter((a) => a.shown).length ? " (" + list.filter((a) => a.shown).length + ")" : "")), box]),
+      state: () => JSON.stringify([list, back]), start: JSON.stringify([JSON.parse(start), false]),
+      call: () => back ? { type: "yadash/edit/appliances/set", area_id: area, reset: true } : { type: "yadash/edit/appliances/set", area_id: area, items: list } };
+  }
+
+  // Room settings open at once: the entity pickers come without their long option lists (lazy) and get them right after (the main form) or when
+  // their section is opened (Tile, More settings). An older integration knows no `lazy` / `options`: the full reply, as before.
+  const roomGetFull = (area) => hass().callWS({ type: "yadash/edit/room/get", area_id: area, lazy: true }).catch((e) => { if (e && e.code === "invalid_format") return hass().callWS({ type: "yadash/edit/room/get", area_id: area }); throw e; });
+  function lazyOptions(area, d, name, f, holder) {   // fill the trimmed pickers of form `name` (d.lazy[name]) from room/get options, once
+    if (!f || !((d.lazy || {})[name] || []).length || f.__filled) return;
+    f.__filled = true;
+    const wait = holder ? el("div", { class: "hd-sub" }, "Loading the lists…") : null; if (wait) holder.append(wait);
+    hass().callWS({ type: "yadash/edit/room/get", area_id: area, options: name }).then((r) => {
+      const o = (r && r.options) || {};
+      f.schema = f.schema.map((s) => (o[s.name] ? { ...s, selector: { ...s.selector, select: { ...s.selector.select, options: o[s.name] } } } : s));
+    }).catch((e) => { f.__filled = false; console.warn("YADASH edit: room lists", e); }).finally(() => wait && wait.remove());
+  }
+  async function roomDialog(area) {
+    const appP = appliancesBox(area), carP = hass().callWS({ type: "yadash/edit/carousel/get", area_id: area }).catch(() => null);   // in parallel with the room
+    const d = await roomGetFull(area);
+    if (d.tile) d.tile = { ...d.tile, schema: d.tile.schema.filter((x) => x.name !== "appliances"), data: Object.fromEntries(Object.entries(d.tile.data).filter(([k]) => k !== "appliances")) };   // the appliances are their own section below
+    const fRoom = await form("room", d.room), fDet = await form("room_details", d.details), fTile = d.tile ? await form("room_tile", d.tile) : null;
+    let app = null; const appSlot = el("div", {});   // the appliances and the media players fill in when their replies come: the form shows from the room reply
+    const fLay = d.layout ? await form("room_layout", d.layout) : null;
+    const state = () => JSON.stringify([fRoom.data, fDet.data, fTile && fTile.data, fLay && fLay.data]);   // the appliances compare themselves (app.state / app.start)
+    const start = state();
+    const cards = el("div", { class: "hd-cards" }, [el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:4px" }, [el("span", { style: "font-weight:500;flex:1" }, "Custom cards"),
+        el("button", { class: "hd-btn", onclick: () => run(() => cardDialog(area, d.name, null)) }, [el("ha-icon", { icon: "mdi:plus" }), "Add card"])]),
+      ...(d.cards.length ? d.cards.map((c, i) => el("div", { class: "row" }, [el("span", {}, cardName(c)),
+        el("button", { class: "hd-btn", title: "Edit", onclick: () => run(() => cardDialog(area, d.name, i, d.cards)) }, "Edit")])) : [el("div", { class: "hd-sub" }, "No custom cards added yet.")])]);
+    const mediaSlot = el("div", {});
+    const mediaBox = (car) => car ? el("div", { class: "hd-cards" }, [el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:4px" }, [el("span", { style: "font-weight:500;flex:1" }, "Media players"),
+        el("button", { class: "hd-btn", onclick: () => run(() => carouselDialog(area)) }, "Edit")]),
+      el("div", { class: "hd-sub" }, (car.players.length ? car.players.map((p) => p.name || p.entity).join(", ") : "None") + ". Two or more players show a carousel, one shows just its card.")]) : null;
+    carP.then((car) => { const m = mediaBox(car); if (m) mediaSlot.replaceWith(m); else mediaSlot.remove(); });
+    appP.then((a) => { app = a; if (a) appSlot.replaceWith(a.node); else appSlot.remove(); }, () => appSlot.remove());   // every room, also with 0 or 1 player: the same list as its carousel dialog
+    const panel = modal(d.name, openRoom() ? "What the tile and the pop-up of this room show. A device you turn off here keeps working." : "What the tile and pop-up of this room show. To change single cards, choose Open room and tap a card.",
+      el("div", {}, [fRoom, autoRow(fRoom), fTile ? (() => { const x = el("details", {}, [el("summary", {}, "Tile: badge and status"), fTile, autoRow(fTile)]); x.addEventListener("toggle", () => x.open && lazyOptions(area, d, "tile", fTile, x)); return x; })() : null, appSlot, fLay ? el("details", {}, [el("summary", {}, "Layout of this room"), fLay]) : null, (() => { const x = el("details", {}, [el("summary", {}, "More settings for this room"), fDet]); x.addEventListener("toggle", () => x.open && lazyOptions(area, d, "details", fDet, x)); return x; })(), mediaSlot, cards].filter(Boolean)),
+      [d.customised ? el("button", { class: "hd-btn warn", onclick: async () => {
+          const r = await confirmDialog("Reset " + d.name + "?", "This room goes back to automatic: devices, names, tile and layout. Custom cards are kept.", null, d.cards.length ? "Also remove the " + d.cards.length + " custom card" + (d.cards.length === 1 ? "" : "s") : null);
+          if (r) save({ type: "yadash/edit/room/set", area_id: area, reset: true, remove_cards: r.check }, panel); } }, "Reset this room") : null,
+       el("span", { class: "hd-grow" }),
+       openRoom() ? null : el("button", { class: "hd-btn", title: "Open the pop-up of this room to edit its cards", onclick: () => { closeDialog(true); location.replace("#" + slugOf(area)); history.replaceState(null, ""); } }, "Open room"),   // replaces the dialog's history entry
+       el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+       el("button", { class: "hd-btn primary", onclick: () => {
+         if (state() === start && !(app && app.state() !== app.start)) return closeDialog();
+         const call = { type: "yadash/edit/room/set", area_id: area };
+         if (JSON.stringify(fRoom.data) !== JSON.stringify(JSON.parse(start)[0])) call.room = fRoom.data;
+         if (JSON.stringify(fDet.data) !== JSON.stringify(JSON.parse(start)[1])) call.details = fDet.data;
+         if (fTile && JSON.stringify(fTile.data) !== JSON.stringify(JSON.parse(start)[2])) call.tile = { ...fTile.data };
+         const S0 = JSON.parse(start);
+         if (fLay && JSON.stringify(fLay.data) !== JSON.stringify(S0[3])) call.layout = { ...fLay.data };
+         const appCall = app && app.state() !== app.start ? app.call() : null;
+         if (appCall && Object.keys(call).length === 2) return save(appCall, panel);   // only the appliances changed (Undo comes with it)
+         if (appCall) return save(call, panel, appCall);
+         save(call, panel);
+       } }, "Save")]);
+    for (const ev of ["pointerdown", "focusin"]) fRoom.addEventListener(ev, () => lazyOptions(area, d, "room", fRoom, null), { once: true });   // the main form's long lists (entities from other areas, ~260 KB) only once it is touched: the dialog opens from the small reply
+  }
+
+  const DOMAIN_KIND = { light: "Light", switch: "Switch", fan: "Fan", cover: "Cover", climate: "Climate", media_player: "Media player", vacuum: "Vacuum", lock: "Lock", camera: "Camera", sensor: "Sensor", binary_sensor: "Sensor", scene: "Scene", script: "Script", button: "Button", humidifier: "Humidifier", valve: "Valve", select: "Selector", number: "Number", input_boolean: "Switch" };
+  const kindSub = (entity) => (DOMAIN_KIND[String(entity || "").split(".")[0]] || "Device") + " in this room";   // the dialog's first line: a plain sentence, never the entity id
+  async function entityDialog(t) {   // a card of a room pop-up: show / hide + the settings of this one device (same room options as the room dialog)
+    const d = await hass().callWS({ type: "yadash/edit/card/get", area_id: t.area, entity_id: t.entity });
+    const tg = d.toggles || [];
+    const f = document.createElement("ha-form");
+    f.hass = hass(); f.schema = [{ name: "shown", selector: { boolean: {} } }, ...tg.map((x) => ({ name: x.name, selector: { boolean: {} } }))];
+    f.data = { shown: d.shown, ...Object.fromEntries(tg.map((x) => [x.name, x.on])) };
+    f.computeLabel = (x) => x.name === "shown" ? "Show on the dashboard" : (tg.find((y) => y.name === x.name) || {}).label || x.name;
+    f.computeHelper = (x) => x.name === "shown" ? "Off: this card is left out of the room. The device keeps working." : (tg.find((y) => y.name === x.name) || {}).helper || "";
+    f.addEventListener("value-changed", (e) => { f.data = e.detail.value; });
+    const call = () => { const c = { type: "yadash/edit/card/set", area_id: t.area, entity_id: t.entity };
+      if (!!f.data.shown !== d.shown) c.shown = !!f.data.shown;
+      const ch = Object.fromEntries(tg.filter((x) => !!f.data[x.name] !== x.on).map((x) => [x.name, !!f.data[x.name]])); if (Object.keys(ch).length) c.data = ch;
+      return Object.keys(c).length > 3 ? c : null; };
+    const panel = modal(d.name, kindSub(t.entity), f, [
+      d.shown !== d.default_shown ? el("button", { class: "hd-btn warn", onclick: () => save({ type: "yadash/edit/card/set", area_id: t.area, entity_id: t.entity, shown: d.default_shown }, panel) }, "Reset to automatic") : null,
+      el("span", { class: "hd-grow" }),
+      el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: () => { const c = call(); c ? save(c, panel) : closeDialog(); } }, "Save")]);
+  }
+
+  const slugOf = (area) => Object.keys(S.info.rooms).find((k) => S.info.rooms[k].area_id === area) || "";
+  const cardName = (c) => { const t = String(c.type || "").replace(/^custom:/, ""); const b = BUILTIN.find((x) => x[0] === t); const w = (window.customCards || []).find((x) => x.type === t);
+    return (c.title || c.name || (b && b[1]) || (w && w.name) || t) + (c.entity ? " · " + c.entity : ""); };
+  const tagOf = (type) => type.startsWith("custom:") ? type.slice(7) : "hui-" + type + "-card";
+
+  async function editorFor(type) {   // the card's own visual editor (null when the card has none)
+    const helpers = await window.loadCardHelpers();
+    helpers.createCardElement({ type });   // makes the frontend load the card's code
+    const tag = tagOf(type);
+    await Promise.race([customElements.whenDefined(tag), new Promise((r) => setTimeout(r, 4000))]);
+    const cls = customElements.get(tag);
+    return { cls, helpers };
+  }
+
+  async function cardDialog(area, roomName, index, list) {   // add (index null) or edit / move / remove an added card
+    if (index == null) {   // the picker opens at once; the room's cards load meanwhile (they are only needed when the card is saved)
+      const p = list ? Promise.resolve(list) : roomCardsOf(area);
+      p.catch(() => {}); return pickType(area, roomName, p);
+    }
+    const cards = list || await roomCardsOf(area);
+    return editCard(area, roomName, cards, index, cards[index]);
+  }
+  const roomCardsOf = (area) => area === "home" ? info(true).then((i) => (i && i.home_cards) || []) : roomGetLite(area).then((r) => r.cards || []);   // "home": the Home column
+  const cardsCall = (area, cards) => area === "home" ? { type: "yadash/edit/home_cards/set", cards } : { type: "yadash/edit/room_cards/set", area_id: area, cards };
+
+  async function groupDialog(area) {   // Add group: a heading that starts a group of its own in the room pop-up (cards added after it belong to it)
+    const cards = await roomCardsOf(area);
+    const name = el("input", { class: "hd-search", placeholder: "Group name", maxlength: 60 });
+    const ok = () => { const n = name.value.trim(); if (!n) { name.focus(); return; } save(cardsCall(area, [...cards, { type: "heading", heading: n, heading_style: "title" }]), panel); };
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") ok(); });
+    const hid = el("div", { class: "hd-cards" });   // Home: the hidden room groups, each with a button to bring it back (the same save and Undo as the switch in Settings)
+    if (area === "home") (async () => {
+      let gs; try { gs = applyDraftHides((await hass().callWS({ type: "yadash/edit/groups_get" })).groups || []).filter((g) => g.hidden && g.rule); } catch (e) { return; }
+      hid.append(el("div", { class: "hd-sub", style: "margin:12px 0 4px;font-weight:500" }, "Hidden groups"));
+      if (!gs.length) { hid.append(el("div", { class: "hd-sub" }, "None. Hide a group with the x on its heading.")); return; }
+      for (const g of gs) {
+        const btn = el("button", { class: "hd-btn", onclick: async () => {
+          btn.disabled = true;
+          if (cancelDraftHide({ type: "yadash/edit/group_hide", name: g.name })) { row.remove(); if (!hid.querySelector(".row")) hid.replaceChildren(); return; }   // hidden in this draft only: just drop the queued hide
+          try { await watchUpdates(); const upd = nextUpdate(); const rp = hass().callWS({ type: "yadash/edit/group_hide", name: g.name, hidden: false }); rp.catch(() => {}); row.remove(); if (!hid.querySelector(".row")) hid.replaceChildren(); undoToast(rp.then((r) => r && r.undo, () => null), "Shown.", UNDO_MOVE_MS); await rp; refreshSoon(upd); S.roomCards = {}; S.pops = {}; loadRoomCards().catch(() => {}); }
+          catch (e) { btn.disabled = false; fail("Could not save.", e); }
+        } }, "Show");
+        const row = el("div", { class: "row" }, [el("span", { class: "hd-grow" }, g.name), btn]); hid.append(row);
+      }
+    })();
+    const rg = area === "home" ? el("div", { style: "margin-top:12px" }, [el("button", { class: "hd-btn", title: "Add, change or reset the room groups", onclick: () => run(() => formDialog("floors")) }, [el("ha-icon", { icon: "mdi:floor-plan" }), "Room groups…"])]) : null;   // what the removed Rooms button opened
+    const panel = modal(area === "home" ? "Sections" : "Add a section", "A heading that starts a new section. Add cards under it with Add card. Hold the heading to move the section.", el("div", {}, [name, hid, rg]),
+      [el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, area === "home" ? "Close" : "Cancel"), el("button", { class: "hd-btn primary", onclick: ok }, "Add section")]);
+    setTimeout(() => name.focus(), 50);
+  }
+
+  function pickType(area, roomName, cards) {
+    const POP = ["tile", "entities", "button", "markdown", "glance", "heading", "picture-entity", "gauge"];   // the simple, common ones first
+    const words = (t) => String(t).replace(/^custom:/, "").replace(/[-_]+/g, " ").replace(/\bcard\b/i, "").trim().replace(/^./, (c) => c.toUpperCase()) || String(t);
+    const pop = POP.map((t) => BUILTIN.find((b) => b[0] === t)).filter(Boolean), rest = BUILTIN.filter((b) => !POP.includes(b[0])).sort((a, b) => a[1].localeCompare(b[1]));
+    const cust = (window.customCards || []).map((c) => ["custom:" + c.type, c.name && !/^custom:/.test(c.name) ? c.name : words(c.type)]).sort((a, b) => a[1].localeCompare(b[1]));
+    const all = [...pop, ...rest, ...cust];
+    const grid = el("div", { class: "hd-types" });
+    const btn = ([t, n]) => el("button", { class: "hd-btn", onclick: () => { addMark("picker click", true); run(async () => editCard(area, roomName, await cards, null, null, t)); } }, n);   // cards: an array or a promise of one
+    const head = (txt) => el("div", { class: "hd-sub", style: "grid-column:1/-1;margin:6px 0 0;font-weight:500" }, txt);
+    const fill = (q) => {
+      if (q) { grid.replaceChildren(...all.filter(([t, n]) => (t + " " + n).toLowerCase().includes(q.toLowerCase())).map(btn)); return; }
+      grid.replaceChildren(head("Common"), ...pop.map(btn), head("More"), ...rest.map(btn), ...(cust.length ? [head("Custom cards"), ...cust.map(btn)] : []));
+    };   // cards: an array or a promise of one
+    const search = el("input", { class: "hd-search", placeholder: "Search cards", oninput: (e) => fill(e.target.value) });
+    fill("");
+    modal("Add a card to " + roomName, "Pick the kind of card. You set it up in the next step.", el("div", {}, [search, grid]),
+      [el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel")]);
+    setTimeout(() => search.focus(), 50);
+  }
+
+  async function editCard(area, roomName, cards, index, config, type) {
+    type = type || config.type;
+    const { cls, helpers } = await editorFor(type);
+    let cfg = config;
+    if (!cfg) {
+      const ents = Object.keys(hass().states);
+      try { cfg = cls && cls.getStubConfig ? await cls.getStubConfig(hass(), ents, ents) : {}; } catch (e) { cfg = {}; }
+      cfg = { type, ...cfg, type };
+    }
+    const body = el("div", {});
+    const preview = el("div", { class: "hd-preview" });
+    const showPreview = () => { const c = helpers.createCardElement(cfg); c.hass = hass(); preview.replaceChildren(c); };
+    if (cls && cls.getConfigElement) {
+      const ed = await cls.getConfigElement();
+      const lp = lovelacePanel(); ed.lovelace = (lp && (S.phReal || lp.lovelace)) || undefined;   // like HA's own card editor: hass + lovelace, then setConfig
+      ed.hass = hass(); ed.setConfig(cfg);
+      ed.addEventListener("config-changed", (e) => { e.stopPropagation(); cfg = e.detail.config; showPreview(); });
+      body.append(ed);
+      setTimeout(() => { if (ed.isConnected) ed.hass = hass(); }, 0);   // editors that localize labels in their first render get hass again once connected
+    } else {
+      body.append(el("div", { class: "hd-error" }, "This card has no visual editor, so it cannot be set up here."));
+    }
+    body.append(preview); showPreview();
+    const put = (list, quick, draft) => { const undo = quick ? quick() : null; if (draft) requestAnimationFrame(() => addMark("first paint after Add")); if (draft) addMark(undo ? "card shown (placeholder)" : "no placeholder (no grid found)"); if (draft && !undo) { const tn = el("div", { class: "hd-toast" }, "Card added. It shows when you press Done."); document.body.append(tn); setTimeout(() => tn.remove(), 3500); } const call = area.startsWith("#") ? { type: "yadash/edit/popup/set", hash: area, added: list } : cardsCall(area, list); if (draft) call.__draft = true; return save(call, panel, null, !!(undo && S.ph) || !!call.__draft).then((ok) => { if (!ok && undo) undo(); }); };   // quick: the optimistic placeholder change (undone when the save fails)
+    const buttons = [];
+    if (index != null) {
+      buttons.push(el("button", { class: "hd-btn warn", onclick: armed("Tap again to remove", () => put(cards.filter((_, i) => i !== index), () => phRemoved(area, index))) }, "Remove"));
+    }
+    buttons.push(el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"));
+    if (cls && cls.getConfigElement) buttons.push(el("button", { class: "hd-btn primary", onclick: () => {
+      const l = cards.slice(); if (index == null) l.push(cfg); else l[index] = cfg;
+      addMark("Add click", true); const added = cfg; if (index != null) phPend(added);   // a drafted add has no real card until Done: nothing to look for (the look walks the whole page every 250 ms)
+      put(l, index == null ? () => phAdded(area, added) : null, index == null);
+    } }, index == null ? "Add" : "Save"));
+    const panel = modal((index == null ? "New card in " : "Card in ") + roomName, cardName(cfg), body, buttons);
+  }
+
+  const FORMS = { floors: ["room_groups", "Room groups", "Change the order of the groups, add a group, or go back to one group per floor. For the settings of one group, tap its heading on the dashboard."],
+    media: ["media_edit", "All media players", "Every player the dashboard knows, with its own settings. Which players a carousel shows is set per carousel."],
+    home: ["home_edit", "Main screen sections", "What the main screen shows."] };
+
+  async function goHA(path) {   // leave edit mode and open a Home Assistant page (in the app, no reload)
+    closeDialog(true);
+    if (S.edit && !(await leaveEdit(true))) return;   // unsaved changes: saved, discarded or the user stays
+    history.replaceState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: true } }));
+  }
+
+  async function formDialog(name, floor) {   // room groups / media players / Home column: the same forms as the settings and the wizard
+    const [step, title, sub] = FORMS[name];
+    const x = floor ? { floor } : {};
+    const spec = await hass().callWS({ type: "yadash/edit/form/get", form: name, ...x });
+    const canReset = spec.schema.some((s) => s.name === "reset");   // Reset is a button here (with the Home Assistant floors link next to it)
+    if (canReset) { spec.schema = spec.schema.filter((s) => s.name !== "reset"); delete spec.data.reset; }
+    const groups = new Set(spec.schema.map((s) => (s.name.match(/^group_(\d+)_/) || [])[1]).filter(Boolean));
+    // the order of the groups (Rooms dialog) and of the rooms of one group are drag lists, not number fields / selector handles
+    const gOrder = null;   // the order of the groups and of the rooms is set on the dashboard: hold a heading or a tile and drag it
+    if (name === "floors" && !floor) { spec.schema = spec.schema.filter((sc) => !/_position$/.test(sc.name)); for (const k of Object.keys(spec.data)) if (/_position$/.test(k)) delete spec.data[k]; }
+    const f = await form(step, spec); const start = JSON.stringify(f.data);
+    const one = name === "floors" && floor && groups.size === 1;   // one group: plain labels, no "Group 1:" prefix
+    if (one) { const lab = f.computeLabel; f.computeLabel = (sc) => { const t = lab(sc).replace(/^Group \d+: /, ""); return t.charAt(0).toUpperCase() + t.slice(1); }; f.schema = f.schema.slice(); }
+    const sortBox = (title, hint, getRows, onMove) => { const box = el("div", { class: "hd-cards" }); const draw = () => { box.replaceChildren(el("div", { style: "font-weight:500" }, title), el("div", { class: "hd-sub", style: "margin-bottom:4px" }, hint),
+      ...getRows().map((t) => el("div", { class: "row" }, [grip(), el("span", {}, t)]))); sortable(box, onMove); }; draw(); return { box, draw }; };
+    let orderBox = null, rooms = null, roomsKey = null, groupsMoved = false;
+    if (one) {
+      const rs = spec.schema.find((sc) => /_rooms$/.test(sc.name)); roomsKey = rs && rs.name;
+      const lbl = Object.fromEntries((((rs || {}).selector || {}).select ? rs.selector.select.options : []).map((o) => [o.value, o.label]));
+      rooms = (f.data[roomsKey] || []).slice();
+      f.addEventListener("value-changed", (e) => { const v = e.detail.value[roomsKey] || []; rooms = rooms.filter((r) => v.includes(r)).concat(v.filter((r) => !rooms.includes(r))); f.data = { ...e.detail.value, [roomsKey]: rooms.slice() }; });   // a room added joins at the end; the order is set by dragging the tiles
+    }
+    const payload = () => { const d = { ...f.data }; if (gOrder && groupsMoved) gOrder.forEach((g, idx) => { d["group_" + (g.i + 1) + "_position"] = idx + 1; }); return d; };
+    const s0 = JSON.parse(start), sent = (d) => name !== "floors" ? d : Object.fromEntries(Object.entries(d).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(s0[k])));   // room groups: only what changed (a stale field never puts an old value back)
+    const send = (data) => save({ type: "yadash/edit/form/set", form: name, data: sent(data), ...x, ...(name === "floors" && spec.group_names ? { groups: spec.group_names } : {}) }, panel);   // groups: the fields are matched to the groups by name
+    const body0 = orderBox ? el("div", {}, [f, orderBox]) : f;
+    const body = spec.sections ? el("div", {}, [f, el("div", { class: "hd-cards" }, [el("div", { style: "font-weight:500;margin-bottom:4px" }, "Main screen sections"),
+      ...spec.sections.map((p) => el("div", { class: "row" }, [el("span", {}, p.title + (p.shown ? "" : " (off)")),
+        el("button", { class: "hd-btn", onclick: () => run(() => homeSectionDialog(p.key)) }, "Open")]))])]) : body0;
+    const panel = modal(one ? "Group: " + floor : title, one ? "Name, icon, floors and rooms of this group. Remove a room from \"rooms shown\" to hide it. Drag the tiles on the dashboard to change their order." : sub, body, [
+      canReset ? el("button", { class: "hd-btn warn", onclick: armed("Tap again to reset", () => send({ reset: true })) }, "Reset room groups") : null,
+      canReset ? el("button", { class: "hd-btn", title: "Floors and their rooms: Settings, Areas, labels and zones", onclick: () => goHA("/config/areas/dashboard") }, "Edit floors in Home Assistant") : null,
+      el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: () => JSON.stringify(f.data) === start && !groupsMoved ? closeDialog() : send(payload()) }, "Save")]);
+  }
+
+  function popState(h) {   // the pop-up's generated cards with hidden / order applied
+    const P = S.pops[h]; const hid = new Set(P.hidden || []); const rank = Object.fromEntries((P.order || []).map((k, i) => [k, i]));
+    return (P.cards || []).map((c, i) => ({ ...c, i })).sort((a, b) => (rank[a.key] ?? 1000 + a.i) - (rank[b.key] ?? 1000 + b.i)).map((c) => ({ ...c, shown: !hid.has(c.key) }));
+  }   // the grid item itself (a card host is display:contents)
+  function hideNow(t) {   // a room tile / a whole group leaves the page at once; the returned function brings it back (a failed save). The refresh rebuilds the page anyway.
+    const cells = [];
+    if (t.kind === "talk") { const n = t.box && t.box.isConnected ? t.box : t.node, od = n.style.display; n.style.setProperty("display", "none", "important"); return () => { n.style.removeProperty("display"); if (od) n.style.display = od; }; }   // the talk field is no grid cell (fixed on phones): the field itself
+    if (t.kind === "floors") { const h = gridCell(t.node); if (h) cells.push(h); for (const b of groupTiles(t)) { const c = gridCell(b); if (c && !cells.includes(c)) cells.push(c); } }
+    else if (t.kind === "part") { for (const m of t.members) { const c = gridCell(m); if (c && !cells.includes(c)) cells.push(c); } }
+    else { const c = gridCell(t.node); if (c) cells.push(c); }
+    const old = cells.map((c) => c.style.display); cells.forEach((c) => c.style.setProperty("display", "none", "important"));
+    return () => cells.forEach((c, i) => { c.style.removeProperty("display"); if (old[i]) c.style.display = old[i]; });
+  }
+  function showSoon(grp, label) {   // a room is being switched on: a "Showing ..." box in its group's grid until the refreshed dashboard has the real tile; the returned function removes it
+    const fl = (S.items || []).map((z) => z.t).find((z) => z.kind === "floors" && z.floor === grp && z.node.isConnected); if (!fl) return () => {};
+    const last = groupTiles(fl).map(gridCell).filter(Boolean).pop() || gridCell(fl.node); if (!last || !last.parentNode) return () => {};
+    const r = last.getBoundingClientRect(), cs = getComputedStyle(last);
+    const ph = el("div", { class: "hd-pending", style: `box-sizing:border-box;min-height:${Math.max(40, Math.round(r.height))}px;grid-column-start:${cs.gridColumnStart};border:2px dashed rgba(255,255,255,.7);border-radius:12px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;color:#fff;font:500 13px sans-serif;pointer-events:none` }, "Showing " + label + "…");
+    last.after(ph); return () => ph.remove();
+  }
+  async function optionsAfterDraft() {   // the options an Undo goes back to: read AFTER a pending draft is saved (the set that follows would save it anyway, and an Undo to an older snapshot would silently revert the whole draft)
+    if (dr().length) await flushDraft();
+    return (await hass().callWS({ type: "yadash/edit/options/get" })).options;
+  }
+  async function hideCard(t) {   // the x on a generated card: the same hide as "Show on the dashboard" off, with Undo
+    const wait = el("div", { class: "hd-toast" }, "Saved, updating…"); document.body.append(wait); let back = null;
+    try {
+      let call, prev = null; const dft = t.kind === "room" || t.kind === "floors";
+      back = hideNow(t);   // gone at once (before the reads below), back if the save fails
+      if (t.hash) { if (!S.pops[t.hash]) S.pops[t.hash] = await hass().callWS({ type: "yadash/edit/popup/get", hash: t.hash }); call = { type: "yadash/edit/popup/set", hash: t.hash, hidden: popState(t.hash).filter((c) => c.key !== t.pkey && !c.shown).map((c) => c.key).concat(t.pkey), undo: true }; }
+      else if (t.kind === "player") {   // hide the player (the same flag as Show this player in its settings): out of every carousel and pop-up, listed (off) in the carousel dialogs
+        prev = await optionsAfterDraft();
+        const cg = await hass().callWS({ type: "yadash/edit/carousel/get", ...(t.area ? { area_id: t.area } : {}) }), hp = (cg.data || {}).hidden_players || [];
+        call = { type: "yadash/edit/carousel/set", ...(t.area ? { area_id: t.area } : {}), data: { ...cg.data, hidden_players: hp.includes(t.entity) ? hp : [...hp, t.entity] } };
+      }
+      else if (t.home && t.kind === "custom" && t.index !== undefined) { const l = homeCards().filter((_, j) => j !== t.index); call = { type: "yadash/edit/home_cards/set", cards: l, undo: true }; }   // a card added to the Home column: removed from home.extra_cards, Undo puts it back
+      else if (t.kind === "custom") { const l = (S.roomCards[t.area] || []).filter((_, j) => j !== t.index); call = { type: "yadash/edit/room_cards/set", area_id: t.area, cards: l, undo: true }; }   // an own card of a room pop-up (also the camera card): removed from the room's extra cards, Undo puts it back
+      else if (t.kind === "talk") { const d1 = await hass().callWS({ type: "yadash/edit/talk/get", area_id: t.area }); call = { type: "yadash/edit/talk/set", area_id: t.area, data: { ...d1.data, show_tts: false } }; }   // as the talk dialog's Show switch (room option show_tts)
+      else if (t.section) { prev = await optionsAfterDraft(); const d1 = await hass().callWS({ type: "yadash/edit/home_section/get", section: t.section }); call = { type: "yadash/edit/home_section/set", section: t.section, data: { ...d1.data, ...(t.sub ? { [t.sub]: false } : { shown: false }) } }; }   // a Home section (or one of its tiles, t.sub): as the Home sections switch; a group heading a section makes hides that section
+      else if (t.kind === "part") call = { type: "yadash/edit/part_hide", area_id: t.area, key: t.part };   // a part (section) of a room pop-up: room hidden_parts
+      else if (t.kind === "floors") call = { type: "yadash/edit/group_hide", name: t.floor };   // the whole group: rule hidden: true, its rooms keep their own flags; shown again in Settings > Room groups
+      else if (t.kind === "room") call = { type: "yadash/edit/room_hide", area_id: t.area };   // include: false, as the group dialog's rooms list; shown again there
+      else call = { type: "yadash/edit/card/set", area_id: t.area, entity_id: t.entity, shown: false };
+      await watchUpdates(); const upd = nextUpdate();
+      if (dft && back) (S.hideBack = S.hideBack || {})[hideKey(call)] = back;
+      const pend = !!call && /^yadash\/edit\/(home|room)_cards\/set$/.test(call.type) && dr().some((o) => o.type === call.type && (o.area_id || "") === (call.area_id || ""));   // a card added in this draft: its removal joins the draft (the op goes away)
+      const rp = hass().callWS(dft || pend || (!!t.hash && !!back) ? { ...call, __draft: true } : call); rp.catch(() => {}); wait.remove(); undoToast(rp.then((r) => (r && r.undo) || prev, () => null), "Hidden.", UNDO_MOVE_MS);   // the Undo toast is there at once; its button waits for the save
+      const res = await rp; if (!(res && res.undo || prev)) dropUndo();
+      await refreshSoon(upd); if (!(res && res.draft)) { S.roomCards = {}; S.pops = {}; await loadRoomCards(); }
+    } catch (e) { wait.remove(); dropUndo(); if (back) back(); fail("Could not hide it. Try again.", e); }
+  }
+  async function popCardDialog(t) {   // a generated card in a Home pop-up: show / hide + the settings of the Home section the pop-up belongs to (moving it: hold and drag it on the dashboard)
+    const P = S.pops[t.hash] = await hass().callWS({ type: "yadash/edit/popup/get", hash: t.hash });
+    const list = popState(t.hash); const i = list.findIndex((c) => c.key === t.pkey); const me = list[i] || { name: t.pkey, shown: true };
+    const f = document.createElement("ha-form");
+    f.hass = hass(); f.schema = [{ name: "shown", selector: { boolean: {} } }]; f.data = { shown: me.shown };
+    f.computeLabel = () => "Show on the dashboard"; f.computeHelper = () => "Off: this card is left out of the pop-up.";
+    f.addEventListener("value-changed", (e) => { f.data = e.detail.value; });
+    let sec = null, sf = null, s0 = null, secShown = true;   // the settings of the section behind this pop-up (the same fields as its Home tile): weather, people, energy, alerts, locks, cameras, climate, ...
+    if (P.section) { try {
+      sec = await hass().callWS({ type: "yadash/edit/home_section/get", section: P.section });
+      secShown = sec.data.shown !== false;
+      sec = { ...sec, schema: sec.schema.filter((x) => x.name !== "shown"), data: Object.fromEntries(Object.entries(sec.data).filter(([k]) => k !== "shown")) };
+      if (sec.schema.length) { sf = await form(P.section === "power" ? "power" : "home_edit", sec); s0 = JSON.stringify(sf.data); } else sec = null;
+    } catch (e) { sec = null; } }
+    const ent = String(me.key || "").split("|")[1], est = ent && hass().states[ent];   // a readable title: the entity's name, else the card type in words (never "tile" or "custom:...")
+    const title = (est && est.attributes && est.attributes.friendly_name) || String(me.name || "Card").replace(/^custom:/, "").replace(/[-_]+/g, " ").replace(/\bcard\b/i, "").trim().replace(/^./, (c) => c.toUpperCase()) || "Card";
+    const panel = modal(title, "Card in " + P.name, sf ? el("div", {}, [f, el("div", { style: "margin:10px 0 2px;font-weight:500" }, sec.title + ": settings"), el("div", { class: "hd-sub", style: "margin:0 0 6px" }, "These settings belong to the whole pop-up, not to this card."), sf, autoRow(sf)]) : f, [
+      el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: () => {
+        const shownCh = f.data.shown !== me.shown, secCh = sf && JSON.stringify(sf.data) !== s0;
+        if (!shownCh && !secCh) return closeDialog();
+        const pop = { type: "yadash/edit/popup/set", hash: t.hash, hidden: list.filter((c) => (c.key === me.key ? !f.data.shown : !c.shown)).map((c) => c.key) };
+        const sc = { type: "yadash/edit/home_section/set", section: P.section, data: { ...sf?.data, shown: secShown } };
+        shownCh && secCh ? save(sc, panel, pop) : save(shownCh ? pop : sc, panel);
+      } }, "Save")]);
+  }
+  async function popupDialog(h) {   // every card of a Home pop-up: hidden ones can be shown again; own cards; reset
+    const P = S.pops[h] = await hass().callWS({ type: "yadash/edit/popup/get", hash: h });
+    const list = popState(h);
+    const gen = el("div", {}, list.map((c) => el("div", { class: "row" }, [el("span", {}, c.name + (c.shown ? "" : " (hidden)")),
+      el("button", { class: "hd-btn", onclick: () => run(() => popCardDialog({ hash: h, pkey: c.key })) }, "Edit")])));
+    const own = el("div", {}, (P.added || []).map((c, i) => el("div", { class: "row" }, [el("span", {}, cardName(c) + " (added)"),
+      el("button", { class: "hd-btn", onclick: () => run(() => editCard(h, P.name, P.added, i, c)) }, "Edit")])));
+    const rows = el("div", { class: "hd-cards" }, [gen, own]);
+    const panel = modal(P.name, "The cards of this pop-up: show or hide one, edit it, add your own. To move a card, hold it on the dashboard and drag. The layout (portrait or landscape) stays automatic.", rows, [
+      P.customised ? el("button", { class: "hd-btn warn", onclick: armed("Tap again to reset", () => save({ type: "yadash/edit/popup/set", hash: h, reset: true }, panel)) }, "Reset this pop-up") : null,
+      el("button", { class: "hd-btn", onclick: () => run(() => pickType(h, P.name, P.added || [])) }, "Add card"),
+      el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Close")]);
+  }
+
+  async function presetsDialog(target) {   // the quick phrases of a talk field ("home" / a player) or the shared list ("shared")
+    const d = await hass().callWS({ type: "yadash/edit/presets/get", target });
+    const f = await form("texts", d);
+    const L = { shown: ["Show presets", "Off: this announce field has no Presets button."], own: ["Own list for this announce field", "Off: it uses the shared list."], presets: ["Presets", "Drag to change the order. The label is the text on the button. Empty: the preset itself."] };
+    f.computeLabel = (x) => (L[x.name] || [x.name])[0]; f.computeHelper = (x) => (L[x.name] || ["", ""])[1];
+    f.schema = [...f.schema];
+    const start = JSON.stringify(f.data);
+    const panel = modal(d.title, target === "shared" ? "The presets every announce field uses, unless it has its own list." : "The presets of this announce field.", f, [
+      target === "shared" ? null : el("button", { class: "hd-btn", onclick: () => run(() => presetsDialog("shared")) }, "Shared list"),
+      el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: () => JSON.stringify(f.data) === start ? closeDialog() : save({ type: "yadash/edit/presets/set", target, data: f.data }, panel) }, "Save")]);
+  }
+
+  async function homeSectionDialog(sec) {   // one Home section: Show on the dashboard + its own fields
+    const d = await hass().callWS({ type: "yadash/edit/home_section/get", section: sec });
+    const f = await form(sec === "power" ? "power" : "home_edit", d);
+    const lbl = f.computeLabel, help = f.computeHelper;
+    f.computeLabel = (x) => x.name === "shown" ? "Show on the dashboard" : lbl(x);
+    f.computeHelper = (x) => x.name === "shown" ? "Off: this section is not on the main screen." : help(x);
+    f.schema = [...f.schema];
+    const start = JSON.stringify(f.data);
+    const send = (x) => save({ type: "yadash/edit/home_section/set", section: sec, ...x }, panel);
+    const panel = modal(d.title, "", el("div", {}, [f, autoRow(f)]), [
+      d.customised ? el("button", { class: "hd-btn warn", onclick: armed("Tap again to reset", () => send({ reset: true })) }, "Reset this section") : null,
+      el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: () => JSON.stringify(f.data) === start ? closeDialog() : send({ data: f.data }) }, "Save")]);
+  }
+
+  function sMark(label, reset) { if (reset || !S.setT) { S.setT = []; S.setT.t0 = performance.now(); } const t = S.setT; t.push(label + " +" + Math.round(performance.now() - t.t0)); console.info("YADASH edit: settings " + t[t.length - 1]); if (dbgOn()) dbgSet("settings", t.slice()); }
+  async function settingsDialog() {   // the global settings: Rooms, Dashboard, Style, Texts (same option keys as before in Configure)
+    sMark("click", true); const W = (m) => hass().callWS(m);   // every server read starts now, in parallel (they were asked one after the other)
+    const pHs = W({ type: "yadash/edit/home_sections/get" }).catch(() => W({ type: "yadash/edit/form/get", form: "home" }));
+    const pCar = W({ type: "yadash/edit/carousel/get" }).catch(() => null), pDoor = W({ type: "yadash/edit/home_section/get", section: "alerts" }).catch(() => null);
+    const cached = S.setCache, pD = W({ type: "yadash/edit/settings/get" }).then((x) => { S.setCache = x; return x; });   // the last spec shows at once, the fresh one fills in behind it (the server read takes 1-3 s on this box)
+    const d = cached || await pD; sMark(cached ? "settings data (cached)" : "settings data");
+    const forms = {}; const starts = {}; const body = el("div", {});
+    const dbgBox = el("input", { type: "checkbox" }); dbgBox.checked = dbgOn(); dbgBox.addEventListener("change", () => { try { localStorage.setItem("yadash_debug", dbgBox.checked ? "1" : "0"); } catch (e) { /* no storage */ } dbgShow(); });
+    const hintBox = el("input", { type: "checkbox" }); hintBox.checked = hintsOn(); hintBox.addEventListener("change", () => { try { localStorage.setItem("yadash_hints", hintBox.checked ? "1" : "0"); if (hintBox.checked) localStorage.setItem("yadash_hint_count", "0"); } catch (e) { /* no storage */ } });
+    const cb = (box, label) => el("label", { style: "display:flex;gap:8px;align-items:center;margin:0 0 8px" }, [box, label]);
+    const editRows = el("div", { style: "margin-top:8px" }, [el("div", { style: "font-weight:500;padding:4px 0 8px" }, "How editing works"),   // in Settings > General, under the General fields
+      cb(hintBox, "Show hints while moving or resizing"),
+      cb(dbgBox, "Show debug info"), el("div", { class: "hd-sub", style: "margin:-4px 0 8px 26px" }, "For a bug report: tap Copy.")]);
+    const buildLine = el("div", { class: "hd-sub", style: "margin:8px 0" }, "Editor build: " + BUILD + " (" + get_RUNNING() + ")");   // the last line of General
+    const built = await Promise.all(d.sections.map((sec) => form("settings", sec))); sMark("forms built");
+    for (const [si, sec] of d.sections.entries()) {
+      const f = built[si]; forms[sec.key] = f; starts[sec.key] = JSON.stringify(f.data);
+      let extra = null;
+      if (sec.key === "general" && f.schema.some((sc) => sc.name === "chips") && d.chip_kinds) {   // the top chips of the Home bar: a row of icon buttons (tap = select / deselect, at most 6, selection order = bar order)
+        f.schema = f.schema.filter((sc) => sc.name !== "chips");
+        const MAXC = 6, box = el("div", {}); const sugg = d.chips_suggested || [], nCustom = Number(d.chips_custom) || 0;   // custom (dict) chips stay in the bar but are not in the picker
+        const draw = () => { const cur = (f.data.chips || []).filter((k) => d.chip_kinds.some((x) => x.key === k)), full = cur.length >= MAXC;
+          const btns = d.chip_kinds.map((k) => { const on = cur.includes(k.key), dis = full && !on, sg = sugg.includes(k.key);
+            return el("button", { type: "button", role: "checkbox", "aria-checked": String(on), disabled: dis ? "" : null, title: k.label + (k.hint ? " (" + k.hint + ")" : "") + (sg ? " (suggested)" : "") + (dis ? " (maximum 6)" : ""), "aria-label": k.label + (k.hint ? ", " + k.hint : ""),
+              style: `position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:84px;min-height:60px;padding:4px;border-radius:12px;cursor:${dis ? "default" : "pointer"};opacity:${dis ? .4 : 1};font:inherit;font-size:11px;--mdc-icon-size:24px;color:${on ? "#fff" : "var(--primary-text-color)"};background:${on ? "var(--primary-color)" : "transparent"};border:1.5px ${sg && !on ? "dashed" : "solid"} ${on || sg ? "var(--primary-color)" : "var(--divider-color)"}`,
+              onclick: () => { const c = f.data.chips || []; f.data = { ...f.data, chips: on ? c.filter((x) => x !== k.key) : c.length < MAXC ? [...c, k.key] : c }; draw(); } },
+              [el("ha-icon", { icon: k.icon }), k.label, k.hint ? el("span", { class: "hd-chiphint", style: "font-size:9px;line-height:1.15;opacity:.75;text-align:center" }, k.hint) : null, on ? el("span", { style: "position:absolute;top:2px;right:6px;font-size:10px;font-weight:600" }, String(cur.indexOf(k.key) + 1)) : null]); });
+          box.replaceChildren(...[el("div", { style: "font-weight:500;margin-top:8px" }, "Top bar"), el("div", { class: "hd-sub" }, "The small status buttons at the top of the main screen, in the order you tap them. Dashed: suggested for this system." + (full ? " Maximum 6." : "")),
+            el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;margin-top:6px", role: "group", "aria-label": "Top bar" }, btns),
+            sugg.length ? el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { f.data = { ...f.data, chips: sugg.slice() }; draw(); } }, "Use suggested") : null,
+            nCustom > 0 ? el("div", { class: "hd-sub", style: "margin-top:6px" }, nCustom + " custom chip" + (nCustom === 1 ? "" : "s") + " in the bar " + (nCustom === 1 ? "is" : "are") + " kept and not shown here.") : null,
+            cur.length + nCustom > MAXC ? el("div", { class: "hd-sub", style: "margin-top:6px" }, "The bar can hold at most 6 chips; saving keeps the first 6.") : null].filter(Boolean)); };   // no null child: replaceChildren(null) would print "null"
+        draw(); extra = box;
+      }
+      body.append(el("details", {}, [el("summary", { style: "font-weight:500;padding:8px 0" }, sec.title), f, extra, ...(sec.key === "general" ? [editRows] : []), ...(sec.key === "behaviour" ? [el("div", { class: "hd-sub", style: "margin:8px 0" }, "More options are in the integration settings (Settings > Devices & services > YADASH > Configure).")] : []), autoRow(f), ...(sec.key === "general" ? [buildLine] : [])]));
+    }
+    let hs = { sections: [] };   // filled in after the dialog is shown. A Home section that is switched off cannot be tapped: open it from here (older backend: no order, no drag)
+    let noCarousel = false;
+    // (noCarousel is set with the Home sections below) no players: the carousel is not on the dashboard and cannot be tapped
+    const hsBox = el("div", { class: "hd-cards" });   // every Home section in the order it is on the dashboard: grip (drag), switch + name (tap anywhere = on / off), cog (its settings)
+    let doorsOn = true;   // the Doors and windows tile (alerts.doors_tile) has its own row below the list (outside the sortable runs)
+    const loadDoors = async (pre) => { try { doorsOn = (((await (pre || W({ type: "yadash/edit/home_section/get", section: "alerts" }))).data) || {}).doors_tile !== false; } catch (e) { /* older backend */ } };
+    const reloadSections = async () => { try { hs.sections = (await hass().callWS({ type: "yadash/edit/home_sections/get" })).sections; await loadDoors(); } catch (e) { /* older backend: keep the list */ } drawSections(); };
+    const secSwitch = (p) => {
+      const cb = el("input", { type: "checkbox", tabindex: "-1", style: "pointer-events:none" }); cb.checked = !!p.shown;   // the row takes the tap
+      cb.addEventListener("change", async () => {
+        const want = cb.checked; cb.disabled = true;
+        try {
+          const d1 = await hass().callWS({ type: "yadash/edit/home_section/get", section: p.key });   // the same full data the section dialog saves: only "shown" changes
+          await watchUpdates(); const upd = nextUpdate();
+          await hass().callWS({ type: "yadash/edit/home_section/set", section: p.key, data: { ...d1.data, ...(p.sub ? { [p.sub]: want } : { shown: want }) } });
+          p.shown = want; refreshSoon(upd).then(reloadSections); S.roomCards = {}; S.pops = {}; loadRoomCards().catch(() => {});   // the list follows the new dashboard order
+        } catch (e) { cb.checked = !want; fail("Could not save.", e); }
+        cb.disabled = false;
+      });
+      return cb;
+    };
+    const secRow = (p, grippy) => {
+      const cb = secSwitch(p);
+      return el("div", { class: "row", style: "cursor:pointer", onclick: (e) => { if (!e.target.closest(".hd-drag,.hd-sec-cog") && !cb.disabled) cb.click(); } }, [
+        grippy ? grip() : el("div", { style: "flex:none;width:28px" }), cb, el("span", {}, p.title),
+        el("button", { class: "hd-btn hd-sec-cog", title: p.title + " settings", "aria-label": p.title + " settings", style: "flex:none;min-width:44px;min-height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center", onclick: () => run(() => homeSectionDialog(p.key)) }, el("ha-icon", { icon: "mdi:cog-outline" }))]);
+    };
+    const drawSections = () => {
+      hsBox.replaceChildren();
+      const list = hs.sections; let k = 0;
+      while (k < list.length) {   // a run of the same draggable kind is one sortable box (a section moves among its own kind: top tiles or Home column)
+        const kind = list[k].kind; let e = k; while (e < list.length && list[e].kind === kind && (kind || e === k)) e++;
+        const run1 = list.slice(k, e); k = e;
+        if (!kind || run1.length < 2) { for (const p of run1) hsBox.append(secRow(p, false)); continue; }
+        const box = el("div", {}); for (const p of run1) box.append(secRow(p, true));
+        sortable(box, async (from, to) => {
+          const keys = run1.map((p) => p.key); const key = keys.splice(from, 1)[0]; keys.splice(to, 0, key);
+          const ref = to > 0 ? keys[to - 1] : keys[1]; const after = to > 0;
+          try {
+            await watchUpdates(); const upd = nextUpdate();
+            const res = await hass().callWS({ type: "yadash/edit/home_sections/place", key, ref, after });
+            hs.sections = [...list.slice(0, list.indexOf(run1[0])), ...keys.map((x) => run1.find((p) => p.key === x)), ...list.slice(list.indexOf(run1[0]) + run1.length)];
+            refreshSoon(upd).then(reloadSections); undoToast(res.undo);
+          } catch (err) { fail("Could not move.", err); reloadSections(); }
+        });
+        hsBox.append(box);
+      }
+      if ((hs.sections || []).some((x) => x.key === "alerts")) hsBox.append(secRow({ key: "alerts", sub: "doors_tile", title: "Doors and windows tile", get shown() { return doorsOn; }, set shown(v) { doorsOn = v; } }, false));
+      if (noCarousel) hsBox.append(el("div", { class: "row" }, [el("span", {}, "Media players"), detectBtn(), el("button", { class: "hd-btn", onclick: () => run(() => carouselDialog(null)) }, "Open")]));
+    };
+    hsBox.replaceChildren(el("div", { class: "hd-sub" }, "Loading…"));
+    Promise.all([pHs, pCar, loadDoors(pDoor)]).then(([h, car]) => { hs = h; if (car) noCarousel = !(car.players || []).length; drawSections(); }).catch(() => hsBox.replaceChildren(el("div", { class: "hd-sub" }, "Not available. Reload the page.")));
+    body.append(el("details", {}, [el("summary", { style: "font-weight:500;padding:8px 0" }, "Main screen sections"),
+      el("div", { class: "hd-sub", style: "margin:0 0 8px" }, "Tap a section to turn it on or off, drag the grip to change its place on the main screen, tap the gear for its settings."), hsBox]));
+    const gBox = el("div", { class: "hd-cards" });   // every room group and room, hidden ones too (the x on the dashboard hides them): one switch each
+    const drawGroups = async () => {
+      let gs; try { gs = applyDraftHides((await hass().callWS({ type: "yadash/edit/groups_get" })).groups); } catch (e) { gBox.replaceChildren(el("div", { class: "hd-sub" }, "Not available. Update YADASH, then restart Home Assistant.")); return; }
+      const sw = (on, label, call, off, indent, locked, grp) => {
+        const cb = el("input", { type: "checkbox", tabindex: "-1", style: "pointer-events:none" }); cb.checked = on; cb.disabled = !!locked;
+        const flip = async () => {
+          if (cb.disabled) return; const want = !cb.checked; cb.checked = want; cb.disabled = true;
+          let undoView = () => {};   // the page follows the switch at once: a tile leaves / a "Showing ..." box appears; both are undone when the save fails
+          if (call.type === "yadash/edit/room_hide") { if (want) undoView = showSoon(grp, label); else { const it = (S.items || []).map((z) => z.t).find((z) => z.kind === "room" && z.area === call.area_id && z.node.isConnected); if (it) undoView = hideNow(it); } }
+          if (want && cancelDraftHide(call)) { undoView(); await drawGroups(); cb.disabled = false; return; }   // hidden in this draft only: the queued hide is dropped, nothing is written
+          try {
+            await watchUpdates(); const upd = nextUpdate(); const hk = hideKey(call);
+            if (!want) { if (call.type === "yadash/edit/group_hide") { const it = (S.items || []).map((z) => z.t).find((z) => z.kind === "floors" && z.floor === call.name && z.node && z.node.isConnected); if (it) undoView = hideNow(it); } (S.hideBack = S.hideBack || {})[hk] = undoView; }   // a hide joins the draft: the page follows at once
+            const rp = hass().callWS({ ...call, hidden: !want, ...(!want ? { __draft: true } : {}) }); rp.catch(() => {});
+            if (!want) { await rp; await drawGroups(); return; }   // queued: no write, no refresh
+            undoToast(rp.then((r) => r && r.undo, () => null), "Shown.", UNDO_MOVE_MS); await rp; refreshSoon(upd).then(() => { if (want) undoView(); }); S.roomCards = {}; S.pops = {}; loadRoomCards().catch(() => {}); await drawGroups(); }
+          catch (e) { dropUndo(); undoView(); cb.checked = !want; cb.disabled = false; fail("Could not save.", e); }
+        };
+        return el("div", { class: "row", style: "cursor:pointer;" + (indent ? "padding-left:28px" : "font-weight:500"), onclick: flip }, [cb, el("span", {}, label + (off ? " (off)" : ""))]);
+      };
+      gBox.replaceChildren(...gs.flatMap((g) => [sw(!g.hidden, g.name, { type: "yadash/edit/group_hide", name: g.name }, g.hidden, false, !g.rule),
+        ...g.rooms.map((r) => sw(r.shown, r.name, { type: "yadash/edit/room_hide", area_id: r.area_id }, !r.shown, true, false, g.name))]));
+    };
+    drawGroups();
+    body.append(el("details", {}, [el("summary", { style: "font-weight:500;padding:8px 0" }, "Room groups and rooms"),
+      el("div", { class: "hd-sub", style: "margin:0 0 8px" }, "Tap a group or a room to switch it on or off. An x on the dashboard hides it too; it stays in this list so you can switch it back on."), gBox]));
+    const panel = modal("Settings", "Settings for the whole dashboard. Rooms, main screen sections and pop-ups have their own: tap them.", body, [
+      el("button", { class: "hd-btn warn", title: "Reset everything", onclick: async () => {
+        const pv = await hass().callWS({ type: "yadash/edit/reset_all", preview: true });
+        const r = await confirmDialog("Reset everything?", "Everything goes back to automatic (the name and address of the dashboard stay). Custom cards are kept unless you select the checkbox:", pv.resets, pv.cards ? "Also remove the " + pv.cards + " custom card" + (pv.cards === 1 ? "" : "s") : null);
+        if (r) {
+          let res; const upd = nextUpdate();
+          try { res = await hass().callWS({ type: "yadash/edit/reset_all", remove_cards: r.check }); }
+          catch (e) { fail("Could not reset. Try again.", e); return; }
+          try { closeDialog(true); } catch (e) { console.warn("YADASH edit: close after reset", e); }
+          try { setEdit(false); } catch (e) { console.warn("YADASH edit: leave edit after reset", e); }   // leave edit mode first: the reload below must not be able to block it
+          try { if (res && res.undo) undoToast(res.undo); } catch (e) { console.warn("YADASH edit: undo toast", e); }
+          try { refreshSoon(upd); S.roomCards = {}; S.pops = {}; await loadRoomCards(); } catch (e) { console.warn("YADASH edit: reload after reset", e); }
+        } } }, "Reset everything"),
+      el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: () => {
+        const data = {}; for (const k of Object.keys(forms)) if (JSON.stringify(forms[k].data) !== starts[k]) data[k] = forms[k].data;
+        Object.keys(data).length ? (S.setCache = null, save({ type: "yadash/edit/settings/set", data }, panel).then((ok) => { if (ok) hass().callWS({ type: "yadash/edit/settings/get" }).then((x) => { S.setCache = x; }).catch(() => {}); return ok; })) : closeDialog();
+      } }, "Save")]);    sMark("shown");
+    if (cached) pD.then((fresh) => { if (JSON.stringify(fresh) === JSON.stringify(cached)) { sMark("refreshed (unchanged)"); return; } for (const sec of fresh.sections || []) { const f = forms[sec.key]; if (f && JSON.stringify(f.data) === starts[sec.key]) { f.schema = sec.schema; f.data = { ...sec.data }; starts[sec.key] = JSON.stringify(f.data); } } sMark("refreshed"); }).catch(() => {});
+  }
+
+  const maUsed = () => Object.values(hass().entities || {}).some((e) => e && e.platform === "music_assistant");   // Detect speakers only exists with Music Assistant (as the server's ma_in_use)
+  const detectBtn = () => maUsed() ? el("button", { class: "hd-btn", title: "Links each Music Assistant player to its speaker and fills in the empty settings. Settings you changed are kept.", onclick: detectSpeakers }, "Link speakers") : null;
+  function detectText(r) {   // the Detect speakers result in plain sentences: per player what it is linked to and how
+    if (!r.ma) return "Music Assistant is not in use, so there is nothing to link.";
+    const nm = (e) => ((hass().states[e] || {}).attributes || {}).friendly_name || e;
+    const links = Object.entries(r.links || {}), out = [];
+    for (const [e, l] of links) {
+      if (!l.speaker || l.speaker === e) out.push(nm(e) + ": uses the Music Assistant player " + nm(l.ma) + ".");
+      else out.push(nm(e) + ": " + (l.how_text || "linked") + " to " + nm(l.speaker) + (l.ma && l.ma !== e ? ", music through " + nm(l.ma) : "") + ".");
+    }
+    for (const e of r.unlinked || []) out.push(nm(e) + ": no Music Assistant player found, so it stays a separate player.");
+    if (r.ma_has_sonos === false && links.some(([, l]) => l.platform === "sonos")) out.push("Music Assistant is not linked to Sonos, so it plays on the Sonos speakers through AirPlay.");
+    return (out.length ? "" : "No music players found. ") + out.join("\n");
+  }
+  async function detectSpeakers() {   // links every Music Assistant player to the speaker of the same room / id (server side), says what it found
+    const say = (m) => { const t = el("div", { class: "hd-toast", style: "white-space:pre-line;max-width:min(560px,90vw);text-align:left" }, m); document.body.append(t); setTimeout(() => t.remove(), Math.min(15000, 4500 + m.length * 40)); };
+    try { say(detectText(await hass().callWS({ type: "yadash/edit/players/detect" }))); }
+    catch (e) { say("Could not detect the speakers: " + (e.message || e.code || e)); }
+  }
+  async function carouselDialog(area) {   // one carousel: the Home one (area null) or a room pop-up's
+    const d = await hass().callWS({ type: "yadash/edit/carousel/get", ...(area ? { area_id: area } : {}) });
+    const f = await form("carousel", d); let start = JSON.stringify(f.data);
+    f.schema = f.schema.filter((sc) => !["players", "hidden_players", "reset"].includes(sc.name));   // the players (shown / hidden) are the list below, not fields; Reset is a link
+    const allSch = f.schema, selVis = () => { f.schema = allSch.filter((sc) => sc.name !== "select_entity" || f.data.behaviour === "select"); };   // the select helper is only asked for with Follow a select helper (a stored value is kept)
+    let list = (f.data.players || d.players.map((p) => p.entity)).slice(); const cand = d.candidates || [], hid = new Set([...(f.data.hidden_players || []), ...cand.filter((c) => c.hidden).map((c) => c.entity)]); f.data = { ...f.data, players: list.slice(), hidden_players: [...hid] }; start = JSON.stringify(f.data);   // after the list is filled in: Save without a change writes nothing
+    selVis(); f.addEventListener("value-changed", () => selVis());
+    const known = Object.fromEntries((d.known || []).map((k) => [k.value, k.label]));
+    const txt = (v) => v == null || v === "null" || v === "None" ? "" : String(v);   // a missing name never shows as "null"
+    const baseOf = (e) => (txt((d.players.find((p) => p.entity === e) || {}).name) || txt(known[e]) || e).replace(/^(.*\S.*?)\s*\(([^()]+)\)$/, (m, a, r) => a.includes(r.trim()) ? a : m);   // "Sonos Eetkamer (Eetkamer)": the room twice, just the name
+    const everyone = () => { const out = []; for (const e of [...list, ...cand.map((c) => c.entity), ...(d.known || []).map((k) => k.value), ...hid]) if (e && !out.includes(e)) out.push(e); return out; };   // every player the dashboard knows: one list, the switch says which are in this carousel
+    const nameOf = (e) => { const n = baseOf(e); return everyone().filter((x) => baseOf(x) === n).length > 1 ? n + " (" + e + ")" : n; };   // two players with one name: add the entity id
+    const pickOpts = (d.known || []).map((k) => ({ value: k.value, label: txt(k.label) || k.value })).map((k, _, a) => a.filter((x) => x.label === k.label).length > 1 ? { ...k, label: k.label + " (" + k.value + ")" } : k);
+    const auto = (d.auto && d.auto.players) || [];
+    const box = el("div", { class: "hd-cards" });
+    const hid0 = new Set(hid);   // hidden when the dialog opened
+    const commit = () => { f.data = { ...f.data, players: list.slice(), hidden_players: [...hid] }; if (f.data.main && !list.includes(f.data.main) && f.data.main === (JSON.parse(start).main || "")) f.data.main = list[0] || ""; draw(); };   // the main player taken out of the list: the first one is main now (else the save puts it back)
+    const shownSwitch = (e) => { const sw = document.createElement("ha-switch"); sw.checked = list.includes(e) && !hid.has(e); sw.disabled = hid.has(e); sw.title = hid.has(e) ? "Hidden everywhere. Turn on \"Show this player\" in its settings." : "Show this player in this carousel"; sw.addEventListener("change", () => { list = list.filter((x) => x !== e); if (sw.checked) list.push(e); commit(); }); return sw; };   // on: in this carousel (at the end); off: out of it
+    const cogBtn = (e) => el("button", { class: "hd-btn", title: "Settings of this player (shared by every carousel that shows it)", "aria-label": "Settings of " + nameOf(e), style: "padding:4px;--mdc-icon-size:20px", onclick: () => run(() => playerDialog({ entity: e })) }, [el("ha-icon", { icon: "mdi:cog" })]);
+    function draw() {   // Main player: the players of this list by their names here (the entity picker shows two "Woonkamer" alike)
+      const mains = [...list, ...cand.filter((c) => !c.hidden && !hid.has(c.entity) && !list.includes(c.entity)).map((c) => c.entity), ...(f.data.main && !list.includes(f.data.main) && !cand.some((c) => c.entity === f.data.main) ? [f.data.main] : [])];   // any shown player can be main (it joins the list)
+      f.schema = f.schema.map((sc) => sc.name === "main" ? { ...sc, selector: { select: { mode: "dropdown", options: mains.map((e) => ({ value: e, label: nameOf(e) })) } } } : sc);
+      const on = list.filter((e) => !hid.has(e)), all = everyone(), off = all.filter((e) => !on.includes(e) && !hid.has(e)), gone = all.filter((e) => hid.has(e));
+      const nameEl = (e) => el("span", { style: "cursor:pointer;display:flex;align-items:center;gap:4px", title: "Settings of this player (shared by every carousel that shows it)", onclick: () => run(() => playerDialog({ entity: e })) }, [nameOf(e)]);
+      box.replaceChildren(el("div", { style: "font-weight:500" }, "Players"),
+        el("div", { class: "hd-sub", style: "margin-bottom:4px" }, "Switch a player on to show it in this carousel. Drag to change the order. Tap the gear for that player's settings."),
+        ...(cand.some((c) => c.new) ? [el("div", { class: "hd-sub", style: "margin-bottom:4px;color:var(--primary-color)" }, "New player found: " + cand.filter((c) => c.new).map((c) => c.name || c.entity).join(", ") + ". It was added automatically; save to keep it in your list.")] : []),
+        ...on.map((e, i) => el("div", { class: "row" }, [el("span", { class: "hd-num", style: "flex:none;width:1.4em;color:var(--secondary-text-color)" }, String(i + 1)), on.length > 1 ? grip() : null, nameEl(e), el("span", { class: "hd-grow" }), cogBtn(e), shownSwitch(e)])),
+        ...off.map((e) => el("div", { class: "row", style: "opacity:.6" }, [el("span", { style: "flex:none;width:1.4em" }, ""), nameEl(e), el("span", { class: "hd-grow" }), cogBtn(e), shownSwitch(e)])),   // not in this carousel: greyed, no number, no handle
+        ...gone.map((e) => el("div", { class: "row", style: "opacity:.45" }, [el("span", { style: "flex:none;width:1.4em" }, ""), nameEl(e), el("span", { class: "hd-sub", style: "margin-left:6px" }, "hidden everywhere"), el("span", { class: "hd-grow" }), cogBtn(e), shownSwitch(e)])),
+        ...(on.length ? [] : [el("div", { class: "hd-sub" }, "No players: the carousel shows nothing.")]));   // replaceChildren(null) would print "null"
+      if (area) box.append(el("a", { role: "button", tabindex: "0", style: QUIET, title: "The room shows all its players again, as at the start.", onclick: armed("Tap again to reset", () => save({ type: "yadash/edit/carousel/set", area_id: area, data: { ...JSON.parse(start), reset: true } }, panel)) }, "Reset players")); 
+      if (!sameVal(list, auto)) box.append(el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list = auto.slice(); commit(); } }, "Reset to automatic: players"));
+      if (list.length > 1) sortable(box, (from, to) => { list.splice(to, 0, list.splice(from, 1)[0]); commit(); });
+    }
+    draw();
+    const rows = box;
+    const panel = modal(area ? "Media players: " + (txt(d.name) || area) : "Main screen carousel",
+      area ? "The players of this room. Two or more players: you swipe between them. One player: just its card." : "The players at the top of the main screen. You swipe between them. Rooms have their own. Players under \"Show on the main screen while playing\" appear only while they play and nothing here plays.",
+      el("div", {}, [f, rows]), [
+      el("button", { class: "hd-btn", title: "Every player the dashboard knows", onclick: () => run(() => formDialog("media")) }, "All media players"),
+      detectBtn(),
+      el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: () => JSON.stringify(f.data) === start ? closeDialog() : save({ type: "yadash/edit/carousel/set", ...(area ? { area_id: area } : {}), data: payload() }, panel) }, "Save")]);
+    function payload() {   // only hidden / shown again: send no player list and no main player, so the stored ones (or automatic) stay as they are and a shown player comes back in its place
+      const s0 = JSON.parse(start), data = { ...f.data };
+      const kept = list.filter((e) => !hid.has(e) && !hid0.has(e)), kept0 = (s0.players || []).filter((e) => !hid.has(e));
+      const back = list.filter((e) => hid0.has(e) && !hid.has(e) && !auto.includes(e)), newMain = data.main && data.main !== s0.main;   // a player switched back on that the automatic list does not hold, or a new main player: the list is sent as shown
+      if (JSON.stringify(kept) === JSON.stringify(kept0) && !back.length && !newMain) { delete data.players; if (data.main === s0.main) delete data.main; }
+      else if (back.length || newMain) data.players = list.filter((e) => !hid.has(e));
+      return data;
+    }
+  }
+
+  async function playerDialog(t) {
+    const d = await hass().callWS({ type: "yadash/edit/player/get", entity_id: t.entity });
+    const f = await form("player", d); const start = JSON.stringify(f.data);
+    const call = (x) => save({ type: "yadash/edit/player/set", entity_id: t.entity, ...x }, panel);
+    let body = f;
+    if (f.schema.some((sc) => sc.name === "input_icon")) {   // the icon of the input button: a row of icon buttons, not a dropdown (same stored value input_icon)
+      f.schema = f.schema.filter((sc) => sc.name !== "input_icon");
+      const ICONS = [["", "Automatic", "mdi:auto-fix"], ["tv", "TV", "mdi:hdmi-port"], ["record", "Record player", "mdi:album"], ["cd", "CD player", "mdi:disc-player"], ["radio", "Radio", "mdi:radio"], ["game", "Game console", "mdi:controller"], ["computer", "Computer", "mdi:laptop"], ["phone", "Phone", "mdi:cellphone"], ["microphone", "Microphone", "mdi:microphone"], ["input", "Generic input", "mdi:import"]];
+      const row = el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;margin-top:6px", role: "radiogroup", "aria-label": "Icon for the input button" });
+      const was = JSON.parse(start).input_icon || "";
+      const srcs = [t.entity, f.data.fav_sonos_entity].map((x) => x && hass().states[x]).filter(Boolean).flatMap((o) => o.attributes.source_list || []);
+      const found = srcs.find((v) => /^(tv|hdmi.*|line[- _]?in.*|optical.*|analog.*|aux.*|phono)$/i.test(String(v).trim()));   // as the engine (engine/options.py INPUT_RE)
+      const autoKey = !found ? "input" : /^(tv|hdmi)/i.test(found) ? "tv" : /^phono/i.test(found) ? "record" : "input";   // what Automatic gives now
+      const autoItem = () => ICONS.find((x) => x[0] === autoKey);
+      const drawIcons = () => row.replaceChildren(...ICONS.map(([v, l, ic0]) => { const on = (f.data.input_icon || "") === v, soft = !f.data.input_icon && v === autoKey; const ic = v === "" ? autoItem()[2] : ic0;   // Automatic shows the icon it gives now
+        return el("button", { type: "button", role: "radio", "aria-checked": String(on), title: l, "aria-label": l, style: `display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:72px;min-height:56px;padding:4px;border-radius:12px;cursor:pointer;font:inherit;font-size:11px;--mdc-icon-size:24px;color:var(--primary-text-color);background:${on ? "var(--primary-color)" : "transparent"};${on ? "color:#fff;" : ""}border:1.5px ${soft ? "dashed" : "solid"} ${on || soft ? "var(--primary-color)" : "var(--divider-color)"}${soft ? ";background:color-mix(in srgb,var(--primary-color) 22%,transparent)" : ""}`, ...(soft ? { "data-auto-pick": "1", title: l + " (in use, automatic)" } : {}),
+          onclick: () => { const nd = { ...f.data }; if (v) nd.input_icon = v; else if (was) nd.input_icon = null; else delete nd.input_icon; f.data = nd; drawIcons(); } }, [el("ha-icon", { icon: ic }), v === "" ? "Automatic: " + autoItem()[1] : l]); }));
+      drawIcons();
+      body = el("div", {}, [f, el("div", { style: "font-weight:500;margin-top:12px" }, "Icon for the input button"), el("div", { class: "hd-sub" }, "The icon of the input button on the player card. Automatic: a television for TV and HDMI, a record player for phono, a plug for the others."), row]);
+    }
+    const panel = modal(d.name, kindSub(t.entity), body, [
+      el("button", { class: "hd-btn warn", onclick: armed("Tap again to remove", () => call({ remove: true })) }, "Remove"),
+      detectBtn(),
+      el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: () => JSON.stringify(f.data) === start ? closeDialog() : call({ data: f.data }) }, "Save")]);
+  }
+
+  async function talkDialog(t) {   // a room's talk field: show it or not, its text, the speakers; the quick phrases are the player's (Talk presets)
+    const d = await hass().callWS({ type: "yadash/edit/talk/get", area_id: t.area });
+    const f = await form("room_talk", d); const start = JSON.stringify(f.data);
+    const call = (x) => save({ type: "yadash/edit/talk/set", area_id: t.area, ...x }, panel);
+    const body = el("div", {}, [f, autoRow(f),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" }, [
+        el("button", { class: "hd-btn", onclick: () => run(() => presetsDialog(t.entity)) }, "Presets"),
+        el("button", { class: "hd-btn", onclick: () => run(() => playerDialog({ entity: t.entity })) }, "Player settings")])]);
+    const panel = modal("Announce field: " + d.name, "Type a message under the media player and it is spoken.", body, [
+      d.customised ? el("button", { class: "hd-btn warn", onclick: () => call({ reset: true }) }, "Reset") : null,
+      el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: () => JSON.stringify(f.data) === start ? closeDialog() : call({ data: f.data }) }, "Save")]);
+  }
+
+  function helpDialog() {   // the ? button in the bar: how editing works, short lines. Opens as a normal dialog (the bar and .hd-modal are ignored by the pop-up outside-tap close)
+    const rows = [
+      ["mdi:gesture-tap", "Tap an item", "Opens its settings. A room or pop-up tile opens its pop-up."],
+      ["mdi:cursor-move", "Hold and drag", "Moves it: tiles inside their group, rooms between groups, cards inside a pop-up."],
+      ["mdi:close", "x on an item", "Hides a room tile, a group heading or a main screen tile. Tap Undo to bring it back."],
+      ["mdi:cog-outline", "Settings", "The lists of groups, rooms and hidden items, and the settings for the whole dashboard."],
+      ["mdi:undo", "Undo", "Shows after a change or reset: tap it to put things back."],
+      ["mdi:restore", "Reset everything", "In Settings. Everything goes back to automatic and edit mode closes. Custom cards stay unless you select the checkbox."],
+      ["mdi:close-circle-outline", "Cancel", "Discards every change made since you entered edit mode."],
+      ["mdi:check", "Done", "Keeps the changes and leaves edit mode."]];
+    const panel = modal("How editing works", null, el("div", { style: "display:flex;flex-direction:column;gap:12px" }, rows.map(([ic, h, t]) =>
+      el("div", { style: "display:flex;gap:12px;align-items:flex-start" }, [el("ha-icon", { icon: ic, style: "flex:none;--mdc-icon-size:22px;opacity:.7" }),
+        el("div", {}, [el("div", { style: "font-weight:500" }, h), el("div", { class: "hd-sub" }, t)])]))),
+      [el("button", { class: "hd-btn primary", onclick: () => closeDialog() }, "Close")]);
+    return panel;
+  }
+  return { playerDialog, hideCard, helpDialog, pickType, popupDialog, homeSectionDialog, cardDialog, groupDialog, roomDialog, settingsDialog, popCardDialog, editCard, entityDialog, talkDialog, carouselDialog, presetsDialog, formDialog };
+};

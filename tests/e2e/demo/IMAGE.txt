@@ -1,0 +1,2 @@
+ghcr.io/home-assistant/home-assistant:2026.11.3 (HA 2026.11.3, linux/arm64 digest sha256:24e541dd...be847 when the stable tag pointed at it)
+ghcr.io/music-assistant/server:2.10.13 (Music Assistant server 2.10.13)

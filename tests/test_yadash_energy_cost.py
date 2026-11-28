@@ -1,0 +1,123 @@
+"""Today's cost on the power tile and pop-up, derived from the Energy dashboard preferences (no new helpers)."""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import test_yadash as T  # noqa: E402
+
+ENERGY = {"energy_sources": [{"type": "grid", "stat_rate": "sensor.grid_w", "flow_from": [{"stat_energy_from": "sensor.grid_kwh", "number_energy_price": 0.3}],
+                              "flow_to": [{"stat_energy_to": "sensor.export_kwh", "number_energy_price": 0.1}]}]}
+
+
+def _gen(meters=True, energy=ENERGY):
+    s = T.snap()
+    if meters:
+        s["states"]["sensor.grid_today"] = T.S("5", meter_period="daily", source="sensor.grid_kwh")
+        s["states"]["sensor.export_today"] = T.S("2", meter_period="daily", source="sensor.export_kwh")
+    return json.dumps(T.generator.generate(s, T.options.resolve(s, {}, energy))["config"])
+
+
+def test_cost_today_from_daily_meter_and_fixed_price():
+    j = _gen()
+    assert "sensor.grid_today" in j and "0.3" in j and "sensor.export_today" in j and "0.1" in j and '"Today' in j
+
+
+def test_no_daily_meter_uses_the_energy_today_sensor():
+    j = _gen(meters=False)
+    assert "sensor.yadash_energy_today" in j and "sensor.grid_today" not in j
+
+
+# ---- sensor.yadash_energy_today: all sources, no helpers ----
+E = T.energy_today
+H = 3600.0
+MID = 1_000_000 * H   # a local midnight
+PREFS = {"energy_sources": [
+    {"type": "grid", "flow_from": [{"stat_energy_from": "sensor.in_t1", "stat_cost": None, "entity_energy_price": "sensor.nordpool", "number_energy_price": None}],
+     "flow_to": [{"stat_energy_to": "sensor.out_t1", "stat_compensation": None, "entity_energy_price": "sensor.export_price"}], "power_config": {"stat_rate_from": "sensor.grid_w"}},
+    {"type": "grid", "flow_from": [{"stat_energy_from": "sensor.in_t2", "stat_cost": None, "entity_energy_price": "sensor.nordpool"}],
+     "flow_to": [{"stat_energy_to": "sensor.out_t2", "stat_compensation": None, "entity_energy_price": "sensor.export_price"}]},
+    {"type": "solar", "stat_energy_from": "sensor.pv"},
+    {"type": "gas", "stat_energy_from": "sensor.gas", "stat_cost": None, "entity_energy_price": "sensor.gas_price"},
+]}
+
+
+def test_plan_reads_all_grid_tariffs_and_gas():
+    p = E.plan(PREFS)
+    assert [i["energy"] for i in p["import"]] == ["sensor.in_t1", "sensor.in_t2"]
+    assert [i["energy"] for i in p["export"]] == ["sensor.out_t1", "sensor.out_t2"] and [i["energy"] for i in p["gas"]] == ["sensor.gas"]
+    assert E.has_sources(PREFS) == {"grid": True, "gas": True} and E.has_sources({}) == {"grid": False, "gas": False}
+
+
+def test_cost_from_homeassistants_cost_sensors_sums_tariffs():
+    cs = {"sensor.in_t1": "sensor.in_t1_cost", "sensor.in_t2": "sensor.in_t2_cost", "sensor.out_t1": "sensor.out_t1_comp", "sensor.gas": "sensor.gas_cost"}
+    en = {"sensor.in_t1": [(MID, 1.0), (MID + H, 0.5)], "sensor.in_t2": [(MID + 2 * H, 2.0)], "sensor.out_t1": [(MID, 1.0)], "sensor.gas": [(MID, 0.4)]}
+    co = {"sensor.in_t1_cost": [(MID, 0.2), (MID + H, 0.1)], "sensor.in_t2_cost": [(MID + 2 * H, 0.6)], "sensor.out_t1_comp": [(MID, 0.05)], "sensor.gas_cost": [(MID, 0.5)]}
+    r = E.compute(E.plan(PREFS), MID, MID + 24 * H, en, co, cost_sensors=cs)
+    assert r["import_kwh"] == 3.5 and r["export_kwh"] == 1.0 and r["import_cost"] == 0.9 and r["compensation"] == 0.05
+    assert r["electricity_cost"] == 0.85 and r["gas_cost"] == 0.5 and r["cost"] == 1.35
+
+
+def test_fallback_uses_each_hours_price_and_explicit_stat_cost_wins():
+    p = E.plan({"energy_sources": [{"type": "grid", "flow_from": [{"stat_energy_from": "sensor.in", "entity_energy_price": "sensor.np"}], "flow_to": [{"stat_energy_to": "sensor.out", "number_energy_price": 0.1}]}]})
+    prices = {"sensor.np": E.hourly_prices([(MID, 0.10), (MID + H, 0.30)], MID, MID + 24 * H)}   # price changes at 01:00
+    en = {"sensor.in": [(MID, 1.0), (MID + H, 1.0)], "sensor.out": [(MID, 2.0)]}
+    r = E.compute(p, MID, MID + 24 * H, en, {}, prices)
+    assert r["import_cost"] == 0.4 and r["compensation"] == 0.2 and r["cost"] == 0.2
+    p["import"][0]["cost"] = "sensor.c"
+    assert E.compute(p, MID, None, en, {"sensor.c": [(MID, 9.0)]}, prices)["import_cost"] == 9.0
+
+
+def test_hourly_price_is_time_weighted_and_mwh_units():
+    pr = E.hourly_prices([(MID, 0.2), (MID + H / 2, 0.4)], MID, MID + 2 * H)
+    assert abs(pr[MID] - 0.3) < 1e-9 and pr[MID + H] == 0.4
+    p = E.plan({"energy_sources": [{"type": "grid", "flow_from": [{"stat_energy_from": "sensor.in", "entity_energy_price": "sensor.mwh"}]}]})
+    r = E.compute(p, MID, None, {"sensor.in": [(MID, 2.0)]}, {}, {}, {"sensor.mwh": 100.0}, units={"sensor.mwh": "EUR/MWh"})
+    assert r["import_cost"] == 0.2   # no history for the hour: the current price, per kWh
+
+
+def test_midnight_rollover_ignores_yesterday_and_never_shows_zero_without_data():
+    p = E.plan(PREFS); cs = {"sensor.in_t1": "sensor.c1"}
+    yday = {"sensor.in_t1": [(MID - 3 * H, 5.0)]}; ycost = {"sensor.c1": [(MID - 3 * H, 1.5)]}
+    r = E.compute(p, MID, MID + 24 * H, yday, ycost, cost_sensors=cs)
+    assert r["cost"] is None and r["import_kwh"] is None   # new day, nothing yet: no value (the card shows no cost), not 0
+    en = dict(yday, **{"sensor.in_t1": [(MID - 3 * H, 5.0), (MID, 0.5)]}); co = {"sensor.c1": [(MID - 3 * H, 1.5), (MID, 0.1)]}
+    r = E.compute(p, MID, MID + 24 * H, en, co, cost_sensors=cs)
+    assert r["import_kwh"] == 0.5 and r["cost"] == 0.1
+
+
+def _power(extra=None, energy=PREFS, states=None):
+    s = T.snap()
+    s["states"].update(states or {})
+    prof = T.options.resolve(s, {"home": {"power": extra or {}}}, energy)
+    return prof, json.dumps(T.generator.generate(s, prof)["config"])
+
+
+def test_tile_and_popup_use_energy_today_sensor_without_meters():
+    prof, j = _power()
+    assert prof["home"]["power"]["energy_today"] == "sensor.yadash_energy_today"
+    assert j.count("sensor.yadash_energy_today") >= 5 and "electricity_cost" in j and "gas_cost" in j and '"Total today' in j and "Today" in j
+
+
+def test_explicit_options_win_over_energy_today():
+    _, j = _power({"cost_entities": ["sensor.my_cost"]}, energy={"energy_sources": PREFS["energy_sources"][:1]})
+    assert "sensor.my_cost" in j and "electricity_cost" not in j
+    _, j = _power({"grid_cost_daily": "sensor.mine_today"}, energy={"energy_sources": PREFS["energy_sources"][:1]})
+    assert "sensor.mine_today" in j and "electricity_cost" not in j
+
+
+def test_no_sensor_when_existing_helpers_or_no_sources():
+    s = T.snap()
+    assert "energy_today" not in T.options.resolve(s, {"general": {"use_existing_helpers": True}}, PREFS)["home"]["power"]
+    assert "energy_today" not in T.options.resolve(s, {}, {"energy_sources": []})["home"]["power"]
+
+
+def test_in_progress_hour_counts_with_five_minute_rows():
+    # 5-minute rows: the running hour (10:00-10:10 here) is included, each row priced with its hour; cost statistics sum the same way
+    p = E.plan({"energy_sources": [{"type": "grid", "flow_from": [{"stat_energy_from": "sensor.in", "entity_energy_price": "sensor.np"}]},
+                                   {"type": "gas", "stat_energy_from": "sensor.gas", "stat_cost": "sensor.gas_c"}]})
+    h10 = MID + 10 * H
+    en = {"sensor.in": [(MID, 1.0), (h10, 0.3), (h10 + 300, 0.2)], "sensor.gas": [(MID, 3.0), (h10 + 300, 0.9)]}
+    pr = {"sensor.np": {MID: 0.1, h10: 0.5}}
+    r = E.compute(p, MID, MID + 24 * H, en, {"sensor.gas_c": [(MID, 1.5), (h10 + 300, 0.45)]}, pr)
+    assert r["import_kwh"] == 1.5 and r["import_cost"] == 0.35 and r["gas_amount"] == 3.9 and r["gas_cost"] == 1.95

@@ -1,0 +1,129 @@
+/* YADASH behaviour "player menus" (always on with a YADASH dashboard; loaded by yadash-behaviour.js).
+   - Volume chip (fire-dom-event {vol_slider: <player>}): a big vertical volume slider; drag to set, hides 5 s after the last touch.
+   - Group chip (fire-dom-event {sonos_group: <player>}): a menu with the players this one can group with (same integration,
+     players that report group_members); tap one to add it to or take it out of the group (media_player.join / unjoin).
+   Your own dashboard resource can replace either menu: listen for "ll-custom" on window in the capture phase and call
+   stopImmediatePropagation() for the events you handle. */
+let offs = [], vs = null, menu = null;
+export function start(api) {
+  const GLASS_RIM = '<div style="position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:2;background:linear-gradient(90deg,rgba(255,255,255,.03) 0%,rgba(255,255,255,.08) 7%,rgba(255,255,255,.22) 20%,rgba(255,255,255,.22) 80%,rgba(255,255,255,.08) 93%,rgba(255,255,255,.03) 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude"></div>';   // glass look (same as the dashboard cards): milky fill + a light rim along top and bottom that fades into the corners
+  // Volume chip tap (fire-dom-event {vol_slider: <player>}): big vertical volume slider like the two-finger light slider. Drag to set; hides 5 s after the last touch.
+  let vsT, vsLast = 0, vsPend = null, vsWant = null;
+  // plain throttle while moving; on release the final level is sent again shortly after (a call that lands mid-change on the speaker can be dropped)
+  const vsGo = (ids, again) => {
+    vsPend = null; if (vsWant === null) return;
+    const v = vsWant; vsLast = Date.now();
+    ids.forEach(i => api.hass().callService("media_player", "volume_set", { entity_id: i, volume_level: v }));
+    if (again) setTimeout(() => ids.forEach(i => api.hass().callService("media_player", "volume_set", { entity_id: i, volume_level: v })), 600);
+    else vsWant = null;
+  };
+  const vsHide = () => { clearTimeout(vsT); if (!vs) return; vs.style.opacity = "0"; setTimeout(() => { try { if (vs.style.opacity === "0" && vs.matches(":popover-open")) vs.hidePopover(); } catch (e) {} }, 500); };   // stays in the top layer a bit longer so the closing tap cannot land on a card below };
+  const vsArm = () => { clearTimeout(vsT); vsT = setTimeout(vsHide, 5000); };
+  const onVol = e => {
+    const id = e.detail && e.detail.vol_slider; if (!id) return;
+    const h = api.hass(), st = h && h.states; if (!st || !st[id]) return;
+    const ids = [id];
+    if (!vs) {
+      vs = document.createElement("div"); vs.setAttribute("popover", "manual");
+      vs.style.cssText = "position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;background:rgba(0,0,0,.18);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;font:600 14px system-ui;text-align:center;overflow:hidden;transition:opacity .25s;opacity:0;touch-action:none";
+      // the bar keeps a phone's proportions at every screen size (60% of the width on a phone, never wider than .47 x its height)
+      vs.innerHTML = '<div id="b" style="position:absolute;left:50%;transform:translateX(-50%);width:min(60vw,calc(76vh * .47));top:12%;height:76%;border-radius:32px;background:rgba(46,51,60,.6);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 18px rgba(0,0,0,.45);overflow:hidden;touch-action:none">' + GLASS_RIM +
+        '<div id="f" style="position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(rgba(125,190,255,.6),rgba(60,130,240,.6))"></div>' +
+        '<div id="n" style="position:absolute;left:0;right:0;top:14px;text-shadow:0 1px 4px #000;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>' +
+        '<div id="v" style="position:absolute;left:0;right:0;bottom:16px;text-shadow:0 1px 5px #000;font-size:44px"></div></div>';
+      document.body.appendChild(vs);
+      vs.addEventListener("wheel", ev => { if (vs._wheel) vs._wheel(ev); }, { passive: false });   // desktop: mouse wheel / trackpad scroll sets the volume (only while the pop-up is open: a hidden popover gets no events)
+    }
+    const bar = vs.querySelector("#b"), draw = p => { vs.querySelector("#f").style.height = p * 100 + "%"; vs.querySelector("#v").textContent = Math.round(p * 100) + "%"; };
+    const set = (p, final) => {
+      p = Math.min(1, Math.max(0, p)); draw(p);
+      vsWant = Math.round(p * 1000) / 1000;
+      if (final) clearTimeout(vsPend), vsPend = null; if (final) { vsGo(ids, true); vsWant = null; } else if (Date.now() - vsLast > 260) vsGo(ids); else if (!vsPend) vsPend = setTimeout(() => vsGo(ids), Math.max(20, 260 - (Date.now() - vsLast)));
+    };
+    vs.querySelector("#n").textContent = st[id].attributes.friendly_name || id;
+    draw(Number(st[id].attributes.volume_level) || 0);
+    let drag = false, y0 = 0, p0 = 0, cur = Number(st[id].attributes.volume_level) || 0;   // relative drag: starts from the current level, the touch point does not matter
+    const setc = (p, f) => { cur = Math.min(1, Math.max(0, p)); set(cur, f); };
+    vs.onpointerdown = ev => {
+      ev.preventDefault();
+      if (!ev.composedPath().includes(bar)) { vs.dataset.out = "1"; return; }   // tap beside the bar: closes on release
+      vs.dataset.out = ""; drag = true; clearTimeout(vsT); y0 = ev.clientY; p0 = cur; try { bar.setPointerCapture(ev.pointerId); } catch (x) {}
+    };
+    vs.onpointermove = ev => { if (drag) { ev.preventDefault(); setc(p0 + (y0 - ev.clientY) / bar.getBoundingClientRect().height); } };
+    vs.onpointerup = vs.onpointercancel = ev => { ev.preventDefault(); if (drag) { drag = false; set(cur, true); vsArm(); } else if (vs.dataset.out) { vs.dataset.out = ""; vsHide(); } else vsArm(); };
+    vs.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); };
+    vs.ontouchend = ev => ev.preventDefault();
+    let wT;   // wheel up = louder: about 2% per mouse-wheel notch (100 px), trackpad deltas add up smoothly; the level is sent throttled like a drag, the final one 400 ms after the last scroll
+    vs._wheel = ev => {
+      ev.preventDefault(); if (drag) return;
+      const dy = ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaMode === 2 ? ev.deltaY * 400 : ev.deltaY;
+      clearTimeout(vsT); setc(cur - dy * 0.0002);
+      clearTimeout(wT); wT = setTimeout(() => { set(cur, true); vsArm(); }, 400);
+    };
+    try { if (!vs.matches(":popover-open")) vs.showPopover(); } catch (x) {}
+    vs.style.opacity = "1"; vsArm();
+  };
+
+  // ---- group menu ----
+  const onGroup = e => {
+    const id = e.detail && e.detail.sonos_group; if (!id) return;
+    const h0 = api.hass(); if (!h0 || !h0.states[id]) return;
+    if (menu) menu.remove();
+    const wrap = menu = document.createElement("div"); wrap.setAttribute("popover", "manual");   // top layer: stays above pop-ups and dialogs
+    wrap.style.cssText = "position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;z-index:99999;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center";
+    const card = document.createElement("div");
+    card.style.cssText = "background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color,#fff);border-radius:24px;padding:10px 8px;min-width:240px;max-height:80vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5);font:500 16px var(--paragraph-font-family,sans-serif)";
+    wrap.appendChild(card);
+    let status = "", busy = 0, lastAct = 0, live = 0;
+    const shut = () => { clearInterval(live); wrap.remove(); if (menu === wrap) menu = null; const eat = ev => { ev.stopImmediatePropagation(); ev.preventDefault(); }; window.addEventListener("click", eat, true); setTimeout(() => window.removeEventListener("click", eat, true), 500); };   // the click after a closing tap must not land underneath
+    const grp = () => { const s = api.hass().states[id]; const g = (s && s.attributes.group_members) || []; return g.length ? g : [id]; };
+    const peers = () => {   // players of the same integration that can be grouped (they report group_members)
+      const h = api.hass(), pf = h.entities && h.entities[id] && h.entities[id].platform;
+      return Object.keys(h.states).filter(k => k !== id && k.startsWith("media_player.") && Array.isArray(h.states[k].attributes.group_members)
+          && (!pf || (h.entities && h.entities[k] && h.entities[k].platform) === pf) && h.states[k].state !== "unavailable")
+        .map(k => [k, h.states[k].attributes.friendly_name || k]).sort((a, b) => a[1].localeCompare(b[1]));
+    };
+    const render = () => {
+      const st = api.hass().states, g = grp(), list = peers();
+      card.innerHTML = '<div style="padding:8px 16px 6px;font-size:15px;font-weight:600"></div>'; card.firstChild.textContent = (st[id] && st[id].attributes.friendly_name) || id;
+      if (!list.length) { const m = document.createElement("div"); m.style.cssText = "padding:8px 16px;font-size:14px;opacity:.75;max-width:260px"; m.textContent = "No other players of this kind to group with."; card.appendChild(m); }
+      list.forEach(([ent, name]) => {
+        const on = g.includes(ent), pending = status === "Applying\u2026";
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 16px;border-radius:16px;cursor:pointer;touch-action:manipulation" + (pending ? ";opacity:.3;cursor:default" : "");
+        row.innerHTML = '<span></span><span style="width:40px;height:22px;border-radius:11px;position:relative;flex:none;background:' + (on ? "var(--primary-color,#03a9f4)" : "rgba(127,127,127,.4)") + '"><span style="position:absolute;top:3px;left:' + (on ? 21 : 3) + 'px;width:16px;height:16px;border-radius:50%;background:#fff"></span></span>';
+        row.firstChild.textContent = name;
+        row._act = ev => {
+          ev.stopPropagation(); if (status === "Applying\u2026" || Date.now() - lastAct < 600) return; lastAct = Date.now();
+          const h = api.hass(), g0 = grp(), before = JSON.stringify(g0), my = ++busy;
+          status = "Applying\u2026"; render();
+          (g0.includes(ent) ? h.callService("media_player", "unjoin", { entity_id: ent }) : h.callService("media_player", "join", { entity_id: id, group_members: [...g0.filter(x => x !== id), ent] }))
+            .catch(() => { if (my === busy) { status = "The player refused the change."; render(); } });
+          const t0 = Date.now(), poll = () => {   // wait for the group to actually change
+            if (!wrap.isConnected || my !== busy) return;
+            const changed = JSON.stringify(grp()) !== before;
+            if (changed || Date.now() - t0 > 10000) { status = changed ? "" : "Nothing changed: the player refused the change."; render(); } else setTimeout(poll, 400);
+          };
+          setTimeout(poll, 400);
+        };
+        row.addEventListener("click", row._act);
+        card.appendChild(row);
+      });
+      if (status) { const m = document.createElement("div"); m.style.cssText = "padding:8px 16px 4px;font-size:13px;max-width:260px;opacity:.85"; m.textContent = status; card.appendChild(m); }
+    };
+    render(); document.body.appendChild(wrap); try { wrap.showPopover(); } catch (x) { /* no popover support: stays a fixed layer */ }
+    live = setInterval(() => { if (!wrap.isConnected) clearInterval(live); else if (status !== "Applying\u2026") render(); }, 1500);   // only while the menu is open: keeps the switches in step with the real group
+    // pop-ups can keep pointer capture or swallow taps, so rows would never see their own: hit-test at window level while the menu is open
+    const hit = ev => {
+      if (!wrap.isConnected) { ["pointerup", "click"].forEach(t => window.removeEventListener(t, hit, true)); return; }
+      const els = document.elementsFromPoint(ev.clientX, ev.clientY); if (!els[0] || !(els[0] === wrap || wrap.contains(els[0]))) return;
+      ev.stopImmediatePropagation();
+      const row = els.find(x => x._act); if (row) row._act(ev); else if (ev.type === "pointerup" && els[0] === wrap) shut();
+    };
+    ["pointerup", "click"].forEach(t => window.addEventListener(t, hit, true));
+  };
+  const onCustom = e => { onVol(e); onGroup(e); };
+  window.addEventListener("ll-custom", onCustom);   // bubble phase: a capture-phase listener of your own can take these over
+  offs.push(() => window.removeEventListener("ll-custom", onCustom));
+}
+export function stop() { offs.forEach(f => f()); offs = []; for (const el of [vs, menu]) if (el) el.remove(); vs = menu = null; }

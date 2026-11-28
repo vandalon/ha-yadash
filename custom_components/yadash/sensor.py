@@ -1,0 +1,296 @@
+"""The two alert sensors (errors / warnings), rendered server-side from the generated templates. Not created when the options use
+existing helpers. The room tiles have no entities (rooms_hub.py)."""
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import TrackTemplate, async_call_later, async_track_template_result
+from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.template import Template
+from homeassistant.util import dt as dt_util
+
+from .engine.generator import APP_KEYS
+from .const import DOMAIN, SENSOR_FAST_ATTRS, SENSOR_JITTER, SENSOR_MIN_INTERVAL, SIGNAL_GENERATED
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
+    mgr = hass.data[DOMAIN][entry.entry_id]
+    G = mgr.result.get("profile", {}).get("general", {})
+    if G.get("use_existing_helpers"):
+        return
+    ents: list[Any] = []
+    from . import energy_prefs
+    from .engine.energy_today import has_sources
+    if any(has_sources(await energy_prefs(hass)).values()): ents.append(EnergyTodaySensor(hass, mgr))   # today's cost of the Energy dashboard sources (one sensor, no YAML)
+    jit = lambda i: SENSOR_JITTER[0] + (SENSOR_JITTER[1] - SENSOR_JITTER[0]) * i / 2
+    if mgr.result.get("alerts"):
+        for i, k in enumerate(("errors", "warnings")):
+            ents.append(TemplateSensor(mgr, f"alerts_{k}", G["alert_sensors"][i], f"Alerts {k}", "mdi:alert-circle-outline" if k == "errors" else "mdi:battery-alert-variant-outline",
+                                       lambda k=k: (mgr.result.get("alerts") or {}).get(k), jit(i)))
+    add(ents)
+
+
+SPEC_META = ("name", "icon", "state_from", "merge", "rate_limit")   # keys of a sensor spec that are no templates
+
+
+class TemplateSensor(SensorEntity):
+    _attr_should_poll = False
+    # visual / helper attributes: needed by the dashboard (state machine) but not worth recording in the history
+    _unrecorded_attributes = frozenset({"color", "bg", "motion", "pet", "appliances", "appliance_left", "items", *APP_KEYS})
+
+    def __init__(self, mgr, key: str, entity_id: str, name: str, icon: str | None, source, delay: float = 0) -> None:
+        self._mgr = mgr; self._source = source; self._delay = delay
+        self._last = 0.0; self._shown: tuple | None = None; self._pending = None; self._start = None
+        self._attr_unique_id = f"{mgr.entry.entry_id}_{key}"
+        self.entity_id = entity_id
+        self._attr_name = name
+        self._attr_icon = icon
+        self._attrs: dict[str, Any] = {}
+        self._unsub = None
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_GENERATED.format(self._mgr.entry.entry_id), self._track))
+        self._track()
+
+    @callback
+    def _track(self) -> None:
+        """(Re)start the templates after a small per-sensor delay, so the sensors do not all render at once. A regeneration that left
+        this sensor's templates as they were keeps the running tracker (no re-render burst after every edit)."""
+        if self._unsub and getattr(self, "_tpls", None) == {k: v for k, v in (self._source() or {}).items() if k not in SPEC_META}: return
+        if self._start: self._start(); self._start = None
+        self._start = async_call_later(self.hass, self._delay, self._begin)
+
+    @callback
+    def _begin(self, _now=None) -> None:
+        self._start = None
+        if self._unsub: self._unsub.async_remove(); self._unsub = None
+        spec = self._source() or {}
+        tpls = {k: v for k, v in spec.items() if k not in SPEC_META}
+        cnt = spec.get("state_from")   # the state is the number of items of that template (no second render of the same template)
+        merge = spec.get("merge") or {}; part_of = {p: dst for dst, ps in merge.items() for p in ps}; parts: dict[str, Any] = {}   # templates whose lists are joined into one attribute
+        rl = spec.get("rate_limit") or {}
+        self._tpls = tpls
+        if not tpls: return
+        order = list(tpls)
+        tts = [TrackTemplate(Template(tpls[k], self.hass), None, float(rl[k]) if rl.get(k) else None) for k in order]   # rate_limit: a heavy template renders at most that often
+        key_of = {id(t.template): k for t, k in zip(tts, order)}
+
+        @callback
+        def _update(event, updates) -> None:
+            for u in updates:
+                k = key_of.get(id(u.template))
+                if k is None: continue
+                v = None if isinstance(u.result, Exception) else u.result
+                if k == "state":
+                    s = "" if v is None else str(v)
+                    self._attr_native_value = s[:255]
+                elif k in part_of:
+                    parts[k] = v if isinstance(v, (list, tuple)) else []
+                    dst = part_of[k]; joined = [x for p in merge[dst] for x in parts.get(p, [])]
+                    self._attrs[dst] = joined
+                    if dst == cnt: self._attr_native_value = str(len(joined))
+                else:
+                    self._attrs[k] = v
+                    if k == cnt: self._attr_native_value = str(len(v)) if isinstance(v, (list, tuple)) else "0"
+            self._write()
+
+        self._unsub = async_track_template_result(self.hass, tts, _update)
+        self._unsub.async_refresh()
+
+    @callback
+    def _write(self) -> None:
+        """Write only a changed value; at most once per SENSOR_MIN_INTERVAL, except playing / alert changes (at once). A trailing write lands the last value."""
+        cur = (self._attr_native_value if hasattr(self, "_attr_native_value") else None, tuple(sorted((k, str(v)) for k, v in self._attrs.items())))
+        if cur == self._shown: return
+        fast = self._shown is None or any(dict(cur[1]).get(k) != dict(self._shown[1]).get(k) for k in SENSOR_FAST_ATTRS)
+        wait = SENSOR_MIN_INTERVAL - (time.monotonic() - self._last)
+        if not fast and wait > 0:
+            if self._pending is None: self._pending = async_call_later(self.hass, wait, self._trail)
+            return
+        self._flush(cur)
+
+    @callback
+    def _trail(self, _now=None) -> None:
+        self._pending = None
+        self._write()
+
+    @callback
+    def _flush(self, cur) -> None:
+        if self._pending: self._pending(); self._pending = None
+        self._shown = cur; self._last = time.monotonic(); self.async_write_ha_state()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self._attrs
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._unsub: self._unsub.async_remove()
+        if self._start: self._start()
+        if self._pending: self._pending()
+
+
+class EnergyTodaySensor(RestoreEntity, SensorEntity):
+    """Today's electricity (import - export compensation) and gas cost from the Energy dashboard preferences, with the day's kWh as attributes.
+    Computed from recorder statistics off the event loop (engine/energy_today.py): every few minutes, shortly after the grid totals change and at midnight.
+    State = net cost today (all sources), None until computed. A restart recomputes the day from history."""
+    _attr_should_poll = False
+    _attr_icon = "mdi:cash"
+    _attr_has_entity_name = False
+    _unrecorded_attributes = frozenset({"import_kwh", "export_kwh", "gas_amount", "gas_unit", "import_cost", "compensation", "electricity_cost", "gas_cost", "day", "sources"})
+
+    def __init__(self, hass: HomeAssistant, mgr) -> None:
+        from .engine.energy_today import ENTITY
+        self._mgr = mgr
+        self._attr_unique_id = f"{mgr.entry.entry_id}_energy_today"
+        self.entity_id = ENTITY
+        self._attr_name = "YADASH energy today"
+        self._attr_native_value = None
+        self._attrs: dict[str, Any] = {}
+        self._busy = False; self._again = False; self._failed = False; self._later = None; self._last = 0.0
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        return self.hass.config.currency
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self._attrs
+
+    async def async_added_to_hass(self) -> None:
+        from datetime import timedelta
+        from homeassistant.core import CoreState
+        from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change, async_track_time_interval
+        from homeassistant.helpers.start import async_at_started
+        from .engine.energy_today import plan
+        last = await self.async_get_last_state()   # shown until the recompute lands, only for the same day (never yesterday's cost)
+        if last is not None and last.attributes.get("day") == dt_util.now().date().isoformat() and last.state not in ("unknown", "unavailable", ""):
+            try: self._attr_native_value = float(last.state); self._attrs = {k: v for k, v in last.attributes.items() if k in self._unrecorded_attributes}
+            except ValueError: pass
+        self.async_on_remove(async_track_time_interval(self.hass, self._on_interval, timedelta(minutes=5)))
+        self.async_on_remove(async_track_time_change(self.hass, self._on_midnight, hour=0, minute=0, second=15))   # the new day
+        prefs = await self._prefs()
+        ids = sorted({it["energy"] for items in plan(prefs).values() for it in items})
+        if ids: self.async_on_remove(async_track_state_change_event(self.hass, ids, self._on_state))
+        self.async_on_remove(async_at_started(self.hass, self._on_started))
+
+    # Every listener is a @callback: a plain function would run in an executor thread, where hass.async_create_task is not allowed.
+    @callback
+    def _on_interval(self, _now=None) -> None: self._request()
+
+    @callback
+    def _on_midnight(self, _now=None) -> None: self._request(True)
+
+    @callback
+    def _on_state(self, _event=None) -> None: self._request()
+
+    @callback
+    def _on_started(self, _hass=None) -> None: self._request(True)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._later: self._later(); self._later = None
+
+    async def _prefs(self):
+        from . import energy_prefs
+        return await energy_prefs(self.hass)
+
+    @callback
+    def _request(self, now: bool = False) -> None:
+        """Ask for a recompute: at most one running, state changes at most once a minute (a trailing run lands the last)."""
+        if self._busy: self._again = True; return
+        wait = 0 if now else 60 - (time.monotonic() - self._last)
+        if wait > 0:
+            if self._later is None: self._later = async_call_later(self.hass, wait, self._trail)
+            return
+        self.hass.async_create_task(self._run())
+
+    @callback
+    def _trail(self, _now=None) -> None:
+        self._later = None; self._request(True)
+
+    async def _run(self) -> None:
+        self._busy = True
+        try:
+            await self._refresh()
+        except Exception:  # noqa: BLE001 - the dashboard shows no cost, never an error
+            (_LOGGER.debug if self._failed else _LOGGER.warning)("YADASH: energy today failed", exc_info=True); self._failed = True   # the first failure is visible, repeats are not
+        finally:
+            self._busy = False; self._last = time.monotonic()
+            if self._again: self._again = False; self._request()
+
+    async def _refresh(self) -> None:
+        from homeassistant.components.recorder import get_instance
+        from .engine import energy_today as E
+        prefs = await self._prefs()
+        p = E.plan(prefs)
+        cs = self._cost_sensors()
+        w = E.wanted(p, cs)
+        start = dt_util.start_of_local_day(); st = start.timestamp()
+        rec = get_instance(self.hass)
+        stats = await rec.async_add_executor_job(_stats, self.hass, start, w["energy"] + w["cost"])
+        pts = await rec.async_add_executor_job(_history, self.hass, start, w["price"]) if w["price"] else {}
+        end = st + 86400
+        prices = {e: E.hourly_prices(v, st, end) for e, v in pts.items()}
+        now_price, units = {}, {}
+        for e in w["price"]:
+            x = self.hass.states.get(e)
+            if x is None: continue
+            units[e] = x.attributes.get("unit_of_measurement")
+            try: now_price[e] = float(x.state)
+            except (TypeError, ValueError): pass
+        res = E.compute(p, st, end, {k: stats.get(k) for k in w["energy"]}, {k: stats.get(k) for k in w["cost"]}, prices, now_price, cs, units)
+        gas = next((it["energy"] for it in p["gas"]), None)
+        gx = self.hass.states.get(gas) if gas else None
+        res["gas_unit"] = gx.attributes.get("unit_of_measurement") if gx else None
+        res["day"] = dt_util.now().date().isoformat()
+        res["sources"] = {k: len(v) for k, v in p.items()}
+        self._attr_native_value = res.pop("cost")
+        self._attrs = res
+        self.async_write_ha_state()
+
+    def _cost_sensors(self) -> dict:
+        """Home Assistant's own cost sensors per energy statistic (what the Energy dashboard reads): energy/info `cost_sensors`."""
+        try:
+            d = self.hass.data.get("energy")
+            cs = d.get("cost_sensors") if isinstance(d, dict) else getattr(d, "cost_sensors", None)
+            return dict(cs or {})
+        except Exception:  # noqa: BLE001
+            return {}
+
+
+def _stats(hass, start, ids) -> dict[str, list]:
+    """Changes of today per statistic in 5-minute steps (recorder thread): {id: [(start ts, change)]}; energy in kWh. Not hourly: the hour in progress has no hourly row yet."""
+    from homeassistant.components.recorder.statistics import statistics_during_period
+    if not ids: return {}
+    raw = statistics_during_period(hass, start, None, set(ids), "5minute", {"energy": "kWh"}, {"change"})
+    out = {}
+    for k, rows in raw.items():
+        out[k] = [(float(r["start"].timestamp() if hasattr(r["start"], "timestamp") else r["start"]), r.get("change")) for r in rows]
+    return out
+
+
+def _history(hass, start, ents) -> dict[str, list]:
+    """The numeric states of the price entities since midnight, with the one the day began with (recorder thread): {entity: [(ts, price)]}."""
+    from homeassistant.components.recorder.history import get_significant_states
+    raw = get_significant_states(hass, start, None, list(ents), include_start_time_state=True, significant_changes_only=False, minimal_response=True, no_attributes=True)
+    out: dict[str, list] = {}
+    for k, rows in raw.items():
+        pts = []
+        for r in rows:
+            try:
+                v = float(r["state"] if isinstance(r, dict) else r.state)
+                t = r.get("last_changed") if isinstance(r, dict) else r.last_changed
+                if isinstance(t, str): t = dt_util.parse_datetime(t)
+                pts.append((max(t.timestamp(), start.timestamp()) if t else start.timestamp(), v))   # the start state is stamped before midnight: it holds from midnight
+            except (TypeError, ValueError, AttributeError):
+                continue
+        out[k] = pts
+    return out

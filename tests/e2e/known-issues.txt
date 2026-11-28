@@ -1,0 +1,3 @@
+# One substring per line. A failing check whose "test + message + info" contains it is reported as KNOWN, not NEW.
+# MA-DEMO-1: Music Assistant cannot drive the HA demo/universal players: its play_media turns them off first (demo limitation, not a YADASH bug)
+[MA-DEMO-1]

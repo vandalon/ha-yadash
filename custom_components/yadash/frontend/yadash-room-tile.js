@@ -1,0 +1,103 @@
+/* YADASH room tile: type custom:yadash-room-tile. The page renders it at once as a static tile (name, icon, neutral subtitle); the
+ * values (subtitle, light colour, background, motion/pet badge, playing marker, alert dot, appliance icons) arrive afterwards over ONE
+ * websocket subscription (yadash/rooms) shared by all tiles and are applied in small batches per animation frame. No entities.
+ * If the subscription fails the tile simply stays static. Look = the mushroom / Home Assistant tile (no blur, no shadows).
+ * config: room, name, icon, subtitle (neutral text), pet, badge_first, tap_action / icon_tap_action {navigate}, hold_action {perform-action}. */
+(() => {
+  if (customElements.get("yadash-room-tile")) return;
+  const S = window.__yadashRooms = window.__yadashRooms || { vals: {}, cards: new Map(), queue: new Set(), raf: 0, sub: null, tried: false };
+  const PER_FRAME = 3;
+  const flush = () => {
+    S.raf = 0; let n = 0;
+    for (const r of S.queue) {
+      S.queue.delete(r);
+      (S.cards.get(r) || []).forEach((c) => c._apply());
+      if (++n >= PER_FRAME) break;
+    }
+    if (S.queue.size) S.raf = requestAnimationFrame(flush);
+  };
+  const queue = (r) => { S.queue.add(r); if (!S.raf) S.raf = requestAnimationFrame(flush); };
+  async function subscribe(hass) {
+    if (S.sub || S.tried || !hass || !hass.connection) return;
+    S.tried = true;
+    try {
+      S.sub = await hass.connection.subscribeMessage((ev) => {
+        const rooms = (ev && ev.rooms) || {};
+        for (const r of Object.keys(rooms)) { S.vals[r] = rooms[r]; queue(r); }
+      }, { type: "yadash/rooms" });
+    } catch (e) { setTimeout(() => { S.tried = false; }, 60000); }   // the tiles stay static; try again after a minute
+  }
+  const CSS = `
+    :host { display: block; --ha-tile-info-gap: 2px; }
+    ha-card { position: relative; height: 100%; min-height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 10px;
+      cursor: pointer; overflow: visible; background: var(--room-bg, var(--ha-card-background, var(--card-background-color))); -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+    .ic { position: relative; flex: none; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--ic, var(--state-icon-color)); --mdc-icon-size: 20px; }
+    .ic::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: currentColor; opacity: .2; }
+    ha-icon { position: relative; }
+    .badge { position: absolute; right: -3px; top: -3px; width: 16px; height: 16px; border-radius: 50%; display: none; align-items: center; justify-content: center; color: #fff; --mdc-icon-size: 12px; background: var(--bd, #2196f3); }
+    .al { position: absolute; left: 2.5px; top: 3px; width: 16px; height: 16px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; color: #fff; z-index: 2; display: var(--room-alert, none); background: #e03a3a; }
+    .tx { min-width: 0; display: flex; flex-direction: column; gap: var(--ha-tile-info-gap, 2px); }
+    .p { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .s { font-size: 12px; font-weight: 400; line-height: 16px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .s ha-icon { --mdc-icon-size: 12px; width: 12px; height: 12px; vertical-align: -2px; color: var(--secondary-text-color); opacity: .8; }`;
+  const colour = (c) => !c ? "" : c === "disabled" ? "var(--state-inactive-color, var(--disabled-text-color))" : c;
+  const truthy = (v) => v === true || v === "True" || v === "true";
+  class YadashRoomTile extends HTMLElement {
+    setConfig(c) {
+      if (!c || !c.room) throw new Error("room is required");
+      this._c = c;
+      if (!this._root) {
+        this._root = this.attachShadow({ mode: "open" });
+        this._root.innerHTML = `<style>${CSS}</style><ha-card><div class="ic"><ha-icon></ha-icon><span class="badge"><ha-icon></ha-icon></span><span class="al">!</span></div><div class="tx"><div class="p"></div><div class="s"></div></div></ha-card>`;
+        const q = (s) => this._root.querySelector(s);
+        this._e = { card: q("ha-card"), ic: q(".ic"), icon: q(".ic > ha-icon"), badge: q(".badge"), bicon: q(".badge ha-icon"), p: q(".p"), s: q(".s") };
+        this._wire();
+      }
+      (S.cards.get(c.room) || S.cards.set(c.room, []).get(c.room));
+      const l = S.cards.get(c.room); if (!l.includes(this)) l.push(this);
+      this._e.icon.setAttribute("icon", c.icon || "mdi:door"); this._base = null;
+      this._apply();
+    }
+    set hass(h) { this._hass = h; if (!S.sub && !S.tried) subscribe(h); }
+    connectedCallback() { if (this._c) { const l = S.cards.get(this._c.room) || S.cards.set(this._c.room, []).get(this._c.room); if (!l.includes(this)) l.push(this); queue(this._c.room); } }
+    disconnectedCallback() { if (!this._c) return; const l = S.cards.get(this._c.room); if (l) { const i = l.indexOf(this); if (i >= 0) l.splice(i, 1); } }
+    getCardSize() { return 1; }
+    getGridOptions() { return { columns: (this._c && this._c.columns) || 6, rows: 1 }; }
+    _apply() {
+      const c = this._c, e = this._e; if (!c || !e) return;
+      const v = S.vals[c.room] || {};
+      const mark = v.playing === "music" ? " ♫" : v.playing === "video" ? " 🎬" : "";
+      const key = JSON.stringify(v); if (key === this._key) return; this._key = key;
+      e.p.textContent = (c.name || c.room) + mark;
+      const txt = typeof v.state === "string" && v.state ? v.state : (c.subtitle || "");
+      e.s.replaceChildren(...txt.split(/(mdi:[a-z0-9-]+)/).map((t, i) => { if (i % 2 === 0) return document.createTextNode(t); const ic = document.createElement("ha-icon"); ic.setAttribute("icon", t); return ic; }));   // an "mdi:name" token in the status text becomes a small grey icon
+      e.ic.style.setProperty("--ic", colour(v.color));
+      const bg = typeof v.bg === "string" ? v.bg : ""; if (bg) this.style.setProperty("--room-bg", bg); else this.style.removeProperty("--room-bg");
+      const al = String(v.alert == null ? "0" : v.alert); this.style.setProperty("--room-alert", al === "0" || al === "" ? "none" : "block");
+      const motion = truthy(v.motion), pet = truthy(v.pet);
+      let bi = "", bc = "var(--info-color, #2196f3)";
+      if (c.pet && c.badge_first === "pet") { bi = pet ? "mdi:paw" : motion ? "mdi:motion-sensor" : ""; bc = pet ? "var(--orange-color, #ff9800)" : bc; }
+      else { bi = motion ? "mdi:motion-sensor" : c.pet && pet ? "mdi:paw" : ""; if (c.pet && pet && !motion) bc = "var(--orange-color, #ff9800)"; }
+      e.badge.style.display = bi ? "flex" : "none"; if (bi) { e.bicon.setAttribute("icon", bi); e.badge.style.setProperty("--bd", bc); }
+      for (const k of Object.keys(v)) if (k.indexOf("app_") === 0) this.style.setProperty("--" + k.replace(/_/g, "-"), String(v[k]));   // appliance icons (the appliance_vars of the old tile)
+    }
+    _wire() {
+      const card = this._e.card; let t = 0, held = false;
+      const down = () => { held = false; clearTimeout(t); t = setTimeout(() => { held = true; this._hold(); }, 500); };
+      const up = () => clearTimeout(t);
+      card.addEventListener("pointerdown", down); card.addEventListener("pointerup", up); card.addEventListener("pointerleave", up); card.addEventListener("pointercancel", up);
+      card.addEventListener("click", () => { if (held) { held = false; return; } this._tap(); });
+      card.addEventListener("contextmenu", (ev) => ev.preventDefault());
+    }
+    _tap() {
+      const a = (this._c.tap_action || {}), p = a.navigation_path;
+      if (a.action === "navigate" && typeof p === "string") { history.pushState(null, "", p); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
+    }
+    _hold() {
+      const a = this._c.hold_action, h = this._hass; if (!a || !h || a.action !== "perform-action" || !a.perform_action) return;
+      const [d, s] = a.perform_action.split("."); h.callService(d, s, a.data || {}, a.target || undefined);
+    }
+  }
+  customElements.define("yadash-room-tile", YadashRoomTile);
+  window.customCards = window.customCards || []; window.customCards.push({ type: "yadash-room-tile", name: "YADASH room tile", preview: false });
+})();

@@ -1,0 +1,39 @@
+takeover:
+  name: Play on Sonos
+  description: >-
+    Moves what Music Assistant plays on Sonos speakers (only Sonos speakers in its group) to the Sonos itself: the same song at the same spot,
+    then the rest of the queue. Songs without an Apple Music version are skipped. Returns moved, the number of songs queued on the Sonos.
+  fields:
+    entity_id:
+      name: Music Assistant player
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          integration: music_assistant
+
+top_up:
+  name: Keep the music going
+  description: >-
+    Adds songs similar to the playing one to the Sonos's own queue. Without a seed it only adds when the Sonos plays Apple Music on its own and
+    its queue is nearly done. Does nothing unless "Keep the music going" is on (YADASH > Media players). Returns added, the number of songs added.
+  fields:
+    entity_id:
+      name: Sonos player
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          integration: sonos
+    seed:
+      name: Apple Music song id
+      description: Fill from this song right away. Empty = only near the end of the queue, from the playing song.
+      selector:
+        text:
+    count:
+      name: Songs to add
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 25

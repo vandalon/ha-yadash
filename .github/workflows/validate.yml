@@ -1,0 +1,27 @@
+name: Validate
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+  marketplace:
+    name: Marketplace validation (hacs/action)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pytest aiohttp pillow
+      - run: python3 -m pytest -q tests
+      - name: JS syntax
+        run: for f in custom_components/yadash/frontend/*.js custom_components/yadash/cards/*/frontend/*.js; do node --check "$f"; done

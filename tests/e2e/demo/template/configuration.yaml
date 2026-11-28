@@ -1,0 +1,42 @@
+default_config:
+demo:
+logger:
+  default: warning
+  logs:
+    custom_components.yadash: info
+frontend:
+  themes: !include_dir_merge_named themes
+template: !include template.yaml
+input_boolean:
+  front_door_locked: {initial: true}
+  kitchen_door_locked: {initial: true}
+  robot_vacuum_running: {initial: false}
+  vacuum_charger_plug: {initial: true}
+  plug_3: {initial: true}
+  washer_running: {initial: true}
+media_player:
+  - platform: universal
+    name: Living room soundbar
+    unique_id: demo_living_soundbar
+    children: [media_player.living_room]
+  - platform: universal
+    name: Living room TV
+    unique_id: demo_living_tv
+    device_class: tv
+    children: [media_player.lounge_room]
+  - platform: universal
+    name: Living room Apple TV
+    unique_id: demo_living_apple_tv
+    children: [media_player.walkman]
+  - platform: universal
+    name: Kitchen speaker
+    unique_id: demo_kitchen_speaker
+    children: [media_player.group]
+  - platform: universal
+    name: Bedroom speaker
+    unique_id: demo_bedroom_speaker
+    children: [media_player.bedroom]
+  - platform: universal
+    name: Office speaker
+    unique_id: demo_office_speaker
+    children: [media_player.search]
