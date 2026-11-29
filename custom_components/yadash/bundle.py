@@ -37,7 +37,6 @@ CARDS: dict[str, tuple[tuple[str, ...], tuple[str, ...], str | None]] = {
     "glass_theme": ((), (), "__init__:async_setup_backend"),   # glass theme (registers its themes) + the glass.js engine
     "chat_assistant": ((), (), "jobs:async_register_commands"),   # chat card for conversation agents (server-side jobs)
     "vacuum_tools": ((), (), "__init__:async_setup_backend"),   # vacuum-rooms room picker + map zoom, websocket vacuum_tools/rooms
-    "ble_map": ((), (), None),   # person trail map
     "mhi_ac_card": ((), (), None),   # air conditioner card
     "tts_pill": ((), (), "intercom:async_setup_intercom"),
     "camera_tools": ((), (), "views:SnapshotView"),
