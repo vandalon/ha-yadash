@@ -248,11 +248,12 @@ class SonosFavorites extends HTMLElement {
       const played = [], skip = new Set();
       try {
         const art = i => [i.image, ...((i.metadata && i.metadata.images) || [])].map(m => m && m.path).find(p => /^https:/.test(p || ""));
-        await Promise.all(((await this._ma("player_queues/all")) || []).map(async q => {
-          const t = Math.round((q.elapsed_time_last_updated || 0) * 1000), cur = q.current_item && q.current_item.media_item;
+        const own = (((this._h && this._h.states[this._me()]) || {}).attributes || {}).active_queue;   // only this player's queue: the other rooms' plays are not this card's
+        await Promise.all(((await this._ma("player_queues/all")) || []).filter(q => !own || q.queue_id === own).map(async q => {
+          const t = q.state === "playing" ? Date.now() : Math.round((q.elapsed_time_last_updated || 0) * 1000), cur = q.current_item && q.current_item.media_item;   // what plays now is the newest
           const s = (q.sources || []).find(x => ["album", "playlist", "radio"].includes(x.media_type)) || (cur && cur.media_type === "radio" ? cur : null);
           if (!s || !s.uri || !t) return;
-          played.push({ title: s.name, media_content_id: s.uri, media_content_type: s.media_type, thumbnail: art(s), kind: s.media_type, sub: (s.artists || []).map(a => a.name).join(", "), t });
+          played.push({ title: s.name, media_content_id: s.uri, media_content_type: s.media_type, thumbnail: art(s), kind: /playlist\/ra\./.test(s.uri) ? "station" : s.media_type, sub: (s.artists || []).map(a => a.name).join(", "), t });
           if (s.media_type !== "album" && q.items) try { ((await this._ma("player_queues/items", { queue_id: q.queue_id, limit: 200 })) || []).forEach(x => { const m = x.media_item; if (m && m.uri) skip.add(m.uri); if (m && m.name) skip.add("n:" + m.name.toLowerCase()); }); } catch (e) { /* skip */ }
         }));
       } catch (e) { /* no MA API */ }
@@ -264,7 +265,7 @@ class SonosFavorites extends HTMLElement {
         // Art: item image, else album / first artist image; only usable if it is an https URL (filesystem paths can't be loaded by the browser)
         const art = i => [i.image, i.album && i.album.image, ...((i.artists || []).map(a => a.image))].map(m => m && m.path).find(p => /^https:/.test(p || ""));
         // albums, playlists and radio stations only: a played track shows as its album, unless it belongs to a playlist / station / album played just before (that container is listed instead; the log order tells, as MA keeps no context); artists and albumless tracks are left out; duplicates dropped
-        const C = SonosFavorites._rc || (SonosFavorites._rc = { tr: new Map(), pl: new Map() }), once = (m, k, f) => m.get(k) || (m.set(k, f()), m.get(k));
+        const C = SonosFavorites._rc || (SonosFavorites._rc = { tr: new Map(), pl: new Map() }), once = (m, k, f) => { const e = m.get(k); if (e && Date.now() - e.t < 6e5) return e.v; const v = f(); m.set(k, { v, t: Date.now() }); v.then(r => { if (r == null) m.delete(k); }, () => m.delete(k)); return v; };   // cached 10 minutes, a failed lookup is dropped
         const full = i => once(C.tr, i.uri, () => this._ma("music/item_by_uri", { uri: i.uri }).catch(() => null));   // list items carry no album: look the track up (cached)
         const keys = t => (t.external_ids || []).filter(e => e[0] === "isrc").map(e => e[1]).concat([(t.name || "").toLowerCase() && "n:" + t.name.toLowerCase()]);
         const plk = i => once(C.pl, i.uri, () => this._ma("music/playlists/playlist_tracks", { item_id: i.item_id, provider_instance_id_or_domain: i.provider }).then(l => new Set((l || []).flatMap(t => (t.external_ids || []).some(e => e[0] === "isrc") ? keys(t).slice(0, -1) : keys(t)))).catch(() => new Set()));
@@ -276,7 +277,7 @@ class SonosFavorites extends HTMLElement {
           let it = i;
           if (i.media_type === "track") { const t = tracks[n]; const cont = c.slice(n + 1).find(x => x.media_type !== "track" && x.media_type !== "artist");   // MA logs the container (playlist / station / album) when it starts and its tracks after it, so the newer run of tracks (and artists, which MA logs per played track) right before a container belongs to it
           if (!t || !t.album || !t.album.uri || skip.has(i.uri) || skip.has("n:" + String(i.name || "").toLowerCase()) || (c.filter((x, m) => runI[m] === runI[n] && tracks[m] && tracks[m].album && tracks[m].album.uri === t.album.uri).length < 2) || inPl(t) || (cont && ["playlist", "album", "radio"].includes(cont.media_type))) return; it = { ...t.album, image: t.album.image || i.image }; }
-          if (!["album", "playlist", "radio"].includes(it.media_type) || !it.uri || it.is_playable === false || seen.has(it.uri)) return;
+          if (!["album", "playlist", "radio"].includes(it.media_type) || !it.uri || it.available === false || seen.has(it.uri)) return;
           seen.add(it.uri); const b = by[it.uri];
           out.push(b ? { ...b } : { title: it.name, media_content_id: it.uri, media_content_type: it.media_type, thumbnail: art(it), can_play: true, kind: it.media_type, sub: (it.artists || []).map(x => x.name).join(", ") });
         });
@@ -292,10 +293,11 @@ class SonosFavorites extends HTMLElement {
     const out = [];
     const fo = await this._foreign(), fl = await this._foreignLib(), mine = it => !fl.has(it.media_content_id) && ![...fo].some(id => String(it.media_content_id || "").startsWith(id + "://"));   // another person's Apple Music items (their station, recently played) stay off this user's lists
     const add = (arr, group) => arr.filter(mine).forEach(it => out.push({ ...it, group: pre + group, ma: true }));
-    const live = new Set(Object.values((this._h && this._h.states) || {}).filter(e => /^media_player\./.test(e.entity_id) && e.state === "playing").map(e => (e.attributes || {}).media_content_id));
-    const hist = sfPlayed(qi.played).map(({ t, ...h }) => by[h.media_content_id] ? { ...by[h.media_content_id] } : { ...h, can_play: true });   // Recent: playing now, then the play history (newest first), then MA's log
-    const rs = new Set(), rec = [], push = i => { if (i && !rs.has(i.media_content_id)) { rs.add(i.media_content_id); rec.push(i); } };
-    [...hist, ...rp].filter(i => live.has(i.media_content_id)).forEach(push); hist.forEach(push); (top.recent || []).forEach(push); rp.forEach(push);
+    // Recent = one list sorted by time: what plays now, this card's history and MA's log. MA's log has no times: an item it lists that the history does not know yet is dated by its place in the log (newest first, one second apart), once, and kept.
+    const now = Date.now(), seed = rp.map(({ can_play, ...x }, n) => ({ ...x, t: now - 1e6 - n * 1000 }));
+    const hist = sfPlayed([...qi.played, ...seed]).map(({ t, ...h }) => by[h.media_content_id] ? { ...by[h.media_content_id] } : { ...h, can_play: true });
+    const rs = new Set(), rec = [], push = i => { if (!i) return; const k = String(i.title || "").toLowerCase() + "|" + String(i.sub || "").toLowerCase(), k2 = i.kind === "album" && i.title ? k : null; if (rs.has(i.media_content_id) || (k2 && rs.has(k2))) return; rs.add(i.media_content_id); if (k2) rs.add(k2); rec.push(i); };   // the same album under two addresses (library:// and apple_music://) is listed once
+    hist.forEach(push); (top.recent || []).filter(i => !/playlist\/ra\./.test(i.media_content_id || "")).forEach(push); rp.forEach(push);   // Apple's own history covers every device: last, and without the stations Apple started itself
     add(rec.slice(0, 30), "Recent"); add(top, "Top picks"); add([...fr, ...fp], "Favorites");
     add(lists.playlists || [], "Playlists"); add(lists.radio || [], "Radio");
     return { items: out, groups: ["Recent", "Top picks", "Favorites", "Playlists", "Radio"].map(g => pre + g).filter(g => out.some(i => i.group === g)) };
@@ -622,6 +624,9 @@ class SonosFavorites extends HTMLElement {
       .t .eq b{width:3px;height:100%;border-radius:1px;background:var(--primary-color,#03a9f4);transform-origin:bottom;transform:scaleY(.5)}.t .eq b:nth-child(1){transform:scaleY(.4)}.t .eq b:nth-child(2){transform:scaleY(.9)}.t .eq b:nth-child(3){transform:scaleY(.6)}
       .t.now.pz .eq b{transform:scaleY(.45)}.t.now span{color:var(--primary-color,#03a9f4)}
       .g.l.s.n .t.now .no{display:none}.g.l.s.n .t .eq{position:static;grid-column:1;grid-row:1/3;align-self:center;justify-self:end;background:none;padding:0 2px 0 0;height:12px}   /* show_playing: the playing song of an opened album / playlist (equaliser; still while paused) */
+      .t .po{position:absolute;right:5px;top:5px;width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:flex;align-items:center;justify-content:center;--mdc-icon-size:18px;backdrop-filter:blur(4px);cursor:pointer;z-index:2}
+      .g.l .t .po{right:44px;top:50%;transform:translateY(-50%);background:none;color:inherit;backdrop-filter:none}.g.l .t.pm span,.g.l .t.pm small{margin-right:30px}   /* play options button (list mode: left of the play chip) */
+      .vr>ha-icon{flex:none;--mdc-icon-size:22px}
       .t .fv{position:absolute;left:5px;top:5px;width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:flex;align-items:center;justify-content:center;--mdc-icon-size:18px;backdrop-filter:blur(4px);cursor:pointer;z-index:2}.t .fv.on{color:#ff4f6d}.t .fv.busy{opacity:.5;pointer-events:none}
       .g.l .t .fv{position:static;grid-column:3;grid-row:1/3;background:none;color:inherit}.g.l .t .fv.on{color:#ff4f6d}.g.l.s .t .fv{grid-column:2}   /* radio station: add to / remove from the library (Radio tab) */
       .t.pl{background:linear-gradient(135deg,var(--primary-color,#03a9f4),color-mix(in srgb,var(--primary-color,#03a9f4) 55%,#000));color:#fff}.t.pl span{font-weight:700}.t.pl small{color:rgba(255,255,255,.8)}.t.pl .ph{background:rgba(255,255,255,.18) !important;color:#fff}.t.pl .p{background:#fff;color:var(--primary-color,#03a9f4)}.t.a .p{right:8px}.t .ph{width:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;color:var(--sonos-ph-fg,rgba(255,255,255,.55));--mdc-icon-size:40px;font-size:34px;font-weight:600;border-radius:6px;box-sizing:border-box}.t .ph.pa{border-radius:50%;width:80%;margin:6px auto 0}
@@ -835,6 +840,34 @@ class SonosFavorites extends HTMLElement {
     };
     c.addEventListener("click", away, true);
   }
+  _pmenu(it) {   // Music Assistant play options for one item: the same five as the Music Assistant app (play / play next / add, keeping or replacing the queue)
+    const c = this._root.querySelector(".sfs") || this._root.querySelector("ha-card"); if (!c) return;
+    const old = c.querySelector(".vs2"); if (old) old.remove();
+    const O = [["play", "mdi:play-circle-outline", "Play now (keep queue)"], ["next", "mdi:skip-next-circle-outline", "Play next (keep queue)"], ["add", "mdi:playlist-plus", "Add to the queue"], ["replace", "mdi:play-circle-outline", "Play now (replace queue)"], ["replace_next", "mdi:skip-next-circle-outline", "Play next (replace queue)"]];
+    const el = document.createElement("div"); el.className = "vs2";
+    el.innerHTML = `<div class="vp"><div class="vh"><span>${sfQ(it.title)}</span><button class="chip ic" data-x><ha-icon icon="mdi:close"></ha-icon></button></div>` + O.map(([o, i, t]) => `<div class="vr" data-o="${o}"><ha-icon icon="${i}"></ha-icon><div class="vl"><b>${t}</b></div>${o === "replace" ? `<ha-icon icon="mdi:check"></ha-icon>` : ""}</div>`).join("") + `</div>`;   // the check marks what a plain tap does
+    el.onclick = ev => {
+      const x = ev.target.closest("[data-x]"), r = ev.target.closest(".vr");
+      if (x || !r) { if (x || ev.target === el) el.remove(); return; }
+      haptic(); el.remove(); this._enq(it, r.dataset.o);
+    };
+    c.appendChild(el);
+    const t0 = Date.now(), away = ev => {   // a tap anywhere outside the sheet closes it; the click that ends a long press is ignored
+      if (!el.isConnected) return c.removeEventListener("click", away, true);
+      if (Date.now() - t0 < 700 || ev.composedPath().includes(el)) return;
+      el.remove(); ev.stopPropagation(); ev.preventDefault(); c.removeEventListener("click", away, true);
+    };
+    c.addEventListener("click", away, true);
+  }
+  async _enq(it, option) {   // play an item through the queue of the Music Assistant player with one of its enqueue options
+    const toast = message => this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
+    const q = ((this._h.states[this._me()] || {}).attributes || {}).active_queue;
+    if (!q) return toast("This player has no Music Assistant queue yet: start something first.");
+    try {
+      await this._ma("player_queues/play_media", { queue_id: q, media: [it.media_content_id], option });
+      if (option === "add") toast("Added to the queue"); else if (option === "next" || option === "replace_next") toast("Plays next");
+    } catch (e) { toast("Music Assistant could not do that: " + (e.message || e.code || e)); }
+  }
   _sigS() {   // full search window open / closed: the pop-up's player gets compact and the TTS bar hides (sonos-loading, tts-pill listen)
     const open = !!this._s, P = window.__sfPop(this), S = window.__sfSearch || (window.__sfSearch = new Set());
     if (!P || this._sgo === open) return; this._sgo = open;
@@ -890,10 +923,11 @@ class SonosFavorites extends HTMLElement {
     g.classList.toggle("l", lv); g.classList.toggle("s", lv && allT); g.classList.toggle("n", num && lv && allT);
     const vb = this._root.querySelector("[data-view] ha-icon"); if (vb) vb.setAttribute("icon", lv ? "mdi:view-grid" : "mdi:view-list");
     const GN = it => it.kind !== "album" ? "" : ({ album: "Albums", ep: "EPs", single: "Singles" }[it.at] || "Live, compilations & more"), BD = { ep: "EP", single: "Single", live: "Live", compilation: "Compilation", soundtrack: "Soundtrack" };
+    const PM = it => it.ma && ["track", "station", "album", "playlist"].includes(it.kind);   // Music Assistant items that have the play options menu (play now / next / add, keep or replace the queue)
     const SP = { track: 1, station: 1, playall: 1 };   // play on a single press
     const ICON = { playall: "mdi:play-circle-outline", artist: "mdi:account-music", album: "mdi:album", playlist: "mdi:playlist-music", station: "mdi:radio-tower" };
     const SI = d => /^filesystem/.test(d) ? "mdi:harddisk" : d === "apple_music" ? "mdi:apple" : "mdi:music-box-multiple", SRC = it => (it.vers || []).length > 1 ? `<i class="sv" title="Versions">${[...new Set([...it.doms].sort((a, b) => /^filesystem/.test(b) - /^filesystem/.test(a)).map(SI))].map(c => `<ha-icon icon="${c}"></ha-icon>`).join("")}<b>${it.vers.length}</b></i>` : "";   // merged from several versions / sources: chip with their icons + count, tap = list them
-    let th; const tile = (it, i) => (GN(it) && (i === 0 || GN(list[i - 1]) !== GN(it)) ? `<div class="h">${GN(it)}</div>` : "") + `<div class="t ${it.kind === "artist" ? "a" : ""}${SP[it.kind] ? " sp" : ""}${it.kind === "playall" ? " pl" : ""}" data-i="${i}">${num && it.kind === "track" ? `<i class="no">${i}</i><i class="eq"><b></b><b></b><b></b></i>` : ""}${(th = window.__sfca(it)) && !(window.__sfbad && window.__sfbad.has(th)) ? `<img src="${sfQ(th)}" alt="" style="${window.__sfbg(it.title)}" decoding="async" onerror="__sfie(this)">` : window.__sfph(it.kind, it.title, ICON[it.kind])}${it.kind === "album" && BD[it.at] ? `<i class="bd">${BD[it.at]}</i>` : ""}${SRC(it)}${sfTag(it, this._c)}${it.ma && ["album", "artist", "playlist"].includes(it.kind) ? `<b class="rf" title="Refresh artwork"><ha-icon icon="mdi:refresh"></ha-icon></b>` : ""}${it.radio ? `<b class="fv${it.lib ? " on" : ""}" title="${it.lib ? "Remove from Radio" : "Add to Radio"}"><ha-icon icon="mdi:heart${it.lib ? "" : "-outline"}"></ha-icon></b>` : ""}<span>${esc(it.title)}</span><small>${esc(it.sub)}</small><b class="p" data-p="${i}"><ha-icon icon="mdi:play"></ha-icon></b></div>`;
+    let th; const tile = (it, i) => (GN(it) && (i === 0 || GN(list[i - 1]) !== GN(it)) ? `<div class="h">${GN(it)}</div>` : "") + `<div class="t ${it.kind === "artist" ? "a" : ""}${SP[it.kind] ? " sp" : ""}${it.kind === "playall" ? " pl" : ""}${PM(it) ? " pm" : ""}" data-i="${i}">${num && it.kind === "track" ? `<i class="no">${i}</i><i class="eq"><b></b><b></b><b></b></i>` : ""}${(th = window.__sfca(it)) && !(window.__sfbad && window.__sfbad.has(th)) ? `<img src="${sfQ(th)}" alt="" style="${window.__sfbg(it.title)}" decoding="async" onerror="__sfie(this)">` : window.__sfph(it.kind, it.title, ICON[it.kind])}${it.kind === "album" && BD[it.at] ? `<i class="bd">${BD[it.at]}</i>` : ""}${SRC(it)}${sfTag(it, this._c)}${it.ma && ["album", "artist", "playlist"].includes(it.kind) ? `<b class="rf" title="Refresh artwork"><ha-icon icon="mdi:refresh"></ha-icon></b>` : ""}${it.radio ? `<b class="fv${it.lib ? " on" : ""}" title="${it.lib ? "Remove from Radio" : "Add to Radio"}"><ha-icon icon="mdi:heart${it.lib ? "" : "-outline"}"></ha-icon></b>` : ""}${PM(it) ? `<b class="po" title="Play options"><ha-icon icon="mdi:dots-vertical"></ha-icon></b>` : ""}<span>${esc(it.title)}</span><small>${esc(it.sub)}</small><b class="p" data-p="${i}"><ha-icon icon="mdi:play"></ha-icon></b></div>`;
     const CH = 60; let shown = Math.min(CH, list.length);   // big lists render in chunks of 60 as you scroll
     const ry = this._ry || 0; this._ry = 0; if (ry) shown = Math.min(list.length, Math.max(shown, Math.ceil(ry / 40) + CH));   // restoring a scroll position (back from an artist / album): render the list far enough down first (a tile row is >= 40 px per tile)
     g.innerHTML = list.slice(0, shown).map(tile).join(""); g.scrollTop = ry;
@@ -906,14 +940,15 @@ class SonosFavorites extends HTMLElement {
     this._fillArt(g, list);
     let lt = null, lx = 0, ly = 0;   // long press on a merged item = list all its versions
     const lc = g._lc = () => { clearTimeout(lt); lt = null; };
-    g.onpointerdown = ev => { const b = ev.target.closest && ev.target.closest(".t"), it = b && list[+b.dataset.i]; lc(); if (!it || !it.ma || !(["album", "artist"].includes(it.kind) || (it.vers || []).length > 1)) return; lx = ev.clientX; ly = ev.clientY;
-      lt = setTimeout(() => { lt = null; g._lp = Date.now(); haptic(); this._vsheet(it); }, 450); };
+    g.onpointerdown = ev => { const b = ev.target.closest && ev.target.closest(".t"), it = b && list[+b.dataset.i]; lc(); if (!it || !it.ma) return; const vs = ["album", "artist"].includes(it.kind) || (it.vers || []).length > 1; if (!vs && !["track", "station", "playlist"].includes(it.kind)) return; lx = ev.clientX; ly = ev.clientY;   // merged item / album / artist: its versions; a song, station or playlist: the play options
+      lt = setTimeout(() => { lt = null; g._lp = Date.now(); haptic(); vs ? this._vsheet(it) : this._pmenu(it); }, 450); };
     g.onpointermove = ev => { if (lt && Math.hypot(ev.clientX - lx, ev.clientY - ly) > 10) lc(); };
     g.onpointerup = g.onpointercancel = g.onpointerleave = lc; g.oncontextmenu = ev => ev.preventDefault();
     g.onclick = ev => {
       if (g._lp && Date.now() - g._lp < 700) { g._lp = 0; return; }   // the click that ends a long press
       const b = ev.target.closest && ev.target.closest(".t"); if (!b) return;
       const it = list[+b.dataset.i], play = ev.target.closest(".p");
+      if (ev.target.closest(".po")) { haptic(); return this._pmenu(it); }
       if (ev.target.closest(".sv")) { haptic(); return this._vsheet(it); }
       if (ev.target.closest(".rf")) { haptic(); return this._refreshTile(it, b); }
       if (ev.target.closest(".fv")) { haptic(); return this._favRadio(it, b); }
@@ -932,10 +967,11 @@ class SonosFavorites extends HTMLElement {
     const chips = (this._groups || []).map(g => `<button class="chip ${g === this._f ? "on" : ""}" data-g="${g}">${g.replace(/^MA /, "")}</button>`).join("");
     const sq = this._me() ? `<button class="sbar" data-search><ha-icon icon="mdi:magnify"></ha-icon><span class="${(this._q || "").trim() ? "" : "ph0"}">${String((this._q || "").trim() || "Search").replace(/[<&]/g, c => c === "<" ? "&lt;" : "&amp;")}</span></button>` : "";   // shows the latest query, opens the full search
     const cont = it => it.ma && /^[^:]+:\/\/(album|playlist)\/(?!ra\.)/.test(it.media_content_id || "");   // opens a view; everything else plays on tap and gets a big play button
-    const tiles = shown.map((it, i) => { const im = this._img(it); return `<button class="t" data-i="${items.indexOf(it)}">${im}${!cont(it) && /<img/.test(im) ? `<b class="pl"><ha-icon icon="mdi:play"></ha-icon></b>` : ""}${cont(it) ? `<b class="p"><ha-icon icon="mdi:play"></ha-icon></b>` : ""}${/<img/.test(im) || /class="ph/.test(im) ? sfTag(it, this._c) : ""}<span>${sfQ(this._name(it))}</span></button>`; }).join("");
+    const pm = it => it.ma && ["track", "station", "album", "playlist"].includes(it.kind);   // Music Assistant items with the play options menu
+    const tiles = shown.map((it, i) => { const im = this._img(it); return `<button class="t" data-i="${items.indexOf(it)}">${im}${!cont(it) && /<img/.test(im) ? `<b class="pl"><ha-icon icon="mdi:play"></ha-icon></b>` : ""}${cont(it) ? `<b class="p"><ha-icon icon="mdi:play"></ha-icon></b>` : ""}${/<img/.test(im) || /class="ph/.test(im) ? sfTag(it, this._c) : ""}${pm(it) ? `<b class="po" title="Play options"><ha-icon icon="mdi:dots-vertical"></ha-icon></b>` : ""}<span>${sfQ(this._name(it))}</span></button>`; }).join("");
     const og = r.querySelector(".g"), gs = og ? og.style.cssText : "", gst = og && og.dataset.f === String(this._f) ? og.scrollTop : 0;   // the list keeps its fitted size over a re-render (no frame at full length)
     r.innerHTML = `<style>
-      ha-card{padding:12px}:host([noborder]) ha-card{border:none;box-shadow:none}.bar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+      ha-card{padding:12px;position:relative}.t .po{position:absolute;right:5px;top:5px;width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:flex;align-items:center;justify-content:center;--mdc-icon-size:18px;backdrop-filter:blur(4px);z-index:2}.vs2{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;background:rgba(0,0,0,.3);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);border-radius:inherit}.vp{width:100%;max-height:100%;overflow-y:auto;box-sizing:border-box;padding:12px;border-radius:16px;background:var(--card-background-color,#1c1c1c);box-shadow:0 8px 24px rgba(0,0,0,.5)}.vh{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:16px;font-weight:600;margin-bottom:10px}.vh span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vr{display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border-radius:12px;background:var(--secondary-background-color);cursor:pointer}.vl{flex:1;min-width:0;display:flex;flex-direction:column}.vl small{opacity:.65;font-size:12px}.vr>ha-icon{flex:none;--mdc-icon-size:22px}:host([noborder]) ha-card{border:none;box-shadow:none}.bar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
       .chip{border:0;border-radius:16px;padding:6px 12px;background:var(--glass-control-fill,var(--secondary-background-color));box-shadow:var(--glass-control-rim,none);color:var(--primary-text-color);font:inherit;font-size:13px;cursor:pointer}
       .chip.on{background:var(--primary-color);color:#fff;box-shadow:none}.bar.fl .chip{flex:1 1 auto;min-width:0;justify-content:center;padding:0 4px;height:32px;white-space:nowrap;overflow:hidden}
       .sbar{display:flex;align-items:center;gap:6px;width:100%;height:32px;box-sizing:border-box;border:0;border-radius:16px;padding:0 12px;margin-bottom:10px;background:var(--glass-control-fill,var(--secondary-background-color));box-shadow:var(--glass-control-rim,none);color:var(--primary-text-color);font:inherit;font-size:13px;cursor:pointer;text-align:left}
@@ -957,7 +993,14 @@ class SonosFavorites extends HTMLElement {
     this._renders = (this._renders || 0) + 1; this._prefetch();
     r.querySelectorAll(".chip[data-g]").forEach(b => b.onclick = () => { this._f = b.dataset.g; window.__sfStore.set("list", this._f); this._render(); });
     this._srcFill(r); if (this._fitE) this._fitE();   // one fit after each render
-    r.querySelectorAll(".t").forEach(b => b.onclick = ev => { haptic(); const it = items[+b.dataset.i]; if (cont(it) && !(ev.target.closest && ev.target.closest(".p"))) this._openFrom(it); else this._play(it); });
+    r.querySelectorAll(".t").forEach(b => {   // hold a tile (or tap its ⋮): the play options
+      let lt = null, lx = 0, ly = 0; const it0 = () => items[+b.dataset.i];
+      b.onpointerdown = ev => { if (!pm(it0())) return; lx = ev.clientX; ly = ev.clientY; lt = setTimeout(() => { lt = null; b._lp = Date.now(); haptic(); this._pmenu(it0()); }, 450); };
+      b.onpointermove = ev => { if (lt && Math.hypot(ev.clientX - lx, ev.clientY - ly) > 8) { clearTimeout(lt); lt = null; } };
+      b.onpointerup = b.onpointercancel = b.onpointerleave = () => { if (lt) { clearTimeout(lt); lt = null; } };
+      b.oncontextmenu = ev => { if (pm(it0())) ev.preventDefault(); };
+    });
+    r.querySelectorAll(".t").forEach(b => b.onclick = ev => { if (b._lp && Date.now() - b._lp < 700) return; haptic(); const it = items[+b.dataset.i]; if (ev.target.closest && ev.target.closest(".po")) return this._pmenu(it); if (cont(it) && !(ev.target.closest && ev.target.closest(".p"))) this._openFrom(it); else this._play(it); });
   }
 }
 customElements.define("sonos-favorites", SonosFavorites);

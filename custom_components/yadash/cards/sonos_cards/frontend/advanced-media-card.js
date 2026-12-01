@@ -239,6 +239,7 @@ const SRC_ICON = { sonos: "M20.07,19.07L18.66,17.66C20.11,16.22 21,14.21 21,12C2
 const ICON = { prev: "M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z", next: "M16,18H18V6H16M6,18L14.5,12L6,6V18Z", play: "M8,5.14V19.14L19,12.14L8,5.14Z", pause: "M14,19H18V5H14M6,19H10V5H6V19Z", list: "M3,13H5V11H3V13M3,17H5V15H3V17M3,9H5V7H3V9M7,13H21V11H7V13M7,17H21V15H7V17M7,7V9H21V7H7Z",
   shuf: "M14.83,13.41L13.42,14.82L16.55,17.95L14.5,20H20V14.5L17.96,16.54L14.83,13.41M14.5,4L16.54,6.04L4,18.59L5.41,20L17.96,7.46L20,9.5V4M10.59,9.17L5.41,4L4,5.41L9.17,10.58L10.59,9.17Z",
   rep: "M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z",
+  xf: "M9,6A6,6 0 1,0 9,18A6,6 0 1,0 9,6ZM15,6A6,6 0 1,1 15,18A6,6 0 1,1 15,6Z",   // crossfade: two overlapping circles (the overlap is the fade)
   rep1: "M13,15V9H12L10,10V11H11.5V15M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z",
   voice: "M9,5A4,4 0 0,0 5,9A4,4 0 0,0 9,13A4,4 0 0,0 13,9A4,4 0 0,0 9,5M9,15C6.33,15 1,16.33 1,19V21H17V19C17,16.33 11.67,15 9,15M16.76,5.36L15.08,7.04C16.16,8.12 16.16,9.88 15.08,10.96L16.76,12.64C18.84,10.57 18.84,7.43 16.76,5.36M20.07,2L18.44,3.63C21.19,6.38 21.19,10.82 18.44,13.57L20.07,15.2C23.69,11.58 23.69,5.62 20.07,2Z" };
 
@@ -246,9 +247,9 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
   const call = (command, args) => window.maApi(h, command, args);
   document.getElementById("sp-queue") && document.getElementById("sp-queue").remove();
   const w = document.createElement("div"); w.id = "sp-queue"; w.setAttribute("popover", "manual");
-  w.style.cssText = "position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;z-index:99999;background:rgba(0,0,0,.92);display:flex;align-items:flex-end;justify-content:center";
+  w.style.cssText = "position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;z-index:99999;background:rgba(0,0,0,.92);display:flex;align-items:" + (matchMedia("(min-width:700px)").matches ? "center" : "flex-end") + ";justify-content:center";   // a phone: a sheet from the bottom; a wide screen: centred like the other pop-ups
   const sh = document.createElement("div");
-  sh.style.cssText = "background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color,#fff);border-radius:24px 24px 0 0;width:100%;max-width:560px;max-height:min(88dvh,820px);display:flex;flex-direction:column;box-shadow:0 -8px 30px rgba(0,0,0,.5);font:500 16px var(--paragraph-font-family,sans-serif)";
+  sh.style.cssText = "background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color,#fff);border-radius:" + (matchMedia("(min-width:700px)").matches ? "24px" : "24px 24px 0 0") + ";width:100%;max-width:560px;max-height:min(88dvh,820px);display:flex;flex-direction:column;box-shadow:0 -8px 30px rgba(0,0,0,.5);font:500 16px var(--paragraph-font-family,sans-serif)";
   sh.innerHTML = '<div style="padding:8px 20px 8px;font-size:17px;font-weight:600;flex:none"><div style="width:40px;height:4px;border-radius:2px;background:rgba(127,127,127,.5);margin:0 auto 12px"></div><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>Up next</span><span class="na"></span></div></div><div class="l" style="flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:0 8px calc(14px + env(safe-area-inset-bottom,0px));-webkit-overflow-scrolling:touch"><div style="padding:14px 12px;opacity:.6">Loading…</div></div>';
   w.appendChild(sh); w.addEventListener("click", e => { if (e.target === w) w.remove(); });
   const esc = e => { if (e.key === "Escape") w.remove(); }, rm0 = w.remove.bind(w); document.addEventListener("keydown", esc); w.remove = () => { document.removeEventListener("keydown", esc); rm0(); };   // Esc closes the sheet
@@ -273,12 +274,20 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
   sh.addEventListener("touchend", end); sh.addEventListener("touchcancel", end);
   document.body.appendChild(w); try { w.showPopover(); } catch (e) {}
   const l = sh.querySelector(".l"); l.style.minHeight = "0";
+  const dsm = qu => {   // "Don't stop the music": Music Assistant adds similar songs when the queue runs low (Music Assistant queues only)
+    if (!qu || !("dont_stop_the_music_enabled" in qu)) return;
+    let on = !!qu.dont_stop_the_music_enabled; const b = document.createElement("button");
+    const paint = () => { b.textContent = "Don't stop the music"; b.setAttribute("aria-pressed", on); b.style.background = on ? "var(--primary-color,#03a9f4)" : "rgba(127,127,127,.35)"; b.style.color = on ? "#fff" : "inherit"; };
+    b.title = "Keep playing similar songs when the queue runs out"; b.style.cssText = "border:0;border-radius:14px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;margin-right:8px"; paint();
+    b.onclick = async e => { e.stopPropagation(); on = !on; paint(); try { await call("player_queues/dont_stop_the_music", { queue_id: qid, dont_stop_the_music_enabled: on }); } catch (x) { on = !on; paint(); } };
+    sh.querySelector(".na").prepend(b);
+  };
   (async () => {
     try {
       const sq = /^sonos:/.test(qid) ? qid.slice(6) : null;   // native Sonos queue: sonos.get_queue / play_queue / remove_from_queue (no reorder)
       let ci, items;
       if (sq) { const r = await sonosQueue(h, sq); ci = r.ci; items = r.items.slice(ci + 1, ci + 151).map(x => ({ media_item: { name: x.title, artists: x.artist ? [{ name: x.artist }] : [], album: x.album ? { name: x.album } : null, provider_mappings: x.am ? [{ provider_domain: "apple_music", item_id: x.am }] : [] } })); }
-      else { const qu = await call("player_queues/get", { queue_id: qid }); ci = +(qu && qu.current_index) || 0; items = (await call("player_queues/items", { queue_id: qid, limit: 150, offset: ci + 1 })) || []; }
+      else { const qu = await call("player_queues/get", { queue_id: qid }); ci = +(qu && qu.current_index) || 0; dsm(qu); items = (await call("player_queues/items", { queue_id: qid, limit: 150, offset: ci + 1 })) || []; }
       l.textContent = ""; if (!items.length) { l.innerHTML = '<div style="padding:14px 12px;opacity:.6">Nothing queued</div>'; return; }
       const hap = () => { if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {} };
       const rows = [], need = [];   // DOM order = queue order after the playing item; index in here = offset from the playing item - 1
@@ -408,7 +417,7 @@ class AdvancedMediaCard extends HTMLElement {
     this._config = this._base = c; this._k = null; this._cfk = null; this._nat = null;
     if (!this.shadowRoot) this._build();
     this._root.classList.toggle("nobg", !!c.nobg);
-    for (const x of ["prev", "play", "next", "seek", "title", "artist", "shuf", "rep", "se"]) this._root.classList.toggle("h-" + x, (c.hide || []).includes(x));
+    for (const x of ["prev", "play", "next", "seek", "title", "artist", "shuf", "rep", "se", "xf"]) this._root.classList.toggle("h-" + x, (c.hide || []).includes(x));
     this._root.classList.toggle("h-ctl", ["prev", "play", "next"].every(x => (c.hide || []).includes(x)));
     if (c.bg) this._root.style.setProperty("--cbg", c.bg); else this._root.style.removeProperty("--cbg");
     this._wmp = c.watermark; this._wm.style.backgroundImage = c.watermark ? `url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='white' d='${c.watermark}'/></svg>`)}")` : "";
@@ -452,7 +461,7 @@ class AdvancedMediaCard extends HTMLElement {
 
   _build() {
     const r = this.attachShadow({ mode: "open" });
-    const LBL = { prev: "Previous", pp: "Play", next: "Next", shuf: "Shuffle", rep: "Repeat", se: "Speech enhancement" };
+    const LBL = { prev: "Previous", pp: "Play", next: "Next", shuf: "Shuffle", rep: "Repeat", se: "Speech enhancement", xf: "Crossfade" };
     const btn = (a, p, c) => `<button data-a="${a}" class="${c || ""}" aria-label="${LBL[a] || a}"><svg viewBox="0 0 24 24"><path d="${p}"/></svg></button>`;
     r.innerHTML = `<style>
       :host{display:block;position:relative;z-index:2}
@@ -484,25 +493,37 @@ class AdvancedMediaCard extends HTMLElement {
       .range b,.range i{transition:height .15s,bottom .15s}.range.grab b,.range.grab i{height:9px;bottom:2px}
       .wm.eq{background-image:none !important}.wm i{display:none;position:absolute;bottom:55px;width:25px;height:100px;background:#fff;border-radius:2px;transform-origin:50% 100%;transform:scaleY(.4)}.wm.eq i{display:block}.wm i:nth-child(1){left:25px}.wm i:nth-child(2){left:62.5px;transform:scaleY(.65)}.wm i:nth-child(3){left:100px;transform:scaleY(.5)}.wm{position:absolute;right:44px;top:-6px;width:150px;height:150px;opacity:.10;background:center/contain no-repeat;pointer-events:none;display:none}.wm.on{display:block}.tvin .wm{opacity:.2;right:20px}.c.tvin .wm.bar{left:14px;right:14px;width:auto;top:50px;height:32px;opacity:1;filter:none}.c .wm.ia{opacity:1;filter:none !important;background-position:center}.c .wm.ia.bar{left:14px;right:14px;width:auto;top:50px;height:32px}.ia-bar .sr{display:none !important}.c .wm.ia.amp{left:auto;right:16px;top:44px;width:96px;height:40px}.ia-amp .t,.ia-amp .sr{max-width:calc(100% - 140px)}.c.lt.tvin .wm.bar{opacity:.9;filter:none}
       .lg{position:absolute;right:18px;top:14px;background:right top/contain no-repeat;pointer-events:none;display:none;color:#fff;font:800 34px/1 system-ui,sans-serif;letter-spacing:-.5px;text-shadow:0 1px 8px rgba(0,0,0,.35)}.app .lg{display:block}.app .art{display:none}.app .t,.app .sr{max-width:calc(100% - var(--lw,120px) - 24px)}
-      button.xb{display:none;width:34px;height:34px;opacity:.55}button.xb.on{display:inline-flex}button.xb.act{opacity:1}button.xb svg{width:22px;height:22px}.h-shuf [data-a=shuf],.h-rep [data-a=rep],.h-se [data-a=se],.idle .xb,.mini .xb{display:none !important}
+      button.xb{display:none;width:34px;height:34px;opacity:.55}button.xb.on{display:inline-flex}button.xb.act{opacity:1}button.xb svg{width:22px;height:22px}.h-shuf [data-a=shuf],.h-rep [data-a=rep],.h-se [data-a=se],.h-xf [data-a=xf],.idle .xb,.mini .xb{display:none !important}
       .h-prev [data-a=prev],.h-play [data-a=pp],.h-next [data-a=next],.h-ctl .ctl,.h-title .t,.h-artist .s{display:none !important}.h-seek .range{display:none !important}.nop [data-a=prev],.non [data-a=next]{display:none !important}.idle.noctl .ctl,.idle .range{display:none !important}.tvin .range{display:none !important}
       .busy .tx{opacity:.45;transition:opacity .1s}@keyframes sp{to{transform:rotate(360deg)}}.wait button.pp{position:relative}.wait button.pp::after{content:'';position:absolute;inset:2px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;opacity:.6;animation:sp .8s linear infinite;pointer-events:none}.nobg .range{display:none}.hide{display:none !important}
       .src{position:absolute;left:18px;top:8px;z-index:3;display:none;align-items:center;gap:4px;height:16px;padding:0 7px 0 5px;border-radius:8px;box-sizing:border-box;white-space:nowrap;pointer-events:none;
         font:600 10px/1 var(--paper-font-body1_-_font-family,system-ui,sans-serif);letter-spacing:.3px;background:rgba(0,0,0,.24);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
       .src span{min-width:0;overflow:hidden;text-overflow:ellipsis}.src{max-width:calc(100% - 136px)}
-      .src.on,.src.lab{display:inline-flex}.src.lab svg{display:none}.src.lab{padding-left:7px}.c.srcon:not(.tvin) .tx{top:28px}   /* chip on top: the song moves down a little for air between them */.src svg{width:11px;height:11px;fill:currentColor;flex:none}.lt .src{background:rgba(255,255,255,.5)}
+      .src.sw{pointer-events:auto;cursor:pointer}.src.on,.src.lab{display:inline-flex}.src.lab svg{display:none}.src.lab{padding-left:7px}.c.srcon:not(.tvin) .tx{top:28px}   /* chip on top: the song moves down a little for air between them */.src svg{width:11px;height:11px;fill:currentColor;flex:none}.lt .src{background:rgba(255,255,255,.5)}
       .ctl .src{position:static;margin-left:6px;height:18px;font-size:10.5px}.mini .src{display:none !important}   /* source_pos controls: right after the buttons (whatever is hidden) */
       .c.mini{height:72px}.mini .tx{top:13px;right:156px}.mini .t{font-size:16px;max-width:100%}.mini .s{font-size:13px}.mini .sr{max-width:100%}.mini .wm{display:none}.mini .lg{display:none}
       .mini .ctl{left:auto;right:4px;bottom:auto;top:50%;transform:translateY(-50%)}.mini button{width:40px;height:40px}.mini button svg{width:26px;height:26px}.mini button.pp{width:46px;height:46px}.mini button.pp svg{width:34px;height:34px}
       .mini.tvin .tx{right:64px}.mini.h-ctl .tx{right:18px}.mini .range{left:8px;right:8px;height:12px}.mini .range b,.mini .range i{bottom:3px;height:3px}   /* compact row while the search is open */
     </style><div class="c"><div class="art"></div><div class="wm"><i></i><i></i><i></i></div><div class="lg"></div><div class="src"><svg viewBox="0 0 24 24"><path/></svg><span></span></div><div class="tx"><div class="t"></div><div class="sr"><div class="s"></div><svg class="cv" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg></div></div>
-      <div class="ctl">${btn("prev", ICON.prev)}${btn("pp", ICON.play, "pp")}${btn("next", ICON.next)}${btn("shuf", ICON.shuf, "xb")}${btn("rep", ICON.rep, "xb")}${btn("se", ICON.voice, "xb")}</div>
+      <div class="ctl">${btn("prev", ICON.prev)}${btn("pp", ICON.play, "pp")}${btn("next", ICON.next)}${btn("shuf", ICON.shuf, "xb")}${btn("rep", ICON.rep, "xb")}${btn("se", ICON.voice, "xb")}${btn("xf", ICON.xf, "xb")}</div>
       <div class="range" data-no-hold><b></b><i></i></div></div>`;
     const c = this._root = r.querySelector(".c");
     c.setAttribute("role", "button"); c.tabIndex = 0;   // the card itself is the tap target: keyboard reachable
     c.addEventListener("keydown", e => { if (e.target === c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); this._act("tap_action"); } });
     this._wm = r.querySelector(".wm"); this._lg = r.querySelector(".lg"); this._t = r.querySelector(".t"); this._s = r.querySelector(".s"); this._art = r.querySelector(".art"); this._pp = r.querySelector(".pp path"); this._ppb = r.querySelector("button.pp");
     this._fill = r.querySelector(".range i"); this._rg = r.querySelector(".range"); this._src = r.querySelector(".src");
+    for (const t of ["pointerdown", "pointerup"]) this._src.addEventListener(t, ev => { if (this._src.classList.contains("sw")) ev.stopPropagation(); });   // the badge is a button while it can move the music: no card tap behind it
+    this._src.addEventListener("click", ev => {   // tap the badge: a question first, then Music Assistant <-> the Sonos itself
+      if (!this._src.classList.contains("sw")) return; ev.stopPropagation();
+      if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {}
+      const was = this._nat, go = async () => {
+        const b = this._src.querySelector("span"), t0 = b.textContent; b.textContent = "Moving…";
+        let n = 0; try { n = was ? await this._toMA() : await this._toNative(); } catch (x) { n = 0; }
+        b.textContent = t0; if (!n) { this._s.textContent = was ? "Not possible: no Apple Music song" : "Not possible: no Apple Music version"; this._s.classList.remove("hide"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 3000); }
+      };
+      askMove(was ? { title: "Play via Music Assistant?", text: "Move the music from the Sonos itself to Music Assistant (same song, same spot, rest of the queue).", yes: "Move", no: "Cancel", ok: go }
+                  : { title: "Play on Sonos?", text: "Move the music from Music Assistant to the Sonos itself (same song, same spot, rest of the queue): faster skipping and scrubbing.", yes: "Move", no: "Cancel", ok: go });
+    });
     r.querySelectorAll("button").forEach(b => { b.onclick = e => { e.stopPropagation(); this._btn(b.dataset.a); }; b.onpointerdown = e => e.stopPropagation(); });
     r.querySelectorAll(".sr").forEach(x => { x.onpointerdown = e => e.stopPropagation(); x.onclick = e => { if (!c.classList.contains("q") || !c.classList.contains("n")) return; e.stopPropagation(); this._btn("queue"); }; });   // artist line (with the chevron) opens Up next
     // tap / hold on the card itself (not on buttons or the progress bar)
@@ -569,8 +590,8 @@ class AdvancedMediaCard extends HTMLElement {
     const sa = (s && s.attributes) || {}, ma = !this._nat && s && ["playing", "paused", "buffering"].includes(s.state) && ("active_queue" in sa || !!sa.mass_player_type || sa.app_id === "music_assistant");
     const lineIn = /^x-rincon-stream:/.test(ca.media_content_id || "") || /line-?in/i.test(ca.source || "");
     const kind = c.show_source === false || !show ? "" : this._nat ? (lineIn ? "" : "sonos") : ma ? (/^x-sonos-vli:/.test(ca.media_content_id || "") ? "air" : "ma") : "";
-    const pos = c.source_pos === "controls" ? "controls" : "top", key = kind + "|" + pos;
-    if (this._srk === key) return; this._srk = key;
+    const pos = c.source_pos === "controls" ? "controls" : "top", sw = kind === "sonos" ? !!this._maE(true) : kind === "ma" ? !!this._natOk() : false, key = kind + "|" + pos + "|" + sw;   // sw: a tap on the badge moves the music to the other source
+    if (this._srk === key) return; this._srk = key; this._src.classList.toggle("sw", sw);
     const el = this._src, ctl = this._root.querySelector(".ctl");
     if (pos === "controls" ? el.parentNode !== ctl : el.parentNode !== this._root) (pos === "controls" ? ctl : this._root).appendChild(el);
     el.classList.toggle("on", !!kind); if (!kind) return;
@@ -620,13 +641,19 @@ class AdvancedMediaCard extends HTMLElement {
   _extras(h, tvin) {
     const e = this._xTarget(), a = ((h.states[e] || {}).attributes) || {}, f = +a.supported_features || 0;
     const se = tvin ? this._seE(h) : null, sst = se && h.states[se] ? h.states[se].state : "", sh = !!(f & 32768) && !tvin, rp = !!(f & 262144) && !tvin && this._config.repeat === true;
-    const key = [e, sh, rp, a.shuffle, a.repeat, se, sst].join("|"); if (key === this._xk) return; this._xk = key;
+    const xq = !this._nat && !tvin ? (((h.states[this._maE() || ""] || {}).attributes || {}).active_queue || "") : "";   // crossfade: a Music Assistant queue setting, so only while MA is the source
+    if (xq && (!this._xf || this._xf.q !== xq)) { this._xf = { q: xq, v: null }; this._xfGet(xq); }
+    const key = [e, sh, rp, a.shuffle, a.repeat, se, sst, xq, this._xf && this._xf.v].join("|"); if (key === this._xk) return; this._xk = key;
     const q = n => this._root.querySelector(`[data-a=${n}]`), on = (b, v, act, p) => { b.classList.toggle("on", !!v); b.classList.toggle("act", !!act); if (p) b.querySelector("path").setAttribute("d", p); };
-    on(q("shuf"), sh, a.shuffle === true); on(q("rep"), rp, a.repeat && a.repeat !== "off", a.repeat === "one" ? ICON.rep1 : ICON.rep); on(q("se"), se && sst && sst !== "unavailable", sst === "on");
-    q("shuf").title = "Shuffle"; q("rep").title = "Repeat"; q("se").title = "Speech enhancement";
+    on(q("shuf"), sh, a.shuffle === true); on(q("rep"), rp, a.repeat && a.repeat !== "off", a.repeat === "one" ? ICON.rep1 : ICON.rep); on(q("se"), se && sst && sst !== "unavailable", sst === "on"); on(q("xf"), !!xq && this._xf && this._xf.v !== null, this._xf && this._xf.v === true);
+    q("shuf").title = "Shuffle"; q("rep").title = "Repeat"; q("se").title = "Speech enhancement"; q("xf").title = "Crossfade";
+  }
+  _xfGet(q) {   // the crossfade setting of a Music Assistant queue (not an entity attribute: asked through the MA API)
+    window.maApi(this._hass, "player_queues/get", { queue_id: q }).then(r => { if (this._xf && this._xf.q === q) { this._xf.v = !!(r && r.crossfade_enabled); this._xk = null; if (this._hass) this._extras(this._hass, false); } }).catch(() => {});
   }
   _xAct(a) {
     const h = this._hass, e = this._xTarget(), at = ((h.states[e] || {}).attributes) || {};
+    if (a === "xf") { const x = this._xf; if (!x || x.v === null) return; const v = !x.v; x.v = v; this._xk = null; this._extras(h, false); window.maApi(h, "player_queues/crossfade", { queue_id: x.q, crossfade_enabled: v }).catch(() => { x.v = !v; this._xk = null; this._extras(h, false); }); return; }
     if (a === "shuf") this._call("media_player", "shuffle_set", { entity_id: e, shuffle: !at.shuffle });
     else if (a === "rep") this._call("media_player", "repeat_set", { entity_id: e, repeat: { off: "all", all: "one", one: "off" }[at.repeat] || "all" });
     else { const se = this._seE(h); if (se) this._call("switch", "toggle", { entity_id: se }); }
@@ -639,7 +666,7 @@ class AdvancedMediaCard extends HTMLElement {
     const h = this._hass, e = this._ctl(), cl = this._root.classList;
     if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {}
     if (a === "queue") { if (this._qid) openQueue(h, this._qid, this._natOk() ? () => this._toNative() : null); return; }
-    if (a === "shuf" || a === "rep" || a === "se") { this._xAct(a); return; }
+    if (a === "shuf" || a === "rep" || a === "se" || a === "xf") { this._xAct(a); return; }
     if (a === "pp") { const d0 = this._pp.getAttribute("d"); this._call("media_player", "media_play_pause", { entity_id: this._tgt(1, this._config.skip || this._ps()) }, () => this._pp.setAttribute("d", d0)); this._pp.setAttribute("d", d0 === ICON.pause ? ICON.play : ICON.pause); this._ppb.setAttribute("aria-label", d0 === ICON.pause ? "Play" : "Pause"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 2500); return; }   // flip the icon at once, the real state follows
     const nx = a === "next" && this._nx && this._nx[(this._skips || 0)];
     cl.add("wait");
@@ -653,13 +680,14 @@ class AdvancedMediaCard extends HTMLElement {
     if (n === 1 || this._config.skip) this._call("media_player", "media_next_track", { entity_id: this._tgt(32, this._config.skip || e) });   // direct (Sonos) skip entity: every tap is its own instant skip
     else { const qid = this._qid, ix = nx.qid; clearTimeout(this._ft); this._ft = setTimeout(() => qid && ix && window.maApi(h, "player_queues/play_index", { queue_id: qid, index: ix }).catch(() => {}), 350); }   // merged jump (index captured now: the card may have moved on by then)
   }
-  _maE() { const b = this._base.entity, h = this._hass; return [b, this._config.ma_entity, "media_player.ma_" + b.split(".")[1]].find(e => e && h.states[e] && "active_queue" in (h.states[e].attributes || {})) || null; }   // the Music Assistant player of this card (option ma_entity, else media_player.ma_<name>)
+  _maE(any) { const c = this._base, h = this._hass, b = c.entity; return [b, c.ma_entity, c.skip, c.ps, c.ctl, "media_player.ma_" + b.split(".")[1]].find(e => e && h.states[e] && ("active_queue" in (h.states[e].attributes || {}) || (any && ((h.entities || {})[e] || {}).platform === "music_assistant"))) || null; }   // the Music Assistant player of this card (option ma_entity, else media_player.ma_<name>)
   _twinOf(e) {   // MA player -> its Sonos twin: media_player.<name> for media_player.ma_<name>; any other MA player: the Sonos entity this card was configured with (native / skip / ps / ctl)
     const h = this._hass, son = id => { const s = id && h.states[id], r = id && h.entities && h.entities[id]; return !!s && ((r && r.platform === "sonos") || ("queue_size" in (s.attributes || {}) && !("active_queue" in (s.attributes || {})))); };
     const t = /^media_player\.ma_(.+)$/.exec(e || ""), id = t && "media_player." + t[1];
     if (son(id)) return id;
     if (e && e === this._maE()) { const b = this._base || this._config; return [b.native, b.skip, b.ps, b.ctl].find(x => typeof x === "string" && x !== e && son(x)) || null; }
-    return null;
+    const fn = String(((h.states[e] || {}).attributes || {}).friendly_name || "").trim().toLowerCase();   // another room's MA player: the Sonos with the same name (its friendly name contains it)
+    return (fn && Object.keys(h.states).find(x => son(x) && String(h.states[x].attributes.friendly_name || "").toLowerCase().includes(fn))) || null;
   }   // MA player -> its Sonos twin
   _natOk() {   // Music Assistant plays (not radio) on Sonos speakers only: it can move to the Sonos itself
     if (this._nat || this._config.native === false || !this._hass) return false;
@@ -667,6 +695,30 @@ class AdvancedMediaCard extends HTMLElement {
     const h = this._hass, ma = this._maE(), m = ma && h.states[ma], a = (m && m.attributes) || {};
     if (!m || !(m.state === "playing" || m.state === "paused") || (a.mass_player_type && a.mass_player_type !== "player") || /^library:\/\/radio|\/radio\//.test(a.media_content_id || "")) return false;
     return (a.group_members && a.group_members.length ? a.group_members : [ma]).every(x => this._twinOf(x));
+  }
+  async _toMA() {   // the other way: the song the Sonos plays by itself (and the rest of its queue) goes into the Music Assistant queue, same spot; resolves to the number of songs moved (0 = not possible)
+    const h = this._hass, nat = this._nat, ma = this._maE(true); if (!nat || !ma) return 0;
+    const ma_a = h.states[ma].attributes || {}; let q = ma_a.active_queue;   // while the Sonos plays by itself the Music Assistant player has no active queue: its own queue has the player's name
+    if (!q) { const all = (await window.maApi(h, "player_queues/all")) || [], fn = String(ma_a.friendly_name || "").toLowerCase(); q = ((all.find(x => String(x.display_name || "").toLowerCase() === fn) || {}).queue_id); }
+    if (!q) return 0;
+    const at = (h.states[nat] || {}).attributes || {}, r = await sonosQueue(h, nat), ids = r.items.slice(r.ci).map(x => x.am);
+    if (!ids[0]) return 0;   // the playing song has no Apple Music id: nothing to find in Music Assistant
+    const pos = (+at.media_position || 0) + (at.media_position_updated_at && at.media_position_updated_at && ["playing"].includes((h.states[nat] || {}).state) ? (Date.now() - new Date(at.media_position_updated_at).getTime()) / 1000 : 0);
+    // pause, move, then play: the Sonos pauses, Music Assistant loads the queue muted, is paused at once, goes to the spot and only then plays (no start from 0:00 to be heard)
+    const call = (c, a) => window.maApi(h, c, a), wasMuted = ma_a.is_volume_muted === true || ((h.states[nat] || {}).attributes || {}).is_volume_muted === true, state = () => (h.states[ma] || {}).state;
+    try {
+      await h.callService("media_player", "media_pause", { entity_id: nat });
+      if (!wasMuted) await h.callService("media_player", "volume_mute", { entity_id: ma, is_volume_muted: true });
+      await call("player_queues/play_media", { queue_id: q, media: ids.filter(Boolean).map(i => "apple_music://track/" + i), option: "replace" });
+      for (let i = 0; i < 50 && !["playing", "buffering", "paused"].includes(state()); i++) await new Promise(r => setTimeout(r, 200));
+      await call("player_queues/pause", { queue_id: q });
+      await call("player_queues/seek", { queue_id: q, position: Math.max(0, Math.round(pos)) });
+      await new Promise(r => setTimeout(r, 600));
+      await call("player_queues/play", { queue_id: q });
+    } finally {   // whatever happened: the speaker is not left muted (the Sonos and its Music Assistant player both, again a moment later)
+      if (!wasMuted) { const un = () => [ma, nat].forEach(e => h.callService("media_player", "volume_mute", { entity_id: e, is_volume_muted: false }).catch(() => {})); un(); setTimeout(un, 1500); }
+    }
+    return ids.filter(Boolean).length;
   }
   async _toNative() {   // the sonos_cards.takeover service; resolves to the number of songs moved (0 = not possible)
     const ma = this._maE(), k = ma + "|" + Math.floor(Date.now() / 20000), W = window.__amcNat = window.__amcNat || new Map();
@@ -820,7 +872,7 @@ const AMC_SCHEMA = [
     { name: "ma_entity", selector: { entity: { domain: "media_player", integration: "music_assistant" } } }, { name: "queue", selector: BOOL }, { name: "stale", selector: { entity: { domain: "binary_sensor" } } } ] },
   { type: "expandable", title: "Controls", icon: "mdi:gesture-tap", schema: [
     { name: "tap_action", selector: { ui_action: {} } }, { name: "hold_action", selector: { ui_action: {} } },
-    { name: "hide", selector: { select: { multiple: true, options: [["prev", "Previous button"], ["play", "Play / pause button"], ["next", "Next button"], ["seek", "Progress bar"], ["title", "Song title"], ["artist", "Artist"], ["shuf", "Shuffle button"], ["rep", "Repeat button"], ["se", "Speech enhancement button (Sonos TV input)"]].map(([value, label]) => ({ value, label })) } } },
+    { name: "hide", selector: { select: { multiple: true, options: [["prev", "Previous button"], ["play", "Play / pause button"], ["next", "Next button"], ["seek", "Progress bar"], ["title", "Song title"], ["artist", "Artist"], ["shuf", "Shuffle button"], ["rep", "Repeat button"], ["se", "Speech enhancement button (Sonos TV input)"], ["xf", "Crossfade button"]].map(([value, label]) => ({ value, label })) } } },
     { name: "repeat", selector: BOOL }, { name: "idle_controls", selector: BOOL }, { name: "seek_hold", selector: { number: { min: 0, max: 2000, step: 50, mode: "box", unit_of_measurement: "ms" } } },
     { name: "tap_to_seek", selector: BOOL }, { name: "seek_hint", selector: TXT } ] },
   { type: "expandable", title: "Look", icon: "mdi:palette", schema: [

@@ -55,10 +55,9 @@ class _LogoIndex(HomeAssistantView):
         return web.json_response({"shipped": shipped, "local": local}, headers={"Cache-Control": "no-cache"})
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    if hass.data.get(DOMAIN):  # scripts are registered once per run
-        return True
-    hass.data[DOMAIN] = True
+def async_setup_backend(hass: HomeAssistant) -> None:
+    """The server part of the cards: the Music Assistant API proxy, Play on Sonos (takeover) and Keep the music going (top_up).
+    Also called by the YADASH bundle, which serves the card scripts itself."""
     async_setup_ma_api(hass)   # Music Assistant API for the cards (sonos_cards/ma_api)
 
     try:   # a failure in these extras must never stop the integration or the card scripts from loading
@@ -75,6 +74,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_setup_listener(hass)
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Sonos cards: Play on Sonos / Keep the music going could not be set up")
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if hass.data.get(DOMAIN):  # scripts are registered once per run
+        return True
+    hass.data[DOMAIN] = True
+    async_setup_backend(hass)
 
     logos = Path(__file__).parent / "frontend" / "app-logos"
     await hass.http.async_register_static_paths([StaticPathConfig(f"/{DOMAIN}/app-logos", str(logos), True)])   # the shipped app logos (the cards ask app-logos-index.json which exist)
