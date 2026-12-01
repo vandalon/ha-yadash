@@ -13,6 +13,7 @@ export function start(api) {
   const vsGo = (ids, again) => {
     vsPend = null; if (vsWant === null) return;
     const v = vsWant; vsLast = Date.now();
+    ids.forEach(i => { const st = (api.hass().states[i] || {}).attributes || {}; if (st.is_volume_muted === true) api.hass().callService("media_player", "volume_mute", { entity_id: i, is_volume_muted: false }); });   // moving the volume unmutes (a muted speaker stays silent otherwise)
     ids.forEach(i => api.hass().callService("media_player", "volume_set", { entity_id: i, volume_level: v }));
     if (again) setTimeout(() => ids.forEach(i => api.hass().callService("media_player", "volume_set", { entity_id: i, volume_level: v })), 600);
     else vsWant = null;
@@ -30,10 +31,14 @@ export function start(api) {
       vs.innerHTML = '<div id="b" style="position:absolute;left:50%;transform:translateX(-50%);width:min(60vw,calc(76vh * .47));top:12%;height:76%;border-radius:32px;background:rgba(46,51,60,.6);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 18px rgba(0,0,0,.45);overflow:hidden;touch-action:none">' + GLASS_RIM +
         '<div id="f" style="position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(rgba(125,190,255,.6),rgba(60,130,240,.6))"></div>' +
         '<div id="n" style="position:absolute;left:0;right:0;top:14px;text-shadow:0 1px 4px #000;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>' +
-        '<div id="v" style="position:absolute;left:0;right:0;bottom:16px;text-shadow:0 1px 5px #000;font-size:44px"></div></div>';
+        '<div id="v" style="position:absolute;left:0;right:0;bottom:16px;text-shadow:0 1px 5px #000;font-size:44px"></div></div>' +
+        '<button id="m" aria-label="Mute" style="position:absolute;left:50%;transform:translateX(-50%);bottom:2.5%;width:56px;height:56px;border-radius:50%;border:0;padding:0;background:rgba(46,51,60,.6);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 18px rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer"><svg viewBox="0 0 24 24" width="28" height="28"><path id="mp" fill="currentColor" d=""/></svg></button>';
       document.body.appendChild(vs);
       vs.addEventListener("wheel", ev => { if (vs._wheel) vs._wheel(ev); }, { passive: false });   // desktop: mouse wheel / trackpad scroll sets the volume (only while the pop-up is open: a hidden popover gets no events)
     }
+    const mbtn = vs.querySelector("#m"), ICON_ON = "M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z", ICON_OFF = "M12,4L9.91,6.09L12,8.18M4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73M19,12C19,12.94 18.8,13.82 18.46,14.64L19.97,16.15C20.62,14.91 21,13.5 21,12C21,7.72 18,4.14 14,3.23V5.29C16.89,6.15 19,8.83 19,12M16.5,12C16.5,10.23 15.5,8.71 14,7.97V10.18L16.45,12.63C16.5,12.43 16.5,12.21 16.5,12Z";
+    let muted = st[id].attributes.is_volume_muted === true; const drawM = () => { vs.querySelector("#mp").setAttribute("d", muted ? ICON_OFF : ICON_ON); mbtn.style.background = muted ? "rgba(214,70,70,.75)" : "rgba(46,51,60,.6)"; mbtn.setAttribute("aria-pressed", muted); }; drawM();
+    mbtn.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); muted = !muted; drawM(); ids.forEach(i => api.hass().callService("media_player", "volume_mute", { entity_id: i, is_volume_muted: muted })); vsArm(); };   // the mute button under the bar
     const bar = vs.querySelector("#b"), draw = p => { vs.querySelector("#f").style.height = p * 100 + "%"; vs.querySelector("#v").textContent = Math.round(p * 100) + "%"; };
     const set = (p, final) => {
       p = Math.min(1, Math.max(0, p)); draw(p);
@@ -45,19 +50,20 @@ export function start(api) {
     let drag = false, y0 = 0, p0 = 0, cur = Number(st[id].attributes.volume_level) || 0;   // relative drag: starts from the current level, the touch point does not matter
     const setc = (p, f) => { cur = Math.min(1, Math.max(0, p)); set(cur, f); };
     vs.onpointerdown = ev => {
+      if (ev.composedPath().includes(mbtn)) { vs.dataset.out = ""; clearTimeout(vsT); return; }   // the mute button: no drag, no close
       ev.preventDefault();
       if (!ev.composedPath().includes(bar)) { vs.dataset.out = "1"; return; }   // tap beside the bar: closes on release
       vs.dataset.out = ""; drag = true; clearTimeout(vsT); y0 = ev.clientY; p0 = cur; try { bar.setPointerCapture(ev.pointerId); } catch (x) {}
     };
     vs.onpointermove = ev => { if (drag) { ev.preventDefault(); setc(p0 + (y0 - ev.clientY) / bar.getBoundingClientRect().height); } };
-    vs.onpointerup = vs.onpointercancel = ev => { ev.preventDefault(); if (drag) { drag = false; set(cur, true); vsArm(); } else if (vs.dataset.out) { vs.dataset.out = ""; vsHide(); } else vsArm(); };
+    vs.onpointerup = vs.onpointercancel = ev => { if (ev.composedPath().includes(mbtn)) { vsArm(); return; } ev.preventDefault(); if (drag) { drag = false; set(cur, true); vsArm(); } else if (vs.dataset.out) { vs.dataset.out = ""; vsHide(); } else vsArm(); };
     vs.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); };
     vs.ontouchend = ev => ev.preventDefault();
     let wT;   // wheel up = louder: about 2% per mouse-wheel notch (100 px), trackpad deltas add up smoothly; the level is sent throttled like a drag, the final one 400 ms after the last scroll
     vs._wheel = ev => {
       ev.preventDefault(); if (drag) return;
       const dy = ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaMode === 2 ? ev.deltaY * 400 : ev.deltaY;
-      clearTimeout(vsT); setc(cur - dy * 0.0002);
+      clearTimeout(vsT); setc(cur - (ev.webkitDirectionInvertedFromDevice ? -dy : dy) * 0.0002);   // natural scrolling (Safari tells): fingers up = louder, like a mouse wheel up
       clearTimeout(wT); wT = setTimeout(() => { set(cur, true); vsArm(); }, 400);
     };
     try { if (!vs.matches(":popover-open")) vs.showPopover(); } catch (x) {}
