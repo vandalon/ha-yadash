@@ -197,8 +197,8 @@ const askMove = o => {
   if (document.getElementById("amc-ask")) return;
   const w = document.createElement("dialog"); w.id = "amc-ask";
   w.style.cssText = "position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:16px;box-sizing:border-box;overflow:hidden;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;color:var(--primary-text-color,#fff);outline:none";
-  w.innerHTML = '<style>#amc-ask::backdrop{background:transparent}</style><div class="c" style="background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color,#fff);border-radius:24px;padding:20px 22px 16px;width:min(340px,100%);box-sizing:border-box;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.45);font:500 15px var(--paragraph-font-family,sans-serif)"><div class="t" style="font-size:17px;font-weight:600;margin-bottom:8px"></div><div class="x" style="font-size:14px;line-height:1.4;opacity:.75"></div><div style="display:flex;gap:10px;justify-content:center;margin-top:18px"><button data-n style="border:0;border-radius:16px;padding:10px 18px;font:inherit;font-size:14px;cursor:pointer;background:rgba(127,127,127,.22);color:inherit;touch-action:manipulation"></button><button data-y style="border:0;border-radius:16px;padding:10px 18px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;background:var(--primary-color,#03a9f4);color:#fff;touch-action:manipulation"></button></div></div>';
-  w.querySelector(".t").textContent = o.title; w.querySelector(".x").textContent = o.text; w.querySelector("[data-y]").textContent = o.yes; w.querySelector("[data-n]").textContent = o.no;
+  w.innerHTML = '<style>#amc-ask::backdrop{background:transparent}</style><div class="c" style="background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color,#fff);border-radius:24px;padding:20px 22px 16px;width:min(340px,100%);max-width:100%;box-sizing:border-box;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.45);font:500 15px var(--paragraph-font-family,sans-serif)"><div class="t" style="font-size:17px;font-weight:600;margin-bottom:8px"></div><div class="x" style="font-size:14px;line-height:1.4;opacity:.75;white-space:pre-line"></div><div style="display:flex;gap:10px;justify-content:center;margin-top:18px"><button data-n style="border:0;border-radius:16px;padding:10px 18px;font:inherit;font-size:14px;cursor:pointer;background:rgba(127,127,127,.22);color:inherit;touch-action:manipulation"></button><button data-y style="border:0;border-radius:16px;padding:10px 18px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;background:var(--primary-color,#03a9f4);color:#fff;touch-action:manipulation"></button></div></div>';
+  if (o.text.includes("\n•")) w.querySelector(".c").style.width = "min(560px,100%)"; w.querySelector(".t").textContent = o.title; w.querySelector(".x").textContent = o.text; w.querySelector("[data-y]").textContent = o.yes; w.querySelector("[data-n]").textContent = o.no;
   const TYPES = ["pointerdown", "pointerup", "pointercancel", "touchstart", "touchend", "mousedown", "mouseup", "click"];
   const eat = e => { e.stopImmediatePropagation(); if (e.cancelable && e.type !== "pointerdown" && e.type !== "touchstart") e.preventDefault(); };
   let done = false, t;
@@ -282,6 +282,17 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
     b.onclick = async e => { e.stopPropagation(); on = !on; paint(); try { await call("player_queues/dont_stop_the_music", { queue_id: qid, dont_stop_the_music_enabled: on }); } catch (x) { on = !on; paint(); } };
     sh.querySelector(".na").prepend(b);
   };
+  const keep = () => {   // Sonos mode: "Keep the music going" (adds similar songs to the Sonos queue; the YADASH switch, asked through sonos_cards/keep_playing)
+    h.connection.sendMessagePromise({ type: "sonos_cards/keep_playing" }).then(r => {
+      if (!r || !r.available) return;
+      let on = !!r.enabled; const b = document.createElement("button");
+      const paint = () => { b.textContent = "Keep the music going"; b.setAttribute("aria-pressed", on); b.style.background = on ? "var(--primary-color,#03a9f4)" : "rgba(127,127,127,.35)"; b.style.color = on ? "#fff" : "inherit"; };
+      b.title = "Keep adding similar songs to the Sonos queue when it runs low"; b.style.cssText = "border:0;border-radius:14px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;margin-right:8px"; paint();
+      b.onclick = async e => { e.stopPropagation(); on = !on; paint(); try { await h.connection.sendMessagePromise({ type: "sonos_cards/keep_playing", enabled: on }); } catch (x) { on = !on; paint(); } };
+      sh.querySelector(".na").prepend(b);
+    }).catch(() => {});
+  };
+  if (/^sonos:/.test(qid)) keep();
   (async () => {
     try {
       const sq = /^sonos:/.test(qid) ? qid.slice(6) : null;   // native Sonos queue: sonos.get_queue / play_queue / remove_from_queue (no reorder)
@@ -518,11 +529,14 @@ class AdvancedMediaCard extends HTMLElement {
       if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {}
       const was = this._nat, go = async () => {
         const b = this._src.querySelector("span"), t0 = b.textContent; b.textContent = "Moving…";
-        let n = 0; try { n = was ? await this._toMA() : await this._toNative(); } catch (x) { n = 0; }
+        const kp = await this._keepState(); let n = 0; try { n = was ? await this._toMA() : await this._toNative(); } catch (x) { n = 0; }
+        if (n) this._keepSet(kp);
         b.textContent = t0; if (!n) { this._s.textContent = was ? "Not possible: no Apple Music song" : "Not possible: no Apple Music version"; this._s.classList.remove("hide"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 3000); }
       };
-      askMove(was ? { title: "Play via Music Assistant?", text: "Move the music from the Sonos itself to Music Assistant (same song, same spot, rest of the queue).", yes: "Move", no: "Cancel", ok: go }
-                  : { title: "Play on Sonos?", text: "Move the music from Music Assistant to the Sonos itself (same song, same spot, rest of the queue): faster skipping and scrubbing.", yes: "Move", no: "Cancel", ok: go });
+      const ask = (extra) => askMove(was ? { title: "Play via Music Assistant?", text: "Move the music from the Sonos itself to Music Assistant (same song, same spot, rest of the queue).", yes: "Move", no: "Cancel", ok: go }
+                  : { title: "Play on Sonos?", text: "Move the music from Music Assistant to the Sonos itself (same song, same spot, rest of the queue): faster skipping and scrubbing." + (extra || ""), yes: "Move", no: "Cancel", ok: go });
+      if (was) { ask(); return; }
+      this._skipNote().then(ask, () => ask());   // Sonos can only play Apple Music songs: say first how many of the queue are left behind
     });
     r.querySelectorAll("button").forEach(b => { b.onclick = e => { e.stopPropagation(); this._btn(b.dataset.a); }; b.onpointerdown = e => e.stopPropagation(); });
     r.querySelectorAll(".sr").forEach(x => { x.onpointerdown = e => e.stopPropagation(); x.onclick = e => { if (!c.classList.contains("q") || !c.classList.contains("n")) return; e.stopPropagation(); this._btn("queue"); }; });   // artist line (with the chevron) opens Up next
@@ -695,6 +709,33 @@ class AdvancedMediaCard extends HTMLElement {
     const h = this._hass, ma = this._maE(), m = ma && h.states[ma], a = (m && m.attributes) || {};
     if (!m || !(m.state === "playing" || m.state === "paused") || (a.mass_player_type && a.mass_player_type !== "player") || /^library:\/\/radio|\/radio\//.test(a.media_content_id || "")) return false;
     return (a.group_members && a.group_members.length ? a.group_members : [ma]).every(x => this._twinOf(x));
+  }
+  async _skipNote() {   // text for the "Play on Sonos?" question: songs of the Music Assistant queue without an Apple Music version stay behind
+    const h = this._hass, q = await this._maQ(); if (!q) return "";
+    const g = (await window.maApi(h, "player_queues/get", { queue_id: q })) || {}, ci = Number(g.current_index) || 0;
+    const items = (await window.maApi(h, "player_queues/items", { queue_id: q, limit: 100, offset: ci })) || [];
+    const apple = it => { const mi = (it && it.media_item) || {}; return (mi.provider_mappings || []).some(m => m.provider_domain === "apple_music" && m.available !== false && /^\d+$/.test(String(m.item_id || ""))) || (mi.provider_domain === "apple_music" && /^\d+$/.test(String(mi.item_id || ""))); };
+    const miss = items.filter(it => !apple(it)), n = miss.length;
+    if (!n || n >= items.length) return "";
+    const nm = it => { const mi = it.media_item || {}, ar = (mi.artists || []).map(x => x.name).join(", ") || mi.artist || ""; return "• " + (ar ? ar + " - " : "") + (it.name || mi.name || "?"); };
+    return `\n\n${n} of ${items.length} song${items.length > 1 ? "s" : ""} have no Apple Music version and will not be moved:\n` + miss.slice(0, 10).map(nm).join("\n") + (n > 10 ? `\n… and ${n - 10} more` : "");
+  }
+  async _maQ() {   // the Music Assistant queue of this card's player (its attribute, else the queue with the player's name)
+    const h = this._hass, ma = this._maE(true); if (!ma) return null;
+    const a = h.states[ma].attributes || {}; if (a.active_queue) return a.active_queue;
+    const all = (await window.maApi(h, "player_queues/all")) || [], fn = String(a.friendly_name || "").toLowerCase();
+    return (all.find(x => String(x.display_name || "").toLowerCase() === fn) || {}).queue_id || null;
+  }
+  async _keepState() {   // "keep the music going" on either side: Music Assistant's Don't stop the music, the Sonos side's switch (null = not available)
+    const h = this._hass; let q = null, ma = false, so = null;
+    try { q = await this._maQ(); if (q) ma = !!((await window.maApi(h, "player_queues/get", { queue_id: q })) || {}).dont_stop_the_music_enabled; } catch (x) { /* none */ }
+    try { const r = await h.connection.sendMessagePromise({ type: "sonos_cards/keep_playing" }); if (r && r.available) so = !!r.enabled; } catch (x) { /* none */ }
+    return { q, ma, so };
+  }
+  async _keepSet(st) {   // after a move: on on either side before = on on both sides now (and off = off)
+    const h = this._hass, on = !!(st.ma || st.so);
+    try { if (st.q && st.ma !== on) await window.maApi(h, "player_queues/dont_stop_the_music", { queue_id: st.q, dont_stop_the_music_enabled: on }); } catch (x) { /* keep going */ }
+    try { if (st.so !== null && st.so !== on) await h.connection.sendMessagePromise({ type: "sonos_cards/keep_playing", enabled: on }); } catch (x) { /* not an administrator */ }
   }
   async _toMA() {   // the other way: the song the Sonos plays by itself (and the rest of its queue) goes into the Music Assistant queue, same spot; resolves to the number of songs moved (0 = not possible)
     const h = this._hass, nat = this._nat, ma = this._maE(true); if (!nat || !ma) return 0;

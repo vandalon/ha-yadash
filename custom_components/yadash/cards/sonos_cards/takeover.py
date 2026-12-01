@@ -163,8 +163,21 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
         if cur is None or abs(float(cur) - v) > 0.005: await _svc(hass, "media_player", "volume_set", {"entity_id": t, "volume_level": v})
     if to_mute: await _svc(hass, "media_player", "volume_mute", {"entity_id": to_mute, "is_volume_muted": False})
     if not was_playing: await _svc(hass, "media_player", "media_pause", {"entity_id": coord})
-    for i in ids[1:]:
-        await _svc(hass, "media_player", "play_media", {"entity_id": coord, "media_content_id": APPLE_URL.format(i), "media_content_type": "music", "enqueue": "add"})
+    busy = hass.data.setdefault("sonos_cards_filling", set())   # keep-the-music-going waits while the queue fills
+    busy.add(coord)
+    async def _rest(rest):
+        try:
+            for i in rest: await _add(i)
+        finally: busy.discard(coord)
+    async def _add(i):   # an add right after the seek can be dropped by the Sonos: look at the queue size and try again
+        for _ in range(3):
+            s0 = hass.states.get(coord); n0 = int((s0.attributes.get("queue_size") if s0 else 0) or 0)
+            await _svc(hass, "media_player", "play_media", {"entity_id": coord, "media_content_id": APPLE_URL.format(i), "media_content_type": "music", "enqueue": "add"})
+            if await _wait(hass, lambda: int((hass.states.get(coord).attributes.get("queue_size") or 0)) > n0, 3): return
+    for i in ids[1:6]:   # the next few at once, so Up next is not empty; the rest follows in the background (one add takes a second or more)
+        await _add(i)
+    if len(ids) > 6: hass.async_create_background_task(_rest(ids[6:]), "sonos_cards_takeover_rest")
+    else: busy.discard(coord)
     return len(ids)
 
 

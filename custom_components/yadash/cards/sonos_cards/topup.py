@@ -16,6 +16,9 @@ from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
+import voluptuous as vol
+from homeassistant.components import websocket_api
+
 from .ma_api import ma_call
 from .takeover import APPLE_URL, is_native
 
@@ -55,6 +58,7 @@ async def async_top_up(hass: HomeAssistant, sonos: str, seed: str = "", count: i
         st = hass.states.get(sonos)
         if st is None: return 0
         coord = (st.attributes.get("group_members") or [sonos])[0]
+        if not seed and coord in hass.data.get("sonos_cards_filling", ()): return 0   # a move is still filling the queue
         cs = hass.states.get(coord) or st
         a = cs.attributes
         sid = seed or song_id(a)
@@ -93,3 +97,19 @@ def async_setup_listener(hass: HomeAssistant) -> None:
         if not is_native(n.state, n.attributes) or songs_left(n.attributes) >= 2: return
         hass.async_create_task(async_top_up(hass, eid))
     hass.bus.async_listen(EVENT_STATE_CHANGED, _on_change, event_filter=_filter)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "sonos_cards/keep_playing", vol.Optional("enabled"): bool})
+@websocket_api.async_response
+async def ws_keep_playing(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The YADASH switch "Keep the music going" for the card: {} -> {available, enabled}; {enabled: bool} sets it (admins only)."""
+    entries = [e for e in hass.config_entries.async_entries("yadash") if not e.disabled_by]
+    if not entries:
+        connection.send_result(msg["id"], {"available": False, "enabled": False}); return
+    if "enabled" in msg:
+        if not connection.user.is_admin:
+            connection.send_error(msg["id"], "unauthorized", "Only an administrator can change this"); return
+        for e in entries:
+            o = dict(e.options); m = dict(o.get("media") or {}); m["keep_playing"] = bool(msg["enabled"]); o["media"] = m
+            hass.config_entries.async_update_entry(e, options=o)
+    connection.send_result(msg["id"], {"available": True, "enabled": keep_playing_on(hass)})

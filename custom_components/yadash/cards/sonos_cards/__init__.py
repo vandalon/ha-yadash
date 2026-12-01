@@ -20,8 +20,10 @@ from homeassistant.helpers.typing import ConfigType
 
 from .frontend_serve import async_serve
 from .ma_api import async_setup_ma_api
+from homeassistant.components import websocket_api
+
 from .takeover import async_takeover
-from .topup import async_setup_listener, async_top_up
+from .topup import async_setup_listener, async_top_up, ws_keep_playing
 
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "sonos_cards"
@@ -72,6 +74,7 @@ def async_setup_backend(hass: HomeAssistant) -> None:
         hass.services.async_register(DOMAIN, "top_up", _top_up, supports_response=SupportsResponse.ONLY, schema=vol.Schema({
             vol.Required("entity_id"): cv.entity_id, vol.Optional("seed", default=""): cv.string, vol.Optional("count", default=10): vol.All(vol.Coerce(int), vol.Range(min=1, max=25))}))
         async_setup_listener(hass)
+        websocket_api.async_register_command(hass, ws_keep_playing)
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Sonos cards: Play on Sonos / Keep the music going could not be set up")
 
