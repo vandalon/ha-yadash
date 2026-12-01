@@ -40,6 +40,17 @@
    air_swap_axes: false              # swap turn/tilt (use when the phone is held in a different orientation)
    air_deadzone: 1                   # deg/s of rotation ignored (hand tremor); raise it if the cursor drifts
    swipe_step: 46                    # px of dragging per arrow press in arrow mode (lower = more sensitive)
+   volume_entity: media_player.x     # the player whose volume and mute the buttons change, for example the soundbar or receiver the TV's sound goes to (ARC); empty = the TV itself
+   volume_slider: true               # one volume button that opens a full-screen volume slider (drag up / down, mouse wheel / trackpad scroll too); needs a volume player that reports its level. Default: on when volume_entity is set
+   volume_repeat: true               # hold volume - / + to keep stepping the volume until you let go
+   volume_repeat_delay: 400          # volume hold: ms before the repeat starts
+   volume_repeat_ms: 200             # volume hold: ms between two repeats
+   volume_repeat_steps: 1            # volume hold: volume key presses per repeat (bigger jumps)
+   button_rows:                      # which button sits in which row (cogwheel and card editor: "Button rows"); a button you leave out is not shown. "pad" = the touchpad. Not set = the standard rows
+     - [vdown, vup, mute, menu]      #   buttons: vdown vup mute menu | chdown chup recall guide keypad (live TV only) | power back home play
+     - pad
+     - [chdown, chup, recall, guide, keypad]
+     - [power, back, home, play]
    haptics: true                     # buzz on taps (HA app haptic event / navigator.vibrate)
    keep_screen_on: true              # phone/tablet screen stays on while the card is shown and the device is on (Screen Wake Lock)
    style: card                       # card | flat (no border / shadow) | transparent (no background, see-through buttons: blends into a pop-up)
@@ -138,6 +149,86 @@ const CONT = [
   [[1.52866483, 0], [1.08849296, 0], [0.86840694, 0], [0.63149379, 0.07491139]],
   [[0.63149379, 0.07491139], [0.37282383, 0.16905956], [0.16905956, 0.37282383], [0.07491139, 0.63149379]],
   [[0.07491139, 0.63149379], [0, 0.86840694], [0, 1.08849296], [0, 1.52866483]]];
+// Button rows (button_rows): which button sits in which row. Shared by the cogwheel and the card editor: drag the buttons
+// drag it to another place in its row, into another row, between rows (a row of its own) or into "Not shown" (hidden). "pad" is the touchpad.
+const BTN_ROWS = { vdown: ["mdi:volume-minus", "Volume down"], vup: ["mdi:volume-plus", "Volume up"], vol: ["mdi:volume-high", "Volume slider"], mute: ["mdi:volume-variant-off", "Mute"], menu: ["mdi:menu", "Menu"],
+  chdown: ["mdi:chevron-down-circle-outline", "Channel down"], chup: ["mdi:chevron-up-circle-outline", "Channel up"], recall: ["mdi:undo-variant", "Previous channel"], guide: ["mdi:television-guide", "TV guide"], keypad: ["mdi:dialpad", "Keypad"],
+  power: ["mdi:power", "Power"], back: ["mdi:arrow-left", "Back"], home: ["mdi:home", "Home"], play: ["mdi:play-pause", "Play / pause"], pad: ["mdi:gesture-swipe", "Touchpad"] };
+const TV_BTNS = ["chdown", "chup", "recall", "guide", "keypad"];   // live-TV buttons: only shown while the live-TV controls are
+function btnMeta(slider) {   // the buttons the card can show: the volume slider button or volume - / +, by the volume_slider setting
+  const m = { ...BTN_ROWS }; if (slider) { delete m.vdown; delete m.vup; } else delete m.vol; return m;
+}
+const DEFAULT_ROWS = [["vdown", "vol", "vup", "mute", "menu"], "pad", ["chdown", "chup", "recall", "guide", "keypad"], ["power", "back", "home", "play"]];
+function rowsEditor(host, layout, def, meta, onChange, st) {
+  const copy = l => l.map(r => Array.isArray(r) ? r.slice() : r);
+  let L = copy(layout);
+  const at = k => { for (let i = 0; i < L.length; i++) if (Array.isArray(L[i]) && L[i].includes(k)) return true; return false; };
+  const done = () => { L = L.filter(r => r === "pad" || r.length); if (!L.includes("pad")) L.unshift("pad"); const sc = scroller(), top = sc ? sc.scrollTop : 0; onChange(copy(L)); draw(); if (sc) { sc.scrollTop = top; requestAnimationFrame(() => { sc.scrollTop = top; }); } };   // saving the layout must not make the page jump
+  const scroller = () => { let n = host; while (n) { if (n.nodeType === 1 && n.scrollHeight > n.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n; n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null; } return null; };
+  const target = (bre, x, y, k) => {   // where the pointer is: { hide } the "Not shown" box, { row, idx } inside a row, { gap } between rows
+    const all = s => [...bre.querySelectorAll(s)], inside = b => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+    if (k !== "pad") {
+      const pl = bre.querySelector(".pool"); if (inside(pl.getBoundingClientRect())) return { hide: 1, el: pl };
+      for (const r of all(".rr:not(.pool)")) if (!r.querySelector('[data-k="pad"]') && inside(r.getBoundingClientRect())) {
+        let idx = 0; r.querySelectorAll(".ch:not(.drag)").forEach(c => { const cb = c.getBoundingClientRect(); if (x > cb.left + cb.width / 2) idx++; });
+        return { row: r, idx };
+      }
+    }
+    let best = null, bd = 1e9; all(".gp").forEach(g => { const b = g.getBoundingClientRect(), d = Math.abs(y - (b.top + b.height / 2)); if (d < bd) { bd = d; best = g; } });
+    return best && (k === "pad" || bd <= 14) ? { gap: best } : null;
+  };
+  const draw = () => {
+    const sc = scroller(), top = sc ? sc.scrollTop : 0; host.style.minHeight = host.offsetHeight + "px";   // a redraw must not make the page jump
+    const pool = Object.keys(meta).filter(k => k !== "pad" && !at(k));
+    const chip = k => `<button class="ch${k === "pad" ? " pd" : ""}" data-k="${k}" title="${meta[k][1]}"><ha-icon icon="${meta[k][0]}"></ha-icon><span>${meta[k][1]}</span></button>`;
+    host.innerHTML = `<style>.bre{display:flex;flex-direction:column;margin:6px 0}.bre>*{flex:none}#pad .bre ha-icon{position:static;opacity:1}.bre ha-icon{--mdc-icon-size:20px;position:static;width:20px;height:20px;margin:0;display:flex;flex:none}
+.rr{display:flex;gap:6px;border-radius:10px}.rr.w{flex-wrap:wrap}.rr.w .ch{flex:0 0 calc(25% - 5px)}.rr:empty:not(.pool){display:none}
+.gp{height:6px;border-radius:4px}.bre.dragging .gp{height:12px}
+.bre .ch{flex:1;min-width:0;min-height:52px;justify-content:center;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border:1px solid transparent;border-radius:10px;background:var(--secondary-background-color,#2a2a2a);color:var(--primary-text-color);font:inherit;font-size:10px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.ch span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bre .ch.drag{opacity:.35;border:1px dashed var(--primary-color)}
+.ch.pd{border-style:dashed;border-color:var(--divider-color,#888);padding:10px}.pl{font-size:11px;opacity:.7;margin:8px 0 4px}
+.pool{min-height:52px;border:1px dashed var(--divider-color,#888);padding:4px;box-sizing:border-box}.pool.hot{background:color-mix(in srgb,var(--primary-color) 25%,transparent)}.hint{font-size:11px;opacity:.7;margin-bottom:6px}
+.bre .rs{align-self:flex-end;margin-top:8px;padding:8px 10px;font-size:12px;border:0;border-radius:10px;background:var(--secondary-background-color,#2a2a2a);color:var(--primary-text-color);cursor:pointer}</style><div class="bre"><div class="hint">Drag a button to move it. Drop it between rows for a row of its own, or in "Not shown" to hide it.</div>` +
+      L.map((r, i) => `<div class="gp"></div><div class="rr">${(r === "pad" ? ["pad"] : r.filter(k => meta[k])).map(chip).join("")}</div>`).join("") + `<div class="gp"></div>` +
+      `<div class="pl">Not shown</div><div class="rr w pool">${pool.map(chip).join("")}</div><button class="rs" data-a="reset" title="Back to the standard rows">Reset</button></div>`;
+    if (sc) sc.scrollTop = top; host.style.minHeight = "";
+    const bre = host.querySelector(".bre");
+    host.querySelector(".rs").onclick = () => { L = copy(def); onChange(null); draw(); };
+    host.querySelectorAll(".ch").forEach(b => b.onpointerdown = e => {
+      if (e.button) return;
+      const k = b.dataset.k, x0 = e.clientX, y0 = e.clientY, pool = bre.querySelector(".pool"); let ghost = null;
+      const move = t => {   // the button itself moves to the new place, the others make room
+        if (t.hide) { if (b.parentElement !== pool) pool.appendChild(b); return; }
+        if (k === "pad") { const row = b.parentElement; if (t.gap.nextElementSibling !== row && t.gap !== row.nextElementSibling) t.gap.after(row); return; }
+        if (t.row) { const ref = [...t.row.querySelectorAll(".ch:not(.drag)")][t.idx] || null; if (b.parentElement !== t.row || b.nextElementSibling !== ref) t.row.insertBefore(b, ref); return; }
+        const cur = b.parentElement; if (cur.classList.contains("tmp") && cur.previousElementSibling === t.gap) return;
+        const tmp = document.createElement("div"); tmp.className = "rr tmp"; t.gap.after(tmp); tmp.appendChild(b);
+      };
+      const mv = ev => {
+        if (!ghost) {
+          if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+          const cs = getComputedStyle(b); ghost = b.cloneNode(true);
+          Object.assign(ghost.style, { position: "fixed", zIndex: 2147483647, pointerEvents: "none", margin: 0, width: b.offsetWidth + "px", height: b.offsetHeight + "px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "2px", boxSizing: "border-box", background: cs.backgroundColor, color: cs.color, border: "1px solid " + cs.color, borderRadius: "10px", fontSize: "10px", opacity: .95, boxShadow: "0 6px 18px rgba(0,0,0,.55)" });
+          document.body.appendChild(ghost); b.classList.add("drag"); bre.classList.add("dragging");
+        }
+        ghost.style.left = ev.clientX - ghost.offsetWidth / 2 + "px"; ghost.style.top = ev.clientY - ghost.offsetHeight / 2 + "px";
+        const t = target(bre, ev.clientX, ev.clientY, k); if (t) move(t);
+        bre.querySelectorAll(".rr.tmp:empty").forEach(r => r.remove()); pool.classList.toggle("hot", !!t && !!t.hide);
+      };
+      const end = ok => {
+        bre.removeEventListener("pointermove", mv); bre.removeEventListener("pointerup", up); bre.removeEventListener("pointercancel", cancel);
+        try { bre.releasePointerCapture(e.pointerId); } catch (err) {}
+        if (!ghost) return; ghost.remove();
+        if (!ok) { draw(); return; }
+        L = [...bre.querySelectorAll(".rr:not(.pool)")].map(r => r.querySelector('[data-k="pad"]') ? "pad" : [...r.querySelectorAll(".ch")].map(c => c.dataset.k)); done();   // the new layout is what the screen shows
+      };
+      const up = () => end(true), cancel = () => end(false);
+      try { bre.setPointerCapture(e.pointerId); } catch (err) {}   // the cogwheel stops pointer events at the pad: listen on a box that stays
+      bre.addEventListener("pointermove", mv); bre.addEventListener("pointerup", up); bre.addEventListener("pointercancel", cancel);
+    });
+  };
+  draw();
+}
 class WebosTouchpad extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity) throw new Error("entity (the LG webOS media player) is required");
@@ -289,9 +380,9 @@ class WebosTouchpad extends HTMLElement {
   // air_speed, swipe_step; rows = source_rows; the tiles shown and their order = source_order (and hide_sources).
   _prefs(p) {
     const r = this._raw || {};
-    if (p === undefined) return { radius: this._radiusOwn(), pointer: r.pointer_speed, air: r.air_speed, swipe: r.swipe_step, haptics: r.haptics, rows: r.source_rows, apps: {}, order: [] };
+    if (p === undefined) return { radius: this._radiusOwn(), pointer: r.pointer_speed, air: r.air_speed, swipe: r.swipe_step, vdelay: r.volume_repeat_delay, vms: r.volume_repeat_ms, vsteps: r.volume_repeat_steps, haptics: r.haptics, tvc: r.tv_controls, rows: r.source_rows, apps: {}, order: [] };
     const n = { ...r }, set = (k, v, dflt) => { if (v === undefined || v === null || v === dflt) delete n[k]; else n[k] = v; };
-    set("pointer_speed", p.pointer, 1); set("air_speed", p.air, 1); set("swipe_step", p.swipe, 46); set("haptics", p.haptics, true); set("source_rows", p.rows);
+    set("pointer_speed", p.pointer, 1); set("air_speed", p.air, 1); set("swipe_step", p.swipe, 46); set("volume_repeat_delay", p.vdelay, 400); set("volume_repeat_ms", p.vms, 200); set("volume_repeat_steps", p.vsteps, 1); set("haptics", p.haptics, true); set("tv_controls", p.tvc, "auto"); set("source_rows", p.rows);
     if (p.radius !== undefined && p.radius !== this._radiusOwn()) {   // per screen size (other phones keep theirs); null = automatic by model
       const m = r.screen_radius && typeof r.screen_radius === "object" ? { ...r.screen_radius } : {}, k = screenKey();
       Object.keys(m).forEach(x => { if (x === k || x.startsWith(k + "@")) delete m[x]; });
@@ -303,7 +394,9 @@ class WebosTouchpad extends HTMLElement {
       n.source_order = shown.map(x => x.key);
       if (Array.isArray(n.hide_sources)) { const sk = shown.map(x => x.name.toLowerCase()); n.hide_sources = n.hide_sources.filter(h => !sk.includes(String(h).toLowerCase())); if (!n.hide_sources.length) delete n.hide_sources; }
     }
-    this._raw = n; this._merge(n); this._refresh(); this._saveSoon();
+    if (p.vslider !== undefined) n.volume_slider = p.vslider;   // volume slider button instead of volume - / +
+    if (p.brows !== undefined) { if (p.brows === null) delete n.button_rows; else n.button_rows = p.brows; }   // button rows from the cogwheel (null = back to the standard rows)
+    this._raw = n; this._merge(n); if (p.brows) this._applyRows(); this._refresh(); this._saveSoon();
   }
   _tileRows() {   // every tile (shown first, in order, then the hidden ones); key = what source_order stores (HDMI tiles by "HDMI n", they keep it when the TV renames them)
     const st = withSources(this._c, this._st(), this._ls.bind(this)), names = learnedNames(this._c, this._ls.bind(this)), all = buildItems({ ...this._c, source_order: [], hide_sources: [] }, st, names), shown = buildItems(this._c, st, names);
@@ -335,20 +428,34 @@ class WebosTouchpad extends HTMLElement {
     const box = this.shadowRoot.querySelector("#prefs"); box.classList.toggle("on", open); if (!open) { this._saveNow(); return; }
     const c = this._c;
     const row = (k, label, min, max, step, val, fmt) => `<label>${label}<span id="pv-${k}">${fmt(val)}</span><input type="range" data-pk="${k}" min="${min}" max="${max}" step="${step}" value="${val}"></label>`;
-    const x1 = v => "x" + Number(v).toFixed(1), FMT = { pointer: x1, air: x1, swipe: v => v + " px", rows: v => Number(v) ? String(v) : "all", radius: v => v + " px" };
+    const x1 = v => "x" + Number(v).toFixed(1), FMT = { pointer: x1, air: x1, swipe: v => v + " px", vdelay: v => v + " ms", vms: v => v + " ms", vsteps: v => String(v), rows: v => Number(v) ? String(v) : "all", radius: v => v + " px" };
     const rows = this._tileRows(), nr = Math.max(0, Math.floor(Number(c.source_rows))) || 0;
     box.innerHTML = `<div class="ph">Settings<button class="pclose" title="Close"><ha-icon icon="mdi:check"></ha-icon></button></div>` +
       (c.pointer ? row("pointer", "Pointer speed", 0.2, 4, 0.1, Number(c.pointer_speed) || 1, FMT.pointer) : "") +
       (c.pointer && c.air_pointer ? row("air", "Motion pointer speed", 0.2, 4, 0.1, Number(c.air_speed) || 1, FMT.air) : "") +
       row("swipe", "Swipe distance per arrow (lower = more sensitive)", 15, 120, 1, Number(c.swipe_step) || 46, FMT.swipe) +
+      (c.volume_repeat !== false ? `<div class="psec">Volume hold</div>` +
+        row("vdelay", "Hold before repeating", 150, 1500, 50, Number(c.volume_repeat_delay) || 400, FMT.vdelay) +
+        row("vms", "Time between repeats", 80, 1000, 10, Number(c.volume_repeat_ms) || 200, FMT.vms) +
+        row("vsteps", "Steps per repeat", 1, 10, 1, Number(c.volume_repeat_steps) || 1, FMT.vsteps) : "") +
       `<label class="pt">Haptics<input type="checkbox" data-pk="haptics" ${c.haptics ? "checked" : ""}></label>` +
+      `<label class="pt">Live TV buttons<select data-pk="tvc" style="font:inherit;background:var(--rs,#333);color:inherit;border:0;border-radius:8px;padding:6px">${[["auto", "Only on Live TV"], ["always", "Always"], ["never", "Never"]].map(([v, t]) => `<option value="${v}" ${(c.tv_controls || "auto") === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>` +
+      (this._volLevel() !== null ? `<label class="pt">Volume slider button (instead of volume - / +)<input type="checkbox" data-pk="vslider" ${this._sliderOn() ? "checked" : ""}></label>` : "") +
+      `<div class="psec">Button rows</div><div id="brows"></div>` +
       (this._cornOn ? `<label class="pt">Screen corner automatic (by phone model)<input type="checkbox" data-pk="rauto" ${this._radiusOwn() === null ? "checked" : ""}></label>` +
         (this._radiusOwn() !== null ? row("radius", `Screen corner for this phone (${screenKey()}): match the buttons below to the screen's curve`, 30, 80, 1, this._radius(), FMT.radius) : "") : "") +
       (rows.length && c.sources ? `<div class="psec">Sources</div>` + row("rows", "Rows of tiles", 0, 4, 1, nr, FMT.rows) +
         rows.map(r => `<div class="papp${r.vis ? "" : " off"}"><input type="checkbox" data-app="${esc(r.k)}" ${r.vis ? "checked" : ""}><span class="pname">${esc(r.name)}</span><span class="pdrag" title="Hold and drag to reorder"><ha-icon icon="mdi:drag-horizontal-variant"></ha-icon></span></div>`).join("") : "") +
       (this._isAdmin() ? `<div class="pnote">Changes are saved in the card's settings on this dashboard, for everyone.</div>` : `<div class="pnote">Only an administrator can change the card's settings.</div>`);
+    this._brSt = this._brSt || {};   // button rows: drag the buttons; the selection survives a redraw
+    rowsEditor(box.querySelector("#brows"), Array.isArray(c.button_rows) && c.button_rows.length ? c.button_rows : DEFAULT_ROWS, DEFAULT_ROWS, btnMeta(this._sliderOn() && this._volLevel() !== null), L => {
+      const q = this._prefs(); q.brows = L; this._prefs(q);
+      if (L === null) { this._build(); const top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top; }   // standard rows again: build the card afresh
+    }, this._brSt);
     box.querySelectorAll("input[type=range]").forEach(i => i.oninput = () => { const k = i.dataset.pk, q = this._prefs(); q[k] = Number(i.value); this._prefs(q); if (k === "radius") this._corners(); box.querySelector("#pv-" + k).textContent = FMT[k](i.value); });
     const ra = box.querySelector('input[data-pk="rauto"]'); if (ra) ra.onchange = () => { const q = this._prefs(); q.radius = ra.checked ? null : this._radius(); this._prefs(q); this._corners(); const top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top; };   // automatic: no slider
+    box.querySelector('select[data-pk="tvc"]').onchange = e => { const q = this._prefs(); q.tvc = e.target.value; this._prefs(q); };
+    const vsl = box.querySelector('input[data-pk="vslider"]'); if (vsl) vsl.onchange = e => { const q = this._prefs(); q.vslider = e.target.checked; this._prefs(q); const top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top; };   // the button rows below follow the setting
     box.querySelector('input[data-pk="haptics"]').onchange = e => { const q = this._prefs(); q.haptics = e.target.checked; this._prefs(q); };
     box.querySelectorAll("input[data-app]").forEach(i => i.onchange = () => { const q = this._prefs(); q.apps = { [i.dataset.app]: i.checked }; this._prefs(q); i.closest(".papp").classList.toggle("off", !i.checked); });
     const apps = [...box.querySelectorAll(".papp")], EASE = "cubic-bezier(.2,.8,.2,1)", GAP = 12;
@@ -436,12 +543,19 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
 .row button{border-radius:12px;background:var(--rs);padding:12px 4px;display:flex;align-items:center;justify-content:center}
 .row button:active{filter:brightness(1.4)}
 .row button.off{color:var(--error-color)}
+.row button[hidden]{display:none}
+#vpop{position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;background:rgba(0,0,0,.18);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;font:600 14px system-ui,sans-serif;text-align:center;overflow:hidden;transition:opacity .4s;touch-action:none;user-select:none;-webkit-user-select:none}
+#vpop .b{position:absolute;left:50%;transform:translateX(-50%);width:min(60vw,calc(76vh * .47));top:12%;height:76%;border-radius:32px;background:rgba(46,51,60,.6);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 18px rgba(0,0,0,.45);overflow:hidden}
+#vpop .f{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(rgba(125,190,255,.6),rgba(60,130,240,.6))}
+#vpop .n{position:absolute;left:0;right:0;top:14px;text-shadow:0 1px 4px #000;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#vpop .v{position:absolute;left:0;right:0;bottom:16px;text-shadow:0 1px 5px #000;font-size:44px;font-variant-numeric:tabular-nums}
 </style>
 <ha-card class="${String(c.height).trim() === "auto" ? "auto" : ""}">
   <div id="chn"></div>
   <div class="src" id="src"></div>
-  <div class="row">
+  <div class="row" id="vrow">
     <button data-k="vdown" title="Volume down"><ha-icon icon="mdi:volume-minus"></ha-icon></button>
+    <button id="vol" title="Volume" hidden><ha-icon icon="mdi:volume-high"></ha-icon></button>
     <button data-k="vup" title="Volume up"><ha-icon icon="mdi:volume-plus"></ha-icon></button>
     <button data-k="mute" title="Mute"><ha-icon icon="mdi:volume-variant-off"></ha-icon></button>
     <button data-k="menu" title="Menu"><ha-icon icon="mdi:menu"></ha-icon></button>
@@ -474,7 +588,21 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
   </div>
 </ha-card>`;
     const $ = s => this.shadowRoot.querySelector(s);
-    this.shadowRoot.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { this._buzz(); this._send(b.dataset.k); });
+    this.shadowRoot.querySelectorAll("[data-k]").forEach(b => {
+      const k = b.dataset.k;
+      if (k !== "vup" && k !== "vdown") { b.onclick = () => { this._buzz(); this._send(k); }; return; }
+      let t1, t2; const stop = () => { clearTimeout(t1); clearInterval(t2); t1 = t2 = null; };   // volume: hold = repeat (volume_repeat, _delay, _ms, _steps)
+      const num = (v, d, lo, hi) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+      b.onpointerdown = e => {
+        if (e.button) return; this._buzz(); this._send(k); stop();
+        const c = this._c || {}; if (c.volume_repeat === false) return;
+        const steps = Math.round(num(c.volume_repeat_steps, 1, 1, 10)), ms = num(c.volume_repeat_ms, 200, 50, 2000);
+        t1 = setTimeout(() => { t2 = setInterval(() => { for (let i = 0; i < steps; i++) this._send(k); }, ms); }, num(c.volume_repeat_delay, 400, 100, 3000));
+      };
+      ["pointerup", "pointerleave", "pointercancel"].forEach(ev => b.addEventListener(ev, stop));
+      b.onclick = e => { if (e.detail === 0) { this._buzz(); this._send(k); } };   // keyboard (Enter / Space): one step; a pointer press was already sent on pointerdown
+      b.oncontextmenu = e => e.preventDefault();
+    });
     this.shadowRoot.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { this._buzz(); this._svc("webostv", "button", { button: b.dataset.b }); });
     const keys = $("#keys");
     ["1", "2", "3", "4", "5", "6", "7", "8", "9", "DASH", "0", "ENTER"].forEach(d => {   // phone-style keypad: - (sub-channel dash), 0, OK in the bottom row
@@ -482,6 +610,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
       if (d === "DASH") { b.textContent = "–"; b.title = "Dash"; } else if (d === "ENTER") { b.innerHTML = '<ha-icon icon="mdi:check"></ha-icon>'; b.title = "OK"; } else b.textContent = d;
       b.onclick = () => { this._buzz(); this._svc("webostv", "button", { button: d }); }; keys.appendChild(b);
     });
+    $("#vol").onclick = () => { this._buzz(); this._volOpen(); };
     $("#kpbtn").onclick = () => { this._buzz(); this._keys = !this._keys; this._refresh(); };
     $("#pwr").onclick = () => { this._buzz(); const on = this._st() && this._st().state !== "off"; this._svc("media_player", on ? "turn_off" : "turn_on"); };
     this._ptrPref = this._ls("webosTouchpadPointer") === "1";
@@ -496,7 +625,31 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     this._pad($("#pad"));
     if (this._ro) this._ro.disconnect();
     if (window.ResizeObserver) { this._ro = new ResizeObserver(() => { const w = this.shadowRoot.querySelector("ha-card").clientWidth; if (w === this._lw) return; this._lw = w; this._layout(); this._sizePad(this.shadowRoot.querySelector("#tv").classList.contains("on")); }); this._ro.observe(this.shadowRoot.querySelector("ha-card")); }
+    this._btn = null; this._applyRows();
     this._refresh();
+  }
+  _applyRows() {   // button_rows: put the buttons in the rows you chose (the buttons keep their handlers; the ones left out wait in a hidden box)
+    const sr = this.shadowRoot, q = s => sr.querySelector(s), br = this._c.button_rows;
+    if (!this._btn) this._btn = { vdown: q('[data-k="vdown"]'), vol: q("#vol"), vup: q('[data-k="vup"]'), mute: q('[data-k="mute"]'), menu: q('[data-k="menu"]'), chdown: q('[data-b="CHANNELDOWN"]'), chup: q('[data-b="CHANNELUP"]'), recall: q('[data-b="FLASHBACK"]'), guide: q('[data-b="GUIDE"]'), keypad: q("#kpbtn"), power: q("#pwr"), back: q('[data-k="back"]'), home: q('[data-k="home"]'), play: q('[data-k="play"]') };
+    this._dyn = Array.isArray(br) && br.length > 0;
+    if (!this._dyn) return;
+    const card = q("ha-card"), L = br.filter(r => r === "pad" || Array.isArray(r)); if (!L.includes("pad")) L.unshift("pad");
+    sr.querySelectorAll(".drow").forEach(r => r.remove());
+    card.querySelectorAll(":scope > .row").forEach(r => r.remove());
+    let hold = q("#bhold"); if (!hold) { hold = document.createElement("div"); hold.id = "bhold"; hold.hidden = true; card.appendChild(hold); }
+    q("#tvrow").style.display = "none";
+    const frag = document.createDocumentFragment(), used = new Set();
+    L.forEach(r => {
+      if (r === "pad") { ["#pad", "#keys", "#tv"].forEach(s => frag.appendChild(q(s))); return; }
+      const d = document.createElement("div"); d.className = "row drow";
+      r.forEach(k => { const b = this._btn[k]; if (b && !used.has(k)) { used.add(k); d.appendChild(b); } });
+      if (d.children.length) frag.appendChild(d);
+    });
+    Object.keys(this._btn).forEach(k => { const b = this._btn[k]; b.toggleAttribute("data-tv", TV_BTNS.includes(k)); if (!used.has(k)) hold.appendChild(b); });
+    q("#src").after(frag);
+  }
+  _fitRows() {   // a row shows only its visible buttons, evenly; a row with none is gone
+    this.shadowRoot.querySelectorAll(".drow").forEach(r => { const n = [...r.children].filter(b => !b.hidden && b.style.display !== "none").length; r.style.display = n ? "" : "none"; r.style.gridTemplateColumns = "repeat(" + (n || 1) + ",1fr)"; });
   }
 
   _ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} }
@@ -548,12 +701,19 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     const want = show && this._ptrPref;
     if (want !== !!this._ptr) this._setPtr(want, false);
     $("#pwr").classList.toggle("off", !!st && st.state === "off");
+    { const lvl = this._volLevel(), vs = this._sliderOn() && lvl !== null;   // volume slider button instead of volume - / +
+      $('[data-k="vdown"]').hidden = $('[data-k="vup"]').hidden = vs; $("#vol").hidden = !vs;
+      if (!this._dyn) $("#vrow").style.gridTemplateColumns = "repeat(" + (vs ? 3 : 4) + ",1fr)";
+      const pct = Math.round((lvl || 0) * 100), ic = pct === 0 ? "mdi:volume-off" : pct < 34 ? "mdi:volume-low" : pct < 67 ? "mdi:volume-medium" : "mdi:volume-high", h = $("#vol ha-icon");
+      if (h.getAttribute("icon") !== ic) h.setAttribute("icon", ic);
+      if (!vs) this._volClose(); else if (this._vp && this._vp.open && !this._vp.drag && Date.now() - (this._vp.last || 0) > 1500) this._vp.draw(lvl); }
     // live-TV controls
     const live = !!st && st.attributes.app_id === "com.webos.app.livetv", mode = c.tv_controls || "auto";
     const tvOn = mode === "always" || (mode !== "never" && mode !== false && live);
     $("#tv").classList.toggle("on", tvOn);
     $("#kpbtn").style.display = c.keypad === false ? "none" : "";
     $("#tvrow").style.gridTemplateColumns = "repeat(" + (c.keypad === false ? 4 : 5) + ",1fr)";
+    if (this._dyn) { this.shadowRoot.querySelectorAll("[data-tv]").forEach(b => b.hidden = !tvOn); this._fitRows(); }   // button_rows: the live-TV buttons follow the live-TV controls
     const keysOn = tvOn && c.keypad !== false && !!this._keys;
     $("#keys").classList.toggle("on", keysOn);
     $("#pad").style.display = keysOn ? "none" : "";   // keypad and touchpad share the space
@@ -687,14 +847,67 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     if (el.scrollWidth <= el.clientWidth + 1) el.classList.add("center");
   }
 
+  _volOpen() {
+    const sr = this.shadowRoot; let p = this._vp;
+    if (!p) {
+      const el = document.createElement("div"); el.id = "vpop"; el.setAttribute("popover", "manual");
+      el.innerHTML = '<div class="b"><div class="f"></div><div class="n"></div><div class="v"></div></div>'; sr.appendChild(el);
+      const bar = el.querySelector(".b");
+      p = this._vp = { el, open: false, drag: false, last: 0, cur: 0, want: null, pend: null };
+      p.draw = v => { p.cur = Math.min(1, Math.max(0, v)); el.querySelector(".f").style.height = p.cur * 100 + "%"; el.querySelector(".v").textContent = Math.round(p.cur * 100) + "%"; };
+      const go = again => {   // plain throttle while moving; on release the final level goes again shortly after (a call that lands mid-change can be dropped)
+        p.pend = null; if (p.want === null) return; const v = p.want, e = this._volEnt(); p.last = Date.now();
+        this._hass.callService("media_player", "volume_set", { entity_id: e, volume_level: v }).catch(() => {});
+        if (again) setTimeout(() => this._hass.callService("media_player", "volume_set", { entity_id: e, volume_level: v }).catch(() => {}), 600); else p.want = null;
+      };
+      const set = (v, fin) => {
+        p.draw(v); p.want = Math.round(p.cur * 1000) / 1000;
+        if (fin) { clearTimeout(p.pend); p.pend = null; go(true); p.want = null; }
+        else if (Date.now() - p.last > 260) go(); else if (!p.pend) p.pend = setTimeout(go, Math.max(20, 260 - (Date.now() - p.last)));
+      };
+      p.arm = () => { clearTimeout(p.t); p.t = setTimeout(() => this._volClose(), 5000); };
+      let y0 = 0, p0 = 0, out = false, tick = -1;
+      el.onpointerdown = ev => {
+        ev.preventDefault(); ev.stopPropagation();
+        if (!ev.composedPath().includes(bar)) { out = true; return; }   // beside the bar: closes on release
+        out = false; p.drag = true; clearTimeout(p.t); y0 = ev.clientY; p0 = p.cur; try { bar.setPointerCapture(ev.pointerId); } catch (x) {}
+      };
+      el.onpointermove = ev => { if (!p.drag) return; ev.preventDefault(); set(p0 + (y0 - ev.clientY) / bar.getBoundingClientRect().height);
+        const pc = Math.round(p.cur * 100); if (pc !== tick && pc % 5 === 0) this._buzz(); tick = pc; };   // a light tick every 5 %
+      el.onpointerup = el.onpointercancel = ev => { ev.preventDefault(); ev.stopPropagation(); if (p.drag) { p.drag = false; set(p.cur, true); p.arm(); } else if (out) { out = false; this._volClose(); } else p.arm(); };
+      el.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); };
+      ["touchstart", "touchmove", "touchend"].forEach(t => el.addEventListener(t, ev => { ev.stopPropagation(); if (t !== "touchstart") ev.preventDefault(); }, { passive: false }));   // never reaches pop-up / page gestures
+      let wT;   // mouse wheel / trackpad scroll sets the volume, as in the media player card: up = louder, about 2 % per wheel notch; the final level goes 400 ms after the last scroll
+      el.addEventListener("wheel", ev => {
+        ev.preventDefault(); ev.stopPropagation(); if (p.drag) return;
+        const dy = ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaMode === 2 ? ev.deltaY * 400 : ev.deltaY;
+        clearTimeout(p.t); set(p.cur - (ev.webkitDirectionInvertedFromDevice ? -dy : dy) * 0.0002);   // natural scrolling (Safari tells)
+        clearTimeout(wT); wT = setTimeout(() => { set(p.cur, true); p.arm(); }, 400);
+      }, { passive: false });
+    }
+    const s = this._hass && this._hass.states[this._volEnt()];
+    p.el.querySelector(".n").textContent = (s && s.attributes.friendly_name) || this._volEnt();
+    p.draw(this._volLevel() || 0); clearTimeout(p.hideT);
+    try { if (!p.el.matches(":popover-open")) p.el.showPopover(); } catch (x) {}
+    p.el.style.opacity = "1"; p.open = true; p.arm();
+  }
+  _volClose() {
+    const p = this._vp; if (!p || !p.open) return; p.open = false; p.drag = false; clearTimeout(p.t); p.el.style.opacity = "0";
+    p.hideT = setTimeout(() => { try { if (!p.open && p.el.matches(":popover-open")) p.el.hidePopover(); } catch (x) {} }, 400);   // fades out, then leaves the top layer
+  }
+  _sliderOn() { const v = this._c.volume_slider; return v === undefined || v === null ? !!this._volOwn() : v !== false; }   // default: on with a volume player of its own
+  _volOwn() { const e = this._c.volume_entity; return typeof e === "string" && e.includes(".") ? e : null; }
+  _volEnt() { const e = this._c.volume_entity; return typeof e === "string" && e.includes(".") ? e : this._c.entity; }   // the media player the volume slider shows and sets
+  _volLevel() { const s = this._hass && this._hass.states[this._volEnt()], v = s && s.attributes.volume_level; return typeof v === "number" && !["off", "unavailable", "unknown"].includes(s.state) ? v : null; }
   _send(k) {
     const st = this._st();
     const map = { up: "UP", down: "DOWN", left: "LEFT", right: "RIGHT", ok: "ENTER", back: "BACK", home: "HOME", menu: "MENU" };
     if (map[k]) return this._svc("webostv", "button", { button: map[k] });
     if (k === "play") return this._svc("media_player", "media_play_pause");
-    if (k === "mute") return this._svc("media_player", "volume_mute", { is_volume_muted: !(st && st.attributes.is_volume_muted) });
-    if (k === "vup") return this._svc("media_player", "volume_up");
-    if (k === "vdown") return this._svc("media_player", "volume_down");
+    const ve = this._volOwn(), vs = ve && this._hass && this._hass.states[ve] || st, to = ve ? { entity_id: ve } : {};   // volume_entity: volume and mute go to that player
+    if (k === "mute") return this._svc("media_player", "volume_mute", { ...to, is_volume_muted: !(vs && vs.attributes.is_volume_muted) });
+    if (k === "vup") return this._svc("media_player", "volume_up", to);
+    if (k === "vdown") return this._svc("media_player", "volume_down", to);
   }
 
   _pad(el) {
@@ -777,7 +990,7 @@ if (!customElements.get("webos-touchpad")) customElements.define("webos-touchpad
 
 // Visual editor (card picker / "Edit card"): HA's ha-form with selectors, so no YAML is needed.
 const DEFAULTS = { screen_corners: true, settings_button: true, pointer: true, air_pointer: true, sources: true, haptics: true, keep_screen_on: true, style: "card", pointer_speed: 1, pointer_invert_x: false, pointer_invert_y: false,
-  air_speed: 1, air_invert_x: false, air_invert_y: false, air_swap_axes: false, air_deadzone: 1, swipe_step: 46, side_port: 8124, height: "auto", pad_ratio: 1.3, pad_extra: 0, live_tv: true, tv_controls: "auto", keypad: true, channel_sort: "manual", hdmi_inputs: 3, source_style: "tiles", source_colors: true, source_rows: 1 };
+  air_speed: 1, air_invert_x: false, air_invert_y: false, air_swap_axes: false, air_deadzone: 1, swipe_step: 46, volume_repeat: true, volume_repeat_delay: 400, volume_repeat_ms: 200, volume_repeat_steps: 1, side_port: 8124, height: "auto", pad_ratio: 1.3, pad_extra: 0, live_tv: true, tv_controls: "auto", keypad: true, channel_sort: "manual", hdmi_inputs: 3, source_style: "tiles", source_colors: true, source_rows: 1 };
 const num = (min, max, step) => ({ number: { min, max, step, mode: "slider" } });
 const FIELD_LABELS = { app_id: "Input", enabled: "Show on the card", name: "Name", number: "Channel number (optional)", app_id: "webOS app id", icon: "Icon", color: "Colour (for example #e50914)" };
 const LABELS = {
@@ -818,9 +1031,20 @@ const LABELS = {
   air_invert_y: ["Invert up / down", "Flip the vertical direction of the motion pointer."],
   air_swap_axes: ["Swap turn and tilt", "Use when turning the phone moves the cursor up/down instead of left/right (different way of holding the phone)."],
   swipe_step: ["Swipe distance per key press (px)", "Arrow mode (pointer off): how far you drag for one arrow key. Lower = more sensitive."],
+  volume_entity: ["Volume entity", "The player whose volume and mute the buttons change, for example the soundbar or receiver the TV's sound goes to (ARC). Empty = the TV itself."],
+  volume_slider: ["Volume slider", "One volume button that opens a full-screen volume slider (drag up / down, tap beside it to close, mouse wheel and trackpad scroll too), when the volume player reports its level. Default: on when a volume entity is set."],
+  volume_repeat: ["Hold volume to repeat", "Hold volume - or + to keep stepping the volume until you let go."],
+  volume_repeat_delay: ["Repeat starts after (ms)", "How long to hold before the volume starts repeating."],
+  volume_repeat_ms: ["Time between repeats (ms)", "Lower = faster."],
+  volume_repeat_steps: ["Volume steps per repeat", "Volume key presses per repeat (bigger jumps)."],
   side_port: ["Side channel port", "Must match the port set in the integration options (0 = never use the side channel)."],
 };
 class WebosTouchpadEditor extends HTMLElement {
+  _sliderShown() {   // the card shows its volume slider button only when the setting is on and the volume player reports a level
+    const c = this._c, on = c.volume_slider === undefined || c.volume_slider === null ? !!c.volume_entity : c.volume_slider !== false;
+    const ent = typeof c.volume_entity === "string" && c.volume_entity.includes(".") ? c.volume_entity : c.entity, s = this._hass && this._hass.states[ent], v = s && s.attributes.volume_level;
+    return on && typeof v === "number" && !["off", "unavailable", "unknown"].includes(s.state);
+  }
   setConfig(c) { this._c = c || {}; this._render(); }
   set hass(h) {
     this._hass = h;
@@ -1122,6 +1346,13 @@ class WebosTouchpadEditor extends HTMLElement {
         { name: "air_deadzone", selector: num(0, 10, 0.5) },
         { name: "", type: "grid", schema: [{ name: "air_invert_x", selector: { boolean: {} } }, { name: "air_invert_y", selector: { boolean: {} } }] },
         { name: "air_swap_axes", selector: { boolean: {} } }] },
+      { type: "expandable", title: "Volume buttons", icon: "mdi:volume-plus", schema: [
+        { name: "volume_entity", selector: { entity: { filter: [{ domain: "media_player" }] } } },
+        ...(this._c.volume_entity ? [{ name: "volume_slider", selector: { boolean: {} } }] : []),   // the slider needs a player that reports a volume: offered once a volume player is set
+        { name: "volume_repeat", selector: { boolean: {} } },
+        { name: "volume_repeat_delay", selector: num(100, 1500, 50) },
+        { name: "volume_repeat_ms", selector: num(50, 1000, 10) },
+        { name: "volume_repeat_steps", selector: num(1, 10, 1) }] },
       { type: "expandable", title: "Arrow mode and connection", icon: "mdi:tune", schema: [
         { name: "swipe_step", selector: num(15, 120, 1) },
         { name: "side_port", selector: { number: { min: 0, max: 65535, step: 1, mode: "box" } } }] },
@@ -1163,8 +1394,14 @@ class WebosTouchpadEditor extends HTMLElement {
       this._setSchemas();
       const panel = this._panel("Channels (Live TV)", "mdi:television-guide"), inner = document.createElement("div"); inner.style.cssText = "padding:4px 8px 8px";
       inner.append(this._formCh, this._listUi(), this._tools("channels")); panel.appendChild(inner);
-      this.append(this._form, panel, this._formB, this._tools("inputs"));
+      const rp = this._panel("Button rows", "mdi:view-sequential"); this._rowsBox = document.createElement("div"); this._rowsBox.style.cssText = "padding:4px 8px 8px"; rp.appendChild(this._rowsBox);
+      this.append(this._form, panel, this._formB, rp, this._tools("inputs"));
     }
+    this._brSt = this._brSt || {};   // button rows: drag the buttons (the same editor as in the card's cogwheel)
+    rowsEditor(this._rowsBox, Array.isArray(this._c.button_rows) && this._c.button_rows.length ? this._c.button_rows : DEFAULT_ROWS, DEFAULT_ROWS, btnMeta(this._sliderShown()), L => {
+      const out = { ...this._c }; if (L === null) delete out.button_rows; else out.button_rows = L;
+      this._c = out; this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: out }, bubbles: true, composed: true }));
+    }, this._brSt);
     this._renderList();
     if (this._hass) { this._form.hass = this._formCh.hass = this._formB.hass = this._hass; this._loadSrv(); }
     this._sig = JSON.stringify(this._tileNames());

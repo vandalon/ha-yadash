@@ -51,9 +51,9 @@ def test_player_options_reach_the_remote_cards():
 def test_dialog_stores_only_changes():
     cf = F._load(); s = _snap(); o = {"media": {"players": [{"entity": "media_player.lg", "type": "tv"}, {"entity": "media_player.atv", "type": "apple_tv"}]}}
     keys = {k.schema for k in cf.player_fields(s, o, "media_player.lg")}
-    assert {"source_order", "hide_sources", "live_tv", "tv_controls", "pointer_speed"} <= keys and "volume_entity" not in keys
+    assert {"source_order", "hide_sources", "live_tv", "tv_controls", "pointer_speed", "volume_entity"} <= keys and "mute_button" not in keys
     keys = {k.schema for k in cf.player_fields(s, o, "media_player.atv")}
-    assert {"volume_entity", "mute_entity", "mute_button", "volume_row", "power_position", "nav_order"} <= keys and "live_tv" not in keys
+    assert "mute_entity" not in keys and {"volume_entity", "mute_button", "volume_row", "power_position", "nav_order"} <= keys and "live_tv" not in keys
     out = cf.player_apply(s, o, "media_player.lg", {"live_tv": False, "tv_controls": "never", "pointer_speed": 1, "source_order": []})
     assert out["media"]["players"][0] == {"entity": "media_player.lg", "type": "tv"}
     out = cf.player_apply(s, o, "media_player.atv", {"mute_button": True, "volume_row": "bottom", "nav_order": "back,home,play", "volume_entity": "media_player.bar", "power_position": "bottom"})

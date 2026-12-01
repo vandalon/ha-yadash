@@ -1132,9 +1132,11 @@ def player_fields(snap, o, entity) -> dict:
         f[vol.Optional("live_tv", default=cur.get("live_tv", False))] = BOOL
         f[vol.Optional("tv_controls", default=cur.get("tv_controls", "never"))] = choice([("never", "Never"), ("auto", "Only while the TV is on Live TV"), ("always", "Always")])
         f[vol.Optional("pointer_speed", default=cur.get("pointer_speed", 1))] = num(0.2, 4, 0.1)
+        f[_opt("volume_entity", cur.get("volume_entity"))] = ent("media_player")   # the soundbar / receiver the TV sends its sound to (ARC): volume, mute and the slider act on it
     if cur.get("type") == "apple_tv":
         f[_opt("volume_entity", cur.get("volume_entity"))] = ent("media_player")
-        f[_opt("mute_entity", cur.get("mute_entity"))] = ent(["media_player", "remote", "button", "input_button", "script", "scene", "switch", "input_boolean"])
+        if cur.get("mute_entity"):   # the mute button follows the volume player; only a remote that already has its own mute device keeps the field
+            f[_opt("mute_entity", cur.get("mute_entity"))] = ent(["media_player", "remote", "button", "input_button", "script", "scene", "switch", "input_boolean"])
         f[vol.Optional("mute_button", default=cur.get("mute_button", True))] = BOOL
         f[vol.Optional("volume_row", default=cur.get("volume_row", "top"))] = choice([("top", "Above the touchpad"), ("bottom", "Below the buttons")])
         f[vol.Optional("power_position", default=cur.get("power_position", "bottom"))] = choice([("bottom", "Volume row"), ("top", "Top row")])

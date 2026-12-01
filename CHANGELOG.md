@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- LG webOS and Apple TV remote cards 1.3.0: order the buttons in your own rows (drag them in the cogwheel or the card editor), and a volume device with a volume slider for the LG remote too.
+- The Apple TV mute button follows the volume device, so there is one setting for volume and mute. The LG player dialog now has the volume device field.
+- Edit bar: stays centered when the page is wider than the screen.
+
 ## 0.3.1
 
 - Media player: play options on Music Assistant items (play now, next, add), "Don't stop the music", crossfade, and a mute button in the volume pop-up.

@@ -1863,7 +1863,7 @@
       if (bar.style.display === "none") bar.style.display = "";
       { const vv = window.visualViewport, wide = !!vv && innerWidth - vv.width > 1;   // the page is wider than the screen (the layout viewport is wider than what shows): the bar is kept inside what shows, not inside the wider page
         const was = bar.dataset.vv || "";
-        if (wide) { const k = Math.round(vv.offsetLeft) + "," + Math.round(vv.width); if (k !== was) { bar.dataset.vv = k; bar.style.setProperty("left", (vv.offsetLeft + 8) + "px"); bar.style.setProperty("right", "auto"); bar.style.setProperty("margin", "0"); bar.style.setProperty("max-width", (vv.width - 16) + "px"); fitBar(bar); } }
+        if (wide) { const k = Math.round(vv.offsetLeft) + "," + Math.round(vv.width); if (k !== was) { bar.dataset.vv = k; bar.style.setProperty("left", (vv.offsetLeft + 8) + "px"); bar.style.setProperty("right", Math.max(0, Math.round(innerWidth - vv.offsetLeft - vv.width) + 8) + "px"); bar.style.setProperty("margin", "0 auto");   /* centred in what shows */ bar.style.setProperty("max-width", (vv.width - 16) + "px"); fitBar(bar); } }
         else if (was) { delete bar.dataset.vv; for (const q of ["left", "right", "margin", "max-width"]) bar.style.removeProperty(q); fitBar(bar); } }
       { const r = bar.getBoundingClientRect(); if (bar.scrollWidth > bar.clientWidth + 1 || r.right > innerWidth + 1 || r.left < -1) fitBar(bar); }   // wider than the screen (a longer label, a rotation, a resize): fit it again
       if (!(S.dialog && S.dialog.isConnected) && bar.style.visibility === "hidden") { if (under) setUnder(false); bar.style.removeProperty("visibility"); }

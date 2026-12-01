@@ -324,7 +324,7 @@
           "live_tv": "Shows a Live TV button on the remote.",
           "tv_controls": "Channel up and down, previous channel, guide and keypad of the remote.",
           "pointer_speed": "Speed of the touch pointer. 1 is normal, lower is slower and more precise, higher is faster.",
-          "volume_entity": "The player whose volume the remote changes, for example the soundbar or receiver. An Apple TV reports no volume itself. Empty: the Apple TV's own volume.",
+          "volume_entity": "The player whose volume and mute the remote changes, for example the soundbar or receiver. An Apple TV reports no volume itself, and neither does a TV that sends its sound out over ARC. Empty: the Apple TV's or TV's own volume.",
           "mute_entity": "What the mute button switches: a player, remote, button, script or switch. Empty: the Apple TV itself.",
           "mute_button": "Shows the mute button on the remote.",
           "volume_row": "Where the volume buttons sit on the remote.",

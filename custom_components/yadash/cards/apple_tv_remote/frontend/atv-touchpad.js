@@ -27,6 +27,10 @@
    mute_command: mute                # with a remote as mute_entity: the command it sends (for example KEY_MUTE, MUTE)
    volume_row: bottom                # bottom: the volume row is the last row; top: it sits just above the touchpad
    nav_order: [back, home, play]     # order of the back, TV / Home and play / pause buttons
+   button_rows:                      # which button sits in which row (cogwheel and card editor: "Button rows"); a button you leave out is not shown. "pad" = the touchpad. Not set = the standard rows
+     - pad                           #   buttons: power back home play | vdown vol (volume slider) mute vup switcher; replaces volume_row, nav_order and power_position
+     - [power, back, home, play]
+     - [vdown, vol, mute, vup, switcher]
    power_position: top               # top: power is the first button of the top row; bottom: the last of the volume row, in place of the app switcher
    volume: true                      # volume - / + buttons (Apple TV controls the TV or soundbar it is set up for)
    keyboard: true                    # keyboard button on the pad; the text box also opens by itself when a text field has focus
@@ -250,6 +254,90 @@ const CONT = [
   [[1.52866483, 0], [1.08849296, 0], [0.86840694, 0], [0.63149379, 0.07491139]],
   [[0.63149379, 0.07491139], [0.37282383, 0.16905956], [0.16905956, 0.37282383], [0.07491139, 0.63149379]],
   [[0.07491139, 0.63149379], [0, 0.86840694], [0, 1.08849296], [0, 1.52866483]]];
+// Button rows (button_rows): which button sits in which row. Shared by the cogwheel and the card editor: drag the buttons
+// drag it to another place in its row, into another row, between rows (a row of its own) or into "Not shown" (hidden). "pad" is the touchpad.
+const BTN_ROWS = { power: ["mdi:power", "Power"], back: ["mdi:chevron-left", "Back"], home: ["mdi:television", "TV / Home"], play: ["mdi:play-pause", "Play / pause"],
+  vdown: ["mdi:volume-minus", "Volume down"], vol: ["mdi:volume-high", "Volume slider"], mute: ["mdi:volume-mute", "Mute"], vup: ["mdi:volume-plus", "Volume up"], switcher: ["mdi:card-multiple-outline", "App switcher"], pad: ["mdi:gesture-swipe", "Touchpad"] };
+const DEFAULT_ROWS = ["pad", ["power", "back", "home", "play"], ["vdown", "vol", "mute", "vup", "switcher"]];
+function btnMeta(slider) {   // the buttons the card can show: the volume slider button or volume - / +, by the volume_slider setting
+  const m = { ...BTN_ROWS }; if (slider) { delete m.vdown; delete m.vup; } else delete m.vol; return m;
+}
+function rowsOf(c) {   // the rows the card shows now (from volume_row, nav_order and power_position): where the button rows editor starts
+  const pb = c.power_position === "bottom", nav = [].concat(c.nav_order || ["back", "home", "play"]).join(",").split(",").map(k => k.trim()).filter(k => ["back", "home", "play"].includes(k));
+  ["back", "home", "play"].forEach(k => { if (!nav.includes(k)) nav.push(k); });
+  const a = (pb ? [] : ["power"]).concat(nav), b = ["vdown", "vol", "mute", "vup", pb ? "power" : "switcher"];
+  return c.volume_row === "top" ? [b, "pad", a] : ["pad", a, b];
+}
+function rowsEditor(host, layout, def, meta, onChange, st) {
+  const copy = l => l.map(r => Array.isArray(r) ? r.slice() : r);
+  let L = copy(layout);
+  const at = k => { for (let i = 0; i < L.length; i++) if (Array.isArray(L[i]) && L[i].includes(k)) return true; return false; };
+  const done = () => { L = L.filter(r => r === "pad" || r.length); if (!L.includes("pad")) L.unshift("pad"); const sc = scroller(), top = sc ? sc.scrollTop : 0; onChange(copy(L)); draw(); if (sc) { sc.scrollTop = top; requestAnimationFrame(() => { sc.scrollTop = top; }); } };   // saving the layout must not make the page jump
+  const scroller = () => { let n = host; while (n) { if (n.nodeType === 1 && n.scrollHeight > n.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n; n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null; } return null; };
+  const target = (bre, x, y, k) => {   // where the pointer is: { hide } the "Not shown" box, { row, idx } inside a row, { gap } between rows
+    const all = s => [...bre.querySelectorAll(s)], inside = b => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+    if (k !== "pad") {
+      const pl = bre.querySelector(".pool"); if (inside(pl.getBoundingClientRect())) return { hide: 1, el: pl };
+      for (const r of all(".rr:not(.pool)")) if (!r.querySelector('[data-k="pad"]') && inside(r.getBoundingClientRect())) {
+        let idx = 0; r.querySelectorAll(".ch:not(.drag)").forEach(c => { const cb = c.getBoundingClientRect(); if (x > cb.left + cb.width / 2) idx++; });
+        return { row: r, idx };
+      }
+    }
+    let best = null, bd = 1e9; all(".gp").forEach(g => { const b = g.getBoundingClientRect(), d = Math.abs(y - (b.top + b.height / 2)); if (d < bd) { bd = d; best = g; } });
+    return best && (k === "pad" || bd <= 14) ? { gap: best } : null;
+  };
+  const draw = () => {
+    const sc = scroller(), top = sc ? sc.scrollTop : 0; host.style.minHeight = host.offsetHeight + "px";   // a redraw must not make the page jump
+    const pool = Object.keys(meta).filter(k => k !== "pad" && !at(k));
+    const chip = k => `<button class="ch${k === "pad" ? " pd" : ""}" data-k="${k}" title="${meta[k][1]}"><ha-icon icon="${meta[k][0]}"></ha-icon><span>${meta[k][1]}</span></button>`;
+    host.innerHTML = `<style>.bre{display:flex;flex-direction:column;margin:6px 0}.bre>*{flex:none}#pad .bre ha-icon{position:static;opacity:1}.bre ha-icon{--mdc-icon-size:20px;position:static;width:20px;height:20px;margin:0;display:flex;flex:none}
+.rr{display:flex;gap:6px;border-radius:10px}.rr.w{flex-wrap:wrap}.rr.w .ch{flex:0 0 calc(25% - 5px)}.rr:empty:not(.pool){display:none}
+.gp{height:6px;border-radius:4px}.bre.dragging .gp{height:12px}
+.bre .ch{flex:1;min-width:0;min-height:52px;justify-content:center;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border:1px solid transparent;border-radius:10px;background:var(--secondary-background-color,#2a2a2a);color:var(--primary-text-color);font:inherit;font-size:10px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.ch span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bre .ch.drag{opacity:.35;border:1px dashed var(--primary-color)}
+.ch.pd{border-style:dashed;border-color:var(--divider-color,#888);padding:10px}.pl{font-size:11px;opacity:.7;margin:8px 0 4px}
+.pool{min-height:52px;border:1px dashed var(--divider-color,#888);padding:4px;box-sizing:border-box}.pool.hot{background:color-mix(in srgb,var(--primary-color) 25%,transparent)}.hint{font-size:11px;opacity:.7;margin-bottom:6px}
+.bre .rs{align-self:flex-end;margin-top:8px;padding:8px 10px;font-size:12px;border:0;border-radius:10px;background:var(--secondary-background-color,#2a2a2a);color:var(--primary-text-color);cursor:pointer}</style><div class="bre"><div class="hint">Drag a button to move it. Drop it between rows for a row of its own, or in "Not shown" to hide it.</div>` +
+      L.map((r, i) => `<div class="gp"></div><div class="rr">${(r === "pad" ? ["pad"] : r.filter(k => meta[k])).map(chip).join("")}</div>`).join("") + `<div class="gp"></div>` +
+      `<div class="pl">Not shown</div><div class="rr w pool">${pool.map(chip).join("")}</div><button class="rs" data-a="reset" title="Back to the standard rows">Reset</button></div>`;
+    if (sc) sc.scrollTop = top; host.style.minHeight = "";
+    const bre = host.querySelector(".bre");
+    host.querySelector(".rs").onclick = () => { L = copy(def); onChange(null); draw(); };
+    host.querySelectorAll(".ch").forEach(b => b.onpointerdown = e => {
+      if (e.button) return;
+      const k = b.dataset.k, x0 = e.clientX, y0 = e.clientY, pool = bre.querySelector(".pool"); let ghost = null;
+      const move = t => {   // the button itself moves to the new place, the others make room
+        if (t.hide) { if (b.parentElement !== pool) pool.appendChild(b); return; }
+        if (k === "pad") { const row = b.parentElement; if (t.gap.nextElementSibling !== row && t.gap !== row.nextElementSibling) t.gap.after(row); return; }
+        if (t.row) { const ref = [...t.row.querySelectorAll(".ch:not(.drag)")][t.idx] || null; if (b.parentElement !== t.row || b.nextElementSibling !== ref) t.row.insertBefore(b, ref); return; }
+        const cur = b.parentElement; if (cur.classList.contains("tmp") && cur.previousElementSibling === t.gap) return;
+        const tmp = document.createElement("div"); tmp.className = "rr tmp"; t.gap.after(tmp); tmp.appendChild(b);
+      };
+      const mv = ev => {
+        if (!ghost) {
+          if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+          const cs = getComputedStyle(b); ghost = b.cloneNode(true);
+          Object.assign(ghost.style, { position: "fixed", zIndex: 2147483647, pointerEvents: "none", margin: 0, width: b.offsetWidth + "px", height: b.offsetHeight + "px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "2px", boxSizing: "border-box", background: cs.backgroundColor, color: cs.color, border: "1px solid " + cs.color, borderRadius: "10px", fontSize: "10px", opacity: .95, boxShadow: "0 6px 18px rgba(0,0,0,.55)" });
+          document.body.appendChild(ghost); b.classList.add("drag"); bre.classList.add("dragging");
+        }
+        ghost.style.left = ev.clientX - ghost.offsetWidth / 2 + "px"; ghost.style.top = ev.clientY - ghost.offsetHeight / 2 + "px";
+        const t = target(bre, ev.clientX, ev.clientY, k); if (t) move(t);
+        bre.querySelectorAll(".rr.tmp:empty").forEach(r => r.remove()); pool.classList.toggle("hot", !!t && !!t.hide);
+      };
+      const end = ok => {
+        bre.removeEventListener("pointermove", mv); bre.removeEventListener("pointerup", up); bre.removeEventListener("pointercancel", cancel);
+        try { bre.releasePointerCapture(e.pointerId); } catch (err) {}
+        if (!ghost) return; ghost.remove();
+        if (!ok) { draw(); return; }
+        L = [...bre.querySelectorAll(".rr:not(.pool)")].map(r => r.querySelector('[data-k="pad"]') ? "pad" : [...r.querySelectorAll(".ch")].map(c => c.dataset.k)); done();   // the new layout is what the screen shows
+      };
+      const up = () => end(true), cancel = () => end(false);
+      try { bre.setPointerCapture(e.pointerId); } catch (err) {}   // the cogwheel stops pointer events at the pad: listen on a box that stays
+      bre.addEventListener("pointermove", mv); bre.addEventListener("pointerup", up); bre.addEventListener("pointercancel", cancel);
+    });
+  };
+  draw();
+}
 class AtvTouchpad extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity) throw new Error("entity (the Apple TV media player) is required");
@@ -280,6 +368,7 @@ class AtvTouchpad extends HTMLElement {
     const n = { ...r }, set = (k, v, dflt) => { if (v === undefined || v === null || v === dflt) delete n[k]; else n[k] = v; };
     set("swipe_sensitivity", p.swipe, 1); set("circle_speed", p.circle, 1); set("circle_accel", p.accel); set("skip_seconds", p.skip, 10);
     set("volume_repeat_delay", p.vdelay, 400); set("volume_repeat_ms", p.vms, 200); set("volume_repeat_steps", p.vsteps, 1);
+    if (p.vslider !== undefined) n.volume_slider = p.vslider;   // volume slider button instead of volume - / +
     set("haptics", p.haptics, true); set("source_rows", p.rows); if (p.radius !== this._radiusOwn()) {   // per screen size (other phones keep theirs); null = automatic by model
       const m = r.screen_radius && typeof r.screen_radius === "object" ? { ...r.screen_radius } : {}, k = screenKey();
       Object.keys(m).forEach(x => { if (x === k || x.startsWith(k + "@")) delete m[x]; });
@@ -294,7 +383,8 @@ class AtvTouchpad extends HTMLElement {
       n.source_order = shown.map(x => x.name);
       if (Array.isArray(n.hide_sources)) { const sk = shown.map(x => x.k); n.hide_sources = n.hide_sources.filter(h => !sk.includes(norm(h).toLowerCase())); if (!n.hide_sources.length) delete n.hide_sources; }
     }
-    this._raw = n; this._merge(n); this._refresh(); this._saveSoon();
+    if (p.brows !== undefined) { if (p.brows === null) delete n.button_rows; else n.button_rows = p.brows; }   // button rows from the cogwheel (null = back to the standard rows)
+    this._raw = n; this._merge(n); if (p.brows) this._applyRows(); this._refresh(); this._saveSoon();
   }
   _applyPrefs() {   // values the options imply
     const b = this._cfg, c = { ...b }, sw = Number(b.swipe_sensitivity) > 0 ? Number(b.swipe_sensitivity) : 1;
@@ -491,6 +581,8 @@ class AtvTouchpad extends HTMLElement {
       (this._cornOn ? `<label class="pt">Screen corner automatic (by phone model)<input type="checkbox" data-pk="rauto" ${this._radiusOwn() === null ? "checked" : ""}></label>` +
         (this._radiusOwn() !== null ? row("radius", `Screen corner for this phone (${screenKey()}): match the buttons below to the screen's curve`, 30, 80, 1, this._radius(), v => v + " px") : "") : "") +
       `<label class="pt">Haptics<input type="checkbox" data-pk="haptics" ${c.haptics ? "checked" : ""}></label>` +
+      (c.volume !== false && this._volLevel() !== null ? `<label class="pt">Volume slider button (instead of volume - / +)<input type="checkbox" data-pk="vslider" ${this._sliderOn() ? "checked" : ""}></label>` : "") +
+      `<div class="psec">Button rows</div><div id="brows"></div>` +
       (() => {   // the app tiles: show / hide, order (arrows) and name of each app the Apple TV lists
         const rows = this._appRows(); if (!rows.length) return "";
         const esc = t => String(t).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
@@ -499,10 +591,16 @@ class AtvTouchpad extends HTMLElement {
       })() +
       (this._isAdmin() ? `<div class="pnote">Changes are saved in the card's settings on this dashboard, for everyone.</div>` : `<div class="pnote">Only an administrator can change the card's settings.</div>`);
     box.querySelectorAll('input[data-pk="circle"], input[data-pk="accel"]').forEach(i => i.onchange = () => { if (this._app() && !box.querySelector(".pgen")) { const top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top; } });   // after letting go: show the "same as the other apps" link
+    this._brSt = this._brSt || {};   // button rows: drag the buttons; the selection survives a redraw
+    rowsEditor(box.querySelector("#brows"), Array.isArray(c.button_rows) && c.button_rows.length ? c.button_rows : rowsOf(c), rowsOf(c), btnMeta(this._sliderOn() && this._volLevel() !== null), L => {
+      const q = this._prefs(); q.brows = L; this._prefs(q);
+      if (L === null) { this._build(); const top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top; }   // standard rows again: build the card afresh
+    }, this._brSt);
     box.querySelectorAll("input[type=range]").forEach(i => i.oninput = () => { const k = i.dataset.pk, q = this._prefs(), app = this._app().toLowerCase();
       if ((k === "circle" || k === "accel") && app) { q.byApp = { ...(q.byApp || {}) }; q.byApp[app] = { ...(q.byApp[app] || {}), [k]: Number(i.value) }; } else q[k] = Number(i.value);
       this._prefs(q); if (k === "radius") this._corners(); box.querySelector("#pv-" + k).textContent = k === "rows" ? (Number(i.value) ? i.value : "all") : k === "skip" ? i.value + " s" : k === "radius" ? i.value + " px" : k === "vdelay" || k === "vms" ? i.value + " ms" : k === "vsteps" ? i.value : k === "accel" ? Number(i.value).toFixed(1) : "x" + Number(i.value).toFixed(1); });
     const ra = box.querySelector('input[data-pk="rauto"]'); if (ra) ra.onchange = () => { const q = this._prefs(); q.radius = ra.checked ? null : this._radius(); this._prefs(q); this._corners(); const top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top; };   // automatic: no slider
+    const vsl = box.querySelector('input[data-pk="vslider"]'); if (vsl) vsl.onchange = e => { const q = this._prefs(); q.vslider = e.target.checked; this._prefs(q); const top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top; };   // the button rows below follow the setting
     box.querySelector('input[data-pk="haptics"]').onchange = e => { const q = this._prefs(); q.haptics = e.target.checked; this._prefs(q); };
     const nmb = box.querySelector('input[data-pk="labels"]'); if (nmb) nmb.onchange = e => { const q = this._prefs(); q.labels = e.target.checked; this._prefs(q); };
     box.querySelectorAll("input[data-app]").forEach(i => i.onchange = () => { const q = this._prefs(); q.apps = { ...(q.apps || {}), [i.dataset.app]: i.checked }; this._prefs(q); i.closest(".papp").classList.toggle("off", !i.checked); });
@@ -620,7 +718,7 @@ ha-card.auto #pad{flex:none;aspect-ratio:var(--ratio)}   /* height: auto = conte
 #kb input{width:100%;box-sizing:border-box;height:44px;border:0;border-radius:12px;padding:0 14px;background:var(--rs);color:var(--primary-text-color);font:16px var(--paper-font-body1_-_font-family,system-ui);outline:2px solid var(--primary-color)}
 .row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 #vpop{position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;background:rgba(0,0,0,.18);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;font:600 14px system-ui,sans-serif;text-align:center;overflow:hidden;transition:opacity .4s;touch-action:none;user-select:none;-webkit-user-select:none}
-#vpop .b{position:absolute;left:20%;width:60%;top:12%;height:76%;border-radius:32px;background:rgba(46,51,60,.6);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 18px rgba(0,0,0,.45);overflow:hidden}
+#vpop .b{position:absolute;left:50%;transform:translateX(-50%);width:min(60vw,calc(76vh * .47));top:12%;height:76%;border-radius:32px;background:rgba(46,51,60,.6);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 18px rgba(0,0,0,.45);overflow:hidden}
 #vpop .f{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(rgba(125,190,255,.6),rgba(60,130,240,.6))}
 #vpop .n{position:absolute;left:0;right:0;top:14px;text-shadow:0 1px 4px #000;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #vpop .v{position:absolute;left:0;right:0;bottom:16px;text-shadow:0 1px 5px #000;font-size:44px;font-variant-numeric:tabular-nums}
@@ -628,6 +726,7 @@ ha-card.auto #pad{flex:none;aspect-ratio:var(--ratio)}   /* height: auto = conte
 .row button.paused{background:color-mix(in srgb,var(--primary-color) 22%,var(--rs));color:var(--primary-color)}
 .row button:active,.row button.on{filter:brightness(1.4)}
 #rowa button{padding:17px 4px}
+.drow button{padding:15px 4px}
 .row button.off{color:var(--error-color)}
 button[hidden]{display:none !important}
 </style>
@@ -716,7 +815,30 @@ button[hidden]{display:none !important}
     strip.addEventListener("wheel", e => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && strip.scrollWidth > strip.clientWidth + 1) e.stopPropagation(); }, { passive: true });
     if (this._ro) this._ro.disconnect();
     if (window.ResizeObserver) { this._ro = new ResizeObserver(() => { const w = $("ha-card").clientWidth; if (w === this._lw) return; this._lw = w; this._layout(); this._sizePad(); }); this._ro.observe($("ha-card")); }
+    this._btn = null; this._applyRows();
     this._refresh();
+  }
+  _applyRows() {   // button_rows: put the buttons in the rows you chose (the buttons keep their handlers; the ones left out wait in a hidden box)
+    const sr = this.shadowRoot, q = s => sr.querySelector(s), br = this._c.button_rows;
+    if (!this._btn) this._btn = { power: q("#pwr"), back: q('[data-k="back"]'), home: q('[data-k="home"]'), play: q('[data-k="play"]'), vdown: q('[data-k="vdown"]'), vol: q("#vol"), mute: q("#mute"), vup: q('[data-k="vup"]'), switcher: q('[data-k="switcher"]') };
+    this._dyn = Array.isArray(br) && br.length > 0;
+    if (!this._dyn) return;
+    const card = q("ha-card"), L = br.filter(r => r === "pad" || Array.isArray(r)); if (!L.includes("pad")) L.unshift("pad");
+    sr.querySelectorAll(".drow").forEach(r => r.remove());
+    card.querySelectorAll(":scope > .row").forEach(r => r.remove());
+    let hold = q("#bhold"); if (!hold) { hold = document.createElement("div"); hold.id = "bhold"; hold.hidden = true; card.appendChild(hold); }
+    const frag = document.createDocumentFragment(), used = new Set();
+    L.forEach(r => {
+      if (r === "pad") { ["#pad", "#pbar", "#kb"].forEach(s => frag.appendChild(q(s))); return; }
+      const d = document.createElement("div"); d.className = "row drow";
+      r.forEach(k => { const b = this._btn[k]; if (b && !used.has(k)) { used.add(k); d.appendChild(b); } });
+      if (d.children.length) frag.appendChild(d);
+    });
+    Object.keys(this._btn).forEach(k => { if (!used.has(k)) hold.appendChild(this._btn[k]); });
+    q("#src").after(frag);
+  }
+  _fitRows() {   // a row shows only its visible buttons, evenly; a row with none is gone
+    this.shadowRoot.querySelectorAll(".drow").forEach(r => { const n = [...r.children].filter(b => !b.hidden && b.style.display !== "none").length; r.style.display = n ? "" : "none"; r.style.gridTemplateColumns = "repeat(" + (n || 1) + ",1fr)"; });
   }
 
   _buzz() {
@@ -816,6 +938,13 @@ button[hidden]{display:none !important}
       el.onpointerup = el.onpointercancel = ev => { ev.preventDefault(); ev.stopPropagation(); if (p.drag) { p.drag = false; set(p.cur, true); p.arm(); } else if (out) { out = false; this._volClose(); } else p.arm(); };
       el.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); };
       ["touchstart", "touchmove", "touchend"].forEach(t => el.addEventListener(t, ev => { ev.stopPropagation(); if (t !== "touchstart") ev.preventDefault(); }, { passive: false }));   // never reaches pop-up / page gestures
+      let wT;   // mouse wheel / trackpad scroll sets the volume, as in the media player card: up = louder, about 2 % per wheel notch; the final level goes 400 ms after the last scroll
+      el.addEventListener("wheel", ev => {
+        ev.preventDefault(); ev.stopPropagation(); if (p.drag) return;
+        const dy = ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaMode === 2 ? ev.deltaY * 400 : ev.deltaY;
+        clearTimeout(p.t); set(p.cur - (ev.webkitDirectionInvertedFromDevice ? -dy : dy) * 0.0002);   // natural scrolling (Safari tells)
+        clearTimeout(wT); wT = setTimeout(() => { set(p.cur, true); p.arm(); }, 400);
+      }, { passive: false });
     }
     const s = this._hass && this._hass.states[this._volEnt()];
     p.el.querySelector(".n").textContent = (s && s.attributes.friendly_name) || this._volEnt();
@@ -831,7 +960,7 @@ button[hidden]{display:none !important}
   _volOwn() { const e = this._c.volume_entity; return typeof e === "string" && e.includes(".") ? e : null; }
   _volEnt() { const e = this._c.volume_entity; return typeof e === "string" && e.includes(".") ? e : this._c.entity; }   // the media player the volume slider shows and sets
   _volLevel() { const s = this._hass && this._hass.states[this._volEnt()], v = s && s.attributes.volume_level; return typeof v === "number" && !["off", "unavailable", "unknown"].includes(s.state) ? v : null; }
-  _muteEnt() { const e = this._c.mute_entity; return typeof e === "string" && e.includes(".") ? e : null; }
+  _muteEnt() { const e = this._c.mute_entity; return typeof e === "string" && e.includes(".") ? e : this._volOwn(); }   // mute acts on mute_entity, else on the volume player (one device for volume and mute)
   async _mute() {
     const e = this._muteEnt(), h = this._hass;
     if (e && h) {   // mute_entity: mute what it is (soundbar / TV / its remote / a button, script or switch)
@@ -1033,8 +1162,8 @@ button[hidden]{display:none !important}
     if (!this.shadowRoot || !this._c) return;
     const c = this._c, st = this._st(), $ = s => this.shadowRoot.querySelector(s);
     if (!this._awake() && this.offsetWidth > 0 && Date.now() - (this._recoT || 0) > 60000) { this._recoT = Date.now(); this._reconnect(); }   // remote on screen, Apple TV looks off: make sure the integration is connected
-    const pb = c.power_position === "bottom", vol = c.volume !== false, sw = c.app_switcher !== false && !pb;   // power at the bottom takes the app switcher's place
-    if (pb !== ($("#pwr").parentElement.id === "rowb")) { if (pb) $("#rowb").appendChild($("#pwr")); else $("#rowa").insertBefore($("#pwr"), $("#rowa").firstChild); }
+    const pb = !this._dyn && c.power_position === "bottom", vol = c.volume !== false, sw = c.app_switcher !== false && !pb;   // power at the bottom takes the app switcher's place
+    if (!this._dyn && pb !== ($("#pwr").parentElement.id === "rowb")) { if (pb) $("#rowb").appendChild($("#pwr")); else $("#rowa").insertBefore($("#pwr"), $("#rowa").firstChild); }
     const mb = vol && c.mute_button !== false;   // mute button: the Siri Remote's mute key or mute_entity
     const lvl = this._volLevel(), vs = vol && this._sliderOn() && lvl !== null;   // volume slider: only when the volume player reports its level
     $('[data-k="vdown"]').hidden = $('[data-k="vup"]').hidden = !vol || vs; $("#vol").hidden = !vs; $('[data-k="switcher"]').hidden = !sw; $("#mute").hidden = !mb;
@@ -1048,12 +1177,14 @@ button[hidden]{display:none !important}
       const b = $('[data-k="play"]'), s0 = st && st.state, ic = s0 === "playing" ? "mdi:pause" : s0 === "paused" ? "mdi:play" : "mdi:play-pause", hi = b.querySelector("ha-icon");
       if (hi.getAttribute("icon") !== ic) hi.setAttribute("icon", ic);
       b.classList.toggle("paused", s0 === "paused"); b.title = s0 === "playing" ? "Pause" : s0 === "paused" ? "Play" : "Play / pause"; }
-    const vt = c.volume_row === "top"; if (vt !== ($("#rowb").nextElementSibling === $("#pad"))) { if (vt) $("#pad").before($("#rowb")); else $("#rowa").after($("#rowb")); }   // volume_row top: the volume row sits above the pad
+    const vt = c.volume_row === "top"; if (!this._dyn && vt !== ($("#rowb").nextElementSibling === $("#pad"))) { if (vt) $("#pad").before($("#rowb")); else $("#rowa").after($("#rowb")); }   // volume_row top: the volume row sits above the pad
     const nav = [].concat(c.nav_order || ["back", "home", "play"]).join(",").split(",").map(k => k.trim()).filter(k => ["back", "home", "play"].includes(k));   // nav_order: order of back, TV / Home and play / pause
-    ["back", "home", "play"].filter(k => !nav.includes(k)).concat([]).forEach(k => nav.push(k)); nav.forEach(k => $("#rowa").appendChild($(`#rowa [data-k="${k}"]`)));
+    ["back", "home", "play"].filter(k => !nav.includes(k)).concat([]).forEach(k => nav.push(k)); if (!this._dyn) nav.forEach(k => $("#rowa").appendChild($(`#rowa [data-k="${k}"]`)));
+    if (this._dyn) this._fitRows(); else {
     $("#rowa").style.gridTemplateColumns = "repeat(" + (pb ? 3 : 4) + ",1fr)";
     $("#rowb").style.display = vol || sw || pb ? "" : "none";
     $("#rowb").style.gridTemplateColumns = "repeat(" + ((vol ? (vs ? 1 : 2) : 0) + (mb ? 1 : 0) + (sw ? 1 : 0) + (pb ? 1 : 0) || 1) + ",1fr)";
+    }
     $("#pwr").classList.toggle("off", !this._awake());
     $("#pad").classList.toggle("circle", this._circleOn());
     $("#cog").style.display = c.settings_button === false ? "none" : "flex"; $("#pad").classList.toggle("cog", c.settings_button !== false);
@@ -1330,6 +1461,11 @@ const LABELS = {
 };
 const btnCss = "padding:8px 14px;border-radius:8px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color);cursor:pointer;font:inherit";
 class AtvTouchpadEditor extends HTMLElement {
+  _sliderShown() {   // the card shows its volume slider button only when the setting is on and the volume player reports a level
+    const c = this._c, on = c.volume_slider === undefined || c.volume_slider === null ? !!c.volume_entity : c.volume_slider !== false;
+    const ent = typeof c.volume_entity === "string" && c.volume_entity.includes(".") ? c.volume_entity : c.entity, s = this._hass && this._hass.states[ent], v = s && s.attributes.volume_level;
+    return on && typeof v === "number" && !["off", "unavailable", "unknown"].includes(s.state);
+  }
   setConfig(c) { this._c = c || {}; this._render(); }
   set hass(h) {
     this._hass = h;
@@ -1473,10 +1609,10 @@ class AtvTouchpadEditor extends HTMLElement {
                                          { name: "volume", selector: { boolean: {} } }, { name: "keyboard", selector: { boolean: {} } }, { name: "haptics", selector: { boolean: {} } }, { name: "keep_screen_on", selector: { boolean: {} } },] },
       { name: "settings_button", selector: { boolean: {} } },
       { name: "volume_entity", selector: { entity: { filter: [{ domain: "media_player" }] } } },
-      { name: "volume_slider", selector: { boolean: {} } },
+      ...(this._c.volume_entity ? [{ name: "volume_slider", selector: { boolean: {} } }] : []),   // the slider needs a player that reports a volume: offered once a volume player is set
       { name: "", type: "grid", schema: [...(rep ? [{ name: "volume_repeat", selector: { boolean: {} } }] : []), { name: "mute_hold", selector: { boolean: {} } }, { name: "mute_button", selector: { boolean: {} } }] },
       ...(rep && this._c.volume_repeat !== false ? [{ name: "", type: "grid", schema: [{ name: "volume_repeat_delay", selector: { number: { min: 150, max: 1500, step: 50, mode: "box", unit_of_measurement: "ms" } } }, { name: "volume_repeat_ms", selector: { number: { min: 80, max: 1000, step: 10, mode: "box", unit_of_measurement: "ms" } } }, { name: "volume_repeat_steps", selector: { number: { min: 1, max: 10, step: 1, mode: "box" } } }] }] : []),
-      { name: "mute_entity", selector: { entity: { filter: [{ domain: ["media_player", "remote", "button", "input_button", "script", "scene", "switch", "input_boolean"] }] } } },
+      ...(this._c.mute_entity ? [{ name: "mute_entity", selector: { entity: { filter: [{ domain: ["media_player", "remote", "button", "input_button", "script", "scene", "switch", "input_boolean"] }] } } }] : []),   // only for a card that already has one: the mute button follows the volume entity
       { name: "mute_command", selector: { text: {} } },
       { name: "volume_row", selector: { select: { mode: "dropdown", options: [{ value: "bottom", label: "Below the buttons" }, { value: "top", label: "Above the touchpad" }] } } },
       { name: "nav_order", selector: { select: { mode: "dropdown", options: [{ value: "back,home,play", label: "Back, home, play" }, { value: "home,back,play", label: "Home, back, play" }, { value: "back,play,home", label: "Back, play, home" }, { value: "home,play,back", label: "Home, play, back" }, { value: "play,back,home", label: "Play, back, home" }, { value: "play,home,back", label: "Play, home, back" }] } } },
@@ -1558,17 +1694,23 @@ class AtvTouchpadEditor extends HTMLElement {
         if ("volume_slider" in out && !("volume_slider" in this._c) && this._prevVS !== undefined && out.volume_slider === this._prevVS) delete out.volume_slider;   // the shown default followed the volume player
         delete out.show_border;   // replaced by style (cardStyle maps a legacy show_border: false to flat)
         this._c = out; this._emit(out);
-        const rs = [out.mute_hold, out.volume_repeat].join(); if (rs !== this._repSig) { this._repSig = rs; const a = this._schema(); this._form.schema = a.slice(0, a.findIndex(x => x.title === "App tiles")); }   // show / hide the repeat options
+        const rs = [out.mute_hold, out.volume_repeat, !!out.volume_entity].join(); if (rs !== this._repSig) { this._repSig = rs; const a = this._schema(); this._form.schema = a.slice(0, a.findIndex(x => x.title === "App tiles")); }   // show / hide the repeat options
         if (this._sigE !== out.entity) { this._sigE = out.entity; this._renderList(); }
       };
-      const all = this._schema(), i = all.findIndex(x => x.title === "App tiles"); this._repSig = [this._c.mute_hold, this._c.volume_repeat].join();
+      const all = this._schema(), i = all.findIndex(x => x.title === "App tiles"); this._repSig = [this._c.mute_hold, this._c.volume_repeat, !!this._c.volume_entity].join();
       this._form = this._mkForm(onChange); this._formB = this._mkForm(onChange);
       this._form.schema = all.slice(0, i); this._formB.schema = all.slice(i + 1);
       const sectionForm = this._mkForm(onChange); sectionForm.schema = all[i].schema; this._formS = sectionForm;
       const panel = this._panel("App tiles", "mdi:apps"), inner = document.createElement("div"); inner.style.cssText = "padding:4px 8px 8px";
       inner.append(sectionForm, this._listUi()); panel.appendChild(inner);
-      this.append(this._form, panel, this._formB);
+      const rp = this._panel("Button rows", "mdi:view-sequential"); this._rowsBox = document.createElement("div"); this._rowsBox.style.cssText = "padding:4px 8px 8px"; rp.appendChild(this._rowsBox);
+      this.append(this._form, panel, this._formB, rp);
     }
+    this._brSt = this._brSt || {};   // button rows: drag the buttons (the same editor as in the card's cogwheel)
+    rowsEditor(this._rowsBox, Array.isArray(this._c.button_rows) && this._c.button_rows.length ? this._c.button_rows : rowsOf(this._c), rowsOf(this._c), btnMeta(this._sliderShown()), L => {
+      const out = { ...this._c }; if (L === null) delete out.button_rows; else out.button_rows = L;
+      this._c = out; this._emit(out);
+    }, this._brSt);
     if (this._hass) this._form.hass = this._formS.hass = this._formB.hass = this._hass;
     this._sig = JSON.stringify(this._appNames()); this._sigE = this._c.entity;
     this._renderList();
