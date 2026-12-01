@@ -36,7 +36,7 @@ def test_private_hass_data_keys_are_the_known_ones():
     found = set()
     for p in PY:
         found |= set(re.findall(r"hass\.data(?:\.get\(|\[)\s*\"(\w+)\"", p.read_text()))
-    own = {"yadash", "yadash_cards", "yadash_edit", "yadash_ma_apple", "yadash_reloading", "yadash_snap", "sonos_cards_ma_call"}
+    own = {"yadash", "yadash_cards", "yadash_edit", "yadash_ma_apple", "yadash_reloading", "yadash_snap", "sonos_cards_ma_call", "sonos_cards_filling"}
     assert found - own - PRIVATE_DATA == set(), found - own - PRIVATE_DATA
 
 
