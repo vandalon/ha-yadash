@@ -3,7 +3,11 @@
   "name": "YADASH",
   "after_dependencies": [
     "lovelace",
-    "frontend"
+    "frontend",
+    "assist_pipeline",
+    "energy",
+    "ffmpeg",
+    "recorder"
   ],
   "codeowners": [
     "@vandalon"

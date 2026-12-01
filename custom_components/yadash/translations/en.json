@@ -664,7 +664,6 @@
     },
     "missing_hacs_cards": {
       "title": "YADASH: custom cards missing",
-      "description": "The dashboard uses cards that are not installed: {list}. Until then those cards show an error.",
       "fix_flow": {
         "step": {
           "cards_pick": {
