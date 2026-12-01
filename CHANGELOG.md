@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3
+
+- LG webOS and Apple TV remote cards 1.4.0: hide and sort the app tiles at the top (open the cogwheel, hold a tile and drag it; a small x hides an app), and tap anywhere on an app row to show or hide it.
+- Dragging inside the settings needs a 300 ms hold on a touchscreen, so scrolling the settings does not move items.
+- The volume slider button and volume - / + always share one row in the button rows.
+- Tapping an app tile while the cogwheel is open does not start the app.
+
 ## 0.3.2
 
 - LG webOS and Apple TV remote cards 1.3.0: order the buttons in your own rows (drag them in the cogwheel or the card editor), and a volume device with a volume slider for the LG remote too.
