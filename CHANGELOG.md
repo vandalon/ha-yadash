@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5
+
+- A music player can now be shown on the main screen for a device in chosen rooms (player settings, "Show for a device in these rooms"; needs device location).
+- A room without its own screen on the dashboard now matches too.
+
 ## 0.3.4
 
 - The settings you change on the LG and Apple TV remote cards (button rows, tile order, hidden apps, volume slider, speeds) now survive a restart. An option you change in the YADASH player dialog still wins.

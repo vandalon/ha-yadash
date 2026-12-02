@@ -895,7 +895,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if DEV_AREA:
             for p in MUSIC:
                 if p["entity"] == MAIN or not p.get("location_areas"): continue
-                cond = [{"condition": "state", "entity": DEV_AREA, "state": [rname(a) if a in R else a for a in p["location_areas"]]}]
+                cond = [{"condition": "state", "entity": DEV_AREA, "state": [rname(a) if a in R else areas.get(a, {}).get("name", a) for a in p["location_areas"]]}]
                 eet.append({"condition": "and", "conditions": cond})
                 out += sonos_home(p["entity"], cond, **sonos_kw(p["entity"]))
         takes = []   # players on Home that take the carousel's place while they play and nothing of the Home carousel plays or is on; the first one playing wins

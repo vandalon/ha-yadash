@@ -92,7 +92,7 @@ action.
   room pop-up to change its cards. **Tile: badge and indicators** sets the sensors per indicator (motion badge,
   which badge wins, alert badge, open doors and windows, appliances with icon, colour and finish time, light count,
   playing); empty means found in the room.
-- A media player: kind, name, room, idle picture, TV, move to the front while playing, input button, talk field;
+- A media player: kind, name, room, idle picture, TV, move to the front while playing, input button, talk field, and for a music player the rooms of the viewing device in which the main screen shows it (needs device location);
   move it earlier or later in the list of players, or take it off the dashboard. These settings are per player,
   shared by every carousel that shows it.
 - A carousel (on the Home screen or in a room pop-up): that carousel's **Media players** dialog: which players and

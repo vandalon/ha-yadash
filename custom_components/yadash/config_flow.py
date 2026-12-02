@@ -235,7 +235,7 @@ NO_DEFAULT = {   # nothing is used when empty: the field shows empty
     "extra", "featured_lights", "appliances", "cameras", "snapshot_camera", "vacuum", "climate_details", "outdoor_temperature", "outdoor_humidity", "tts_players", "tts_hint", "tts_engine", "tts_language", "tts_voice", "tts_script",
     "outside_doors", "exclude", "alert_exclude", "assist_pipeline", "cost_entities", "cost_name", "price_title", "group_ignore", "music_assistant_entry",
     "select_entity", "hidden_players", "theme", "room_lights_script", "currency", "title", "url_path", "icon_", "headers", "idle_art", "input_icon", "input_source", "twin", "watermark",
-    "presets", "rooms", "floors", "room", "group_ignore", "ev_names", "card_control", "card_hide", "fav_sonos_entity", "card_extra", "fav_ma_entity"}
+    "presets", "rooms", "floors", "room", "group_ignore", "ev_names", "card_control", "card_hide", "fav_sonos_entity", "card_extra", "fav_ma_entity", "location_areas"}
 
 
 _PICKS: dict[str, Any] = {"id": None, "v": None}
@@ -1122,6 +1122,8 @@ def player_fields(snap, o, entity) -> dict:
     f[vol.Optional("idle_art", default=cur.get("idle_art") or "auto")] = choice([("auto", "Automatic (from the speaker model)"), ("soundbar", "Soundbar"), ("amp", "Amplifier"), ("none", "None")])
     f[vol.Optional("shown", default=not cur.get("hidden", False))] = BOOL
     f[vol.Optional("tv", default=cur.get("tv", False))] = BOOL
+    if cur.get("type", "music") == "music":   # the rooms of the viewing device in which Home shows this player
+        f[_opt("location_areas", cur.get("location_areas"))] = sel.AreaSelector(sel.AreaSelectorConfig(multiple=True))
     webos = next((x.get("platform") for x in snap["entities"] if x["entity_id"] == entity), None) == "webostv"
     if cur.get("type") == "tv":
         f[vol.Optional("remote", default=cur.get("remote") or ("webos" if webos else "generic"))] = choice([("webos", "LG webOS touchpad"), ("generic", "Generic TV remote")])
