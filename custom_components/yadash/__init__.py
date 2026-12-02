@@ -32,6 +32,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from .bundle import async_load_cards
 from .const import DOMAIN, EXTRA_CARDS, HACS_CARDS, missing_own_cards, HUE_ICONS_URL, SIGNAL_GENERATED
 from .engine.generator import generate
+from .engine.remote_keep import merge_remote_cards
 from .engine.options import general_options, migrate_options, resolve
 
 _LOGGER = logging.getLogger(__name__)
@@ -293,6 +294,7 @@ class Manager:
             cur = await existing.async_load(False)
         except Exception:  # noqa: BLE001 - no config yet
             cur = None
+        merge_remote_cards(cur, res["config"])   # the settings the remote cards saved stay (see engine/remote_keep.py)
         if await self.hass.async_add_executor_job(_differs, cur, res["config"]):   # saved (lovelace_updated) only when it changed
             await existing.async_save(res["config"])
             _LOGGER.info("YADASH: saved /%s", url)
