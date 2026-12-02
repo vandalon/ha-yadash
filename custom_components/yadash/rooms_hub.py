@@ -85,7 +85,7 @@ class RoomHub:
             d = SENSOR_JITTER[0] + (SENSOR_JITTER[1] - SENSOR_JITTER[0]) * i / n
             old = self._timers.pop(rid, None)
             if old: old()
-            self._timers[rid] = async_call_later(self.hass, d, lambda _n, r=rid, s=spec: self._room(r, s))
+            self._timers[rid] = async_call_later(self.hass, d, callback(lambda _n, r=rid, s=spec: self._room(r, s)))   # callback: a plain lambda runs in a worker thread, not allowed to touch the event loop
 
     @callback
     def _room(self, rid: str, spec: dict[str, str]) -> None:
@@ -114,7 +114,7 @@ class RoomHub:
         now = time.monotonic()
         wait = (ROOM_FAST_INTERVAL if now < self._burst.get(rid, 0) else ROOM_MIN_INTERVAL) - (now - self._last.get(rid, 0))
         if not fast and wait > 0:
-            if rid not in self._pend: self._pend[rid] = async_call_later(self.hass, wait, lambda _n, r=rid: self._trail(r))
+            if rid not in self._pend: self._pend[rid] = async_call_later(self.hass, wait, callback(lambda _n, r=rid: self._trail(r)))
             return
         if self._pend.get(rid): self._pend.pop(rid)()
         self._sent[rid] = dict(cur); self._last[rid] = now; self._burst[rid] = now + ROOM_BURST

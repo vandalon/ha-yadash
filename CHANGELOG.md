@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6
+
+- Fixed: the room sensors ran two timers outside Home Assistant's main loop, which could make Home Assistant hang.
+
 ## 0.3.5
 
 - A music player can now be shown on the main screen for a device in chosen rooms (player settings, "Show for a device in these rooms"; needs device location).
