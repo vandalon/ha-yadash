@@ -300,7 +300,7 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
       if (sq) { const r = await sonosQueue(h, sq); ci = r.ci; items = r.items.slice(ci + 1, ci + 151).map(x => ({ media_item: { name: x.title, artists: x.artist ? [{ name: x.artist }] : [], album: x.album ? { name: x.album } : null, provider_mappings: x.am ? [{ provider_domain: "apple_music", item_id: x.am }] : [] } })); }
       else { const qu = await call("player_queues/get", { queue_id: qid }); ci = +(qu && qu.current_index) || 0; dsm(qu); items = (await call("player_queues/items", { queue_id: qid, limit: 150, offset: ci + 1 })) || []; }
       l.textContent = ""; if (!items.length) { l.innerHTML = '<div style="padding:14px 12px;opacity:.6">Nothing queued</div>'; return; }
-      const hap = () => { if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {} };
+      const hap = () => { try { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); } catch (x) {} };
       const rows = [], need = [];   // DOM order = queue order after the playing item; index in here = offset from the playing item - 1
       const idx = row => rows.indexOf(row);
       const empty = () => { if (!rows.length) l.innerHTML = '<div style="padding:14px 12px;opacity:.6">Nothing queued</div>'; };
@@ -526,7 +526,7 @@ class AdvancedMediaCard extends HTMLElement {
     for (const t of ["pointerdown", "pointerup"]) this._src.addEventListener(t, ev => { if (this._src.classList.contains("sw")) ev.stopPropagation(); });   // the badge is a button while it can move the music: no card tap behind it
     this._src.addEventListener("click", ev => {   // tap the badge: a question first, then Music Assistant <-> the Sonos itself
       if (!this._src.classList.contains("sw")) return; ev.stopPropagation();
-      if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {}
+      try { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); } catch (x) {}
       const was = this._nat, go = async () => {
         const b = this._src.querySelector("span"), t0 = b.textContent; b.textContent = "Moving…";
         const kp = await this._keepState(); let n = 0; try { n = was ? await this._toMA() : await this._toNative(); } catch (x) { n = 0; }
@@ -539,6 +539,39 @@ class AdvancedMediaCard extends HTMLElement {
       this._skipNote().then(ask, () => ask());   // Sonos can only play Apple Music songs: say first how many of the queue are left behind
     });
     r.querySelectorAll("button").forEach(b => { b.onclick = e => { e.stopPropagation(); this._btn(b.dataset.a); }; b.onpointerdown = e => e.stopPropagation(); });
+    this._xbRo?.disconnect();
+    if (this._config.xb_top) {   // a narrow card (phone): shuffle + crossfade at the top, left of the volume chip (the button row is shared with the player chips); wider: in their row
+      const right = Number(this._config.xb_top), card = this._root, top = document.createElement("div");
+      top.className = "xtop"; top.style.cssText = "position:absolute;top:6px;display:flex;gap:6px;z-index:2;right:" + right + "px";
+      const ctl = card.querySelector(".ctl"), src = this._src, [shuf, rep, xf] = ["shuf", "rep", "xf"].map(a => card.querySelector(`[data-a=${a}]`));
+      card.appendChild(top);
+      this._xbRo = new ResizeObserver(() => {
+        const w = card.clientWidth; if (!w) return;
+        const narrow = w < 450; if (narrow === (shuf.parentNode === top)) return;
+        if (!narrow) [shuf, xf].forEach(b => b.removeAttribute("style")); else setTimeout(() => this._xbPlace?.(), 0);
+        [shuf, xf].forEach(b => { b.style.width = b.style.height = narrow ? "var(--chip-height, 36px)" : ""; b.style.background = narrow ? "rgba(var(--rgb-card-background-color, 28, 28, 28), .72)" : ""; });   // readable on any cover, like the volume chip beside them
+        if (narrow) top.append(shuf, xf); else { ctl.insertBefore(shuf, rep); ctl.insertBefore(xf, rep.nextSibling.nextSibling); }
+        src.style.maxWidth = narrow ? `calc(100% - ${right + 100}px)` : ""; src.style.overflow = narrow ? "hidden" : "";
+      });
+      this._xbRo.observe(card);
+      // the same gap to the volume chip as between the buttons: its width changes with the number, so it is measured
+      const find = n => { if (!n) return null; if (n.localName === "mushroom-template-chip") return n; for (const k of [...(n.shadowRoot?.children || []), ...n.children]) { const f = find(k); if (f) return f; } return null; };
+      const place = () => {
+        let n = this; while (n && n.localName !== "hui-vertical-stack-card") n = n.parentNode || n.host;
+        const chip = find(n), c = card.getBoundingClientRect(), v = chip?.getBoundingClientRect();
+        if (v && v.width && c.width && Math.abs(v.top - c.top) < 30) {
+          top.style.right = Math.round(c.right - v.left + 6) + "px";
+          if (shuf.parentNode === top) { top.style.top = Math.round(v.top - c.top) + "px"; const inner = n => { if (n !== chip && n.nodeType === 1) { const k = getComputedStyle(n); if (k.backgroundColor !== "rgba(0, 0, 0, 0)") return k; } for (const x of [...(n.shadowRoot?.children || []), ...n.children]) { const f = inner(x); if (f) return f; } return null; };
+            const k = inner(chip);
+            [shuf, xf].forEach(b => {
+              b.style.width = b.style.height = Math.round(v.height) + "px";
+              if (k) ["background", "border", "borderRadius", "boxShadow", "backdropFilter", "webkitBackdropFilter", "color"].forEach(p => { b.style[p] = k[p] || ""; });
+            }); }   // as high as the chip and with its look (theme, light / dark)
+        }
+      };
+      this._xbPlace = place; [300, 1500, 4000].forEach(t => setTimeout(place, t));
+      this._root.addEventListener("pointerenter", place);
+    }
     r.querySelectorAll(".sr").forEach(x => { x.onpointerdown = e => e.stopPropagation(); x.onclick = e => { if (!c.classList.contains("q") || !c.classList.contains("n")) return; e.stopPropagation(); this._btn("queue"); }; });   // artist line (with the chevron) opens Up next
     // tap / hold on the card itself (not on buttons or the progress bar)
     c.addEventListener("contextmenu", e => e.preventDefault());
@@ -667,10 +700,17 @@ class AdvancedMediaCard extends HTMLElement {
   }
   _xAct(a) {
     const h = this._hass, e = this._xTarget(), at = ((h.states[e] || {}).attributes) || {};
-    if (a === "xf") { const x = this._xf; if (!x || x.v === null) return; const v = !x.v; x.v = v; this._xk = null; this._extras(h, false); window.maApi(h, "player_queues/crossfade", { queue_id: x.q, crossfade_enabled: v }).catch(() => { x.v = !v; this._xk = null; this._extras(h, false); }); return; }
-    if (a === "shuf") this._call("media_player", "shuffle_set", { entity_id: e, shuffle: !at.shuffle });
-    else if (a === "rep") this._call("media_player", "repeat_set", { entity_id: e, repeat: { off: "all", all: "one", one: "off" }[at.repeat] || "all" });
-    else { const se = this._seE(h); if (se) this._call("switch", "toggle", { entity_id: se }); }
+    if (a === "xf") { const x = this._xf; if (!x || x.v === null) return; const v = !x.v; x.v = v; this._flash("Crossfade " + (v ? "on" : "off")); this._xk = null; this._extras(h, false); window.maApi(h, "player_queues/crossfade", { queue_id: x.q, crossfade_enabled: v }).catch(() => { x.v = !v; this._xk = null; this._extras(h, false); }); return; }
+    if (a === "shuf") { this._flash("Shuffle " + (at.shuffle ? "off" : "on")); this._call("media_player", "shuffle_set", { entity_id: e, shuffle: !at.shuffle }); }
+    else if (a === "rep") { const r = { off: "all", all: "one", one: "off" }[at.repeat] || "all"; this._flash("Repeat " + (r === "all" ? "all" : r === "one" ? "one" : "off")); this._call("media_player", "repeat_set", { entity_id: e, repeat: r }); }
+    else { const se = this._seE(h); if (se) { this._flash("Speech " + ((h.states[se] || {}).state === "on" ? "off" : "on")); this._call("switch", "toggle", { entity_id: se }); } }
+  }
+  _flash(text) {
+    this._xbPlace?.();   // what the press did, for two seconds, where the source badge is (the badge hides meanwhile)
+    let f = this._root.querySelector(".flash");
+    if (!f) { f = document.createElement("div"); f.className = "flash"; f.setAttribute("role", "status"); f.style.cssText = "position:absolute;left:18px;top:8px;z-index:4;height:16px;padding:0 7px;border-radius:8px;white-space:nowrap;pointer-events:none;font:600 10px/16px system-ui,sans-serif;letter-spacing:.3px;background:rgba(0,0,0,.6);color:#fff"; this._root.appendChild(f); }
+    f.textContent = text; f.style.display = "block"; this._src.style.visibility = "hidden";
+    clearTimeout(this._flT); this._flT = setTimeout(() => { f.style.display = "none"; this._src.style.visibility = ""; }, 2000);
   }
   _call(domain, service, data, undo) {   // a service call that cannot fail silently: the card says so and an optimistic change is taken back
     const bad = () => { this._root.classList.remove("busy", "wait"); if (undo) undo(); this._s.textContent = "Command failed"; this._s.classList.remove("hide"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 3000); };
@@ -678,7 +718,7 @@ class AdvancedMediaCard extends HTMLElement {
   }
   _btn(a) {
     const h = this._hass, e = this._ctl(), cl = this._root.classList;
-    if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {}
+    try { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); } catch (x) {}
     if (a === "queue") { if (this._qid) openQueue(h, this._qid, this._natOk() ? () => this._toNative() : null); return; }
     if (a === "shuf" || a === "rep" || a === "se" || a === "xf") { this._xAct(a); return; }
     if (a === "pp") { const d0 = this._pp.getAttribute("d"); this._call("media_player", "media_play_pause", { entity_id: this._tgt(1, this._config.skip || this._ps()) }, () => this._pp.setAttribute("d", d0)); this._pp.setAttribute("d", d0 === ICON.pause ? ICON.play : ICON.pause); this._ppb.setAttribute("aria-label", d0 === ICON.pause ? "Play" : "Pause"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 2500); return; }   // flip the icon at once, the real state follows

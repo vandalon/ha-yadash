@@ -34,7 +34,7 @@ COLOR_PRESETS = [
 ]
 
 GENERAL = {
-    "title": "Home", "url_path": "home-dashboard", "icon": "mdi:home", "show_in_sidebar": True, "require_admin": False, "admin_edit": True, "theme": "", "background": "", "max_columns": 2, "tile_columns": 6, "room_popup_width": "1.5 columns",
+    "title": "Home", "url_path": "home-dashboard", "icon": "yadash:logo", "show_in_sidebar": True, "require_admin": False, "admin_edit": True, "theme": "", "background": "", "max_columns": 2, "tile_columns": 6, "room_popup_width": "1.5 columns",
     "detect_appliances": True, "autohide_header": True, "autohide_users": [], "presence_chips": [], "device_location": False, "location_entity": "sensor.this_device_area",
     "use_existing_helpers": False, "room_sensor": "sensor.yadash_room_{area}",
     "alert_sensors": ["sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings"],

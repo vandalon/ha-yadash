@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.7
+
+- While Home Assistant starts, a YADASH default dashboard shows a placeholder with the startup progress and switches to the dashboard when it is ready. A reload keeps the dashboard in the sidebar.
+- Edit mode: better drag preview and drop spots, the voice assistant and announce field are two separate items that can swap places, and the close badges are centered.
+- Announce field: presets can be edited in the TTS card editor and from the main screen settings.
+- Media player: volume is top right on big player cards. On narrow cards shuffle and crossfade sit next to it. A short text shows what a button did, and buttons give haptic feedback.
+- Without an energy tile, the alerts tile takes the full row and names its counters.
+- Energy pop-up: the current gas price is a line in the price graph.
+- Setup wizard: ends on a summary with links to the Home Assistant settings, asks about the default dashboard before it, and new installs use "Yadash" at /ya-dash with the cover screen off.
+- YADASH has its own sidebar icon.
+
 ## 0.3.6
 
 - Fixed: the room sensors ran two timers outside Home Assistant's main loop, which could make Home Assistant hang.

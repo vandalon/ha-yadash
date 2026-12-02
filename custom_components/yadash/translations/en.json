@@ -23,14 +23,7 @@
       },
       "wiz_summary": {
         "title": "Summary",
-        "description": "Check the settings, then create the dashboard.\n\n{summary}",
-        "menu_options": {
-          "wiz_finish": "Create the dashboard",
-          "cards_pick": "Install custom cards",
-          "wiz_basics": "Change name and address",
-          "wiz_weather": "Change weather",
-          "wiz_media": "Change main screen players"
-        }
+        "description": "These settings are used to create the dashboard.\n\n{summary}"
       },
       "cards_pick": {
         "title": "Custom cards",
@@ -71,8 +64,15 @@
         "title": "Dashboard not created",
         "description": "The dashboard could not be created with these settings.\n\nNothing was changed: a dashboard you already have stays as it is. Go back to change the settings, or save them anyway (the dashboard is tried again after every change). The details are in Settings, System, Logs: search for YADASH.\n\nTechnical detail: {reason}",
         "menu_options": {
-          "wiz_summary": "Back to the summary",
+          "wiz_basics": "Go back and change the settings",
           "wiz_force": "Save the settings anyway"
+        }
+      },
+      "default_dashboard": {
+        "title": "Default dashboard",
+        "description": "Home Assistant opens the default dashboard first. You can change this later in Settings, then Dashboards.",
+        "data": {
+          "make_default": "Make YADASH the default dashboard"
         }
       },
       "quick_cards": {
@@ -235,14 +235,7 @@
       },
       "wiz_summary": {
         "title": "Summary",
-        "description": "Check the settings, then create the dashboard.\n\n{summary}",
-        "menu_options": {
-          "wiz_finish": "Create the dashboard",
-          "cards_pick": "Install custom cards",
-          "wiz_basics": "Change name and address",
-          "wiz_weather": "Change weather",
-          "wiz_media": "Change main screen players"
-        }
+        "description": "These settings are used to create the dashboard.\n\n{summary}"
       },
       "room": {
         "title": "Room: {room}",
@@ -640,8 +633,15 @@
         "title": "Dashboard not created",
         "description": "The dashboard could not be created with these settings.\n\nNothing was changed: a dashboard you already have stays as it is. Go back to change the settings, or save them anyway (the dashboard is tried again after every change). The details are in Settings, System, Logs: search for YADASH.\n\nTechnical detail: {reason}",
         "menu_options": {
-          "wiz_summary": "Back to the summary",
+          "wiz_basics": "Go back and change the settings",
           "wiz_force": "Save the settings anyway"
+        }
+      },
+      "default_dashboard": {
+        "title": "Default dashboard",
+        "description": "Home Assistant opens the default dashboard first. You can change this later in Settings, then Dashboards.",
+        "data": {
+          "make_default": "Make YADASH the default dashboard"
         }
       }
     },

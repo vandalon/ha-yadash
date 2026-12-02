@@ -9,10 +9,13 @@ overwritten. Use the edit mode (and its Settings) for your own overrides.
 from __future__ import annotations
 
 import copy
+import importlib
 import sys
 import asyncio
 import json
 import logging
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 from homeassistant.components import frontend
@@ -44,6 +47,9 @@ def dashboard_id(entry: ConfigEntry) -> str:
     """The managed dashboard's id (its storage: lovelace.<id>). An entry moved from Home Dashboard keeps that one's."""
     return entry.data.get("dashboard_id") or f"{DOMAIN}_{entry.entry_id}"
 EDIT_KEY = f"{DOMAIN}_edit"
+SWITCH_JS = "yadash-switch.js"
+SWITCH_APP_JS = "yadash-switch-app.js"
+SWITCH_PANEL = "panel.json"
 
 
 MA_APPLE_KEY = f"{DOMAIN}_ma_apple"
@@ -119,7 +125,8 @@ async def async_build_snapshot(hass: HomeAssistant) -> dict[str, Any]:
 
 async def energy_prefs(hass: HomeAssistant) -> dict | None:
     try:
-        from homeassistant.components.energy.data import async_get_manager
+        # importlib: energy must not be in after_dependencies, that would delay the whole setup at boot
+        async_get_manager = importlib.import_module("homeassistant.components.energy.data").async_get_manager
         return (await async_get_manager(hass)).data
     except Exception:  # noqa: BLE001 - energy not set up
         return None
@@ -315,10 +322,10 @@ class Manager:
     def async_schedule(self, _event: Event | None = None) -> None:
         self.hass.async_create_task(self._debounce.async_call())   # always: a burst of changes is debounced into one write
 
-    async def async_unload(self) -> None:
+    async def async_unload(self, keep_panel: bool = False) -> None:
         self._debounce.async_cancel()
         self.hub.shutdown()   # open browser subscriptions must not keep trackers of this manager alive
-        if self.url:
+        if self.url and not keep_panel:
             from homeassistant.components.lovelace.const import LOVELACE_DATA
             frontend.async_remove_panel(self.hass, self.url, warn_if_unknown=False)
             data = self.hass.data.get(LOVELACE_DATA)
@@ -339,28 +346,50 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+def _install_switch(path: str, panel: str) -> None:
+    """A copy of the switch script under /local/: Home Assistant serves that from the start, this integration only later.
+    /local/ files are cached by the browser for weeks, so the fixed address is a loader that asks for the copy afresh."""
+    try:
+        loader, app = Path(path), Path(path).with_name(SWITCH_APP_JS)
+        loader.parent.mkdir(parents=True, exist_ok=True)
+        for dst, data in ((app, (Path(__file__).parent / "frontend" / SWITCH_JS).read_bytes()),
+                          (loader, f'import(`/local/{DOMAIN}/{SWITCH_APP_JS}?t=${{Date.now()}}`);\n'.encode()),
+                          (loader.with_name(SWITCH_PANEL), json.dumps({"panel": panel}).encode())):   # only this dashboard gets the placeholder
+            if not dst.is_file() or dst.read_bytes() != data:
+                dst.write_bytes(data)
+    except OSError:
+        _LOGGER.warning("YADASH: could not write %s", path, exc_info=True)
+
+
+async def _async_install_switch(hass: HomeAssistant, mgr: "Manager") -> None:
+    panel = mgr.url or general_options(mgr.entry.options)["url_path"] or "home-dashboard"
+    await hass.async_add_executor_job(_install_switch, hass.config.path("www", DOMAIN, SWITCH_JS), panel)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
     if CARDS_KEY not in hass.data:   # bundled cards: once per run (scripts cannot be unregistered)
         hass.data[CARDS_KEY] = await async_load_cards(hass)
     hass.async_create_task(async_ma_apple(hass))   # after the cards: their Music Assistant API asks it
     if EDIT_KEY not in hass.data:   # edit mode: own guard, set only when it worked (a failed setup can be retried by a reload)
-        from pathlib import Path
         from .ws import async_register as ws_register
         ws_register(hass)
         from .frontend_serve import async_serve
         fdir = Path(__file__).parent / "frontend"
-        await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-behaviour.js")])
+        await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-behaviour.js", "yadash-switch.js", "yadash-icons.js")])
         beh = await hass.async_add_executor_job(lambda: sorted(fdir.glob("yadash-b-*.js")))   # Dashboard behaviour: imported by yadash-behaviour.js when switched on
         await async_serve(hass, [(f"/{DOMAIN}/{p.name}", p) for p in beh], {p.name for p in beh})
         hass.data[EDIT_KEY] = True
     try: _migrate_fold_switches(hass, entry)
     except Exception: _LOGGER.exception("YADASH: migrating the old hide switches failed (ignored)")
+    old = hass.data[DOMAIN].get(entry.entry_id)   # a reload: its panel is still there, take it over
     mgr = Manager(hass, entry)
+    if old: mgr.url = old.url
     hass.data[DOMAIN][entry.entry_id] = mgr
     running = hass.is_running
     if running: await mgr.async_regenerate()
     else: await mgr.async_register_saved()   # the saved dashboard is in the sidebar now, its content is made after the start
+    await _async_install_switch(hass, mgr)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     if running: _remove_stale_entities(hass, entry)   # needs the states of the sensors, which exist only after the start
     else: entry.async_on_unload(async_at_started(hass, _make_first(entry, mgr)))   # states of other integrations are incomplete now: the stored dashboard stays until Home Assistant has started
@@ -492,6 +521,7 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
             mgr.again = False; await mgr.async_regenerate()
     finally:
         mgr.regen_loop = False
+    if mgr.url: await _async_install_switch(hass, mgr)   # the dashboard's address can be changed here
     if _helpers(mgr.result) != before:
         await _reload(hass, entry)   # helper entities (room sensors, folds) follow the new options
 
@@ -500,7 +530,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     reloading = entry.entry_id in hass.data.get(RELOADING, ())
     mgr: Manager | None = (hass.data.get(DOMAIN, {}).get if reloading else hass.data.get(DOMAIN, {}).pop)(entry.entry_id, None)   # a reload: setup replaces it
-    if mgr: await mgr.async_unload()
+    if mgr: await mgr.async_unload(keep_panel=reloading)   # no gap in the sidebar: a browser would jump to Home
     if ok and not reloading and not hass.data.get(DOMAIN):
         hass.services.async_remove(DOMAIN, "regenerate")
     return ok
@@ -509,3 +539,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     from homeassistant.helpers.storage import Store
     await Store(hass, 1, f"lovelace.{dashboard_id(entry)}").async_remove()   # the generated dashboard goes with the integration
+    for name in (SWITCH_JS, SWITCH_APP_JS, SWITCH_PANEL):
+        await hass.async_add_executor_job(partial(Path(hass.config.path("www", DOMAIN, name)).unlink, missing_ok=True))

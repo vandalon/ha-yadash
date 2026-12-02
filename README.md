@@ -162,6 +162,20 @@ The dashboard is **managed**: the integration rewrites it on every options chang
 registry changes (debounced 15 s) and when you call `yadash.regenerate`. Edits made in the dashboard editor are
 overwritten; use the dashboard edit mode and its Settings for your own overrides. Removing the integration deletes the generated dashboard.
 
+## While Home Assistant starts
+
+If YADASH is your default dashboard, it does not exist yet during the first part of a start. A page that is already
+open, on whatever page of Home Assistant, shows "Home Assistant is starting" and opens the dashboard as soon as it exists. A page that you open during the
+start does this only with these lines in `configuration.yaml` (then restart Home Assistant once):
+
+```yaml
+frontend:
+  extra_module_url:
+    - /local/yadash/yadash-switch.js
+```
+
+Open Home Assistant's own address, not the dashboard's: during the start, a direct link to the dashboard answers "404".
+
 ## Electric cars
 
 Cars are found by device, with no brand or entity id built in: a device with a battery sensor (device class battery, %) plus

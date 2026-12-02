@@ -1213,11 +1213,15 @@ def player_apply(snap, o, entity, u, move: int = 0) -> dict:
     return o
 
 
+NEW_URL, NEW_TITLE = "ya-dash", "Yadash"   # the address and name of a new install
+
+
 class _Base(CardsFlowMixin):
     """Shared by the config flow and the options flow: working copy `o`, snapshot, form helpers, wizard steps."""
     o: dict[str, Any]
     snap: dict | None = None
     single: bool = False   # a wizard form opened on its own from the options menu (returns to the menu)
+    named: bool = False   # the setup asked for the address and the user answered
 
     async def _try_generate(self):
         """Generate the dashboard of these options once, without saving it: (number of rooms, None) or (0, the reason it fails)."""
@@ -1242,12 +1246,32 @@ class _Base(CardsFlowMixin):
         """The last step of the wizard: try the dashboard first. Fails: say why and keep the current dashboard (no entry change); else done(description kwargs)."""
         n, why = (0, None) if getattr(self, "force", False) else await self._try_generate()
         if why is not None:
-            return self.async_show_menu(step_id="wiz_failed", menu_options=["wiz_summary", "wiz_force"], description_placeholders={"reason": why})
+            self.to_summary = False
+            return self.async_show_menu(step_id="wiz_failed", menu_options=["wiz_basics", "wiz_force"], description_placeholders={"reason": why})
         hint = "\n\n" + area_warning(self._snap()) if not n else ""   # no rooms: say why and what to do (else the page only says "0 rooms")
         return done({"description": "created", "description_placeholders": {"rooms": str(n), "hint": hint}} if not getattr(self, "force", False) else {})
 
+    make_default: bool | None = None
+    default_then_summary = False
+
+    async def async_step_default_dashboard(self, user_input=None):   # the last question of the setup (new, and run again): never set without a yes
+        if user_input is None:
+            return self.async_show_form(step_id="default_dashboard", data_schema=vol.Schema({vol.Required("make_default", default=False): bool}),
+                                        last_step=False if self.default_then_summary else None)
+        self.make_default = bool(user_input.get("make_default"))
+        if self.default_then_summary:
+            self.default_then_summary = False
+            return await self.async_step_wiz_summary()
+        return await self._wizard_done()
+
+    async def _set_default(self, url: str) -> None:
+        """The system default dashboard (Settings > Dashboards). A user's own choice in the profile still wins."""
+        from homeassistant.components.frontend.storage import async_system_store
+        store = await async_system_store(self.hass)
+        await store.async_set_item("core", {**(store.data.get("core") or {}), "default_panel": url})
+
     async def async_step_wiz_force(self, user_input=None):   # save the settings although the dashboard cannot be made yet (it is tried again on every change)
-        self.force = True
+        self.force = True; self.to_summary = False
         return await self._wizard_done()
 
     async def _prime(self) -> None:
@@ -1297,13 +1321,14 @@ class _Base(CardsFlowMixin):
     # ---- wizard 1: dashboard ----
     async def async_step_wiz_basics(self, user_input=None):   # the only question: what to call it and where (everything else: edit mode)
         g = self._sec("general"); G = {**GENERAL, **g}
+        if isinstance(self, ConfigFlow) and not self.named: G["url_path"], G["title"] = g.get("url_path") or NEW_URL, g.get("title") or NEW_TITLE
         errors = None
         if user_input is not None:
             v = self._vals(user_input); url = str(v.get("url_path") or "").strip()
             if url and "-" not in url:   # Home Assistant refuses a dashboard address without a dash
                 errors = {"url_path": "invalid_url"}; G = {**G, **{k: x for k, x in v.items() if x}}
             else:
-                self.o["general"] = _store(g, v, GENERAL)
+                self.o["general"] = _store(g, v, GENERAL); self.named = True
                 return await self._next("wiz_weather")
         w = area_warning(self._snap())   # no areas / devices without one: said up front, the wizard still goes on
         return self._form("wiz_basics", {_opt("title", G["title"]): TEXT, _opt("url_path", G["url_path"]): TEXT, _opt("icon", G["icon"]): ICON},
@@ -1341,20 +1366,33 @@ class _Base(CardsFlowMixin):
         for f in floors_view(snap, self.o):
             rs = [(P["rooms"].get(a) or {}).get("name") or names.get(a, a) for a in f["areas"] if candidates(snap, a) or (P["rooms"].get(a) or {}).get("always")]
             if rs: lines.append("- %s: %s" % (f["name"], ", ".join(rs)))
+        lines.append("- Floors and rooms come from Home Assistant. Change them in <a href=\"/config/areas/dashboard\" target=\"_blank\">Settings > Areas, labels & zones</a>; the dashboard follows by itself.")
         w = area_warning(snap)
         if w: lines.append("- **Rooms: %s** %s" % ("none." if not snap.get("areas") else "some devices are not in a room.", w))
         lines.append("- People: %d, weather: %s, power: %s" % (len(P["home"]["people"]), "yes" if P["home"].get("weather") else "no",
-                                                              "yes" if P["home"]["power"] else "no (set up the Energy dashboard)"))
+                                                              "yes" if P["home"]["power"] else "no"))
+        lines.append("- Power comes from the Energy dashboard. Set it up or change it in <a href=\"/config/energy\" target=\"_blank\">Settings > Dashboards > Energy</a>.")
         from . import missing_cards
         self.cards_missing = miss = await missing_cards(self.hass, P)
-        if miss: lines.append("- Custom cards not installed yet: " + ", ".join(miss) + " (choose Install custom cards)")
+        if miss: lines.append("- Custom cards not installed yet: " + ", ".join(miss) + " (install them later: Configure, then Custom cards)")
         return "\n".join(lines)
 
-    async def async_step_wiz_summary(self, user_input=None):
+    async def _needs_default_question(self) -> bool:
+        return self.make_default is None
+
+    cards_offered = False
+
+    async def async_step_wiz_summary(self, user_input=None):   # the end of the wizard: no choices, Submit creates the dashboard
+        if user_input is not None: return await self.async_step_wiz_finish()
+        if await self._needs_default_question():
+            self.default_then_summary = True
+            return await self.async_step_default_dashboard()
         self.single = False; self.to_summary = True; self.cards_from = None
         summary = await self._summary()
-        opts = ["wiz_finish"] + (["cards_pick"] if self.cards_missing else []) + (["wiz_weather"] if len(weather_entities(self._snap()["states"])) > 1 else []) + ["wiz_media", "wiz_basics"]
-        return self.async_show_menu(step_id="wiz_summary", menu_options=opts, description_placeholders=self._step(3, summary=summary))
+        if self.cards_missing and not self.cards_offered:   # a page of its own before the summary
+            self.cards_offered = True
+            return await self.async_step_cards_pick()
+        return self._form("wiz_summary", {}, placeholders=self._step(3, summary=summary), last_step=True)
 
     async def _cards_back(self):
         if getattr(self, "cards_from", None) == "init":
@@ -1410,8 +1448,19 @@ class YadashConfigFlow(_Base, ConfigFlow, domain=DOMAIN):
 
     async def _wizard_done(self):
         # the Top bar starts empty: no chips are stored here (Settings > General > Top bar offers them, "Use suggested" included)
-        self.o["setup"] = {"default_dashboard": "pending"}   # a new install: the first admin browser makes this the default dashboard once (see ws yadash/edit/default_dashboard)
-        return await self._finish(lambda kw: self.async_create_entry(title="YADASH", data={}, options=_clean(self.o), **kw))
+        if not self.named: self.o.setdefault("general", {}).setdefault("url_path", NEW_URL)   # quick setup: stored, so existing installs keep GENERAL's address
+        if not self.named: self.o["general"].setdefault("title", NEW_TITLE)
+        self.o.setdefault("general", {}).setdefault("resume_blur", False)   # new installs start without the loading cover; existing installs keep theirs
+        if self.make_default is None: return await self.async_step_default_dashboard()
+        return await self._created(await self._finish(lambda kw: self.async_create_entry(title="YADASH", data={}, options=_clean(self.o), **kw)))
+
+    async def async_step_wiz_force(self, user_input=None):
+        return await self._created(await super().async_step_wiz_force(user_input))
+
+    async def _created(self, result):
+        """The default is set only when the entry is really made (not when the generation failed and the user went back)."""
+        if result.get("type") == "create_entry" and self.make_default: await self._set_default((self.o.get("general") or {}).get("url_path") or NEW_URL)
+        return result
 
     @staticmethod
     @callback
@@ -1424,7 +1473,19 @@ class YadashOptionsFlow(_Base, OptionsFlow):
         self.o = None
 
     async def _wizard_done(self):
-        return await self.async_step_save()
+        url = (self.o.get("general") or {}).get("url_path") or GENERAL["url_path"]
+        if await self._needs_default_question(): return await self.async_step_default_dashboard()
+        result = await self.async_step_save()
+        if result.get("type") == "create_entry" and self.make_default: await self._set_default(url)
+        return result
+
+    async def _needs_default_question(self) -> bool:   # not asked when it already is the default
+        url = (self.o.get("general") or {}).get("url_path") or GENERAL["url_path"]
+        return self.make_default is None and await self._default_url() != url
+
+    async def _default_url(self) -> str | None:
+        from homeassistant.components.frontend.storage import async_system_store
+        return ((await async_system_store(self.hass)).data.get("core") or {}).get("default_panel")
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
         if self.o is None:
@@ -1435,7 +1496,7 @@ class YadashOptionsFlow(_Base, OptionsFlow):
     async def async_step_behaviour(self, user_input=None) -> ConfigFlowResult:   # the switches of Settings > Dashboard behaviour in edit mode, and the safety nets that only live here
         if user_input is not None:
             self.o = settings_apply(self.o, "behaviour", {k: user_input.get(k) for k in (str(f.schema) for f in settings_fields(self.o, "behaviour"))})
-            return await self.async_step_init()
+            return await self.async_step_save()   # saved right away: a closed window must not lose the change
         return self.async_show_form(step_id="behaviour", data_schema=vol.Schema(settings_fields(self.o, "behaviour")))
 
     async def async_step_save(self, user_input=None) -> ConfigFlowResult:

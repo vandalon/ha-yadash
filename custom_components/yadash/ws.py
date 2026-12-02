@@ -731,6 +731,13 @@ async def ws_home_place(hass: HomeAssistant, connection, msg: dict[str, Any]) ->
     """Drag and drop on the Home screen: a top tile (home.top_order) or a Home unit / Home group ("group:<heading>": a room group or the Outside group) goes before / after
     another one. home.order is then written in the combined form (units and groups in one sequence; a legacy units-only order is migrated)."""
     mgr = _mgr(hass); o = _opts(mgr); kind = msg["kind"]
+    if {msg["item"], msg["ref"]} == {"assist", "talk"}:   # the talk bar: which side of the talk field the assist button sits on
+        right = (msg["item"] == "assist") == msg["after"]
+        undo = copy.deepcopy(o); home = o.setdefault("home", {}); changed = bool(home.get("assist_right")) != right
+        if right: home["assist_right"] = True
+        else: home.pop("assist_right", None)
+        _write_all(hass, mgr, o)
+        connection.send_result(msg["id"], {"ok": True, "undo": undo, "changed": changed}); return
     if kind == "tiles" and (msg["item"] not in _seq(mgr, o, "tiles") or msg["ref"] not in _seq(mgr, o, "tiles")):
         kind = "items"   # a tile next to a unit that is not a tile (or the reverse): both are in the full Home sequence, so the move happens there
     mv = _seq_move(mgr, o, kind, msg["item"], msg["ref"], msg["after"])
@@ -1201,17 +1208,6 @@ async def ws_options_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -
     connection.send_result(msg["id"], {"options": copy.deepcopy(_opts(_mgr(hass)))})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/default_dashboard", vol.Optional("done"): bool})
-@websocket_api.require_admin
-@websocket_api.async_response
-async def ws_default_dashboard(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    """A new install asks once to become the default dashboard (the browser sets Home Assistant's `defaultPanel` only when none is chosen). `done` closes the request for good."""
-    mgr = _mgr(hass); o = _opts(mgr); st = (o.get("setup") or {}).get("default_dashboard")
-    if msg.get("done") and st == "pending":
-        o["setup"] = {**(o.get("setup") or {}), "default_dashboard": "done"}; _write_all(hass, mgr, o); st = "done"
-    connection.send_result(msg["id"], {"pending": st == "pending", "url_path": getattr(mgr, "url", None) or (o.get("general") or {}).get("url_path") or "home-dashboard"})
-
-
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/helpers", vol.Required("own"): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -1351,6 +1347,6 @@ def async_register(hass: HomeAssistant) -> None:
         for k, c in list(_SNAP_CACHE.items()): _SNAP_CACHE[k] = (0.0, c[1], c[2])
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
-    for h in (ws_batch, ws_room_hide, ws_group_hide, ws_groups_get, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_helpers, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set, ws_default_dashboard,
+    for h in (ws_batch, ws_room_hide, ws_group_hide, ws_groups_get, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_helpers, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
               ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_popup_get, ws_popup_set):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))

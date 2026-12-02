@@ -5,7 +5,6 @@
     "lovelace",
     "frontend",
     "assist_pipeline",
-    "energy",
     "ffmpeg",
     "recorder"
   ],
@@ -24,5 +23,5 @@
   "issue_tracker": "https://github.com/vandalon/ha-yadash/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.3.6"
+  "version": "0.3.7"
 }

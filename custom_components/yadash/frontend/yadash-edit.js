@@ -193,15 +193,15 @@
     .hd-layer{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147482990}   /* inside the scroll host (the page, or the pop-up's scroller): the browser scrolls it with the content, no JS follows a scroll */
     .hd-dim{position:absolute;left:0;top:0;pointer-events:none}.hd-dim path{fill:rgba(0,0,0,.28)}
     .hd-outline{position:absolute;box-sizing:border-box;border:2px dashed color-mix(in srgb,var(--k) 75%,transparent);border-radius:12px;pointer-events:none;transition:background .12s,border-color .12s,transform .12s}
-    .hd-x{position:absolute;top:-6px;right:-6px;width:28px;height:28px;border-radius:50%;border:1.5px solid #fff;background:rgba(30,32,38,.92);color:#fff;font:600 16px/1 sans-serif;padding:0;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.hd-x::after{content:"";position:absolute;inset:-8px}.hd-outline>.hd-x{top:2px;right:2px;width:24px;height:24px;font-size:20px;line-height:22px}.hd-x:hover,.hd-x:focus-visible{background:#c62828}body.hd-dragging .hd-x{visibility:hidden}
+    .hd-x{position:absolute;top:-6px;right:-6px;width:28px;height:28px;border-radius:50%;border:1.5px solid #fff;background:rgba(30,32,38,.92);color:#fff;font:600 16px/1 sans-serif;padding:0;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.hd-x::after{content:"";position:absolute;inset:-8px}.hd-outline>.hd-x{top:2px;right:2px;width:24px;height:24px;font-size:20px;line-height:22px}.hd-x:hover,.hd-x:focus-visible{background-color:#c62828}body.hd-dragging .hd-x{visibility:hidden}
     .hd-outline.hd-hdr,.hd-outline.hd-hdr.hover,.hd-outline.hd-hdr.pressed,.hd-outline.hd-hdr.lifted{border-color:transparent !important;background:transparent !important;box-shadow:none !important;animation:none !important;transform:none !important}   /* a group heading has no border of its own: hover / press / lift light up the group frame only */   /* a group heading: the group frame already shows it */
-    .hd-outline.hd-narrow:not(.hd-sub)>.hd-x,.hd-group>.hd-x,.hd-outline[data-kind="talk"]>.hd-x,.hd-outline.hd-sub>.hd-x,.hd-outline.hd-merged>.hd-x{background-color:rgba(30,32,38,.92);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7m0-7l-7 7' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:11px 11px;border:1.5px solid #fff;color:transparent;font-size:0 !important;line-height:0 !important}.hd-outline.hd-narrow:not(.hd-sub)>.hd-x:hover,.hd-group>.hd-x:hover,.hd-outline[data-kind="talk"]>.hd-x:hover,.hd-outline.hd-sub>.hd-x:hover,.hd-outline.hd-merged>.hd-x:hover{background-color:#c62828}   /* the circled chip only on the small top tiles, the group frames, the assist button and the talk bar; every other tile has the plain x */
+    .hd-outline.hd-narrow:not(.hd-sub)>.hd-x,.hd-group>.hd-x,.hd-outline[data-kind="talk"]>.hd-x,.hd-outline.hd-sub>.hd-x,.hd-outline.hd-merged>.hd-x,.hd-outline.hd-pill>.hd-x{background-color:rgba(30,32,38,.92);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7m0-7l-7 7' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:11px 11px;border:1.5px solid #fff;color:transparent;font-size:0 !important;line-height:0 !important}.hd-outline.hd-narrow:not(.hd-sub)>.hd-x:hover,.hd-group>.hd-x:hover,.hd-outline[data-kind="talk"]>.hd-x:hover,.hd-outline.hd-sub>.hd-x:hover,.hd-outline.hd-merged>.hd-x:hover{background-color:#c62828}   /* the circled chip only on the small top tiles, the group frames, the assist button and the talk bar; every other tile has the plain x */
     .hd-outline.hd-narrow:not(.hd-sub)>.hd-x{top:-10px;right:-10px;width:22px;height:22px;font-size:17px;line-height:20px}
     .hd-group>.hd-x,.hd-outline[data-kind="talk"]>.hd-x{top:-14px;right:-14px;width:26px;height:26px;font-size:15px}   /* the hide chip of a group / floor frame and of the talk bar: round, centred ON the frame's top right corner (the border is 2 px: the chip centre is 1 px inside the outer edge); position() shifts it left where the corner is at the screen edge (hit area 42 px with the ::after) */
     /* HIDE x (owner decision, do not change without asking): the hide x of an item (a room tile, a card, a section card) is the plain BARE x (no ring, no disc, hover/focus shows a red disc) inside the top-right corner of its outline.
        Round chips (white ring) sit ON the top right corner of a group / floor frame and of the talk bar (shifted left at the screen edge, never clipped), and on the assist chip and the chips next to the talk bar (.hd-sub / .hd-merged). No two x chips may overlap (position() nudges the item's own x down below a group chip). */
-    .hd-outline:not(.hd-sub):not(.hd-merged):not([data-kind="talk"])>.hd-x{top:2px;right:2px;width:24px;height:24px;font-size:20px;line-height:22px;border:0;border-radius:0;background-color:transparent;background-size:14px 14px;box-shadow:none;text-shadow:0 0 3px rgba(0,0,0,.9);filter:drop-shadow(0 0 2px rgba(0,0,0,.85))}   /* the group and narrow x is a white SVG cross (font-size 0), the others a white glyph: both get a dark halo so they read on any background */
-    .hd-outline:not(.hd-sub):not(.hd-merged):not([data-kind="talk"])>.hd-x:hover,.hd-outline:not(.hd-sub):not(.hd-merged):not([data-kind="talk"])>.hd-x:focus-visible{background-color:#c62828;border-radius:50%;filter:none}
+    .hd-outline:not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x{top:2px;right:2px;width:24px;height:24px;font-size:20px;line-height:22px;border:0;border-radius:0;background-color:transparent;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7m0-7l-7 7' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:14px 14px;font-size:0;line-height:0;box-shadow:none;text-shadow:0 0 3px rgba(0,0,0,.9);filter:drop-shadow(0 0 2px rgba(0,0,0,.85))}   /* the group and narrow x is a white SVG cross (font-size 0), the others a white glyph: both get a dark halo so they read on any background */
+    .hd-outline:not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x:hover,.hd-outline:not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x:focus-visible{background-color:#c62828;border-radius:50%;filter:none}
     .hd-outline.hd-sub,.hd-outline.hd-sub.hover,.hd-outline.hd-sub.pressed{border:0 !important;background:none !important;box-shadow:none !important;outline:none !important;animation:none !important}.hd-outline.hd-sub::before,.hd-outline.hd-sub::after{display:none !important}
     .hd-outline.hd-merged::after{content:"";position:absolute;top:2px;bottom:2px;left:var(--hd-div);border-left:1px dashed var(--k);pointer-events:none;opacity:.8}.hd-outline.hd-sub>.hd-resz{display:none}.hd-outline.hd-sub>.hd-x{left:-8px;right:auto;top:-8px;width:22px;height:22px;font-size:17px;line-height:20px}.hd-outline.hd-merged>.hd-x{top:-10px;right:-10px;width:22px;height:22px;font-size:17px;line-height:20px}   /* the assist button's own hide chip: at ITS top left corner, away from the talk field's chip and the mic */   /* the assist button inside the talk field's outline: no frame and no chip of its own */
     .hd-outline.hover{background:rgba(255,152,0,.15);box-shadow:0 0 0 2px rgba(255,152,0,.5),0 0 8px rgba(255,152,0,.4)}   /* hover: a soft orange glow over the whole tile */
@@ -216,6 +216,7 @@
     .hd-mask.hd-mchips{flex-direction:row;flex-wrap:wrap;align-content:center;justify-content:center;gap:6px 8px;padding:16px 10px 8px;--mdc-icon-size:18px}   /* a chips row: the chips side by side (wrapping), clear of the label pill on the top edge */
     .hd-mchip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 8px;border-radius:14px;background:rgba(255,255,255,.1);font-size:12px;font-weight:500;line-height:1.1;min-width:0}.hd-mchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;-webkit-line-clamp:unset;max-width:none}
     .hd-mask.tiny{--mdc-icon-size:20px;gap:0}.hd-mask.tiny span{font-size:9px;max-width:100%}
+    .hd-outline.hd-pill>.hd-x{top:-10px;right:-10px;left:auto;width:22px;height:22px;font-size:17px;line-height:20px}.hd-mask.hd-iconly span{display:none}.hd-outline.hd-pill.hd-outer>.hd-x{left:-10px;right:auto}
     body.hd-lifted,body.hd-lifted *{user-select:none !important;-webkit-user-select:none !important;-webkit-touch-callout:none !important}
     .hd-outline.pressed{animation:none;background:rgba(255,152,0,.26);box-shadow:0 0 0 3px rgba(255,152,0,.7),0 0 12px rgba(255,152,0,.55)}
     .hd-resz{position:absolute;width:44px;height:44px;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:ew-resize;background:none;border:0;padding:0;margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;-webkit-tap-highlight-color:transparent}
@@ -235,6 +236,7 @@
     .hd-ghost{position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:3px solid var(--k);border-radius:12px;background:color-mix(in srgb,var(--k) 38%,rgba(28,30,36,.92));box-shadow:0 14px 34px rgba(0,0,0,.6),0 0 0 4px color-mix(in srgb,var(--k) 40%,transparent);transform:scale(1.04);opacity:.96;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;font-weight:500;overflow:hidden}
     .hd-ghost.clip{-webkit-mask-image:linear-gradient(#000 78%,transparent);mask-image:linear-gradient(#000 78%,transparent)}
     .hd-ghost.no{--k:#f44336}
+    body.hd-dragging .hd-outline.lifted{visibility:hidden!important}
     .hd-drop.hd-slot{border:3px dashed #fff;background:rgba(79,195,247,.38);box-shadow:0 0 0 2px rgba(0,0,0,.55),0 0 14px rgba(79,195,247,.8)}
     .hd-grphl{position:fixed;z-index:2147483004;pointer-events:none;box-sizing:border-box;border:2px solid var(--hd-acc,#4fc3f7);border-radius:12px;background:rgba(79,195,247,.10)}
     .hd-ghost.landed{transform:none !important;box-shadow:none;opacity:.55;border-style:dashed;transition:all .15s ease}
@@ -248,7 +250,7 @@
     .hd-loading{display:flex;justify-content:center;padding:28px 0}.hd-spin{width:28px;height:28px;border-radius:50%;border:3px solid var(--divider-color,#555);
       border-top-color:var(--primary-color);animation:hdspin .8s linear infinite}@keyframes hdspin{to{transform:rotate(360deg)}}
     body.hd-typing .hd-cog,body.hd-typing .hd-cog-zone,body.hd-kb .hd-cog,body.hd-kb .hd-cog-zone{display:none !important}
-    html:not([data-yadash-edit]) body.hd-remote .hd-cog,html:not([data-yadash-edit]) body.hd-remote .hd-cog-zone,html:not([data-yadash-edit]) body.hd-remote #hd-build{display:none !important}   /* a remote on screen (the remote cards set hd-remote while visible): no gear over its buttons, so the remote needs no room under it (the build number next to it goes too); edit mode has its own bar */
+    html:not([data-yadash-edit]) body.hd-remote .hd-cog,html:not([data-yadash-edit]) body.hd-remote .hd-cog-zone{display:none !important}   /* a remote on screen (the remote cards set hd-remote while visible): no gear over its buttons, so the remote needs no room under it (the build number next to it goes too); edit mode has its own bar */
     .hd-busy{position:fixed;inset:0;z-index:2147483048;background:rgba(17,18,22,.94);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-size:15px;touch-action:none;-webkit-user-select:none;user-select:none}
     @media (prefers-reduced-motion:reduce){.hd-busy .hd-spin{animation:none;border-style:dotted}}
     .hd-saving{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 80px);z-index:2147483049;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:18px;background:rgba(30,32,38,.95);color:#fff;font-size:14px;pointer-events:none}
@@ -279,6 +281,7 @@
     .hd-panel .hd-foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding:12px 22px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--divider-color);flex:none}.hd-panel .hd-foot .hd-grow{flex:1}
     .hd-panel .hd-btn{background:rgba(127,127,127,.18);color:var(--primary-text-color)}.hd-panel .hd-btn.primary{background:var(--primary-color);color:var(--text-primary-color,#fff)}
     .hd-panel .hd-btn.warn{background:transparent;color:var(--error-color,#db4437)}
+    .hd-panel .hd-btn.link{background:transparent;color:var(--primary-color);font-weight:500}.hd-panel .hd-btn.link:active,.hd-panel .hd-btn.link:focus-visible{background:color-mix(in srgb,var(--primary-color) 14%,transparent)}@media (hover:hover){.hd-panel .hd-btn.link:hover{background:color-mix(in srgb,var(--primary-color) 14%,transparent)}}   /* like Home Assistant's "Show code editor" */
     .hd-panel details{margin-top:12px;border-top:1px solid var(--divider-color);padding-top:8px}.hd-panel summary{cursor:pointer;padding:6px 0;font-weight:500}
     .hd-cards .row span.hd-drag,.hd-drag{flex:none;display:inline-flex;align-items:center;padding:6px 4px;margin-left:-4px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;opacity:.75;border-radius:8px}
     .hd-drag:hover,.hd-drag:focus-visible{opacity:1;background:var(--secondary-background-color)}.hd-drag:active{cursor:grabbing}
@@ -876,7 +879,7 @@
     try {
       const first = new Promise((ok, no) => { const f = flushDraft(ok); (f || Promise.resolve(null)).then(ok, no); });   // the batch reply is enough: the refresh goes on in the background (the page already shows the draft)
       const res = await first; wait.remove(); setEdit(false); doneMark("edit mode left");
-      if (res && res.undo) undoToast(res.undo, "Saved.", UNDO_RESET_MS);
+      if (res && res.undo) undoToast(res.undo, "Saved.");
     }
     catch (e) {
       wait.remove();
@@ -963,6 +966,9 @@
   const homeUnit = (t) => {   // { kind: "items" | "tiles", id } of a Home column card, or null
     const u = (S.info && S.info.home_units) || {}; if (!(["home", "carousel", "player"].includes(t.kind) || t.home) || !u.map || room0()) return null;
     if (t.home) { const id = (u.extra || [])[t.index]; return id ? { kind: "items", id } : null; }   // an added card: its unit (a group: the heading + its cards)
+    const bar = cfgOf(t.node) || {};   // the talk bar: its two cards only change places with each other. Not by id: the assist button's chips id is also a media player chips row's
+    if (bar.type === "custom:tts-pill") return { kind: "bar", id: "talk" };
+    if (bar.type === "custom:mushroom-chips-card" && JSON.stringify(bar).includes('"#assistant"')) return { kind: "bar", id: "assist" };
     const id = uidOf(cfgOf(t.node));
     if ((u.tiles || []).includes(id)) return { kind: "tiles", id };   // before the map: the map also holds every top tile (-> its unit, e.g. the "top-tiles" stack of five or more): a tile moves within the row
     if (u.map[id]) return { kind: "items", id: u.map[id] };
@@ -1247,8 +1253,8 @@
     { const gw = Math.min(r0.width, innerWidth - 40); r0.left = Math.max(20, Math.min(r0.left, innerWidth - gw - 20)); r0.width = gw; }   // the ghost stays on the screen (room for its 1.04 scale)
     { const sh = room0() ? popScroller(findPopup((location.hash || "").slice(1))) : null; const rr = (q) => q && [q.left, q.top, q.width, q.height].map(Math.round).join(","); dbgSet("drag", { kind: t.kind, label: nameOf(t), from: grp.index, items: grp.list.length, scroller: rr(sh && sh.getBoundingClientRect()), dragged: rr(rU), ghost: rr(r0), clip: [clip.l, clip.r].map(Math.round).join("-"), rects: grp.list.map((i) => rr(rectU(i))).join(" | ") }); console.debug("YADASH edit: drag", JSON.stringify(S.dbg.drag)); }   // pop-ups and the Home screen
     const ghost = el("div", { class: "hd-ghost" + (rU.height > cap ? " clip" : ""), style: `--k:${k[1]};left:${r0.left}px;top:${r0.top}px;width:${r0.width}px;height:${r0.height}px` }, el("span", {}, nameOf(t) + (t.kind === "part" ? " (" + t.members.length + ")" : "")));
-    const drop = el("div", { class: "hd-drop", style: "display:none" }), hl = el("div", { class: "hd-grphl", style: "display:none" });
-    document.body.append(ghost, hl, drop); document.body.classList.add("hd-dragging"); S.dragging = true;
+    const drop = el("div", { class: "hd-drop hd-slot", style: "display:none" }), hl = el("div", { class: "hd-grphl", style: "display:none" });
+    document.body.append(ghost, hl, drop); document.body.classList.add("hd-dragging"); S.dragging = true; S.dragT = t;
     const sc = (room0() && popScroller(findPopup((location.hash || "").slice(1)))) || scroller(t.node); const sc0 = sc ? sc.scrollTop : scrollY;   // a pop-up: its sheet scrolls (auto-scroll at the edges reaches the last section)
     const items = grp.list, from = grp.index;
     const rects0 = items.map((i) => rectU(i));
@@ -1263,6 +1269,49 @@
     const plan = (tt) => { const q = tt >= 0 && items[tt] ? R(tt) : null; return colPlan(rects0, from, tt, tilesHit ? false : q ? y > q.top + q.height / 2 : undefined, q ? x > q.left + q.width / 2 : undefined); };   // the pointer half decides before / after in the other page column
     for (const sv of saved) for (const [b] of sv) b.style.transition = "transform .18s ease";
     let x = g0.x0, y = g0.y0, ref = null, raf = 0, to = from, ord = null, xt = null;
+    const flowed = new Map(), flows = new Map(); let flowSlot = null;   // flowed: grid cells moved aside by the preview -> their own transform and transition
+    const cellsFor = (i) => [...new Set(boxesOf0(i).map(gridCell).filter(Boolean))];
+    const flow = (j, after, swap) => {   // lifted and target in one CSS grid: the browser itself lays out the new order (never painted) and says where every cell lands, whatever its width and height
+      const mine = cellsFor(t), theirs = cellsFor(items[j]), par = mine[0] && mine[0].parentNode;
+      const key = [j, after, swap, par && par.offsetHeight, par && par.children.length].join(); if (flows.has(key)) return flows.get(key);   // a card that changed height mid-drag: measured again
+      let out = null;
+      if (t.kind !== "part" && par && theirs.length && [...mine, ...theirs].every((c) => c.parentNode === par) && !mine.some((c) => theirs.includes(c))) {
+        const kids = [...par.children].filter((c) => c.style), sorted = kids.slice().sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1)), dom = (l) => sorted.filter((c) => l.includes(c));
+        const A = dom(mine), B = dom(theirs); let next = sorted.filter((c) => !A.includes(c));
+        if (swap) next = sorted.map((c) => (A.includes(c) ? (c === A[0] ? B : []) : B.includes(c) ? (c === B[0] ? A : []) : [c])).flat();
+        else next.splice(next.indexOf(after ? B[B.length - 1] : B[0]) + (after ? 1 : 0), 0, ...A);
+        const at = () => kids.map((c) => [c.offsetLeft, c.offsetTop]);   // offsets ignore the preview's transforms
+        const was = at(), keep = kids.map((c) => c.style.order);
+        next.forEach((c, n) => { c.style.order = n; }); const now = at();
+        kids.forEach((c, n) => { c.style.order = keep[n]; });
+        const moves = new Map(kids.map((c, n) => [c, [now[n][0] - was[n][0], now[n][1] - was[n][1]]]));
+        const box = (pos) => { const R2 = kids.map((c, n) => ({ c, x: pos[n][0], y: pos[n][1] })).filter((q) => A.includes(q.c) && q.c.offsetHeight); if (!R2.length) return null;
+          const l = Math.min(...R2.map((q) => q.x)), tp = Math.min(...R2.map((q) => q.y)); return [l, tp, Math.max(...R2.map((q) => q.x + q.c.offsetWidth)) - l, Math.max(...R2.map((q) => q.y + q.c.offsetHeight)) - tp]; };
+        const b0 = box(was); next.forEach((c, n) => { c.style.order = n; }); const b1 = box(now); kids.forEach((c, n) => { c.style.order = keep[n]; });   // a unit of several cards: all of them together, in the old and the new order
+        if (b0 && b1) out = { moves, mine, delta: [b1[0] - b0[0], b1[1] - b0[1]], grow: [b1[2] - b0[2], b1[3] - b0[3]] };
+      }
+      flows.set(key, out); return out;
+    };
+    const inRect = (q) => x >= q.left && x <= q.left + q.width && y >= q.top && y <= q.top + q.height;
+    const landing = (v) => { const f = rects0[from]; return { left: f.left + v.delta[0], top: f.top - off() + v.delta[1], width: f.width + v.grow[0], height: f.height + v.grow[1] }; };
+    const aim = () => {   // every insert and swap, by where the lifted card then lands: the landing place whose centre is nearest to the held card's centre.
+      // So every place can be chosen (also places that overlap), and moving the card further onto the shown spot keeps that spot. null: no CSS grid here (the rules below decide).
+      const mine = cellsFor(t), par = mine[0] && mine[0].parentNode; if (!par || !par.getBoundingClientRect) return null;
+      const g = par.getBoundingClientRect(), under = items.findIndex((_, j) => j !== from && inRect(R(j)));
+      if (x < g.left - 8 || x > g.right + 8 || y < g.top - 8 || (y > g.bottom + 8 && under >= 0)) return null;
+      if (under >= 0 && !flow(under, under > from, false)) return null;   // over a card outside this grid
+      const f = rects0[from], cx = f.left + f.width / 2 + (x - g0.x0), cy2 = f.top + f.height / 2 + (y - g0.y0);
+      const dist = (q) => Math.hypot(q.left + q.width / 2 - cx, q.top + q.height / 2 - cy2);
+      let best = { to: from, d: dist(R(from)), rank: -1, n: 0 }, any = false;
+      items.forEach((_, j) => { if (j !== from) for (const [after, swap] of [[false, false], [true, false], [j > from, true]]) {
+        const v = flow(j, after, swap); if (!v) continue; any = true; if (!v.delta[0] && !v.delta[1]) continue;
+        const d = dist(landing(v)), rank = !swap ? 1 : canSwap(from, j) ? 0 : 2, n = [...v.moves].filter(([c, m]) => !v.mine.includes(c) && (m[0] || m[1])).length;
+        // the same landing place by several orders: a swap of equal cards, else an insert, a swap of unlike cards only when nothing else gets there
+        if (d < best.d - 1 || (Math.abs(d - best.d) <= 1 && best.rank >= 0 && (rank < best.rank || (rank === best.rank && n < best.n)))) best = { to: j, after, swap, d, rank, n };
+      } });
+      return any ? best : null;
+    };
+    const unflow = () => { for (const [c, v] of flowed) { c.style.transform = v[0]; c.style.transition = v[1]; } flowed.clear(); };
     const xMove = t.kind === "room" && !room0() && !foreignPop() && !!((S.info && S.info.group_names) || []).length;   // a Home room tile may also move into another group
     const A0 = (k) => ((S.info.rooms || {})[String(k).replace(/^#/, "")] || {}).area_id, areaOf = A0;
     const grpIdx = (i) => i.kind === "floors" ? S.info.group_names.indexOf(i.floor) : S.info.group_rooms.findIndex((l) => l.includes(String(i.key).replace(/^#/, "")));
@@ -1353,6 +1402,8 @@
       items.forEach((_, j) => { if (j === from) return; const r = ratioOf(j); if (r > br) { br = r; best = j; } });
       const keep = to !== from && ratioOf(to) >= 0.2 && !(br > ratioOf(to) + 0.15);   // a little hysteresis: the item under the lifted one stays chosen while it is still mostly covered
       let target = keep ? to : br >= 0.3 ? best : from, endZone = false, holeQ = null;
+      { const under = items.findIndex((_, j) => inRect(R(j))); if (under >= 0) target = under; }   // the pointer decides: a tall item covers several at once
+      const pick = t.kind !== "room" && t.kind !== "part" && !bad && !tilesHit && !xt ? aim() : null; if (pick) target = pick.to;   // a CSS grid: the drop is chosen by where the card would land
       if (t.kind === "room" && !xt && !bad && !tilesHit) {   // the empty part at the end of the own group (right of the last tile in an odd row, below the last row): the last place
         const fm = cands.find((c) => c.kind === "floors" && c.mine), inQ = (q) => x >= q.left && x <= q.left + q.width && y >= q.top && y <= q.top + q.height;
         if (fm && inQ(fm.rect) && !rects0.some(inQ)) {
@@ -1370,7 +1421,7 @@
       const noop = tilesHit && combId(t) === firstUnit(S.info.home_units) && !tilesAfter;   // already the first unit and the pointer on the left half: nothing changes
       to = tilesHit && !bad ? noop || !firstUnit(S.info.home_units, combId(t)) ? from : from === 0 ? Math.min(1, items.length - 1) : 0 : target; const over = to !== from && !bad && !xt;
       const land = over && vertical ? rowTo(rects0, from, to) : to;   // a lifted item too wide to sit beside the row under it: before / after that whole row
-      const swap = over && land === to && !endZone && !holeQ && canSwap(from, to);   // the free space after the last tile: a plain move to the end, never a swap
+      const swap = over && (pick ? pick.swap : land === to && !endZone && !holeQ && canSwap(from, to));   // the free space after the last tile: a plain move to the end, never a swap
       const pp = over && vertical && land === to ? plan(to) : null, pa = pp ? pp.after : undefined;   // the other page column: the side the slot shows, before the row's first / after its last
       ref = over ? { t: items[pa === undefined ? land : pa ? Math.max(...pp.row) : Math.min(...pp.row)], after: pa !== undefined ? pa : land > from, swap } : null;
       if (over && tilesHit && ref) ref = { t: { forceId: firstUnit(S.info.home_units, combId(t)), kind: "home", key: "_first" }, after: tilesAfter, swap: false };   // over the top tiles: the first place of the Home sequence (the grid then flows it beside them)
@@ -1381,26 +1432,35 @@
         if (xt) showHint("Move to " + xt.group, gr);
         else if (!over && bad) showHint("Cannot move it to another group", gr, true);
         else if (over) showHint(swap ? "Drop on another item to swap" : "Drop to place here", gr);
-        else showHint("Move onto another item", gr); }
+        else showHint(pick ? "It stays where it is" : "Move onto another item", gr); }
       const order = items.map((_, j) => j).filter((j) => j !== from); if (over && !tilesHit) order.splice(land, 0, from); else if (!(xt && !vertical)) order.splice(from, 0, from);   // over another group: the own group closes the gap of the lifted tile
       ord = order;
+      const after = pick ? pick.after : to > from, fl = over && !xt && !tilesHit && !holeQ ? flow(to, after, swap) : null; flowSlot = null;
+      if (fl) { ref = { t: items[to], after, swap }; flowSlot = landing(fl); }
+      else unflow();
       items.forEach((_, j) => {   // the preview: the item under the lifted one takes its place (swap), or the neighbours make room (insertion)
         if (j === from) { for (const [b] of saved[j]) b.style.opacity = "0"; for (const [e] of hidden) e.style.setProperty("visibility", "hidden", "important"); return; }
+        if (fl) { for (const [b, tr] of saved[j]) b.style.transform = tr; return; }   // the grid cells move instead (below)
         const a = R(j); let n = swap ? (j === to ? R(from) : a) : R(order.indexOf(j));
         if (!swap && vertical) n = { left: a.left, top: rects0[j].top + (over && !tilesHit ? plan(to).dy[j] : 0) - off() };
         if ((xt || tilesHit) && vertical && j > from) { const f0 = rects0[from], lower = items.map((_, k) => rects0[k]).filter((q, k) => k !== from && q.top > f0.top + 4 && q.left < f0.left + f0.width - 24 && q.left + q.width > f0.left + 24); if (lower.length && rects0[j].top > f0.top + 4 && rects0[j].left < f0.left + f0.width - 24 && rects0[j].left + rects0[j].width > f0.left + 24) n = { left: a.left, top: n.top - (Math.min(...lower.map((q) => q.top)) - f0.top) }; }   // the lifted card's old place closes up (no empty box) while the landing is elsewhere   // a column: the items passed move by the lifted one's height + gap
         const dx = n.left - a.left, dy = n.top - a.top;
         for (const [b, tr] of saved[j]) b.style.transform = (dx || dy) && !(holeQ && over) ? `translate(${dx}px,${dy}px)` : tr;   // into a hole: nothing moves aside
       });
-      if (over) { const q = swap ? R(to) : !vertical ? { left: R(to).left, top: R(to).top, width: rects0[from].width, height: rects0[from].height } : (() => { const sl = plan(to).slot; return { left: sl.left, top: sl.top - off(), width: sl.width, height: sl.height }; })();   // the slot = where the item lands (a column: its own height at its new top)
+      if (fl) for (const [c, [dx, dy]] of fl.moves) {
+        if (fl.mine.includes(c) || (!flowed.has(c) && !dx && !dy)) continue;
+        if (!flowed.has(c)) { flowed.set(c, [c.style.transform, c.style.transition]); c.style.transition = "transform .18s ease"; void c.offsetWidth; }
+        const v = dx || dy ? `translate(${dx}px,${dy}px)` : flowed.get(c)[0]; if (c.style.transform !== v) { c.style.transform = v; wake(); }
+      }
+      if (over) { const q = flowSlot ? flowSlot : swap ? R(to) : !vertical ? { left: R(to).left, top: R(to).top, width: rects0[from].width, height: rects0[from].height } : (() => { const sl = plan(to).slot; return { left: sl.left, top: sl.top - off(), width: sl.width, height: sl.height }; })();   // the slot = where the item lands (a column: its own height at its new top)
         Object.assign(drop.style, { display: "", left: q.left + 3 + "px", top: q.top + 3 + "px", width: q.width - 6 + "px", height: q.height - 6 + "px" }); }
-      else if (xt && gapOn && gcellR) { drop.classList.remove("hd-slot"); Object.assign(drop.style, { display: "", left: gcellR.left + 3 + "px", top: gcellR.top + 3 + "px", width: gcellR.width - 6 + "px", height: gcellR.height - 6 + "px" }); }   // the white slot shows the landing cell, as inside a group
+      else if (xt && gapOn && gcellR) { Object.assign(drop.style, { display: "", left: gcellR.left + 3 + "px", top: gcellR.top + 3 + "px", width: gcellR.width - 6 + "px", height: gcellR.height - 6 + "px" }); }   // the white slot shows the landing cell, as inside a group
       else if (xt && gapOn) drop.style.display = "none";
-      else if (xt) { const q = xt.slot || xt.rect; drop.classList.add("hd-slot"); if (dbgOn()) { const rr = (z) => z ? [z.left, z.top, z.width, z.height].map(Math.round).join(",") : "none"; const v = "slot " + rr(xt.slot) + " rect " + rr(xt.rect) + " group " + xt.group + " ref " + xt.ref + " after " + xt.after; if (v !== S.lastSlotDbg) { S.lastSlotDbg = v; dbgSet("xslot", v); } } Object.assign(drop.style, { display: "", left: q.left + 3 + "px", top: q.top + 3 + "px", width: q.width - 6 + "px", height: q.height - 6 + "px" }); }   // another group: the slot shows the side of the tile it lands on
+      else if (xt) { const q = xt.slot || xt.rect; if (dbgOn()) { const rr = (z) => z ? [z.left, z.top, z.width, z.height].map(Math.round).join(",") : "none"; const v = "slot " + rr(xt.slot) + " rect " + rr(xt.rect) + " group " + xt.group + " ref " + xt.ref + " after " + xt.after; if (v !== S.lastSlotDbg) { S.lastSlotDbg = v; dbgSet("xslot", v); } } Object.assign(drop.style, { display: "", left: q.left + 3 + "px", top: q.top + 3 + "px", width: q.width - 6 + "px", height: q.height - 6 + "px" }); }   // another group: the slot shows the side of the tile it lands on
+      else if (pick) { const q = R(from); Object.assign(drop.style, { display: "", left: q.left + 3 + "px", top: q.top + 3 + "px", width: q.width - 6 + "px", height: q.height - 6 + "px" }); }   // the old place is the nearest: the slot says so
       else drop.style.display = "none";
       if (holeQ && over) Object.assign(drop.style, { display: "", left: holeQ.left + 3 + "px", top: holeQ.top - off() + 3 + "px", width: holeQ.width - 6 + "px", height: holeQ.height - 6 + "px" });   // the white slot sits on the hole
-      if (over && tilesHit && tilesQ) { const f = rects0[from], w = f.width, left = tilesAfter ? tilesQ.left + tilesQ.width + 8 : Math.max(0, tilesQ.left - w - 8); drop.classList.remove("hd-slot"); Object.assign(drop.style, { display: "", left: left + 3 + "px", top: tilesQ.top + 3 + "px", width: w - 6 + "px", height: f.height - 6 + "px" }); }   // beside the tile: left of it before, right of it after
-      if (!xt) drop.classList.remove("hd-slot");
+      if (over && tilesHit && tilesQ) { const f = rects0[from], w = f.width, left = tilesAfter ? tilesQ.left + tilesQ.width + 8 : Math.max(0, tilesQ.left - w - 8); Object.assign(drop.style, { display: "", left: left + 3 + "px", top: tilesQ.top + 3 + "px", width: w - 6 + "px", height: f.height - 6 + "px" }); }   // beside the tile: left of it before, right of it after
       if (xt && xt.hl) Object.assign(hl.style, { display: "", left: xt.hl.left - 4 + "px", top: xt.hl.top - 4 + "px", width: xt.hl.width + 8 + "px", height: xt.hl.height + 8 + xgrow + "px" }); else hl.style.display = "none";   // the whole target group (heading + tiles)
     };
     const loop = () => {   // auto-scroll near the top / bottom edge
@@ -1415,7 +1475,7 @@
       for (const sv of saved) for (const [b, tr, ts, op] of sv) { b.style.transform = tr; b.style.transition = ts; b.style.opacity = op; }
       for (const [e, v, pr] of hidden) { if (v) e.style.setProperty("visibility", v, pr); else e.style.removeProperty("visibility"); }
       for (const e of soloEls) e.style.visibility = "";
-      clearGap(); ghost.remove(); drop.remove(); hl.remove(); S.dragging = false; draw();
+      unflow(); clearGap(); ghost.remove(); drop.remove(); hl.remove(); S.dragging = false; draw();
     };
     let ended = false;
     const finish = (commit) => {
@@ -1492,7 +1552,7 @@
         } else dbgMark("home cells skipped: par " + !!par + " mine " + mine.length + " theirs " + theirs.length + " sameParent " + !!(par && mine.every((c) => c.parentNode === par) && theirs.every((c) => c.parentNode === par)));
       }
       // optimistic drop: the previewed order stays and the ghost settles into the landing slot until the saved dashboard has refreshed
-      const sw = ref.swap, q = sw ? R(to) : { left: vertical ? plan(to).slot.left : R(ord.indexOf(from)).left, top: (vertical ? plan(to).slot.top : rects0[ord.indexOf(from)].top) - off() };
+      const sw = ref.swap, q = flowSlot ? flowSlot : sw ? R(to) : { left: vertical ? plan(to).slot.left : R(ord.indexOf(from)).left, top: (vertical ? plan(to).slot.top : rects0[ord.indexOf(from)].top) - off() };
       if (!matchMedia("(prefers-reduced-motion:reduce)").matches) ghost.style.transition = "left .15s ease,top .15s ease,transform .15s ease";
       ghost.style.transform = "none"; ghost.style.left = q.left + "px"; ghost.style.top = q.top + "px";
       drop.style.display = "none";
@@ -1509,9 +1569,9 @@
     const A = (k) => ((S.info.rooms || {})[String(k).replace(/^#/, "")] || {}).area_id;
     const placeCall = (a, b, aft) => {   // "a goes before / after b" with the order key of the kind
       if (room && a.kind === "part") return { type: "yadash/edit/part_place", area_id: room.area_id, key: a.part, ref: b.part, after: aft };
-      if (b.forceId && combId(a)) return { type: "yadash/edit/home_place", kind: "items", item: combId(a), ref: b.forceId, after: aft };   // dropped over the top tiles: before the first unit of the sequence (by id: the drag list is only the cards outlined on the page)
+      if (b.forceId) { const id = combId(a) || (homeUnit(a) || {}).id; return id ? { type: "yadash/edit/home_place", kind: "items", item: id, ref: b.forceId, after: aft } : null; }   // dropped over the top tiles: before the first unit of the sequence (by id: the drag list is only the cards outlined on the page)
       if (combId(a) && combId(b)) return { type: "yadash/edit/home_place", kind: "items", item: combId(a), ref: combId(b), after: aft };   // the combined Home sequence
-      if (!room && !pop && (["home", "carousel", "player"].includes(a.kind) || a.home)) { const x = homeUnit(a), y = homeUnit(b); return x && y ? { type: "yadash/edit/home_place", kind: x.kind === y.kind ? x.kind : "items", item: x.id, ref: y.id, after: aft } : null; }
+      if (!room && !pop && (["home", "carousel", "player"].includes(a.kind) || a.home)) { const x = homeUnit(a), y = homeUnit(b); return x && y ? { type: "yadash/edit/home_place", kind: x.kind === y.kind && x.kind !== "bar" ? x.kind : "items", item: x.id, ref: y.id, after: aft } : null; }
       if (!room && !pop && a.kind === "floors") return { type: "yadash/edit/group_place", name: a.floor, ref: b.floor, after: aft };
       if (!room && !pop && a.kind === "room") return { type: "yadash/edit/room_place", area_id: A(a.key), ref: A(b.key), after: aft };
       if (room && a.kind === "card") { const la = listOf(room, a.entity); if (la && la[1].includes(b.entity)) return { type: "yadash/edit/list_place", area_id: room.area_id, list: la[0], entity: a.entity, ref: b.entity, after: aft }; }
@@ -1532,8 +1592,12 @@
     } else if (pop && t.kind === "custom") { const l = (S.pops[pop] || {}).added || []; calls = [{ type: "yadash/edit/popup/set", hash: pop, added: swap ? exch(l, t.index, ref.index) : move(l, t.index, place(l.length, t.index, ref.index)), undo: true }]; }
     else {
       const c1 = placeCall(t, ref, after); if (!c1) return; calls = [c1];
-      if (c1.type === "yadash/edit/home_place") { const cur = ((S.info.home_units || {})[c1.kind]) || [], nxt = cur.filter((u) => u !== c1.item), at = nxt.indexOf(c1.ref); if (at >= 0) { nxt.splice(at + (c1.after ? 1 : 0), 0, c1.item); if (JSON.stringify(nxt) === JSON.stringify(cur)) return; } }   // the same order again: nothing to save, nothing to wait for
-      const g = swap ? groupOf(t) : null;
+      if (!swap && c1.type === "yadash/edit/home_place") { const cur = ((S.info.home_units || {})[c1.kind]) || [], nxt = cur.filter((u) => u !== c1.item), at = nxt.indexOf(c1.ref); if (at >= 0) { nxt.splice(at + (c1.after ? 1 : 0), 0, c1.item); if (JSON.stringify(nxt) === JSON.stringify(cur)) return; } }   // the same order again: nothing to save, nothing to wait for
+      const seq = swap && c1.type === "yadash/edit/home_place" ? ((S.info.home_units || {})[c1.kind]) || [] : null, si = seq ? seq.indexOf(c1.item) : -1, sj = seq ? seq.indexOf(c1.ref) : -1;
+      const g = swap && !(si >= 0 && sj >= 0) ? groupOf(t) : null;
+      if (si >= 0 && sj >= 0) {   // Home: an exact exchange in the stored order (hidden units keep their places)
+        c1.after = si < sj; if (Math.abs(si - sj) > 1) calls.push({ type: c1.type, kind: c1.kind, item: c1.ref, ref: seq[si < sj ? si + 1 : si - 1], after: si > sj });
+      }
       if (g) {   // a swap of two items that are not neighbours: the other one then goes to the place the lifted one left
         const i = g.index, jx = g.list.findIndex((x) => x.key === ref.key);
         if (jx >= 0 && Math.abs(i - jx) > 1) { const nb = i < jx ? g.list[i + 1] : g.list[i - 1]; const c2 = nb && placeCall(ref, nb, i > jx); if (c2) calls.push(c2); }
@@ -1542,7 +1606,7 @@
     const wait = el("div", { class: "hd-toast" }, "Saved, updating…"); document.body.append(wait);
     try {
       let undo = null, upd = null; await watchUpdates();
-      let giveUndo; const undoP = new Promise((r) => { giveUndo = r; }); undoToast(undoP, done || (swap ? "Swapped." : "Moved."), UNDO_MOVE_MS);   // the Undo toast is there at once; its button waits for the save
+      let giveUndo; const undoP = new Promise((r) => { giveUndo = r; }); undoToast(undoP, done || (swap ? "Swapped." : "Moved."));   // the Undo toast is there at once; its button waits for the save
       dbgMark("ws send"); let changed = false; for (const c of calls) { upd = nextUpdate(); const res = await hass().callWS(draft ? { ...c, __draft: true } : c); dbgMark("ws reply"); if (!res || res.changed !== false) changed = true; if (res && res.undo && !undo) { undo = res.undo; giveUndo(undo); } }   // the update of the last save is the one to wait for
       giveUndo(undo); if (!undo) dropUndo();
       if (!changed) { wait.remove(); dropUndo(); return; }   // the saved order equals the shown one: no regeneration, nothing to wait for
@@ -1681,7 +1745,7 @@
     const back = optimisticSize(t, cols, rows); dbgMark("optimistic applied"); requestAnimationFrame(() => { try { draw(); } catch (e) { /* optional */ } });   // the new size is on screen at once; the save and the regenerated page follow in the background
     const wait = el("div", { class: "hd-toast" }, "Saved, updating…"); document.body.append(wait);
     // asDraft: a size of an item in a pop-up is a draft change too (Cancel / Undo undo it), even when no preview could be drawn: the page shows it after Done
-    try { await watchUpdates(); const upd = nextUpdate(); dbgMark("ws send"); const asDraft = cols !== null && (rows === undefined || typeof rows === "number" || !!back.applied) && (!!back.applied || !!(rm || pop)); const res = await hass().callWS(asDraft ? { ...call, __draft: true } : call); dbgMark("ws reply"); wait.remove(); if (res && res.undo) undoToast(res.undo, cols === null ? "Size reset." : "Resized.", UNDO_MOVE_MS); Promise.resolve(refreshSoon(upd)).then(() => dbgMark("lovelace_updated"), () => {}); if (!(res && res.draft)) { S.roomCards = {}; S.pops = {}; S.infoAt = 0; loadRoomCards().catch(() => {}); } }   // a drafted size: the lists the editor reads already hold it
+    try { await watchUpdates(); const upd = nextUpdate(); dbgMark("ws send"); const asDraft = cols !== null && (rows === undefined || typeof rows === "number" || !!back.applied) && (!!back.applied || !!(rm || pop)); const res = await hass().callWS(asDraft ? { ...call, __draft: true } : call); dbgMark("ws reply"); wait.remove(); if (res && res.undo) undoToast(res.undo, cols === null ? "Size reset." : "Resized."); Promise.resolve(refreshSoon(upd)).then(() => dbgMark("lovelace_updated"), () => {}); if (!(res && res.draft)) { S.roomCards = {}; S.pops = {}; S.infoAt = 0; loadRoomCards().catch(() => {}); } }   // a drafted size: the lists the editor reads already hold it
     catch (e) { back(); wait.remove(); fail("Could not resize it. Try again.", e); S.roomCards = {}; S.pops = {}; S.infoAt = 0; loadRoomCards().catch(() => {}); }
   }
   function optimisticSize(t, cols, rows) {   // the grid item spans the new share at once (the neighbours reflow as the browser does); kept through the refresh, the regenerated page replaces it. Returns the undo of that.
@@ -1945,12 +2009,12 @@
     const LR = S.layer.getBoundingClientRect(), OX = LR.left, OY = LR.top;   // the layer's own corner: every coordinate below is relative to it, so a scroll changes none of them
     const I = 3;   // inset: every item its own outline, with a gap between neighbours
     const rects = S.items.map((x) => x.t.node.isConnected ? (x.t.box && x.t.box.isConnected ? x.t.box : x.t.node).getBoundingClientRect() : null);
-    const sig = innerWidth + "x" + innerHeight + ":" + rects.map((r, i) => r ? [r.left - OX, r.top - OY, r.width, r.height].map(Math.round).join(",") + (S.items[i].t.kind === "carousel" ? (() => { const p = visiblePlayer(S.items[i].t); if (!p) return ""; const q = p.el.getBoundingClientRect(); return "|" + p.entity + [q.left - OX, q.top - OY, q.width].map(Math.round).join(","); })() : "") : "-").join(";");
+    const sig = innerWidth + "x" + innerHeight + (S.dragging ? "d" : "") + ":" + rects.map((r, i) => r ? [r.left - OX, r.top - OY, r.width, r.height].map(Math.round).join(",") + (S.items[i].t.kind === "carousel" ? (() => { const p = visiblePlayer(S.items[i].t); if (!p) return ""; const q = p.el.getBoundingClientRect(); return "|" + p.entity + [q.left - OX, q.top - OY, q.width].map(Math.round).join(","); })() : "") : "-").join(";");
     if (sig === S.sig) return;
     S.sig = sig; S.liveUntil = Math.max(S.liveUntil || 0, Date.now() + 300);   // something moved: keep following (momentum scrolling sends no more events)
     let holes = "";
     S.items.forEach((x, i) => {
-      const r = rects[i]; const show = r && r.width >= 30 && r.height >= 20;
+      const r = rects[i]; const show = r && r.width >= 30 && r.height >= 20 && !(S.dragging && x.t === S.dragT);   // the lifted item: no outline, stand-in or dim hole at its old place
       x.outline.style.display = show ? "" : "none";
       if (x.mask) x.mask.style.display = "none";
       if (x.group) x.group.style.display = "none";
@@ -1977,22 +2041,19 @@
       const w = Math.max(0, r.width - 2 * I - 20), h = Math.max(0, r.height - 2 * I - 20);
       holes += `M${r.left + I - OX} ${r.top + I + 10 - OY}a10 10 0 0 1 10 -10h${w}a10 10 0 0 1 10 10v${h}a10 10 0 0 1 -10 10h-${w}a10 10 0 0 1 -10 -10z`;
     });
-    { const tk = S.items.find((x) => x.t.kind === "talk" && x.t.rect && x.outline.style.display !== "none");   // the talk field and the assist button beside it: one outline around both, the chip only at its corner
-      for (const as of S.items) { if (as.t.kind !== "assist") continue; const a = as.t.rect, b = tk && tk.t.rect;
-        const near = !!(a && b && as.outline.style.display !== "none" && Math.abs(a.right - b.left) < 30 && a.top < b.bottom && b.top < a.bottom);
-        as.outline.classList.toggle("hd-sub", near);
-        if (near) { const l = Math.min(a.left, b.left), tp = Math.min(a.top, b.top), rt = Math.max(a.right, b.right), bt = Math.max(a.bottom, b.bottom);
-          Object.assign(tk.outline.style, { left: l + I - OX + "px", top: tp + I - OY + "px", width: rt - l - 2 * I + "px", height: bt - tp - 2 * I + "px" }); } } }
-    { const ty = (x) => (cfgOf(x.t.node) || {}).type, shown = (x) => x.outline.style.display !== "none";   // the Home column: the assist chips card and the talk field (pulled over it by a negative margin) are items of kind home: one outline around both, the chip only at its corner
-      const pill = S.items.find((x) => x.t.kind !== "talk" && ty(x) === "custom:tts-pill" && shown(x));
-      for (const cx of S.items) { if (!pill || cx === pill || cx.t.kind === "assist" || ty(cx) !== "custom:mushroom-chips-card" || !shown(cx)) continue;
+    { const ty = (x) => (cfgOf(x.t.node) || {}).type, shown = (x) => x.outline.style.display !== "none";   // the talk field is pulled over the assist button's cell: two separate boxes, the assist one ends where the talk one starts
+      const pill = S.items.find((x) => shown(x) && (x.t.kind === "talk" || ty(x) === "custom:tts-pill"));
+      for (const cx of S.items) { if (!pill || cx === pill || !shown(cx) || !(cx.t.kind === "assist" || ty(cx) === "custom:mushroom-chips-card")) continue;
         const a = cx.outline.getBoundingClientRect(), b = pill.outline.getBoundingClientRect();
-        const near = a.left < b.left + 40 && a.right > b.left - 30 && a.top < b.bottom && b.top < a.bottom && a.width < b.width;
-        cx.outline.classList.toggle("hd-sub", near);
-        if (near) { const l = Math.min(a.left, b.left), tp = Math.min(a.top, b.top), rt = Math.max(a.right, b.right), bt = Math.max(a.bottom, b.bottom);
-          Object.assign(pill.outline.style, { left: l - OX + "px", top: tp - OY + "px", width: rt - l + "px", height: bt - tp + "px" }); pill.outline.style.setProperty("--hd-div", Math.max(4, b.left - 3 - l) + "px"); pill.outline.classList.add("hd-merged");
-          if (pill.mask) Object.assign(pill.mask.style, { left: l - 1 - OX + "px", top: tp - 1 - OY + "px", width: rt - l + 2 + "px", height: bt - tp + 2 + "px", paddingLeft: Math.max(4, b.left - l) + "px" }); } }   // the stand-in covers the whole merged outline (the chips + the talk field), its text stays in the talk field part   // a thin divider where the assist button ends and the talk field starts (just left of the mic)
-      if (pill && !S.items.some((cx) => cx !== pill && ty(cx) === "custom:mushroom-chips-card" && cx.outline.classList.contains("hd-sub"))) pill.outline.classList.remove("hd-merged"); }
+        if (!(a.right > b.left - 30 && a.left < b.right + 30 && a.top < b.bottom && b.top < a.bottom && a.width < b.width)) continue;
+        const after = a.left + a.width / 2 > b.left + b.width / 2;   // swapped: the assist button sits right of the talk field
+        cx.outline.classList.add("hd-pill"); pill.outline.classList.add("hd-pill"); if (cx.mask) cx.mask.classList.add("hd-iconly");   // round hide chips; the small box shows its icon only
+        cx.outline.classList.toggle("hd-outer", !after); pill.outline.classList.toggle("hd-outer", after);   // each chip on the side away from the other box (hd-outer: left)
+        const w = Math.max(24, after ? a.right - b.right - 6 : b.left - 6 - a.left), left = after ? Math.max(a.right - w, b.right + 6) : a.left;
+        const place = (x, l, wd) => { const dx = parseFloat(x.outline.style.left) + l - x.outline.getBoundingClientRect().left + "px"; x.outline.style.left = dx; x.outline.style.width = wd + "px"; if (x.mask) Object.assign(x.mask.style, { left: dx, width: wd + "px", paddingLeft: "0px", overflow: "hidden" }); };
+        place(cx, left, w);
+        const over = after ? b.right - (left - 6) : a.left + w + 6 - b.left;   // a very narrow assist box: the talk box gives way
+        if (over > 0) place(pill, after ? b.left : b.left + over, b.width - over); } }
     xChips();
     const host = S.layer.parentNode, DW = host === document.body ? Math.max(innerWidth, document.documentElement.scrollWidth) : host.scrollWidth, DH = host === document.body ? Math.max(innerHeight, document.documentElement.scrollHeight) : host.scrollHeight;   // the dim covers the whole scrolling content
     S.svg.setAttribute("width", DW); S.svg.setAttribute("height", DH);
@@ -2045,19 +2106,27 @@
 
   // the room data the edit mode needs without the room dialog's forms; an older integration (before the restart) knows no `lite`: the full reply
   const roomGetLite = (area) => hass().callWS({ type: "yadash/edit/room/get", area_id: area, lite: true }).catch((e) => { if (e && e.code === "invalid_format") return hass().callWS({ type: "yadash/edit/room/get", area_id: area }); throw e; });
+  const loads = new Map();   // one request at a time per room / pop-up: a slow reply must not be asked again on every tick (the replies pile up and each one redraws the outlines)
+  async function once(store, key, load) {   // true only for the caller that fetched
+    const cur = loads.get(key);
+    if (cur && cur.store === store) { await cur.p; return false; }
+    const e = { store, p: load() }; loads.set(key, e);
+    try { await e.p; } finally { if (loads.get(key) === e) loads.delete(key); }
+    return true;
+  }
   async function loadRoomCards() {   // the added cards of every room (to recognise them on the page)
     if (S.flushing) { try { await S.flushing; } catch (e) { /* the save reports its own error */ } }
     S.roomCards = S.roomCards || {};
     const room = openRoom(); const pop = !room && openPop();
     S.pops = S.pops || {}; let got = false;
     if (pop && !(pop in S.pops)) {
-      try { S.pops[pop] = await hass().callWS({ type: "yadash/edit/popup/get", hash: pop }); } catch (e) { S.pops[pop] = { cards: [], added: [] }; }
-      got = true;
+      const pops = S.pops;   // a failed request stores nothing: the next tick asks again
+      try { got = await once(pops, pop, async () => { pops[pop] = await hass().callWS({ type: "yadash/edit/popup/get", hash: pop }); }); } catch (e) { console.warn("YADASH edit: pop-up info", e); }
     }
     if (room && !(room.area_id in S.roomCards)) {
-      try { const rd = await roomGetLite(room.area_id); S.roomCards[room.area_id] = rd.cards || []; (S.roomGroups = S.roomGroups || {})[room.area_id] = Object.values(rd.groups || {}); (S.roomParts = S.roomParts || {})[room.area_id] = rd.parts || []; (S.roomLists = S.roomLists || {})[room.area_id] = { sliders: rd.sliders || [], openings: rd.openings || [] }; (S.roomOrder = S.roomOrder || {})[room.area_id] = rd.order || []; }
-      catch (e) { S.roomCards[room.area_id] = []; }
-      got = true;
+      const store = S.roomCards;
+      got = await once(store, room.area_id, async () => { try { const rd = await roomGetLite(room.area_id); S.roomCards[room.area_id] = rd.cards || []; (S.roomGroups = S.roomGroups || {})[room.area_id] = Object.values(rd.groups || {}); (S.roomParts = S.roomParts || {})[room.area_id] = rd.parts || []; (S.roomLists = S.roomLists || {})[room.area_id] = { sliders: rd.sliders || [], openings: rd.openings || [] }; (S.roomOrder = S.roomOrder || {})[room.area_id] = rd.order || []; }
+      catch (e) { S.roomCards[room.area_id] = []; } });
     }
     return got;   // true: new data arrived (the outlines need drawing again)
   }
@@ -2179,7 +2248,7 @@
       const fail1 = (e) => { dlgP = null; fail("Could not open this. Reload the page and try again.", e); res(gone); };
       if (!DLG_URL) return fail1(new Error("no script url"));
       const s = document.createElement("script"); s.src = DLG_URL;
-      s.onload = () => { try { res(window.__yadashDialogs({ BUILD, S, BUILTIN, hass, el, info, label, openRoom, homeCards, nameOf, hintsOn, onMove, dr, hideKey, applyDraftHides, cancelDraftHide, flushDraft, addMark, draw, groupTiles, roomGetLite, loadRoomCards, setEdit, modal, closeDialog, UNDO_MOVE_MS, dropUndo, undoToast, leaveEdit, fail, confirmDialog, dbgOn, dbgSet, dbgShow, gridCell, run, open, lovelacePanel, phOn, phOff, phPend, phAdded, phRemoved, watchUpdates, nextUpdate, refreshSoon, get RUNNING() { return RUNNING; } })); } catch (e) { fail1(e); } };
+      s.onload = () => { try { res(window.__yadashDialogs({ BUILD, S, BUILTIN, hass, el, info, label, openRoom, homeCards, nameOf, hintsOn, onMove, dr, hideKey, applyDraftHides, cancelDraftHide, flushDraft, addMark, draw, groupTiles, roomGetLite, loadRoomCards, setEdit, modal, closeDialog, dropUndo, undoToast, leaveEdit, fail, confirmDialog, dbgOn, dbgSet, dbgShow, gridCell, run, open, lovelacePanel, phOn, phOff, phPend, phAdded, phRemoved, watchUpdates, nextUpdate, refreshSoon, get RUNNING() { return RUNNING; } })); } catch (e) { fail1(e); } };
       s.onerror = () => fail1(new Error("load failed")); document.head.append(s);
     }));
   }
@@ -2202,19 +2271,14 @@
   function formDialog(...a) { return dlg().then((d) => d["formDialog"](...a)); }
 
 
-  const UNDO_MOVE_MS = 3000, UNDO_RESET_MS = 8000;   // a move / swap / resize: 3 s to undo; resets and other bigger changes: 8 s (never more than 10)
+  const UNDO_MS = 3000;   // the Undo toast always goes after 3 s, also with a pointer or finger on it (a hover pause kept it on screen)
   const dropUndo = () => { document.querySelector(".hd-undo")?.remove(); try { dialogHost().querySelector(":scope > .hd-undo")?.remove(); } catch (e) { /* no host yet */ } };   // the undo toast sits in the dialog host (top layer); an old one in the body goes too
-  function undoToast(prev, label, ms = UNDO_RESET_MS) {   // prev: the options to go back to, or a promise of them (the toast is there at once; Undo waits for the save to answer). A new one replaces the old one; the time stands still while the pointer or a finger is on it
+  function undoToast(prev, label) {   // prev: the options to go back to, or a promise of them (the toast is there at once; Undo waits for the save to answer). A new one replaces the old one
     dropUndo(); clearTimeout(S.undoT);
     const t = el("div", { class: "hd-toast hd-undo", popover: "manual", style: "visibility:visible;inset:auto auto calc(env(safe-area-inset-bottom,0px) + 80px) 50%;margin:0;border:0;overflow:visible;opacity:1;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 80px);display:flex;gap:12px;align-items:center;transition:opacity .3s ease" }, [el("span", {}, label || "Reset."),
       el("button", { class: "hd-btn primary", onclick: async (ev) => { ev.preventDefault(); ev.stopPropagation(); clearTimeout(S.undoT); t.style.opacity = "0"; setTimeout(() => t.remove(), 400); try { const pv = await prev; if (!pv) return; const upd = nextUpdate(); await hass().callWS({ type: "yadash/edit/restore", options: pv }); refreshSoon(upd); S.roomCards = {}; S.pops = {}; await loadRoomCards(); } catch (e) { fail("Could not undo. Try again.", e); } } }, "Undo")]);
     const gone = () => { t.style.opacity = "0"; setTimeout(() => t.remove(), 300); };
-    let left = Math.min(ms, 10000), since = Date.now();
-    const run = () => { since = Date.now(); clearTimeout(S.undoT); S.undoT = setTimeout(gone, left); };
-    const hold = () => { clearTimeout(S.undoT); left = Math.max(300, left - (Date.now() - since)); };
-    t.addEventListener("pointerenter", hold); t.addEventListener("pointerleave", run);
-    t.addEventListener("touchstart", hold, { passive: true }); t.addEventListener("touchend", run, { passive: true });
-    dialogHost().append(t); try { t.showPopover(); } catch (e) { /* older browsers: it stays a plain toast */ } run();   // a popover in the top layer, shown after any open dialog: dialogs are top-layer popovers too, a z-index cannot get above them
+    dialogHost().append(t); try { t.showPopover(); } catch (e) { /* older browsers: it stays a plain toast */ } S.undoT = setTimeout(gone, UNDO_MS);   // a popover in the top layer, shown after any open dialog: dialogs are top-layer popovers too, a z-index cannot get above them
   }
   function leaveDialog(n) {   // 3 ways out when the draft has changes: "save" | "discard" | "keep" (closing the dialog = keep editing)
     return new Promise((resolve) => {
@@ -2410,7 +2474,7 @@
     const o = { ...conf, views: (conf.views || []).map((v) => {
       if (!v || typeof v !== "object") return v;
       const w = { ...v }; if (Array.isArray(v.cards)) w.cards = v.cards.map((x) => phCard(x));
-      const talkRow = (x, i, a) => !!x && x.type === "custom:mushroom-chips-card" && !!a[i + 1] && a[i + 1].type === "custom:tts-pill";   // the chip beside the talk field: the field reaches into its cell (negative margins), both stay real
+      const talkRow = (x, i, a) => !!x && x.type === "custom:mushroom-chips-card" && (!!a[i + 1] && a[i + 1].type === "custom:tts-pill" || !!a[i - 1] && a[i - 1].type === "custom:tts-pill" && JSON.stringify(x).includes('"#assistant"'));   // the chip beside the talk field, either side: the field reaches into its cell (negative margins), both stay real
       if (Array.isArray(v.sections)) w.sections = v.sections.map((s) => (s && Array.isArray(s.cards) ? { ...s, cards: s.cards.map((x, i, a) => (talkRow(x, i, a) ? x : phCard(x))) } : s));
       return w;
     }) };
@@ -2637,18 +2701,6 @@
     const cog = document.querySelector(".hd-cog");
     if (show) { const c0 = ensureUi(); const d0 = S.edit ? "none" : ""; if (c0.style.display !== d0) cogLog("check(): display '" + c0.style.display + "' -> '" + d0 + "'"); c0.style.display = d0; cogApply(c0, "check()"); const z = document.querySelector(".hd-cog-zone"); if (z) z.style.display = S.edit ? "none" : ""; }   // in edit mode the bar has Done: no cog
     else if (cog) { if (cog.style.display !== "none") cogLog("check(): hidden (not on a dashboard)"); cog.style.display = "none"; const z = document.querySelector(".hd-cog-zone"); if (z) z.style.display = "none"; }
-    { let tag = document.getElementById("hd-build"); const inBar = !!(tag && tag.closest(".hd-bar"));   // while editing the number is inside the bar (drawBar); outside edit mode it floats beside the cog
-      if (S.edit && tag && !inBar) { tag.remove(); tag = null; }
-      else if (!S.edit && inBar) { tag.remove(); tag = null; }
-      if (S.edit) tag = null;   // the bar's own one: nothing to place
-      // the build number, small and muted at the bottom left, so nobody needs the Settings to see which version runs
-      if (show && !tag && !S.edit) { tag = el("div", { id: "hd-build", style: "position:fixed;right:calc(env(safe-area-inset-right,0px) + 8px);z-index:2147483040;font:11px/1 sans-serif;color:#fff;background:rgba(0,0,0,.45);padding:3px 7px;border-radius:9px;opacity:.6;pointer-events:none;user-select:none;-webkit-user-select:none" }, "build " + BUILD.split("-").pop()); document.body.append(tag); }   // bottom right (the HA sidebar covers the bottom left), above the edit bar while editing
-      if (tag) {   // left of the settings gear (vertically centred on it); while editing (no gear) above the edit bar
-        const cg = !S.edit && document.querySelector(".hd-cog"), r = cg && cg.style.display !== "none" ? cg.getBoundingClientRect() : null;
-        if (r && r.width > 0) { tag.style.right = Math.max(8, innerWidth - r.left + 8) + "px"; tag.style.bottom = Math.max(4, innerHeight - r.bottom + (r.height - 20) / 2) + "px"; }
-        else { tag.style.right = "calc(env(safe-area-inset-right,0px) + 8px)"; tag.style.bottom = S.edit ? "calc(env(safe-area-inset-bottom,0px) + 76px)" : "calc(env(safe-area-inset-bottom,0px) + 8px)"; }
-      }
-      else if (!show && tag) tag.remove(); }
     if (!show && S.edit && inf) leaveEdit(false);   // only when the info really says this is no managed dashboard
     if (show && /[?&]edit=1\b/.test(location.search)) {   // the "Edit the dashboard" link in Configure
       history.replaceState(history.state, "", location.pathname + location.hash);
@@ -2666,13 +2718,5 @@
   function escGuard(on) { if (!!S.escOn === !!on) return; S.escOn = !!on; for (const t of ["keydown", "keyup"]) window[on ? "addEventListener" : "removeEventListener"](t, escStop, false); }
   setInterval(() => { if (!document.hidden && (S.edit || !document.querySelector(".hd-cog"))) check(); }, 3000);   // only while editing (leaves-the-dashboard watch) or until the cog first exists; navigation fires location-changed
   setTimeout(check, 1500);
-  // a new install asks once to be the default dashboard: only an admin browser, and only when no default is chosen yet (an explicit choice is never overwritten)
-  setTimeout(async () => { try {
-    const h = hass(); if (!h || !h.user || !h.user.is_admin || sessionStorage.getItem("yadash-dd")) return; sessionStorage.setItem("yadash-dd", "1");
-    const r = await h.callWS({ type: "yadash/edit/default_dashboard" }); if (!r || !r.pending) return;
-    const core = (await h.callWS({ type: "frontend/get_system_data", key: "core" }).catch(() => ({}))).value || {};
-    if (!core.defaultPanel) await h.callWS({ type: "frontend/set_system_data", key: "core", value: { ...core, defaultPanel: r.url_path } });
-    await h.callWS({ type: "yadash/edit/default_dashboard", done: true });
-  } catch (e) { sessionStorage.removeItem("yadash-dd"); } }, 4000);
   window.__yadashEditApi = { state: S, undoToast, targetAt, fromEvent, targets, setEdit, same, homeSection, gesture: () => G, topCards, uidOf, findPopup, dragInfo, groupOf };   // for tests
 })();

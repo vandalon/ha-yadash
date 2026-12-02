@@ -299,11 +299,11 @@ def test_room_media_players_from_its_dialog():
 
 
 def test_edit_commands_not_admin_only():
-    """The editor must work for a non-admin user (kiosk): only helpers and the one-time default-dashboard request (it writes an admin-only system setting) keep require_admin."""
+    """The editor must work for a non-admin user (kiosk): only helpers keep require_admin."""
     src = (flow.D / "ws.py").read_text()
     blocks = re.findall(r'((?:^@.*\n(?:[ \t]+.*\n)*)+)async def (\w+)', src, re.M)
     admin = {n for b, n in blocks if "require_admin" in b}
-    assert admin == {"ws_helpers", "ws_default_dashboard"}
+    assert admin == {"ws_helpers"}
     assert len(blocks) > 30
 
 

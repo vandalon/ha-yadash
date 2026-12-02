@@ -243,8 +243,11 @@ class TtsPill extends HTMLElement {
   getCardSize() { return 1; }
   getGridOptions() { return { columns: 12, rows: "auto" }; }
 }
-// visual editor: every option except the presets list (YAML); unknown keys are kept, a value equal to the default is not written
+// visual editor: every option; unknown keys are kept, a value equal to the default is not written
 const PILL_DEFAULTS = { intercom: true, intercom_max: 60, intercom_auto_send: 1.5, intercom_wait: 5, blur: false };
+// stored presets (text, or {label, text}) <-> the list editor's items; the same as presets_in/out in config_flow.py
+const presetsIn = v => (v || []).map(p => typeof p === "string" ? { text: p, label: p } : { text: p.text || "", label: p.label || p.text || "" });
+const presetsOut = v => (v || []).map(p => { const t = String((typeof p === "string" ? p : p.text) || "").trim(), l = String(p.label || "").trim(); return !t ? null : !l || l === t ? t : { label: l, text: t }; }).filter(Boolean);
 class TtsPillEditor extends HTMLElement {
   setConfig(c) { this._c = { ...c }; this._draw(); }
   set hass(h) { this._hass = h; if (this._f) this._f.hass = h; }
@@ -253,19 +256,21 @@ class TtsPillEditor extends HTMLElement {
       const f = this._f = document.createElement("ha-form"), t = (n) => ({ name: n, selector: { text: {} } }), n = (name, min, max, step) => ({ name, selector: { number: { min, max, step, mode: "box", unit_of_measurement: "s" } } });
       const L = { players: ["Players", "The players that speak the text."], placeholder: ["Placeholder", ""], engine: ["Speech service", "Empty: the one of your voice assistant."], language: ["Speech language", "For example en-US. Empty: the language of Home Assistant."], voice: ["Voice", "Empty: the default voice of the speech service."],
         script: ["Speak script", "A script that speaks the text instead of the built-in text-to-speech."], intercom: ["Microphone button", "Off: no recording button."], intercom_max: ["Longest recording (seconds)", "Default 60."], intercom_auto_send: ["Send after silence (seconds)", "0: you send the recording yourself. Default 1.5."], intercom_wait: ["Wait for the first word (seconds)", "0: wait until the longest recording. Default 5."],
-        background: ["Background (CSS)", ""], blur: ["Blur the background", ""], style: ["Card style (CSS)", ""], land_style: ["Extra style in 2-column landscape (CSS)", ""], narrow_style: ["Extra style up to 767 px wide (CSS)", ""] };
+        presets: ["Presets", "Texts behind the Presets button. Drag to change the order."], background: ["Background (CSS)", ""], blur: ["Blur the background", ""], style: ["Card style (CSS)", ""], land_style: ["Extra style in 2-column landscape (CSS)", ""], narrow_style: ["Extra style up to 767 px wide (CSS)", ""] };
       f.computeLabel = s => (L[s.name] || [s.name])[0]; f.computeHelper = s => (L[s.name] || [])[1] || "";
-      f.schema = [{ name: "players", required: true, selector: { entity: { domain: "media_player", multiple: true } } }, t("placeholder"), { name: "engine", selector: { entity: { domain: "tts" } } }, t("language"), t("voice"), { name: "script", selector: { entity: { domain: "script" } } },
+      f.schema = [{ name: "players", required: true, selector: { entity: { domain: "media_player", multiple: true } } }, t("placeholder"),
+        { name: "presets", selector: { object: { multiple: true, label_field: "label", description_field: "text", fields: { text: { label: "Text to say", required: true, selector: { text: {} } }, label: { label: "Button label (empty: the text)", selector: { text: {} } } } } } }, { name: "engine", selector: { entity: { domain: "tts" } } }, t("language"), t("voice"), { name: "script", selector: { entity: { domain: "script" } } },
         { name: "intercom", selector: { boolean: {} } }, n("intercom_max", 5, 300, 1), n("intercom_auto_send", 0, 10, 0.5), n("intercom_wait", 0, 30, 1),
         { name: "blur", selector: { boolean: {} } }, t("background"), t("style"), t("land_style"), t("narrow_style")];
       f.addEventListener("value-changed", e => {
-        e.stopPropagation(); const v = e.detail.value || {}, o = { ...this._c };
+        e.stopPropagation(); const v = { ...(e.detail.value || {}) }, o = { ...this._c };
+        if (v.presets) v.presets = presetsOut(v.presets);
         for (const x of f.schema) { const k = x.name, d = PILL_DEFAULTS[k]; if (v[k] === undefined || v[k] === "" || (Array.isArray(v[k]) && !v[k].length && k !== "players") || (d !== undefined && v[k] === d)) delete o[k]; else o[k] = v[k]; }
         this._c = o; this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: o }, bubbles: true, composed: true }));
       });
       this.appendChild(f);
     }
-    this._f.hass = this._hass; this._f.data = { ...PILL_DEFAULTS, ...this._c };
+    this._f.hass = this._hass; this._f.data = { ...PILL_DEFAULTS, ...this._c, presets: presetsIn(this._c.presets) };
   }
 }
 if (!customElements.get("tts-pill-editor")) customElements.define("tts-pill-editor", TtsPillEditor);

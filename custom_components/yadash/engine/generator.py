@@ -658,12 +658,12 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
              "tap_action": {"action": "perform-action", "perform_action": "media_player.select_source", "target": {"entity_id": c}, "data": {"source": x}}}],
             "card_mod": {"style": ":host{position:absolute !important;" + pos + CHIP_POS_CSS}}]
 
-    def sonos_kw(c, k=0):   # k = carousel switch chips at the right end of the button row: the group and input chips move left of them, the volume goes top right
+    def sonos_kw(c, k=0):   # k = carousel switch chips at the right end of the button row: the group and input chips move left of them; the volume is always top right
         if k:
             inp = sonos_inputs(c, "top:86px;right:%dpx;left:auto" % (8 + 46 * (k + 1)))   # the input chip sits left of the group chip
             return dict(play_inside=[grp_card(c, "top:86px;right:%dpx;left:auto" % (8 + 46 * k))] + inp, vol_tr=True)
         return dict(idle_inside=[grp_card(c, "top:86px;left:12px;right:auto;bottom:auto")] + sonos_inputs(c, "top:86px;right:78px;left:auto"),
-                    play_inside=[grp_card(c, "top:86px;right:78px;left:auto")] + sonos_inputs(c, "top:86px;right:124px;left:auto"))
+                    play_inside=[grp_card(c, "top:86px;right:8px;left:auto")] + sonos_inputs(c, "top:86px;right:54px;left:auto"), vol_tr=True)
 
     def load_ov(c): return {"type": "custom:sonos-loading", "entity": c}
 
@@ -745,7 +745,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         p = players[c]
         tap = {"action": "navigate", "navigation_path": "#" + phash(c) + ("-remote" if slide else "")} if popup or slide else {"action": "none"}
         card = {"type": "custom:advanced-media-card", "entity": c, **({"alt": p["alt"]} if p.get("alt") else {}), "name": pname_(c), "tap_action": tap, "hold_action": {"action": "more-info"}, "bg": ATV_BG, "bg_light": ATV_BG_LIGHT, "watermark": ATV_PATH, "state_text": True}
-        return {"type": "vertical-stack", "cards": [card_tune(c, card), vol_badge(c, "tr" if k else "br"), load_ov(c), grp_card(c, "top:86px;right:%dpx;left:auto" % (8 + 46 * k if k else 84))], "grid_options": {"columns": 12}, "card_mod": {"style": NOGAP}}
+        return {"type": "vertical-stack", "cards": [card_tune(c, card), vol_badge(c, "tr"), load_ov(c), grp_card(c, "top:86px;right:%dpx;left:auto" % (8 + 46 * k))], "grid_options": {"columns": 12}, "card_mod": {"style": NOGAP}}
 
     def can_browse(c):   # the favourites block needs a player that can browse media (or a Sonos / Music Assistant link): a Cast / HEOS / DLNA speaker gets the plain player pop-up
         st = snap["states"].get(c)
@@ -1354,7 +1354,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if et_grid: cb.append(tpl("Today" + " · {{ state_attr('%s','import_kwh')|float(0)|round(1) }} kWh" % et, "{% if " + et_ok[:-5] + " %}" + CUR + " {{ " + eta("electricity_cost") + "|round(2) }}{% endif %}", "mdi:cash", "green", et))
         if len(cost_parts) > 1: cb.append(tpl("Total today", CUR + " {{ (" + " + ".join(cost_parts) + ") | round(2) }}", "mdi:cash-multiple", "orange", (PW.get("cost_entities") or [gas or et])[0]))
         costs = {"type": "horizontal-stack", "cards": cb}
-        pr = {"type": "custom:price-bars", "entity": price, "before": 2, "after": int(PW.get("price_hours") or 24), "title": PW.get("price_title") or "Price", "labels": True} if price else None
+        pr = {"type": "custom:price-bars", "entity": price, "before": 2, "after": int(PW.get("price_hours") or 24), "title": PW.get("price_title") or "Price", "labels": True, **({"gas_entity": gp} if gp else {})} if price else None
         PC = POPS.get("#power") or {}; hid = set(PC.get("hidden") or [])
         if pkey(pr or {}) in hid: pr = None
         if pkey(pf) in hid: pf = None
@@ -1572,10 +1572,12 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     TT = H.get("tts") or {}
     TTP = [x for x in TT.get("players") or [] if x not in HID]
     if TTP:
-        tp = tts_pill(TTP, TT.get("hint") or G["text_say"], own=TT.get("presets"), style=TT.get("style") or ("margin-left:calc(-20% + 48.4px);margin-top:-17px;margin-bottom:0 !important" if chip_cards else ""), background="rgba(var(--rgb-primary-text-color, 255, 255, 255), .08)", blur=True)
+        right = bool(chip_cards and H.get("assist_right"))   # the assist button swapped to the right of the talk field (the edit mode)
+        tp = tts_pill(TTP, TT.get("hint") or G["text_say"], own=TT.get("presets"), style=TT.get("style") or (f"margin-{'right' if right else 'left'}:calc(-20% + 48.4px);margin-top:-17px;margin-bottom:0 !important" if chip_cards else ""), background="rgba(var(--rgb-primary-text-color, 255, 255, 255), .08)", blur=True)
         tp["grid_options"] = {"columns": 10 if chip_cards else 12}
         if chip_cards: tp["narrow_style"] = "margin-top:-12px;margin-bottom:0 !important"
         top.append(tp)
+        if right: chip_cards[0]["alignment"] = "end"; top.remove(chip_cards[0]); top.append(chip_cards[0])
     def ev_stuff():
         """Electric cars (found by device, or the cars chosen in the options): a Home tile + a pop-up per car. A personal car tile (home.car) keeps its own."""
         E = H.get("ev") or {}
@@ -1645,6 +1647,16 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             c["grid_options"] = dict(c.get("grid_options", {}), columns=_hsz(uid(c), w))   # home.sizes[uid]: a width set by dragging the edge in the edit mode
             top += [c] if kind == "plain" else fold(CATN["home"], [c])
     _pw = sec("power", power_cards())
+    if not _pw:   # no energy tile: the alerts tile takes the whole row, its counters with their names
+        todo = list(rest_sf)
+        while todo:
+            x = todo.pop()
+            if isinstance(x, list): todo.extend(x)
+            elif isinstance(x, dict):
+                kids = x.get("cards") or []
+                al = next((k for k in kids if isinstance(k, dict) and k.get("type") == "custom:alert-glance"), None)
+                if al: al["wide"] = True; x["grid_options"] = dict(x.get("grid_options") or {}, columns=12)
+                todo.extend(x.values())
     top += fold(CATN["home"], _pw + rest_sf)
     vac, clim = climate_cards()
     sec("vacuum", vac); sec("climate", clim)
@@ -1739,6 +1751,21 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     strip_short_tile_features(secs)
     styles_pass(secs)
     conf = {"views": [view], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}
+    def xb_top(x):   # a card with the volume chip top right: shuffle and crossfade sit left of that chip (every kind of player)
+        if isinstance(x, list):
+            for v in x: xb_top(v)
+        if not isinstance(x, dict): return
+        kids = x.get("cards") if x.get("type") == "vertical-stack" else None
+        if kids and any(c.get("type") == "custom:mushroom-chips-card" and "vol_slider" in str(c.get("chips")) and "top:6px;right:8px" in str(c) for c in kids):
+            todo = list(kids)
+            while todo:
+                c = todo.pop()
+                if isinstance(c, list): todo.extend(c)
+                elif isinstance(c, dict):
+                    if c.get("type") == "custom:advanced-media-card": c["xb_top"] = 84
+                    todo.extend(c.values())
+        for v in x.values(): xb_top(v)
+    xb_top(conf)
     conf["yadash_behaviour"] = {k: bool(G.get(k, True)) for k in BEHAVIOUR}   # read by frontend/yadash-behaviour.js
     if G.get("two_finger_volume"):   # the dial's players: Home = the chosen one, else the Home carousel's main; a room = its own choice, else its carousel's main (off = false)
         drooms = {}

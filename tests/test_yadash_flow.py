@@ -28,7 +28,7 @@ class _FH:
     def async_show_menu(self, step_id, menu_options, description_placeholders=None): return {"type": "menu", "step_id": step_id, "menu": menu_options}
     def async_show_progress(self, **kw): return {"type": "progress"}
     def async_show_progress_done(self, next_step_id): return {"type": "progress_done", "next": next_step_id}
-    def async_create_entry(self, title=None, data=None, options=None, description=None, description_placeholders=None): return {"type": "create", "data": data, "options": options, "description": description, "placeholders": description_placeholders}
+    def async_create_entry(self, title=None, data=None, options=None, description=None, description_placeholders=None): return {"type": "create_entry", "data": data, "options": options, "description": description, "placeholders": description_placeholders}
     def async_abort(self, reason): return {"type": "abort", "reason": reason}
     def _async_current_entries(self): return []
 
@@ -82,12 +82,12 @@ def test_wizard_buttons_say_next():
         c = cf.YadashConfigFlow(); c.hass = _hass(); c.snap = snap()
         r = await c.async_step_user(); assert r["type"] == "menu"
         r = await c.async_step_wiz_basics(); seen = []
-        while r["type"] == "form":
+        while r["type"] == "form" and r["step_id"] != "wiz_summary":
             seen.append(r["step_id"]); assert r["last_step"] is False, r["step_id"]   # every wizard form: Next
             r = await getattr(c, "async_step_" + r["step_id"])(_values(r))
-        assert r["type"] == "menu" and r["step_id"] == "wiz_summary"   # the summary finishes ("Generate the dashboard")
-        assert ["wiz_basics", "wiz_media"] == seen   # the wizard asks for the name and address, then the main media players
-        r = await c.async_step_wiz_finish(); assert r["type"] == "create"
+        assert r["type"] == "form" and r["step_id"] == "wiz_summary"   # the summary is the end: no choices
+        assert ["wiz_basics", "wiz_media", "default_dashboard"] == seen   # name and address, the main media players, the default question
+        r = await c.async_step_wiz_finish(); assert r["type"] == "create_entry"
         o = cf.YadashOptionsFlow(); o.hass = _hass(); o.snap = snap(); o.config_entry = types.SimpleNamespace(options={})
         r = await o.async_step_init()
         assert r["menu"] == ["wizard", "behaviour", "community_cards", "save"]   # rooms, players, Home column, settings: edit mode
@@ -136,7 +136,7 @@ def test_import_from_home_dashboard():
         c = cf.YadashConfigFlow(); c.hass = _hass(); c.snap = snap()
         return await c.async_step_import({"title": "Home Dashboard", "data": {}, "options": old, "version": 3, "old_entry_id": "ABC"})
     r = asyncio.run(run())
-    assert r["type"] == "create" and r["data"] == {"dashboard_id": "home_dashboard_ABC"}
+    assert r["type"] == "create_entry" and r["data"] == {"dashboard_id": "home_dashboard_ABC"}
     assert r["options"]["general"] == {"url_path": "home-b"} and r["options"]["floors"][0]["floors"] == ["ground"]
     assert r["options"]["rooms"]["bedroom"] == {"include": False}   # was on no floor: stays hidden
 
@@ -354,15 +354,16 @@ def test_wizard_says_whether_the_dashboard_was_made():
     from test_yadash import snap
     async def run():
         c = cf.YadashConfigFlow(); c.hass = _hass(); c.snap = snap()
-        r = await c.async_step_quick()
-        assert r["type"] == "create" and r["description"] == "created" and int(r["placeholders"]["rooms"]) > 0
+        await c.async_step_quick(); r = await c.async_step_default_dashboard({"make_default": False})
+        assert r["type"] == "create_entry" and r["description"] == "created" and int(r["placeholders"]["rooms"]) > 0
         c = cf.YadashConfigFlow(); c.hass = _hass(); c.snap = snap()
         gen = sys.modules["hdflow.engine.generator"]; real = gen.generate
         gen.generate = lambda s, p: 1 / 0
+        c.make_default = False
         try: r = await c._wizard_done()
         finally: gen.generate = real
-        assert r["type"] == "menu" and r["step_id"] == "wiz_failed" and r["menu"] == ["wiz_summary", "wiz_force"]   # nothing created
-        r = await c.async_step_wiz_force(); assert r["type"] == "create"
+        assert r["type"] == "menu" and r["step_id"] == "wiz_failed" and r["menu"] == ["wiz_basics", "wiz_force"]   # nothing created
+        r = await c.async_step_wiz_force(); assert r["type"] == "create_entry"
     asyncio.run(run())
 
 
@@ -376,7 +377,7 @@ def test_quick_setup_lists_missing_community_cards():
         c = cf.YadashConfigFlow(); c.hass = _hass(); c.snap = snap()
         r = await c.async_step_quick()
         assert r["type"] == "menu" and r["step_id"] == "quick_cards" and r["menu"] == ["cards_pick", "wiz_finish"]
-        r = await c.async_step_wiz_finish(); assert r["type"] == "create"
+        r = await c.async_step_wiz_finish(); r = await c.async_step_default_dashboard({"make_default": False}); assert r["type"] == "create_entry"
     try: asyncio.run(run())
     finally: pkg.missing_cards = real
 
@@ -435,31 +436,20 @@ def test_options_save_refuses_an_older_copy():
     asyncio.run(go())
 
 
-def test_new_install_asks_once_to_be_the_default_dashboard():
+def test_new_install_asks_before_it_becomes_the_default_dashboard():
     cf = _load()
     from test_yadash import snap
-    async def run():
-        c = cf.YadashConfigFlow(); c.hass = _hass(); c.snap = snap()
+    async def run(answer):
+        c = cf.YadashConfigFlow(); c.hass = _hass(); c.snap = snap(); urls = []
+        async def set_default(url): urls.append(url)
+        c._set_default = set_default
         r = await c.async_step_quick()
-        assert r["options"]["setup"] == {"default_dashboard": "pending"}
-    asyncio.run(run())
-    import copy, types
-    import test_yadash_edit as E
-    ws = E._load_ws()
-    entry = types.SimpleNamespace(options={"setup": {"default_dashboard": "pending"}, "general": {"url_path": "home-b"}})
-    mgr = types.SimpleNamespace(entry=entry, url="home-b", result={"profile": {}})
-    def update(e, options): e.options = options
-    hass = types.SimpleNamespace(data={"yadash": {"x": mgr}}, config_entries=types.SimpleNamespace(async_update_entry=update, async_entries=lambda d: []))
-    c = E.Conn()
-    asyncio.run(ws.ws_default_dashboard(hass, c, {"id": 1}))
-    assert c.results[-1] == {"pending": True, "url_path": "home-b"} and entry.options["setup"]["default_dashboard"] == "pending"   # asking changes nothing
-    asyncio.run(ws.ws_default_dashboard(hass, c, {"id": 2, "done": True}))
-    assert c.results[-1]["pending"] is False and entry.options["setup"]["default_dashboard"] == "done"
-    asyncio.run(ws.ws_default_dashboard(hass, c, {"id": 3}))
-    assert c.results[-1]["pending"] is False   # never asked again
-    entry.options = {"general": {}}   # an existing install (no flag) is never touched
-    asyncio.run(ws.ws_default_dashboard(hass, c, {"id": 4, "done": True}))
-    assert c.results[-1]["pending"] is False and "setup" not in entry.options
+        assert r["type"] == "form" and r["step_id"] == "default_dashboard" and urls == []
+        assert _values(r) == {"make_default": False}
+        r = await c.async_step_default_dashboard({"make_default": answer})
+        assert r["type"] == "create_entry" and "setup" not in r["options"]
+        assert urls == ([r["options"]["general"]["url_path"]] if answer else [])
+    asyncio.run(run(False)); asyncio.run(run(True))
 
 
 def test_bad_stored_list_values_never_fail_a_regenerate():

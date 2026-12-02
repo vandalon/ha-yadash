@@ -34,11 +34,13 @@ class PriceBars extends HTMLElement {
       .lab span.cur{color:var(--primary-text-color);font-weight:600}
       .lbl .w{padding:6px 0 0 0;gap:2px}
       .c{position:relative}
-      .lbl .w{touch-action:pan-y;cursor:crosshair}
+      .lbl .w{touch-action:pan-y;cursor:crosshair;position:relative}
       .b.sel{outline:1.5px solid #fff;outline-offset:-1px;opacity:1}
       .tip{position:absolute;top:-6px;transform:translate(-50%,-100%);padding:4px 8px;border-radius:8px;background:rgba(20,20,22,.95);border:1px solid rgba(255,255,255,.15);
         color:#fff;font-size:12px;white-space:nowrap;pointer-events:none;display:none;z-index:5}
       .tip b{font-weight:600}
+      .gas{position:absolute;left:0;right:0;top:42%;border-top:2px dashed #fb923c;pointer-events:none}
+      .gas span{position:absolute;right:0;bottom:3px;font-size:11px;font-weight:600;color:#fb923c;white-space:nowrap;text-shadow:0 0 3px var(--card-background-color,#000)}
     </style>` + (c.title
       ? `<ha-card><div class="hd"><span>${c.title}</span><b class="p"></b></div><div class="g lbl"><div class="y"></div><div class="c"><div class="w" style="height:${c.height || 96}px"></div><div class="lab"></div></div></div></ha-card>`
       : c.labels ? `<div class="g lbl"><div class="y"></div><div class="c"><div class="w" style="height:${c.height || 96}px"></div><div class="lab"></div></div></div>`
@@ -72,7 +74,8 @@ class PriceBars extends HTMLElement {
     if (!h || !c || !w) return;
     const st = h.states[c.entity]; if (!st) return;
     const now = Date.now(), H = 3600000;
-    const key = st.last_updated + "|" + Math.floor(now / 60000);
+    const gas = c.gas_entity && h.states[c.gas_entity], gp = gas ? parseFloat(gas.state) : NaN;   // today's gas price: one value a day, a line of its own (not on the electricity scale)
+    const key = st.last_updated + "|" + Math.floor(now / 60000) + "|" + gp;
     if (!force && key === this._key) return; this._key = key;
     let d = [...(st.attributes.prices_today || []), ...(st.attributes.prices_tomorrow || [])].map(p => [new Date(p.time).getTime(), +p.price]).filter(p => !isNaN(p[0]) && !isNaN(p[1]));
     if (c.before != null || c.after != null) {
@@ -92,6 +95,7 @@ class PriceBars extends HTMLElement {
     });
     const full = !!(c.title || c.labels);   // labelled layout has no right padding
     if (nowPos != null) html += `<div class="now" style="left:calc(${full ? "100%" : "(100% - 6px)"} * ${nowPos.toFixed(4)})"></div>`;
+    if (full && !isNaN(gp)) html += `<div class="gas"><span>Gas ${pbNum(h, gp, 2)} ${gas.attributes.unit_of_measurement || ""}</span></div>`;
     w.innerHTML = html;
     if (full) {
       const R = this.shadowRoot, f = x => pbNum(h, x, 2);

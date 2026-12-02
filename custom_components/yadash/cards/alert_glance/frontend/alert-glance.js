@@ -12,7 +12,9 @@ class AlertGlance extends HTMLElement {
       .i{display:flex;align-items:center;justify-content:center;gap:14px;height:100%;box-sizing:border-box;padding:0 0 0 2.5px}
       .it{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:11px;font-weight:600;line-height:1}
       ha-icon{--mdc-icon-size:20px}
-    </style><div class="i"></div>`;
+      .wide{gap:0;padding:0}.wide .it{flex:1;flex-direction:row;justify-content:center;gap:8px;height:34px;border-left:1px solid rgba(127,127,127,.25)}.wide .it:first-child{border-left:0}
+      .wide ha-icon{--mdc-icon-size:22px}.wide b{display:block;font-size:16px;font-weight:600;line-height:1.1}.wide small{display:block;font-size:11px;font-weight:400;white-space:nowrap;color:var(--secondary-text-color)}
+    </style><div class="i${c.wide ? " wide" : ""}"></div>`;
     this._sub();
   }
   set hass(h) { const first = !this._hass; this._hass = h; if (this._c && this._c.errors) this._fromEntities(); else if (first) this._sub(); }
@@ -32,8 +34,8 @@ class AlertGlance extends HTMLElement {
   _draw() {
     const el = this.shadowRoot && this.shadowRoot.querySelector(".i"); if (!el) return;
     const n = this._n || {}, key = JSON.stringify(n); if (key === this._key) return; this._key = key;
-    const it = (ic, v, col) => `<div class="it" style="color:${v ? col : "rgba(127,127,127,.45)"}"><ha-icon icon="${ic}"></ha-icon>${v || 0}</div>`;
-    el.innerHTML = it("mdi:lan-disconnect", n.offline, "#f87171") + it("mdi:smoke-detector-variant-alert", n.danger, "#f87171") + it("mdi:battery-alert-variant-outline", n.low, "#fbbf24");
+    const it = (ic, v, col, name) => `<div class="it" style="color:${v ? col : "rgba(127,127,127,.45)"}"><ha-icon icon="${ic}"></ha-icon>${this._c.wide ? `<span><b>${v || 0}</b><small>${name}</small></span>` : v || 0}</div>`;
+    el.innerHTML = it("mdi:lan-disconnect", n.offline, "#f87171", "Offline") + it("mdi:smoke-detector-variant-alert", n.danger, "#f87171", "Sensors") + it("mdi:battery-alert-variant-outline", n.low, "#fbbf24", "Low battery");
   }
   getCardSize() { return 1; }
   getGridOptions() { return { columns: 6, rows: 1 }; }
