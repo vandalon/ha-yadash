@@ -9,6 +9,7 @@
   const GIVE_UP_MS = 30000;   // Home Assistant runs and the dashboard still is not there: stop covering the page
   const first = { path: location.pathname, search: location.search };   // before the frontend changes it to /home
   let last = "", dismissed = false, runningSince = 0, cover = null;
+  let stale = false;   // this page was loaded before YADASH was: it lacks the card scripts
   let progress = null, sub = null, starting = null;   // what Home Assistant is starting (its popup, shown in the placeholder)
 
   let ours = null;   // the YADASH dashboard's address: nothing happens unless it is the default dashboard
@@ -37,7 +38,7 @@
     toasts(false);
   };
 
-  // The same feed as Home Assistant's own startup popup. That popup is hidden only while the placeholder says the same.
+  // The same feed as Home Assistant's own startup popup. That popup stays hidden under the placeholder, which says it instead.
   const follow = (hass) => {
     if (!sub && hass.connection?.subscribeMessage) {
       sub = hass.connection.subscribeMessage((timings) => { starting = timings; }, { type: "subscribe_bootstrap_integrations" });
@@ -45,10 +46,11 @@
     }
     const busy = hass.config.state === "NOT_RUNNING" && hass.connected !== false && starting;
     const domain = busy && Object.entries(starting).sort((a, b) => b[1] - a[1])[0]?.[0];   // the longest running one
-    const text = !busy ? "" : !domain ? "Wrapping up startup…" : domain === "yadash" ? "Waiting for YADASH to be loaded into Home Assistant…"
+    const text = hass.connected === false ? "Reconnecting to Home Assistant…" : hass.config.state === "STARTING" ? "Wrapping up startup…"
+      : !busy ? "" : !domain ? "Wrapping up startup…" : domain === "yadash" ? "Waiting for YADASH to be loaded into Home Assistant…"
       : `Starting ${hass.localize?.(`component.${domain}.title`) || domain}…`;
     if (progress && progress.textContent !== text) progress.textContent = text;
-    toasts(Boolean(busy));
+    toasts(true);
   };
 
   const dismiss = () => { dismissed = true; hide(); };   // stay in Home Assistant, no switch for this start
@@ -109,8 +111,13 @@
     const path = location.pathname;
     if (under(path, panel)) last = path;
 
-    if (hass.panels[panel]) {
-      const go = Boolean(cover);   // covered: the dashboard opens, whatever page is behind the cover
+    // The dashboard exists from the start of Home Assistant; its cards only once the integration is loaded. The placeholder
+    // stays until Home Assistant has started: the integration alone is loaded within a second or two.
+    const loaded = hass.config.components?.includes("yadash");
+    if (!loaded) stale = true;
+    if (hass.panels[panel] && loaded && hass.config.state === "RUNNING") {
+      // covered: the dashboard opens, whatever page is behind the cover. Cover closed: reload once the dashboard is on screen
+      const go = Boolean(cover) || (stale && under(path, panel));
       dismissed = false;
       runningSince = 0;
       if (!go) return hide();

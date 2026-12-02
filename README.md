@@ -164,17 +164,15 @@ overwritten; use the dashboard edit mode and its Settings for your own overrides
 
 ## While Home Assistant starts
 
-If YADASH is your default dashboard, it does not exist yet during the first part of a start. A page that is already
-open, on whatever page of Home Assistant, shows "Home Assistant is starting" and opens the dashboard as soon as it exists. A page that you open during the
-start does this only with these lines in `configuration.yaml` (then restart Home Assistant once):
+YADASH is a normal Home Assistant dashboard (Settings > Dashboards), so it exists from the first moment of a start. If it
+is your default dashboard, a "Home Assistant is starting" screen covers it until Home Assistant has started. Close the
+screen with the cross or Esc. Nothing has to be set up: YADASH adds its own dashboard resource
+(`/local/yadash/yadash-switch.js`). An existing install is moved over by itself; a copy of the old dashboard stays in
+`.storage/yadash.backup_*`. Change the title, icon and address in the YADASH settings, not in Settings > Dashboards:
+YADASH writes them again.
 
-```yaml
-frontend:
-  extra_module_url:
-    - /local/yadash/yadash-switch.js
-```
-
-Open Home Assistant's own address, not the dashboard's: during the start, a direct link to the dashboard answers "404".
+Two limits. If your dashboard resources are listed in YAML, add that resource yourself. If your Home Assistant had no
+`config/www` folder before YADASH, restart once more.
 
 ## Electric cars
 

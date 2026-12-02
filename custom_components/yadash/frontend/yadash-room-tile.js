@@ -40,6 +40,18 @@
     .p { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .s { font-size: 12px; font-weight: 400; line-height: 16px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .s ha-icon { --mdc-icon-size: 12px; width: 12px; height: 12px; vertical-align: -2px; color: var(--secondary-text-color); opacity: .8; }`;
+  let pop = null, popT = 0;
+  const popup = (name, on, h) => {   // short confirmation of a hold: what happens to the room's lights
+    clearTimeout(popT); if (pop) pop.remove();
+    pop = document.createElement("div"); pop.className = "yadash-room-popup"; pop.setAttribute("role", "status");
+    pop.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483000;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;width:75vmin;height:75vmin;box-sizing:border-box;padding:6vmin;border-radius:50%;background:var(--card-background-color,#222);color:var(--primary-text-color,#fff);box-shadow:0 6px 28px rgba(0,0,0,.45);font:500 6vmin/1.3 var(--ha-font-family-body,sans-serif);text-align:center";
+    const ic = document.createElement("ha-icon"); ic.setAttribute("icon", on ? "mdi:lightbulb-on" : "mdi:lightbulb-off");
+    ic.style.cssText = "opacity:.7;--mdc-icon-size:40vmin;width:40vmin;height:40vmin;color:" + (on ? "var(--amber-color,#ffc107)" : "var(--secondary-text-color,#999)");
+    const word = (h.localize && h.localize("component.light.entity_component._.state." + (on ? "on" : "off"))) || (on ? "On" : "Off");
+    const t = document.createElement("div"); t.textContent = name + ": " + word;
+    pop.append(ic, t); document.body.appendChild(pop);
+    popT = setTimeout(() => { pop.remove(); pop = null; }, 1000);
+  };
   const colour = (c) => !c ? "" : c === "disabled" ? "var(--state-inactive-color, var(--disabled-text-color))" : c;
   const truthy = (v) => v === true || v === "True" || v === "true";
   class YadashRoomTile extends HTMLElement {
@@ -95,7 +107,12 @@
     }
     _hold() {
       const a = this._c.hold_action, h = this._hass; if (!a || !h || a.action !== "perform-action" || !a.perform_action) return;
-      const [d, s] = a.perform_action.split("."); h.callService(d, s, a.data || {}, a.target || undefined);
+      let [d, s] = a.perform_action.split(".");
+      const ids = [].concat((a.data && a.data.lights) || (a.target && a.target.entity_id) || []);
+      const on = !ids.some((e) => h.states[e] && h.states[e].state === "on");   // any light on: the hold turns the room off, else on
+      if (d === "light" && s === "toggle") s = on ? "turn_on" : "turn_off";   // a plain toggle would flip each light on its own
+      h.callService(d, s, a.data || {}, a.target || undefined);
+      if (ids.length) popup(this._c.name || this._c.room, on, h);
     }
   }
   customElements.define("yadash-room-tile", YadashRoomTile);

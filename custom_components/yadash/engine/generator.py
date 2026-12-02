@@ -24,6 +24,31 @@ from .textwidth import text_px
 SHORT_FEATURES = ("climate-hvac-modes",)   # mode buttons: only on a tile that spans the whole row
 
 
+IDLE_ARTS = ("soundbar", "amp", "one", "era100", "era300", "five", "move", "roam", "homepod", "homepodmini", "echodot", "echo", "echoshow", "echostudio",
+             "nestmini", "nestaudio", "nesthub", "symshelf", "symlamp", "symframe", "receiver", "streamer", "sony", "generic")
+
+
+def speaker_art(maker: str, mdl: str) -> str | None:
+    """The idle drawing for a device (manufacturer and model, both lower case), or None."""
+    def has(rx): return re.search(rx, mdl) is not None
+    if "symfonisk" in mdl: return "symlamp" if "lamp" in mdl else "symframe" if has("frame|picture") else "symshelf"
+    if has(r"sound ?bar") or has(r"\b(arc|beam|ray|playbar|playbase)\b") or (maker.startswith("sony") and has(r"^ht-")) or (maker.startswith("samsung") and has(r"^hw-")): return "soundbar"
+    if has(r"\bamp\b"): return "amp"
+    if "homepod" in mdl: return "homepodmini" if "mini" in mdl else "homepod"
+    if (maker.startswith(("denon", "marantz")) and has(r"\b(avr|avc|sr|nr|cinema)")) or (maker.startswith("yamaha") and has(r"^(rx|tsr)")) or (maker.startswith("onkyo") and has(r"^tx")) or (maker.startswith("sony") and has(r"^str")): return "receiver"
+    if maker.startswith("sony") and has(r"^srs"): return "sony"
+    if "wiim" in mdl or "wiim" in maker or (maker.startswith("sonos") and has(r"\b(port|connect)\b")): return "streamer"
+    if maker.startswith("sonos"):
+        for rx, name in ((r"era ?100", "era100"), (r"era ?300", "era300"), (r"\b(five|play:5)", "five"), (r"\bmove\b", "move"), (r"\broam\b", "roam"), (r"\b(one( sl)?|play:1)\b", "one")):
+            if has(rx): return name
+    if maker.startswith("amazon") and "echo" in mdl:
+        return "echodot" if "dot" in mdl else "echoshow" if "show" in mdl else "echostudio" if "studio" in mdl else "echo"
+    if maker.startswith("google"):
+        for rx, name in ((r"(nest|home) mini", "nestmini"), (r"hub", "nesthub"), (r"nest audio|^google home$", "nestaudio")):
+            if has(rx): return name
+    return None
+
+
 def strip_short_tile_features(node) -> None:
     """A tile narrower than the full row has no feature controls (a short tile squeezes them into its corner). Done in the generated config itself, so it does not depend on the
     CSS guard (:host(:not([data-full-row]))) that needs card_mod / card_styles on the page. A tile resized to the full row (12 columns) keeps them."""
@@ -607,17 +632,20 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         p = players[c]
         return p.get("name") or (rname(p["room"]) if p.get("room") in R else fname(c))
 
-    def idle_look(c):   # background picture when nothing plays: chosen, else from the speaker model (Sonos soundbar / Amp), an Apple speaker gets the Apple logo
+    def idle_look(c):   # background picture when nothing plays: chosen, else from the speaker's make and model; another Apple device gets the Apple logo
         p = players.get(c, {}); art = p.get("idle_art")
         if art == "none": return {}
-        if art in ("soundbar", "amp"): return {"idle_art": art}
+        if art in IDLE_ARTS: return {"idle_art": art}
+        known = False
         for x in [c, p.get("fav_sonos_entity"), sonos_link(snap, c, p.get("fav_sonos_entity"))]:
             if not x or x == "none": continue
-            d = _dev(x); mdl = str(d.get("model") or "").lower()
-            if re.search(r"\b(arc|beam|ray|playbar|playbase)\b", mdl): return {"idle_art": "soundbar"}
-            if re.search(r"\bamp\b", mdl): return {"idle_art": "amp"}
-            if str(d.get("manufacturer") or "").lower().startswith("apple"): return {"watermark": ATV_PATH}
-        return {}
+            d = _dev(x); mdl = str(d.get("model") or "").lower(); maker = str(d.get("manufacturer") or "").lower()
+            name = speaker_art(maker, mdl)
+            if name: return {"idle_art": name}
+            if maker.startswith("apple"): return {"watermark": ATV_PATH}
+            known = known or bool(mdl and maker and "music assistant" not in maker and "group" not in mdl)
+        kind = next((q["type"] for q in M["players"] if q["entity"] == c), None)
+        return {"idle_art": "generic"} if known and kind in ("music", "homepod") else {}
 
     def tvlink(c):   # a music player whose room has the TV: the TV tells the input for the subtitle
         p = players.get(c, {})
@@ -1079,6 +1107,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         cards = room_cards(rid)
         nested = [c for c in cards if c.get("type") == "custom:bubble-card"]
         items = [c for c in cards if c.get("type") != "custom:bubble-card"]
+        DO = RO.get("devices_order") or []   # the device tiles of different kinds, in an order of their own (edit mode drag): they exchange their own places only
+        if DO:
+            at_ = [j for j, c in enumerate(items) if c.get("entity") in DO and not c.get("_xg")]
+            for j, c in zip(at_, sorted((items[j] for j in at_), key=lambda c: DO.index(c["entity"]))): items[j] = c
         MOD = "#root {\n  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;\n}\n@media (max-width: 600px) {\n  #root { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)) !important; }\n}\n"
         MOD2 = MOD + "@media (max-width: 600px) {\n  #root { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }\n}\n@media (orientation: landscape) and (max-height: 500px) {\n  #root { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }\n}\n"
         out = []; i = 0
@@ -1100,7 +1132,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                             + [{"entity": ent, "icon": "mdi:power", "tap_action": {"action": "toggle"}, "show_background": True, "show_state": False}]}); i += 2
             elif go(c) == 6:
                 grp = []
-                while i < len(items) and go(items[i]) == 6 and items[i].get("_xg") == xg: grp.append(clean(items[i])); i += 1
+                lt = lambda x: x.get("type") == "custom:mushroom-light-card" or "lightbulb" in str(x.get("icon", ""))
+                while i < len(items) and go(items[i]) == 6 and items[i].get("_xg") == xg and (not DO or lt(items[i]) == lt(c)): grp.append(clean(items[i])); i += 1   # reordered devices: a tile moved next to the lights does not join their grid
                 for x in grp:
                     if x.get("_keep"): x["grid_options"] = {"columns": 6}; x.pop("_keep")
                 ism = lambda x: (x.get("type") == "custom:mushroom-entity-card" and x.get("entity", "").startswith("binary_sensor.")) or (x.get("type") == "tile" and x.get("color") == "blue" and x.get("entity", "").startswith("binary_sensor."))
@@ -1199,6 +1232,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     if k == "light" and c.get("type") == "grid" and any(x.get("type") == "custom:mushroom-fan-card" for x in c.get("cards", [])): t = G["text_lights_fan"]
                     hd_ = {"type": "heading", "heading": t, "heading_style": "subtitle"}; out.append(hd_); seq.append((k, hd_))
                 prev = k; out.append(c); seq.append((k, c))
+            def leaves(c):   # the single-entity cards of the Devices section, also inside its grids and stacks
+                if c.get("card_type") == "pop-up": return []
+                if c.get("cards"): return [e for x in c["cards"] for e in leaves(x)]
+                return [c["entity"]] if isinstance(c.get("entity"), str) and c.get("type") != "custom:bubble-card" else []
+            ROOM_LISTS.setdefault(rid, {})["devices"] = list(dict.fromkeys(e for k, c in seq if k == "other" and not c.get("_xg") for e in leaves(c)))
         for c in out: c.pop("_xg", None)
         EN = RO.get("entry") or {}
         if EN.get("lock") or EN.get("opener") or EN.get("light"):
@@ -1740,6 +1778,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         hc = rc[0].get("card") or rc[0]   # a heading without a fold helper is not wrapped in a conditional
         # the first group heading is as high as the talk field next to it (30 px, top edges level), so the first tile rows of both columns line up
         hc["card_mod"]["style"]["."] = hc["card_mod"]["style"]["."].replace("margin-top: 12px", "margin-top: 8px", 1).replace("--mush-chip-height: 26px", "--mush-chip-height: 30px", 1)
+        if TTP and chip_cards:   # the talk bar next to it is pulled up 17px: in the two-column (landscape) layout the heading goes up as much
+            hc["card_mod"]["style"]["."] += " @media (orientation: landscape) and (min-width: 700px) { :host { margin-top: -9px !important; } }"
     if not any(u.startswith("group:") and u != OID for u, _ in grps):   # no rooms at all: say why and how to fix it, instead of an empty column
         why = area_warning(snap) or AREA_HINT.format(what="None of your areas has devices yet, so the dashboard has no rooms yet.")
         rc.append({"type": "markdown", "content": "**Areas and floors are required**\n\n" + why, "grid_options": {"columns": 12}})

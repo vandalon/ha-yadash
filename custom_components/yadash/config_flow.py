@@ -1119,7 +1119,7 @@ def player_fields(snap, o, entity) -> dict:
         _opt("name", cur.get("name")): TEXT,
     }
     if not player_area(snap, entity): f[_opt("room", cur.get("room"))] = AREA   # the room is the player's area in Home Assistant: only a player without an area needs it here
-    f[vol.Optional("idle_art", default=cur.get("idle_art") or "auto")] = choice([("auto", "Automatic (from the speaker model)"), ("soundbar", "Soundbar"), ("amp", "Amplifier"), ("none", "None")])
+    f[vol.Optional("idle_art", default=cur.get("idle_art") or "auto")] = choice([("auto", "Automatic (from the speaker model)"), ("soundbar", "Soundbar"), ("amp", "Amplifier"), ("one", "Sonos One / Play:1"), ("era100", "Sonos Era 100"), ("era300", "Sonos Era 300"), ("five", "Sonos Five / Play:5"), ("move", "Sonos Move"), ("roam", "Sonos Roam"), ("homepod", "HomePod"), ("homepodmini", "HomePod mini"), ("echodot", "Echo Dot"), ("echo", "Echo"), ("echoshow", "Echo Show"), ("echostudio", "Echo Studio"), ("nestmini", "Nest Mini"), ("nestaudio", "Nest Audio"), ("nesthub", "Nest Hub"), ("symshelf", "Symfonisk shelf"), ("symlamp", "Symfonisk lamp"), ("symframe", "Symfonisk frame"), ("receiver", "AV receiver"), ("streamer", "Streamer box"), ("sony", "Sony speaker"), ("generic", "Speaker"), ("none", "None")])
     f[vol.Optional("shown", default=not cur.get("hidden", False))] = BOOL
     f[vol.Optional("tv", default=cur.get("tv", False))] = BOOL
     if cur.get("type", "music") == "music":   # the rooms of the viewing device in which Home shows this player

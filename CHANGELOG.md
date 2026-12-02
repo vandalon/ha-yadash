@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.8
+
+- YADASH is now a normal Home Assistant dashboard, so the start screen works with nothing to set up. An existing install is moved over by itself and a copy of the old dashboard is kept. Remove the `extra_module_url` line for `yadash-switch.js` if you added it.
+- Media player: idle drawings for more speakers (Sonos, HomePod, Echo, Nest, Symfonisk, receivers, streamers, Sony and a plain speaker), picked from the make and model.
+- Holding a room shows a short on/off pop-up and switches all its lights the same way.
+- Room pop-up: a device tile can be dragged on its own.
+- Landscape: the first rooms heading is level with the announce field.
+
 ## 0.3.7
 
 - While Home Assistant starts, a YADASH default dashboard shows a placeholder with the startup progress and switches to the dashboard when it is ready. A reload keeps the dashboard in the sidebar.

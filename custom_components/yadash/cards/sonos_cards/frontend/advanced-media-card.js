@@ -415,6 +415,67 @@ const ampSvg = (tf, tt, fr, fb, rim, edge, ring, led, ctl) => `<svg xmlns='http:
 <path d='M53.6 30.2v3.6l2.6-1.8z'/><rect x='57' y='30.2' width='.6' height='3.6'/><rect x='58.3' y='30.2' width='.6' height='3.6'/></g></svg>`;
 const AMP_DK = ampSvg("#1f1f22", "#29292c", "#0e0e10", "#050506", "rgba(255,255,255,.16)", "#3a3a3d", "#38383c", "#fff", "#6a6a70");   // Sonos Amp, front and a bit from above: top with its round recess, front with the status light and the controls
 const AMP_LT = ampSvg("#e9ebef", "#f6f7f9", "#e3e6ea", "#d3d7dc", "rgba(138,145,156,.45)", "#fff", "#cfd3d9", "#7d848f", "#8a919c");
+// idle drawings of the other speakers: [dark, light]
+const spkSvg = (vb, body) => `<svg xmlns='http://www.w3.org/2000/svg' viewBox='${vb}'>${body}</svg>`;
+const IDLE_GEO = { one: [54, 1, .8, .09], era100: [54, 1, .83, .08], era300: [46, 1, .6, .2], five: [48, 1, .62, .18], move: [56, 1, .92, .03],
+  roam: [56, 1, .85, .07], homepod: [54, .79, .96, .02], homepodmini: [50, 1.05, .91, .04], amp: [40, 2.43, 1, 0] };
+const IDLE_ART = (() => {
+  const sonos = (b, c, d, e) => {
+    const o = `stroke='${d}' stroke-opacity='.45'`, s = (x) => spkSvg("0 0 90 90", x);
+    return {
+      one: s(`<rect x='22' y='10' width='46' height='72' rx='14' fill='${b}' ${o}/><rect x='26' y='22' width='38' height='54' rx='9' fill='${c}'/><circle cx='39' cy='16' r='1.2' fill='${d}'/><circle cx='45' cy='16' r='1.8' fill='${d}'/><circle cx='51' cy='16' r='1.2' fill='${d}'/>`),
+      era100: s(`<path d='M24 16Q45 6 66 16Q61 46 66 78Q45 88 24 78Q29 46 24 16Z' fill='${b}' ${o}/><ellipse cx='45' cy='14' rx='19' ry='4.5' fill='${c}'/><path d='M38 14H52' stroke='${d}' stroke-width='1' stroke-linecap='round'/><circle cx='45' cy='70' r='1.2' fill='${e}'/>`),
+      era300: s(`<path d='M6 20C24 18 31 32 45 32S66 18 84 20V70C66 72 59 58 45 58S24 72 6 70Z' fill='${b}' ${o}/><path d='M9 23C25 23 31 36 45 36S65 23 81 23' fill='none' stroke='${c}' stroke-width='3'/><circle cx='45' cy='46' r='1.2' fill='${e}'/>`),
+      five: s(`<rect x='4' y='18' width='82' height='56' rx='8' fill='${b}' ${o}/><rect x='9' y='23' width='72' height='46' rx='4' fill='${c}'/><text x='45' y='49' fill='${d}' font-size='8' font-family='sans-serif' letter-spacing='1' text-anchor='middle'>SONOS</text>`),
+      move: s(`<rect x='22' y='4' width='46' height='80' rx='23' fill='${b}' ${o}/><rect x='34' y='13' width='22' height='7' rx='3.5' fill='#000' fill-opacity='.35'/><rect x='27' y='78' width='36' height='9' rx='3' fill='${c}' ${o}/><circle cx='45' cy='50' r='1.2' fill='${e}'/>`),
+      roam: s(`<rect x='32' y='8' width='26' height='76' rx='10' fill='${b}' ${o}/><path d='M38 10V82' stroke='${c}' stroke-width='3'/><circle cx='47' cy='45' r='2' fill='${d}'/>`),
+    };
+  };
+  const pod = (body, mesh, mo, shade, so, top) => {
+    const defs = `<defs><pattern id='m' width='5' height='7' patternUnits='userSpaceOnUse'><path d='M0 3.5L2.5 0L5 3.5L2.5 7Z' fill='none' stroke='${mesh}' stroke-opacity='${mo}' stroke-width='.6'/></pattern><linearGradient id='s' x1='0' x2='1'><stop offset='0' stop-color='${shade}' stop-opacity='${so}'/><stop offset='.35' stop-color='${shade}' stop-opacity='0'/><stop offset='.65' stop-color='${shade}' stop-opacity='0'/><stop offset='1' stop-color='${shade}' stop-opacity='${so}'/></linearGradient><radialGradient id='g'><stop offset='0' stop-color='#fff'/><stop offset='.35' stop-color='#c86bfa'/><stop offset='.7' stop-color='#3aa0ff'/><stop offset='1' stop-color='${top}'/></radialGradient></defs>`;
+    const make = (vb, d, cx, cy, a, b, rx, ry) => spkSvg(vb, `${defs}<path d='${d}' fill='${body}'/><path d='${d}' fill='url(#m)'/><path d='${d}' fill='url(#s)'/><ellipse cx='${cx}' cy='${cy}' rx='${a}' ry='${b}' fill='${top}'/><ellipse cx='${cx}' cy='${cy}' rx='${rx}' ry='${ry}' fill='url(#g)'/>`);
+    return {
+      homepod: make("12 10 146 184", "M45 22H125C146 30 154 54 154 100S146 172 125 186Q85 194 45 186C24 172 16 146 16 100S24 30 45 22Z", 85, 22, 40, 8, 24, 5),
+      homepodmini: make("6 6 128 122", "M42 18H98C119 28 130 47 130 68C130 98 108 120 96 122H44C32 120 10 98 10 68C10 47 21 28 42 18Z", 70, 18, 29, 7, 19, 4.5),
+    };
+  };
+  const dk = { ...sonos("#111", "#262628", "#777", "#fff"), ...pod("#232327", "#fff", .13, "#000", .7, "#15151a"), amp: AMP_DK, soundbar: SOUNDBAR_DK };
+  const lt = { ...sonos("#f4f4f6", "#e3e5ea", "#7b8494", "#8a919c"), ...pod("#f2f2f4", "#4a5568", .28, "#5b6678", .45, "#e2e3e8"), amp: AMP_LT, soundbar: SOUNDBAR_LT };
+  return Object.fromEntries(Object.keys(dk).map((k) => [k, [dk[k], lt[k]]]));
+})();
+// other makes: [dark, light]; one drawing per shape, 90 x 90
+const MORE_ART = (() => {
+  const draw = (b, c, d, fg) => {
+    const B = `fill='${b}' stroke='${d}' stroke-opacity='.5'`, C = `fill='${c}'`, D = `fill='${d}'`, L = `stroke='${d}' stroke-opacity='.35' fill='none'`, blue = "#35c3ff";
+    const dots = (x, y, w, h) => { let s = ""; for (let i = x; i < x + w; i += 5) for (let j = y; j < y + h; j += 5) s += `<circle cx='${i}' cy='${j}' r='.7' ${D} opacity='.4'/>`; return s; };
+    const leds = (y) => [36, 42, 48, 54].map((x) => `<circle cx='${x}' cy='${y}' r='1.4' fill='${fg}'/>`).join("");
+    const screen = (x, y, w, h) => `<rect x='${x}' y='${y}' width='${w}' height='${h}' rx='2' fill='#24456e'/><text x='45' y='${y + h / 2 + 4}' fill='#fff' font-size='11' font-family='sans-serif' text-anchor='middle'>12:00</text>`;
+    const word = (t, y, f, s) => `<text x='45' y='${y}' fill='${f}' font-size='${s}' font-family='sans-serif' letter-spacing='1' text-anchor='middle'>${t}</text>`;
+    const all = {
+      echodot: `<circle cx='45' cy='50' r='29' ${B}/>${dots(26, 40, 40, 30)}<ellipse cx='45' cy='28' rx='19' ry='6' ${C}/><path d='M22 66Q45 80 68 66' stroke='${blue}' stroke-width='2.5' fill='none'/>`,
+      echo: `<circle cx='45' cy='46' r='36' ${B}/>${dots(22, 44, 48, 30)}<path d='M13 30Q45 44 77 30' ${L}/><path d='M24 76Q45 86 66 76' stroke='${blue}' stroke-width='2.5' fill='none'/>`,
+      echoshow: `<path d='M8 18H82L78 68H12Z' ${B}/>${screen(14, 23, 62, 38)}<path d='M24 68H66L72 78H18Z' ${C}/>`,
+      echostudio: `<rect x='19' y='8' width='52' height='76' rx='22' ${B}/>${dots(26, 16, 40, 40)}<ellipse cx='45' cy='66' rx='17' ry='9' ${C}/><ellipse cx='45' cy='10' rx='18' ry='4' fill='none' stroke='${blue}' stroke-width='2'/>`,
+      nestmini: `<path d='M10 56C10 42 80 42 80 56C80 70 66 74 45 74S10 70 10 56Z' ${B}/><ellipse cx='45' cy='52' rx='32' ry='8' ${C}/>${leds(52)}`,
+      nestaudio: `<rect x='22' y='8' width='46' height='76' rx='21' ${B}/>${dots(29, 18, 36, 56)}${leds(30)}`,
+      nesthub: `<rect x='6' y='18' width='78' height='52' rx='7' ${B}/>${screen(12, 23, 66, 42)}<path d='M28 70H62L68 79H22Z' ${C}/>`,
+      symshelf: `<rect x='26' y='8' width='38' height='76' rx='4' ${B}/><rect x='30' y='12' width='30' height='68' rx='2' ${C}/>${dots(34, 16, 24, 50)}<circle cx='45' cy='74' r='2' ${D}/>`,
+      symlamp: `<ellipse cx='45' cy='27' rx='24' ry='21' fill='#ffe9bd' stroke='#d9b877' stroke-opacity='.6'/><rect x='26' y='46' width='38' height='36' rx='8' ${B}/>${dots(31, 52, 30, 28)}`,
+      symframe: `<rect x='19' y='8' width='52' height='76' rx='3' ${B}/><rect x='24' y='13' width='42' height='66' ${C}/><circle cx='38' cy='34' r='9' ${D} opacity='.5'/><path d='M26 74L46 46L64 74Z' ${D} opacity='.5'/>`,
+      receiver: `<rect x='3' y='30' width='84' height='40' rx='3' ${B}/><rect x='26' y='37' width='38' height='12' fill='#123a4a'/>${word("STEREO", 46, blue, 7)}<circle cx='15' cy='47' r='7' ${C}/><circle cx='75' cy='47' r='7' ${C}/><path d='M12 60H78' ${L}/><path d='M12 70v4h10v-4M68 70v4h10v-4' ${C}/>`,
+      streamer: `<path d='M20 40H70L78 54V68H12V54Z' ${B}/><path d='M12 54H78' ${L}/><circle cx='45' cy='61' r='1.8' fill='${blue}'/>`,
+      sony: `<rect x='14' y='26' width='62' height='46' rx='20' ${B}/>${dots(24, 34, 46, 32)}${word("SONY", 52, fg, 7)}`,
+      generic: `<rect x='24' y='10' width='42' height='72' rx='6' ${B}/><circle cx='45' cy='28' r='8' ${C}/><circle cx='45' cy='58' r='15' ${C}/><circle cx='45' cy='58' r='6' ${D} opacity='.6'/>`,
+    };
+    return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, spkSvg("0 0 90 90", v)]));
+  };
+  const dk = draw("#161618", "#2b2b2f", "#8a8a90", "#fff"), lt = draw("#f6f6f8", "#dfe2e8", "#6f7787", "#14243d");
+  return Object.fromEntries(Object.keys(dk).map((k) => [k, [dk[k], lt[k]]]));
+})();
+Object.assign(IDLE_ART, MORE_ART);
+// visible height in px, then the top and bottom of the drawing inside its 90 px picture
+for (const [k, h, y0, y1] of [["echodot", 48, 21, 79], ["echo", 54, 10, 83], ["echoshow", 48, 18, 78], ["echostudio", 56, 8, 84], ["nestmini", 34, 42, 74], ["nestaudio", 56, 8, 84], ["nesthub", 46, 18, 79],
+  ["symshelf", 56, 8, 84], ["symlamp", 58, 6, 82], ["symframe", 56, 8, 84], ["receiver", 40, 30, 74], ["streamer", 30, 40, 68], ["sony", 40, 26, 72], ["generic", 54, 10, 82]]) IDLE_GEO[k] = [h, 1, (y1 - y0) / 90, (90 - y1) / 90];
 window.__appLogoUrl = window.__appLogoUrl || (async (n) => {   // the url of an app logo that exists, else null (no request for a missing file): index of /sonos_cards (shipped logos + the user's www/app-logos)
   window.__appLogoIdx = window.__appLogoIdx || fetch("/sonos_cards/app-logos-index.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const i = await window.__appLogoIdx;
@@ -441,12 +502,27 @@ class AdvancedMediaCard extends HTMLElement {
   connectedCallback() {
     if (this._hass) this._prog();
     if (!this._ro && window.ResizeObserver && this._root) {   // the cover band depends on the card size: crop again after a resize (one frame at a time)
-      let raf = 0; this._ro = new ResizeObserver(() => { const w = this._root.clientWidth; if (w === this._rw) return; this._rw = w; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (this._cropPic) this._crop(this._cropPic); }); });
+      let raf = 0; this._ro = new ResizeObserver(() => { const w = this._root.clientWidth; this._placeArt(); if (w === this._rw) return; this._rw = w; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (this._cropPic) this._crop(this._cropPic); }); });
     }
     if (this._ro) this._ro.observe(this._root);
     this._ms = this._ms || (() => { const P = window.__sfPop && window.__sfPop(this); if (this._root) this._root.classList.toggle("mini", !!(P && window.__sfSearch && window.__sfSearch.has(P))); });   // the full search (sonos-favorites) is open in this pop-up: one compact row, title + controls
     window.addEventListener("sonos-search", this._ms); setTimeout(this._ms, 0);
   }
+  // idle drawing: the soundbar keeps its full-width place (CSS); the other speakers are centred in height, at about the same size, at 2/3 of the card width
+  _placeArt() {
+    const w = this._wm; if (!w) return;
+    const clear = () => ["left", "right", "top", "width", "height", "visibility", "--shb"].forEach((p) => w.style.removeProperty(p));
+    const geo = IDLE_GEO[this._ia]; if (!geo) return clear();
+    const r = this._root, box = r.getBoundingClientRect(), W = r.clientWidth, H = r.clientHeight; if (!W || !box.width) return;
+    const k = box.width / W, edge = (el) => { if (!el) return 0; const g = document.createRange(); g.selectNodeContents(el); const b = g.getBoundingClientRect(); return b.width ? Math.min((b.right - box.left) / k, W - 18) : 0; };
+    const ctl = r.querySelector(".ctl"), left = Math.max(edge(this._t), edge(this._s), ctl ? (ctl.getBoundingClientRect().right - box.left) / k : 0) + 8, right = W - 100;
+    const [seen, aspect, vh, bottom] = geo;   // visible height in px, picture width / height, visible part of the picture's height, empty part under it
+    let ht = seen / vh, wd = ht * aspect; const f = Math.min(1, (right - left) / (wd * vh)); ht *= f; wd *= f;
+    const half = wd * vh / 2, mid = Math.max(left + half, Math.min(W * 2 / 3, right - half));
+    Object.assign(w.style, { right: "auto", left: mid - wd / 2 + "px", width: wd + "px", top: H / 2 - ht * (1 - bottom - vh / 2) + "px", height: ht + "px", visibility: f < .6 ? "hidden" : "" });
+    w.style.setProperty("--shb", bottom * 100 + "%");
+  }
+
   _crop(pic) {   // move the visible band of the cover so the cut lines miss its text (see cropY), and zoom past flat scan borders
     const el = this._art; this._cropPic = pic; el.style.backgroundPosition = ""; el.style.backgroundSize = "";
     artRows(pic, A => requestAnimationFrame(() => {
@@ -502,7 +578,7 @@ class AdvancedMediaCard extends HTMLElement {
       .range b{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:currentColor;opacity:.25}
       .range i{position:absolute;left:0;right:0;bottom:4px;height:5px;border-radius:3px;background:currentColor;transform-origin:0 50%;transform:scaleX(0)}.range.ro{pointer-events:none}
       .range b,.range i{transition:height .15s,bottom .15s}.range.grab b,.range.grab i{height:9px;bottom:2px}
-      .wm.eq{background-image:none !important}.wm i{display:none;position:absolute;bottom:55px;width:25px;height:100px;background:#fff;border-radius:2px;transform-origin:50% 100%;transform:scaleY(.4)}.wm.eq i{display:block}.wm i:nth-child(1){left:25px}.wm i:nth-child(2){left:62.5px;transform:scaleY(.65)}.wm i:nth-child(3){left:100px;transform:scaleY(.5)}.wm{position:absolute;right:44px;top:-6px;width:150px;height:150px;opacity:.10;background:center/contain no-repeat;pointer-events:none;display:none}.wm.on{display:block}.tvin .wm{opacity:.2;right:20px}.c.tvin .wm.bar{left:14px;right:14px;width:auto;top:50px;height:32px;opacity:1;filter:none}.c .wm.ia{opacity:1;filter:none !important;background-position:center}.c .wm.ia.bar{left:14px;right:14px;width:auto;top:50px;height:32px}.ia-bar .sr{display:none !important}.c .wm.ia.amp{left:auto;right:16px;top:44px;width:96px;height:40px}.ia-amp .t,.ia-amp .sr{max-width:calc(100% - 140px)}.c.lt.tvin .wm.bar{opacity:.9;filter:none}
+      .wm.eq{background-image:none !important}.wm i{display:none;position:absolute;bottom:55px;width:25px;height:100px;background:#fff;border-radius:2px;transform-origin:50% 100%;transform:scaleY(.4)}.wm.eq i{display:block}.wm i:nth-child(1){left:25px}.wm i:nth-child(2){left:62.5px;transform:scaleY(.65)}.wm i:nth-child(3){left:100px;transform:scaleY(.5)}.wm{position:absolute;right:44px;top:-6px;width:150px;height:150px;opacity:.10;background:center/contain no-repeat;pointer-events:none;display:none}.wm.on{display:block}.tvin .wm{opacity:.2;right:20px}.c.tvin .wm.bar{left:14px;right:14px;width:auto;top:50px;height:32px;opacity:1;filter:none}.c .wm.ia{opacity:1;filter:none !important;background-position:center}.c .wm.ia.bar{left:14px;right:14px;width:auto;top:50px;height:32px}.ia-bar .sr{display:none !important}.c .wm.ia.amp{left:auto;right:16px;top:44px;width:96px;height:40px}.wm.ia:not(.bar)::after{content:'';position:absolute;left:22%;right:22%;bottom:var(--shb,0);height:6px;transform:translateY(50%);border-radius:50%;background:rgba(0,0,0,.35);filter:blur(3px);z-index:-1}.ia-amp .t,.ia-amp .sr{max-width:calc(100% - 140px)}.c.lt.tvin .wm.bar{opacity:.9;filter:none}
       .lg{position:absolute;right:18px;top:14px;background:right top/contain no-repeat;pointer-events:none;display:none;color:#fff;font:800 34px/1 system-ui,sans-serif;letter-spacing:-.5px;text-shadow:0 1px 8px rgba(0,0,0,.35)}.app .lg{display:block}.app .art{display:none}.app .t,.app .sr{max-width:calc(100% - var(--lw,120px) - 24px)}
       button.xb{display:none;width:34px;height:34px;opacity:.55}button.xb.on{display:inline-flex}button.xb.act{opacity:1}button.xb svg{width:22px;height:22px}.h-shuf [data-a=shuf],.h-rep [data-a=rep],.h-se [data-a=se],.h-xf [data-a=xf],.idle .xb,.mini .xb{display:none !important}
       .h-prev [data-a=prev],.h-play [data-a=pp],.h-next [data-a=next],.h-ctl .ctl,.h-title .t,.h-artist .s{display:none !important}.h-seek .range{display:none !important}.nop [data-a=prev],.non [data-a=next]{display:none !important}.idle.noctl .ctl,.idle .range{display:none !important}.tvin .range{display:none !important}
@@ -927,11 +1003,12 @@ class AdvancedMediaCard extends HTMLElement {
           window.__appLogoUrl(ap.logo).then((u) => { if (this._lgKey !== key) return; if (u) this._lg.style.backgroundImage = `url('${u}')`; else { this._lg.style.cssText = ""; this._lg.textContent = ap.text || ap.match || ""; } }); }
       } else { this._lgKey = ""; this._lg.style.cssText = ""; this._lg.textContent = ap.text || ""; }
     }
-    const ia = none && !c.nobg && !ap && (c.idle_art === "soundbar" || c.idle_art === "amp") ? c.idle_art : null;   // idle_art: the speaker drawn on the idle card
+    const ia = none && !c.nobg && !ap && IDLE_ART[c.idle_art] ? c.idle_art : null;   // idle_art: the speaker drawn on the idle card
     // a player without artwork or a look of its own (Music Assistant / Sonos): the equalizer glyph where the TV / Apple TV show theirs (same watermark element)
-    const bar = (tvin && !c.nobg && c.tv_icon !== "input") || ia === "soundbar", wmp = ia === "amp" ? (this._light ? "ampl" : "amp") : bar ? (this._light ? "barl" : "bar") : tvin && !c.nobg ? TV_ICONS[tvk] : c.watermark || (!pic && !ap && !tvin && !c.bg && !c.nobg && !c.noeq ? EQ_ICON : ""); this._wm.classList.toggle("bar", bar); this._wm.classList.toggle("ia", !!ia); this._wm.classList.toggle("amp", ia === "amp"); this._root.classList.toggle("ia-amp", ia === "amp"); this._root.classList.toggle("ia-bar", ia === "soundbar");   // soundbar: the same look as the TV input (blue, the bar, play only)   // TV input: a big television icon on the blue gradient (icon follows the input: broadcast TV / HDMI / Apple TV / Spotify / Bluetooth / cast / game / generic TV)
-    if (this._wmp !== wmp) { this._wmp = wmp; this._wm.style.backgroundImage = wmp ? `url("data:image/svg+xml;utf8,${encodeURIComponent(ia === "amp" ? (this._light ? AMP_LT : AMP_DK) : bar ? (this._light ? SOUNDBAR_LT : SOUNDBAR_DK) : `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='white' d='${wmp}'/></svg>`)}")` : ""; }
+    const bar = (tvin && !c.nobg && c.tv_icon !== "input") || ia === "soundbar", wmp = ia ? ia + (this._light ? ":l" : ":d") : bar ? (this._light ? "barl" : "bar") : tvin && !c.nobg ? TV_ICONS[tvk] : c.watermark || (!pic && !ap && !tvin && !c.bg && !c.nobg && !c.noeq ? EQ_ICON : ""); this._wm.classList.toggle("bar", bar); this._wm.classList.toggle("ia", !!ia); this._wm.classList.toggle("amp", ia === "amp"); this._root.classList.toggle("ia-amp", ia === "amp"); this._root.classList.toggle("ia-bar", ia === "soundbar");   // soundbar: the same look as the TV input (blue, the bar, play only)   // TV input: a big television icon on the blue gradient (icon follows the input: broadcast TV / HDMI / Apple TV / Spotify / Bluetooth / cast / game / generic TV)
+    if (this._wmp !== wmp) { this._wmp = wmp; this._wm.style.backgroundImage = wmp ? `url("data:image/svg+xml;utf8,${encodeURIComponent(ia ? IDLE_ART[ia][this._light ? 1 : 0] : bar ? (this._light ? SOUNDBAR_LT : SOUNDBAR_DK) : `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='white' d='${wmp}'/></svg>`)}")` : ""; }
     this._wm.classList.toggle("on", !!wmp && !ap && !(pic && !c.nobg));
+    this._ia = ia; this._placeArt(); requestAnimationFrame(() => this._placeArt());
     this._wm.classList.toggle("eq", wmp === EQ_ICON && play);   // playing without artwork: the three bars stand still (CSS only, no timers)
     this._root.classList.toggle("noart", !pic && !ap && !c.nobg && !c.bg);
     if (!c.nobg && !ap) {
@@ -958,7 +1035,7 @@ const AMC_SCHEMA = [
     { name: "tap_to_seek", selector: BOOL }, { name: "seek_hint", selector: TXT } ] },
   { type: "expandable", title: "Look", icon: "mdi:palette", schema: [
     { name: "nobg", selector: BOOL }, { name: "noart", selector: BOOL }, { name: "noeq", selector: BOOL }, { name: "bg", selector: TXT }, { name: "bg_light", selector: TXT }, { name: "fg", selector: TXT }, { name: "fg_light", selector: TXT },
-    { name: "watermark", selector: TXT }, { name: "idle_art", selector: { select: { mode: "dropdown", options: [{ value: "", label: "None" }, { value: "soundbar", label: "Soundbar" }, { value: "amp", label: "Amp" }] } } },
+    { name: "watermark", selector: TXT }, { name: "idle_art", selector: { select: { mode: "dropdown", options: [{ value: "", label: "None" }, { value: "soundbar", label: "Soundbar" }, { value: "amp", label: "Amp" }, { value: "one", label: "Sonos One / Play:1" }, { value: "era100", label: "Era 100" }, { value: "era300", label: "Era 300" }, { value: "five", label: "Five / Play:5" }, { value: "move", label: "Move" }, { value: "roam", label: "Roam" }, { value: "homepod", label: "HomePod" }, { value: "homepodmini", label: "HomePod mini" }, { value: "echodot", label: "Echo Dot" }, { value: "echo", label: "Echo" }, { value: "echoshow", label: "Echo Show" }, { value: "echostudio", label: "Echo Studio" }, { value: "nestmini", label: "Nest Mini" }, { value: "nestaudio", label: "Nest Audio" }, { value: "nesthub", label: "Nest Hub" }, { value: "symshelf", label: "Symfonisk shelf" }, { value: "symlamp", label: "Symfonisk lamp" }, { value: "symframe", label: "Symfonisk frame" }, { value: "receiver", label: "AV receiver" }, { value: "streamer", label: "Streamer box" }, { value: "sony", label: "Sony speaker" }, { value: "generic", label: "Speaker" }] } } },
     { name: "show_source", selector: BOOL }, { name: "source_pos", selector: { select: { mode: "dropdown", options: [{ value: "top", label: "Top left, above the title" }, { value: "controls", label: "After the buttons" }] } } },
     { name: "keep_name", selector: BOOL }, { name: "state_text", selector: BOOL }, { name: "idle_text", selector: TXT },
     { name: "sub_attrs", selector: { select: { multiple: true, custom_value: true, options: ["app_name", "source", "media_album_name"] } } }, { name: "apps", selector: OBJ } ] },

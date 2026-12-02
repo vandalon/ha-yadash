@@ -22,6 +22,7 @@ from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import Event, HomeAssistant, ServiceCall, SupportsResponse, callback
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.start import async_at_started
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
@@ -33,6 +34,7 @@ from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .bundle import async_load_cards
+from . import native
 from .const import DOMAIN, EXTRA_CARDS, HACS_CARDS, missing_own_cards, HUE_ICONS_URL, SIGNAL_GENERATED
 from .engine.generator import generate
 from .engine.remote_keep import merge_remote_cards
@@ -192,6 +194,7 @@ class Manager:
         from .rooms_hub import RoomHub
         self.hub = RoomHub(hass, self)   # room tile data for the browsers (ws yadash/rooms), nothing while no dashboard is open
         self._panel: dict[str, Any] | None = None
+        self.native_failed = False   # the real dashboard could not be made: the own panel for the rest of this run
         self._debounce = Debouncer(hass, _LOGGER, cooldown=15, immediate=False, function=self.async_regenerate)
 
     @property
@@ -222,12 +225,17 @@ class Manager:
     async def async_register_saved(self) -> None:
         """Before the start: put the saved dashboard in the sidebar at once. Nothing is generated (the states are incomplete); no saved dashboard (first install): nothing."""
         from homeassistant.components.lovelace.dashboard import LovelaceStorage
+        col = native.collection(self.hass)
+        own = col and native.item(col, dashboard_id(self.entry))
+        if own:   # Home Assistant already shows it; changed settings follow with the generation
+            self.url = own["url_path"]
+            return
         try:
-            await LovelaceStorage(self.hass, {"id": dashboard_id(self.entry)}).async_load(False)
+            await LovelaceStorage(self.hass, {"id": dashboard_id(self.entry), "url_path": None}).async_load(False)
         except Exception:  # noqa: BLE001 - nothing saved yet
             return
         async with self.lock:
-            self._register(general_options(self.options))
+            await self._async_register(general_options(self.options))
 
     async def async_regenerate(self, *_: Any) -> None:
         async with self.lock:
@@ -293,8 +301,66 @@ class Manager:
         self.url = url
         return existing
 
+    def _free_url(self, want: str, data: Any, own: dict | None) -> str:
+        """`want`, or `want`-2, -3 ... when another dashboard or panel holds it."""
+        def taken(u):
+            if u == self.url or (own and own["url_path"] == u): return False
+            d = data.dashboards.get(u)
+            if d is not None: return not (getattr(d, "config", None) and d.config.get("id") == dashboard_id(self.entry))
+            return u in self.hass.data.get("frontend_panels", {})
+        url, n = want, 2
+        while taken(url):
+            url = f"{want}-{n}"; n += 1
+        if url != want: _LOGGER.warning("YADASH: %s is taken, using %s", want, url)
+        return url
+
+    def _drop_panel(self, url: str, data: Any) -> None:
+        frontend.async_remove_panel(self.hass, url, warn_if_unknown=False)
+        data.dashboards.pop(url, None)
+        self._panel = None
+
+    async def _async_register(self, G: dict[str, Any]) -> Any:
+        """The dashboard as a real Home Assistant dashboard, made or moved over when needed. Its Lovelace storage, or None."""
+        from homeassistant.components.lovelace.const import LOVELACE_DATA
+        data = self.hass.data.get(LOVELACE_DATA)
+        col = native.collection(self.hass)
+        if data is None or col is None or self.native_failed: return self._register(G)
+        old_id = dashboard_id(self.entry)
+        own = native.item(col, old_id)
+        url = self._free_url(G["url_path"] or "home-dashboard", data, own)
+        if own and own["url_path"] == url:
+            await native.async_update(col, own, G)
+        else:
+            new = None
+            try:
+                old = await native.content_store(self.hass, old_id).async_load()
+                if old and not own:   # moving over from the own panel: a copy first (the old file itself is not touched either)
+                    await Store(self.hass, 1, f"{DOMAIN}.backup_{old_id}").async_save(old)
+                if not own:   # the own panel holds the address
+                    for u in {self.url, url}:
+                        if u and u in data.dashboards: self._drop_panel(u, data)
+                new = await native.async_create(col, url, G)
+                if old and old.get("config"): await data.dashboards[url].async_save(old["config"])
+                keep = {"legacy_dashboard_id": old_id} if old and not own else {}
+                self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, **keep, "dashboard_id": new["id"]})
+            except Exception:  # noqa: BLE001 - the dashboard as it was keeps working
+                _LOGGER.exception("YADASH: could not make /%s a Home Assistant dashboard, it stays as it was", url)
+                self.native_failed = True
+                if new: await col.async_delete_item(new["id"])
+                if own:
+                    self.url = own["url_path"]
+                    return data.dashboards.get(self.url)
+                self.url = None
+                return self._register(G)
+            if own:   # a new address: the copy is made, the old one goes, and a default dashboard follows
+                await col.async_delete_item(own["id"])
+                await native.async_move_default(self.hass, own["url_path"], url)
+        self.url = url
+        await native.async_resource(self.hass, getattr(data, "resources", None), True)
+        return data.dashboards.get(url)
+
     async def _async_write(self, res: dict[str, Any]) -> None:
-        existing = self._register(res["profile"]["general"])
+        existing = await self._async_register(res["profile"]["general"])
         if existing is None: return
         url = self.url
         try:
@@ -325,7 +391,8 @@ class Manager:
     async def async_unload(self, keep_panel: bool = False) -> None:
         self._debounce.async_cancel()
         self.hub.shutdown()   # open browser subscriptions must not keep trackers of this manager alive
-        if self.url and not keep_panel:
+        col = native.collection(self.hass) if self.url else None
+        if self.url and not keep_panel and not (col and native.item(col, dashboard_id(self.entry))):   # a real dashboard stays
             from homeassistant.components.lovelace.const import LOVELACE_DATA
             frontend.async_remove_panel(self.hass, self.url, warn_if_unknown=False)
             data = self.hass.data.get(LOVELACE_DATA)
@@ -537,7 +604,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    from homeassistant.helpers.storage import Store
-    await Store(hass, 1, f"lovelace.{dashboard_id(entry)}").async_remove()   # the generated dashboard goes with the integration
+    col = native.collection(hass)
+    if col and native.item(col, dashboard_id(entry)):
+        await col.async_delete_item(dashboard_id(entry))   # takes the panel and the content with it
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+    await native.async_resource(hass, getattr(hass.data.get(LOVELACE_DATA), "resources", None), False)
+    for old in (dashboard_id(entry), entry.data.get("legacy_dashboard_id")):
+        if old: await native.content_store(hass, old).async_remove()   # the generated dashboard goes with the integration
     for name in (SWITCH_JS, SWITCH_APP_JS, SWITCH_PANEL):
         await hass.async_add_executor_job(partial(Path(hass.config.path("www", DOMAIN, name)).unlink, missing_ok=True))
