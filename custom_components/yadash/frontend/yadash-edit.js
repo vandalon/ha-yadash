@@ -246,6 +246,7 @@
     .hd-coach{position:fixed;z-index:2147483045;padding:10px 16px;border-radius:14px;background:#fff;color:#222;font-size:14px;line-height:1.5;box-shadow:0 3px 14px rgba(0,0,0,.45);pointer-events:none}
     .hd-toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 16px);z-index:2147483050;padding:10px 16px;border-radius:20px;
       background:rgba(30,32,38,.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;font-size:14px;pointer-events:none;transition:opacity .4s}
+    dialog-form{visibility:visible}   /* HA's own window behind "Add" of a list field: the page under our dialog is hidden, that one must not be */
     .hd-toast.hd-undo{pointer-events:auto;z-index:2147483646}   /* above the dialogs (2147483100) and clickable: .hd-toast itself ignores the pointer */
     .hd-loading{display:flex;justify-content:center;padding:28px 0}.hd-spin{width:28px;height:28px;border-radius:50%;border:3px solid var(--divider-color,#555);
       border-top-color:var(--primary-color);animation:hdspin .8s linear infinite}@keyframes hdspin{to{transform:rotate(360deg)}}
@@ -2236,7 +2237,7 @@
   }
   window.addEventListener("popstate", () => {
     if (S.ownBack) { S.ownBack = false; return; }   // a late popstate of our own Back must not close a dialog opened meanwhile
-    if (S.dialog) closeDialog(true);
+    if (S.dialog && !(history.state && history.state.hdDialog)) closeDialog(true);   // back on our own entry = a window above ours closed (HA's "Add"): our dialog stays
   });
   // ---------- dialogs: in yadash-b-edit-dialogs.js, loaded on the first use ----------
   const DLG_URL = (() => { const s = document.currentScript && document.currentScript.src || ([...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)) || {}).src || (performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)) || {}).name; try { return new URL("yadash-b-edit-dialogs.js", s).href; } catch (e) { return null; } })();
@@ -2272,7 +2273,7 @@
 
 
   const UNDO_MS = 3000;   // the Undo toast always goes after 3 s, also with a pointer or finger on it (a hover pause kept it on screen)
-  const dropUndo = () => { document.querySelector(".hd-undo")?.remove(); try { dialogHost().querySelector(":scope > .hd-undo")?.remove(); } catch (e) { /* no host yet */ } };   // the undo toast sits in the dialog host (top layer); an old one in the body goes too
+  const dropUndo = () => { for (const root of [document, dialogHost()]) root.querySelectorAll(".hd-undo").forEach((n) => n.remove()); };   // the undo toast sits in the dialog host (a shadow root, where ":scope >" finds nothing: old toasts stayed forever)
   function undoToast(prev, label) {   // prev: the options to go back to, or a promise of them (the toast is there at once; Undo waits for the save to answer). A new one replaces the old one
     dropUndo(); clearTimeout(S.undoT);
     const t = el("div", { class: "hd-toast hd-undo", popover: "manual", style: "visibility:visible;inset:auto auto calc(env(safe-area-inset-bottom,0px) + 80px) 50%;margin:0;border:0;overflow:visible;opacity:1;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 80px);display:flex;gap:12px;align-items:center;transition:opacity .3s ease" }, [el("span", {}, label || "Reset."),

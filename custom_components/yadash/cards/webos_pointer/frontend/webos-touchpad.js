@@ -394,13 +394,31 @@ class WebosTouchpad extends HTMLElement {
     this._gearOff = () => { io.disconnect(); clearTimeout(t); evs.forEach((k) => window.removeEventListener(k, ev)); };
   }
   connectedCallback() { this._poll(false); this._gearWatch(true);
-    const run = () => { this._wake(); this._corners(); };   // the card moves (pop-up sliding in): checked now and then, only reads positions, and only while the card is on screen (a closed pop-up polls nothing)
+    const run = () => { this._wake(); this._corners(); this._side(); };   // the card moves (pop-up sliding in): checked now and then, only reads positions, and only while the card is on screen (a closed pop-up polls nothing)
     if (typeof IntersectionObserver === "function") { this._io && this._io.disconnect(); this._io = new IntersectionObserver(es => { const on = es.some(e => e.isIntersecting); if (on) { run(); this._poll(true, run); } else { this._poll(false); this._wakeOff(); } }); this._io.observe(this); }
     else this._poll(true, run);
     // app suspended (iOS): the side-channel socket dies silently but still reads OPEN, so pointer moves vanish until the card is rebuilt -> drop it on every hide/resume
     if (!this._onHide) this._onHide = () => { if (document.visibilityState === "hidden") this._saveNow(); this._dropSide(); };
     document.addEventListener("visibilitychange", this._onHide); window.addEventListener("pageshow", this._onHide); }
-  _dropSide() { const w = this._sideWs; this._sideWs = null; this._sideReady = false; this._sideFail = 0; if (w) { w.onclose = w.onerror = null; try { w.close(); } catch (e) {} } }
+  // pointer traffic prefers the optional side channel (ws(s)://<host>:<side_port>/pointer as the page is http(s), own thread on HA); falls back to the HA websocket.
+  // Opened while the card is on screen (and again after a resume); a failed try waits 60 s.
+  async _side() {
+    const port = this._c && this._c.side_port, auth = this._hass && this._hass.auth;
+    if (!port || !auth || this._sideBusy || document.visibilityState === "hidden" || (this._sideWs && this._sideWs.readyState <= 1) || (this._sideFail && Date.now() - this._sideFail < 60000)) return;
+    this._sideBusy = true;
+    try {
+      if (auth.expired) await auth.refreshAccessToken();   // after a long sleep the token is old: the server would refuse it
+      const token = auth.data && auth.data.access_token;
+      if (!token || !this.isConnected || document.visibilityState === "hidden") return;
+      const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.hostname + ":" + port + "/pointer"); this._sideWs = ws; this._sideReady = false;
+      ws.onopen = () => ws.send(JSON.stringify({ auth: token, entity_id: this._c.entity }));
+      ws.onmessage = e => { if (e.data === "ready") { this._sideReady = true; this._sideMark(); } };
+      ws.onclose = ws.onerror = () => { if (!this._sideReady) this._sideFail = Date.now(); this._sideReady = false; this._sideMark(); };
+    } catch (e) { this._sideFail = Date.now(); }
+    finally { this._sideBusy = false; }
+  }
+  _dropSide() { const w = this._sideWs; this._sideWs = null; this._sideReady = false; this._sideFail = 0; if (w) { w.onclose = w.onerror = null; try { w.close(); } catch (e) {} } this._sideMark(); }
+  _sideMark() { const i = this.shadowRoot && this.shadowRoot.querySelector("#sidei"); if (i) i.classList.toggle("on", !!this._sideReady); }   // lightning bolt: only while the side channel is connected
   _poll(on, fn) { clearInterval(this._cornT); this._cornT = on ? setInterval(fn, 600) : 0; }
   disconnectedCallback() { this._gearWatch(false); this._poll(false); if (this._io) { this._io.disconnect(); this._io = null; } this._wakeOff(); this._volClose(); if (this._air) this._setAir(false); document.removeEventListener("visibilitychange", this._onHide); window.removeEventListener("pageshow", this._onHide); this._dropSide(); this._saveNow(); }
   // Quick settings (the cogwheel on the pad, settings_button): they change the card's own options in the dashboard, saved when the panel
@@ -645,6 +663,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
 #pad .u{top:10px;left:50%;margin-left:-13px}#pad .d{bottom:10px;left:50%;margin-left:-13px}
 #pad .l{left:10px;top:50%;margin-top:-13px}#pad .r{right:10px;top:50%;margin-top:-13px}
 #pad.flash{background:color-mix(in srgb,var(--primary-color) 25%,var(--rs))}
+#pad #sidei{left:10px;bottom:10px;--mdc-icon-size:12px;width:12px;height:12px;display:none}#pad #sidei.on{display:flex}
 #pad.ptr .u,#pad.ptr .d,#pad.ptr .l,#pad.ptr .r{opacity:0}
 .tg{position:absolute;top:8px;width:38px;height:38px;border-radius:50%;background:rgba(127,127,127,.15);opacity:.75;display:none;align-items:center;justify-content:center;padding:0}
 #ptr{right:8px}#air{right:54px}#cog{left:8px}
@@ -695,6 +714,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     <ha-icon class="u" icon="mdi:chevron-up"></ha-icon><ha-icon class="d" icon="mdi:chevron-down"></ha-icon>
     <ha-icon class="l" icon="mdi:chevron-left"></ha-icon><ha-icon class="r" icon="mdi:chevron-right"></ha-icon>
     <ha-icon class="logo" icon="mdi:television-classic"></ha-icon>
+    <ha-icon id="sidei" icon="mdi:lightning-bolt"></ha-icon>
   </div>
   <div id="keys"></div>
   <div class="tv" id="tv">
@@ -750,6 +770,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     ["touchstart", "touchmove", "touchend", "touchcancel", "pointerdown", "pointermove", "pointerup", "wheel"].forEach(t =>
       strip.addEventListener(t, e => { if (strip.scrollWidth > strip.clientWidth + 1) e.stopPropagation(); }, { passive: true }));
     this._pad($("#pad"));
+    this._sideMark();
     if (this._ro) this._ro.disconnect();
     if (window.ResizeObserver) { this._ro = new ResizeObserver(() => { const w = this.shadowRoot.querySelector("ha-card").clientWidth; if (w === this._lw) return; this._lw = w; this._layout(); this._sizePad(this.shadowRoot.querySelector("#tv").classList.contains("on")); }); this._ro.observe(this.shadowRoot.querySelector("ha-card")); }
     this._tilesDrag(this.shadowRoot.querySelector("#src"));
@@ -1052,19 +1073,8 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
   _pad(el) {
     let id = null, x0 = 0, y0 = 0, sx = 0, sy = 0, t0 = 0, moved = 0, px = 0, py = 0, pt = 0, pdx = 0, pdy = 0, ptm = null, gt = 0;
     const flash = () => { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 90); };
-    // pointer traffic prefers the optional side channel (wss://<host>:<side_port>/pointer, own thread on HA); falls back to the HA websocket
-    const side = () => {
-      const port = this._c.side_port;
-      if (!port || location.protocol !== "https:" || (this._sideWs && this._sideWs.readyState <= 1) || (this._sideFail && Date.now() - this._sideFail < 60000)) return;
-      try {
-        const ws = new WebSocket("wss://" + location.hostname + ":" + port + "/pointer"); this._sideWs = ws; this._sideReady = false;
-        ws.onopen = () => ws.send(JSON.stringify({ auth: this._hass.auth && this._hass.auth.data && this._hass.auth.data.access_token, entity_id: this._c.entity }));
-        ws.onmessage = e => { if (e.data === "ready") this._sideReady = true; };
-        ws.onclose = ws.onerror = () => { if (!this._sideReady) this._sideFail = Date.now(); this._sideReady = false; };
-      } catch (e) { this._sideFail = Date.now(); }
-    };
     const send = (txt, fallback) => {
-      side();
+      this._side();
       if (this._sideReady && this._sideWs.readyState === 1) this._sideWs.send(txt); else this._hass.connection.sendMessage(fallback);
     };
     const flush = () => {

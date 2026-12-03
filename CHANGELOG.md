@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.9
+
+- FEATURE: a car pop-up with SEM shows a price chart of the SEM energy plan, with the planned charging times marked.
+- FEATURE: a car pop-up shows the charging controls of EV Smart Charging or SEM. With both, an **EVSC | SEM** switch in the pop-up selects at once which controls show.
+- Electric cars: you can choose the device tracker for each car's map. The name in that row is no longer required.
+- Edit mode settings: "Add" on a list such as Car names shows its window again.
+- Energy pop-up: the gas price has its own chart (daily prices of the last 30 days, in blue). The gas line in the power price chart is gone.
+- Edit mode: an old Undo popup no longer stays on screen after two quick actions.
+- Room tiles: show the room's current power use where there is space (second line, else the name line).
+- Room pop-up: a dragged camera height is now drawn.
+- Room graphs: tap a name under the graph to open that entity (to hide it, for example).
+- Room pop-up: a tile dragged to the full width no longer drops back to half on a phone.
+- Media player: a star next to the song title shows whether the song is a Music Assistant favorite, and a tap adds or removes it. Every user can remove a favorite now. Turn the star off with "Show favorite star" in the card editor. Needs a restart of Home Assistant.
+- Media player: the song title takes at most half the card. A longer title scrolls back and forth, or is cut off if the device asks for less motion.
+- Media player: a card set to only the Music Assistant player now follows the Sonos while the Sonos plays its own queue, so the badge says "Sonos" and not "Music Assistant".
+- Favorites: one saved both on Sonos and in Music Assistant is one tile with the tag "S + MA".
+- Favorites: holding a tile only opens the menu. A big copy of its cover no longer covers it.
+- LG TV touchpad: you can turn on the pointer side channel under Configure, Dashboard behaviour. It is off by default and needs a restart of Home Assistant. It works over HTTP, or over HTTPS with Home Assistant's own certificate. A faint lightning icon on the touchpad shows that the side channel is connected.
+
 ## 0.3.8
 
 - YADASH is now a normal Home Assistant dashboard, so the start screen works with nothing to set up. An existing install is moved over by itself and a copy of the old dashboard is kept. Remove the `extra_module_url` line for `yadash-switch.js` if you added it.

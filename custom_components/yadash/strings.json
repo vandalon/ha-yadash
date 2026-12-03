@@ -153,7 +153,7 @@
           "snapshot_fit": "Camera tile: picture fit",
           "ev_cars": "Cars (battery sensors)",
           "ev_chargers": "Chargers (power sensors)",
-          "ev_names": "Car names"
+          "ev_names": "Car names, location and control"
         },
         "data_description": {
           "climate_main": "The thermostat on the main screen. Empty: the first thermostat found.",
@@ -457,7 +457,9 @@
           "chip_placement": "Hide card buttons until in place",
           "two_finger_volume": "Two-finger volume dial",
           "dial_player": "Dial player on the main screen",
-          "dial_turn": "Dial: degrees for full volume"
+          "dial_turn": "Dial: degrees for full volume",
+          "side_channel": "LG TV pointer side channel",
+          "side_port": "Side channel port"
         },
         "data_description": {
           "haptics": "A short vibration when you press, hold or slide. Works in the Home Assistant app on phones and tablets.",
@@ -469,7 +471,9 @@
           "chip_placement": "Stops the small buttons on a media card from jumping when the page loads. Turn off only to find a display problem.",
           "two_finger_volume": "Turn two fingers like a knob to change the volume. Move two fingers up or down to dim the light on screen. Pinch-zoom and two-finger scrolling stop working on this dashboard.",
           "dial_player": "Used when no player card is on screen. Empty: the main player of the main screen carousel. Each room has its own choice in its room settings.",
-          "dial_turn": "How far you turn from silent to full volume. Default: 180 (half a turn)."
+          "dial_turn": "How far you turn from silent to full volume. Default: 180 (half a turn).",
+          "side_channel": "A separate fast connection for the LG TV touchpad. Needs an open port. It uses HTTPS when Home Assistant has its own certificate, else HTTP. If it cannot connect, the touchpad uses the normal connection. Restart Home Assistant to apply. If you also have the separate webos_pointer integration, change this there.",
+          "side_port": "Default: 8124. Restart Home Assistant to apply."
         }
       },
       "room_groups": {

@@ -16,7 +16,7 @@ from .assets import (APPLIANCE_CSS, APP_BG, ATV_BG, ATV_BG_LIGHT, ATV_PATH, CHEV
 from .appliances import detect as detect_appliances
 from .discovery import AREA_HINT, area_warning, area_entities_cached, ma_twin, registry_map_cached, room_entities, sonos_link
 from .climate import resolve as climate_resolve, default_card as climate_default_card, mhi_prefix
-from .ev import car_for_battery, detect_cars, detect_chargers
+from .ev import car_for_battery, car_setups, charge_setups, detect_cars, detect_chargers, setup_for
 from .options import BEHAVIOUR, INPUT_ICONS, group_keys, normalize_chips, mode_entity, input_source, room_carousel, tts_available, tts_players_of
 from .textwidth import text_px
 
@@ -89,6 +89,10 @@ def lst(x): return "[" + ",".join("'%s'" % i for i in x) + "]"
 AC_CONTROLS_CSS = ":host(:not([data-full-row])) hui-card-features { display: none; }\n"
 OFFLINE_RATE = 30   # s: the offline-devices part of the errors alert sensor renders at most this often
 FOLD_CSS = ":host { display: var(--yadash-fold-%s, block) !important; }\n"   # a collapsed group: yadash-fold.js sets the variable to none on the document
+
+
+# a room graph's legend: a tap on a name opens that entity's more-info (%s = the series' entity ids)
+LEGENDJS = """EVAL:function (chart, i) { chart.el.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: %s[i] } })); }"""
 
 
 def slug(rid): return "room-" + rid.replace("_", "-")
@@ -379,6 +383,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                           "motion": "{% set M = " + lst(Mo) + " %}{{ (M | select('is_state','on') | list | count) > 0 }}",
                           "playing": "{% set P = " + lst(Pl) + " %}" + MEDIA_KIND, "alert": room_alert_tpl(rid) + "{{ al.a }}" if RO.get("tile_alert", True) else "0"}
         if name_icons(rid): ROOM_SENS[rid].update(appliance_attrs(rid))
+        PW_ = [e for e in r["sensor"] if e in st and st[e]["attributes"].get("device_class") == "power"]   # the room's power sensors as shown in its pop-up (hidden ones are out)
+        if PW_: ROOM_SENS[rid]["power"] = ("{% set w = 0 %}{% set ns = namespace(w=0) %}{% for e in " + lst(PW_) + " %}{% if states(e)|is_number %}"
+                                           "{% set ns.w = ns.w + states(e)|float * (1000 if state_attr(e,'unit_of_measurement') == 'kW' else 1) %}{% endif %}{% endfor %}"
+                                           "{{ '' if ns.w < 1 else ((ns.w/1000)|round(1) ~ ' kW' if ns.w >= 1000 else (ns.w|round(0)|int) ~ ' W') }}")
         PET = RO.get("pet") or []
         if PET: ROOM_SENS[rid]["pet"] = "{% set A = " + lst(PET) + " %}" + PET_TPL
         if appliances(rid):
@@ -977,7 +985,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             for hh, back in ((h, {"back": "#" + slug(back_room)} if back_room in R else {}), (h + "-home", {})):
                 plat = next((x.get("platform") for x in snap.get("entities", []) if x["entity_id"] == p["entity"]), None)
                 webos = (p.get("remote") == "webos") or (p.get("remote") != "generic" and plat == "webostv")   # LG webOS: touchpad card; every other TV: the generic remote
-                card = ({"type": "custom:webos-touchpad", "entity": p["entity"], "live_tv": bool(p.get("live_tv")), "source_rows": 1, "inputs": [], "source_order": p.get("source_order") or [], "tv_controls": p.get("tv_controls") or "never", "side_padding": 0, "top_padding": 0, "bottom_padding": 0, "style": "transparent", "pad_ratio": 1.15, "pad_extra": 56, **{k: p[k] for k in ("hide_sources", "pointer_speed", "volume_entity") if p.get(k)}}   # the player dialog's remote options: only what was changed
+                card = ({"type": "custom:webos-touchpad", "entity": p["entity"], "live_tv": bool(p.get("live_tv")), "source_rows": 1, "inputs": [], "source_order": p.get("source_order") or [], "tv_controls": p.get("tv_controls") or "never", "side_padding": 0, "top_padding": 0, "bottom_padding": 0, "style": "transparent", "pad_ratio": 1.15, "pad_extra": 56, **{k: p[k] for k in ("hide_sources", "pointer_speed", "volume_entity") if p.get(k)}, **({"side_port": int(G["side_port"])} if G.get("side_channel") else {})}   # the player dialog's remote options: only what was changed
                         if p["type"] == "tv" and webos else
                         {"type": "custom:tv-remote-card", "entity": p["entity"], "style": "transparent"} if p["type"] == "tv" else
                         {"type": "custom:atv-touchpad", "entity": p["entity"], "style": "transparent", **ATV_LOOK, **{k: p.get(k) or d for k, d in (("volume_row", "top"), ("power_position", "bottom"), ("nav_order", "home,back,play"))}, **{k: p[k] for k in ("volume_entity", "mute_entity") if p.get(k)}, **({"mute_button": False} if p.get("mute_button") is False else {})})   # the player dialog's layout (default: volume row on top with power at its end, home first)
@@ -1188,7 +1196,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             out.append({"type": "custom:apexcharts-card", "header": {"show": True, "title": GT.get(dc, dc.title()), "show_states": False}, "graph_span": "24h", "chart_type": "line", "series": ser,
                         "yaxis": [{"id": "m", "decimals": 1 if dc == "temperature" else 0, "min": "|-%s|" % ("0.5" if dc == "temperature" else "2"), "max": "|+%s|" % ("0.5" if dc == "temperature" else "2"), "apex_config": {"tickAmount": 5}}],
                         "card_mod": {"style": "ha-card,#wrapper,#graph-wrapper,#graph,.apexcharts-canvas,.apexcharts-inner{overflow-x:clip !important;overflow-y:visible !important} #graph-wrapper,#graph,.apexcharts-canvas{touch-action:pan-y !important} ha-card{position:relative;z-index:1} .apexcharts-tooltip{z-index:20 !important;max-width:none !important} #header{padding-bottom:0 !important} .apexcharts-legend{display:flex !important;flex-direction:column !important;align-items:flex-start !important;padding:0 0 0 42px !important} #graph-wrapper{margin-top:-14px}"},
-                        "apex_config": {"chart": {"height": 170 + 24 * len(ser)}, "legend": {"show": True, "position": "bottom", "horizontalAlign": "left", "fontSize": "12px", "itemMargin": {"horizontal": 0, "vertical": 2}}, "tooltip": {"shared": True, "intersect": False, "theme": "dark", "custom": TIPJS.replace("UNIT", st[es[0]]["attributes"].get("unit_of_measurement", "") or "")}, "stroke": {"curve": "smooth"}, "dataLabels": {"enabled": False}}})
+                        "apex_config": {"chart": {"height": 170 + 24 * len(ser)}, "legend": {"show": True, "position": "bottom", "horizontalAlign": "left", "fontSize": "12px", "itemMargin": {"horizontal": 0, "vertical": 2}, "onItemClick": {"toggleDataSeries": False}}, "tooltip": {"shared": True, "intersect": False, "theme": "dark", "custom": TIPJS.replace("UNIT", st[es[0]]["attributes"].get("unit_of_measurement", "") or "")}, "stroke": {"curve": "smooth"}, "dataLabels": {"enabled": False}}})
+            out[-1]["apex_config"]["chart"]["events"] = {"legendClick": LEGENDJS % json.dumps(es)}   # a name in the legend opens its entity (to hide it there)
         APL = [a for a in appliances(rid) if a["entity"] in st] if G.get("detect_appliances") else []   # compact appliance rows: only with Detect appliances on (off = as before)
         if APL:
             out.append({"type": "heading", "heading": G["text_appliances"], "heading_style": "subtitle"})
@@ -1277,7 +1286,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 v = SZ.get(k); v = v.get("columns") if isinstance(v, dict) else v
                 try: v = int(v)
                 except (TypeError, ValueError): return None
-                return v if 1 <= v < 12 else None
+                return v if 1 <= v <= 12 else None   # 12 = the whole row: a grid cell is narrower by default
             def _szkey(c):
                 if not isinstance(c, dict): return None
                 if c.get("type") == "custom:media-carousel": return "carousel"
@@ -1287,11 +1296,19 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     spans = lambda gc: "".join("  #root > :nth-child(%d) { grid-column: span %d; }\n" % (j, max(1, min(gc, round(n * gc / 12)))) for j, x in enumerate(c.get("cards") or [], 1) for n in [_szn(_szkey(x))] if n)
                     css, pcss = spans(gcols), spans(pc if 1 <= pc <= 4 else 2)   # a phone (max-width 600px) has 2 columns (or popup_columns): the saved size is drawn there too, else it jumps back after Done
                     if css: c["card_mod"]["style"] += "@media (min-width: 601px) {\n" + css + "}\n@media (max-width: 600px) {\n" + pcss + "}\n"
-                elif c.get("type") not in ("heading", "grid") and _szn(_szkey(c)):
+                elif c.get("type") not in ("heading", "grid") and (_szn(_szkey(c)) or 12) < 12:
                     cm = c.setdefault("card_mod", {}); cm["style"] = (cm.get("style") or "") + "\n:host { display: block; width: %d%%; }" % round(_szn(_szkey(c)) * 100 / 12)
             for c in out:   # a stored height ({columns, rows}): the card's grid rows (a camera card, a media card)
                 v = SZ.get(_szkey(c)) if isinstance(c, dict) and c.get("type") not in ("heading", "grid") else None
                 if isinstance(v, dict) and isinstance(v.get("rows"), int) and 1 <= v["rows"] <= 12: c["grid_options"] = dict(c.get("grid_options") or {}, rows=v["rows"])
+            # a camera found in the room sits in a grid, where grid_options has no say: its stored height goes on the card itself (56 px rows, 8 px gaps)
+            for x in (x for c in out if c.get("type") == "grid" for x in c.get("cards") or []):
+                v = SZ.get(x.get("entity"))
+                if x.get("type") == "picture-entity" and isinstance(v, dict) and isinstance(v.get("rows"), int) and 1 <= v["rows"] <= 12:
+                    x["fit_mode"] = "cover"
+                    x["card_mod"] = {"style": {".": "ha-card { height: %dpx !important; overflow: hidden; }\nhui-image { display: block; height: 100%%; }" % (v["rows"] * 64 - 8),
+                                              "hui-image$": {".": ".container { height: 100% !important; padding: 0 !important; } .container img, .container ha-camera-stream { height: 100% !important; width: 100% !important; object-fit: cover; }",
+                                                             "ha-camera-stream$": "img, video, ha-hls-player, ha-web-rtc-player { display: block; height: 100% !important; width: 100% !important; object-fit: cover; }"}}}
         PR = H.get("printer") or {}
         if PR.get("printer") and PR.get("room") == rid:
             out = printer_layout(PR, out)
@@ -1392,18 +1409,20 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if et_grid: cb.append(tpl("Today" + " · {{ state_attr('%s','import_kwh')|float(0)|round(1) }} kWh" % et, "{% if " + et_ok[:-5] + " %}" + CUR + " {{ " + eta("electricity_cost") + "|round(2) }}{% endif %}", "mdi:cash", "green", et))
         if len(cost_parts) > 1: cb.append(tpl("Total today", CUR + " {{ (" + " + ".join(cost_parts) + ") | round(2) }}", "mdi:cash-multiple", "orange", (PW.get("cost_entities") or [gas or et])[0]))
         costs = {"type": "horizontal-stack", "cards": cb}
-        pr = {"type": "custom:price-bars", "entity": price, "before": 2, "after": int(PW.get("price_hours") or 24), "title": PW.get("price_title") or "Price", "labels": True, **({"gas_entity": gp} if gp else {})} if price else None
+        pr = {"type": "custom:price-bars", "entity": price, "before": 2, "after": int(PW.get("price_hours") or 24), "title": PW.get("price_title") or "Price", "labels": True} if price else None
+        gpr = {"type": "custom:price-bars", "entity": gp, "history_days": 30, "title": "Gas price", "labels": True} if gp else None   # gas has its own chart: daily prices of the last month, in blue (per m³, not comparable with the kWh bars)
         PC = POPS.get("#power") or {}; hid = set(PC.get("hidden") or [])
         if pkey(pr or {}) in hid: pr = None
         if pkey(pf) in hid: pf = None
+        if pkey(gpr or {}) in hid: gpr = None
         if pkey(costs) in hid: cb = []
         if pkey(gr) in hid: gr = None
         own = [copy.deepcopy(c) for c in PC.get("cards") or []]
         rank = {k: i for i, k in enumerate(PC.get("order") or [])}
         LAND = "(orientation: landscape)"; PORT = "(orientation: portrait)"
         grl = dict(gr, apex_config=dict(gr["apex_config"], chart=dict(gr["apex_config"]["chart"], height=234))) if gr else None
-        left = [x for x in (pr, grl) if x]; right = [x for x in [pf] + ([costs] if cb else []) if x] + own
-        port = [x for x in (pr, pf, costs if cb else None, gr) if x]
+        left = [x for x in (pr, gpr, grl) if x]; right = [x for x in [pf] + ([costs] if cb else []) if x] + own
+        port = [x for x in (pr, gpr, pf, costs if cb else None, gr) if x]
         if rank:   # the stored order: the phone layout follows it; on wide screens each of the two columns does (a card keeps its column)
             byr = lambda L: [c for _, c in sorted(enumerate(L), key=lambda x: rank.get(pkey(x[1]), 1000 + x[0]))]
             port = byr(port); left = byr(left); right = byr([x for x in right if x not in own]) + [x for x in right if x in own]
@@ -1616,6 +1635,38 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if chip_cards: tp["narrow_style"] = "margin-top:-12px;margin-bottom:0 !important"
         top.append(tp)
         if right: chip_cards[0]["alignment"] = "end"; top.remove(chip_cards[0]); top.append(chip_cards[0])
+
+    def ev_charge(s):
+        """The charging controls of a car's pop-up, from EV Smart Charging or SEM."""
+        E, out = s["entities"], []
+
+        def t(role, name, cols=6, **kw):
+            if role in E: out.append({"type": "tile", "entity": E[role], "name": name, "grid_options": {"columns": cols}, **kw})
+
+        if s["system"] == "evsc":
+            t("status", "Charging status", 12, icon="mdi:information-box-outline")
+            press = lambda r: {"tap_action": {"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": E.get(r)}}, "icon_tap_action": {"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": E.get(r)}}, "hide_state": True}
+            t("start", "Start charging", icon="mdi:play", **press("start"))
+            t("stop", "Stop charging", icon="mdi:stop", **press("stop"))
+            for role, name, icon in (("charger_switch", "Charger power", "mdi:ev-plug-type2"), ("connected", "EV connected", "mdi:ev-station"), ("continuous", "Continuous", "mdi:all-inclusive"), ("keep_on", "Keep powered", "mdi:pin")):
+                t(role, name, icon=icon, tap_action={"action": "toggle"})
+            out.append({"type": "custom:yadash-ev-plan-card", "entity": E["charging"], **({"level": E["low_price"]} if "low_price" in E else {}), "grid_options": {"columns": 12}})
+        else:
+            t("status", "Charging status", 12)
+            t("mode", "Charge mode", 12, features=[{"type": "select-options"}])
+            t("target_type", "Target in", 12, features=[{"type": "select-options"}])
+            for kind, state in (("kwh", "kwh"), ("soc", "soc")):
+                for role, name in (("min_" + kind, "At least"), ("max_" + kind, "Up to")):
+                    vis = {"visibility": [{"condition": "state", "entity": E["target_type"], "state": state}]} if "target_type" in E else {}
+                    t(role, name, features=[{"type": "numeric-input", "style": "buttons"}], **vis)
+            t("charge_by", "Charge by")
+            t("pause", "Pause charging", tap_action={"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": E.get("pause")}}, hide_state=True)
+            t("power", "Charging power")
+            t("session", "Session energy")
+            t("solar_share", "Solar share")
+            if "plan" in E: out.append({"type": "custom:yadash-ev-plan-card", "entity": E["plan"], "demand": "ev:" + s["id"].split(":", 1)[1], "grid_options": {"columns": 12}})
+        return ([{"type": "heading", "heading": "Charging", "grid_options": {"columns": "full"}}] + out) if out else []
+
     def ev_stuff():
         """Electric cars (found by device, or the cars chosen in the options): a Home tile + a pop-up per car. A personal car tile (home.car) keeps its own."""
         E = H.get("ev") or {}
@@ -1623,7 +1674,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if H.get("car") and not E.get("cars"): return [], []
         cars = [car_for_battery(snap, b) for b in E["cars"]] if E.get("cars") is not None else detect_cars(snap)
         cars = [c for c in cars if c]
-        chargers = detect_chargers(snap)
+        chargers = detect_chargers(snap); setups = charge_setups(snap)
         listed = set(E.get("chargers") or [])
         tiles, pops = [], []
         for c in cars:
@@ -1650,7 +1701,18 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             cards = [{"type": "custom:yadash-ev-card", "battery": b, **({"name": name} if (E.get("names") or {}).get(b) else {}), "grid_options": {"columns": 12}}]
             if tl: cards.append({"type": "grid", "columns": 2, "square": False, "cards": tl, "grid_options": {"columns": 12}})
             if c.get("limit"): cards.append({"type": "tile", "entity": c["limit"], "name": "Charge limit", "features": [{"type": "numeric-input", "style": "slider"}], "features_position": "bottom", "grid_options": {"columns": 12}})
-            if c.get("tracker"): cards.append({"type": "map", "entities": [c["tracker"]], "default_zoom": 14, "aspect_ratio": "16:9", "grid_options": {"columns": 12}})
+            tr = (E.get("trackers") or {}).get(b) or c.get("tracker")   # the chosen one, else the car device's own
+            if tr: cards.append({"type": "map", "entities": [tr], "default_zoom": 14, "aspect_ratio": "16:9", "grid_options": {"columns": 12}})
+            s = setup_for(setups, b, len(cars), (E.get("control") or {}).get(b))
+            if s:
+                ctl = ev_charge(s)
+                both = car_setups(setups, b, len(cars))
+                if len(both) > 1 and ctl:   # EVSC and SEM can both serve this car: one card holds both sets of controls, so its switch is instant
+                    both[s["system"]] = s
+                    sets = [{"id": both[k]["id"], "name": k.upper(), "cards": ev_charge(both[k])[1:]} for k in ("evsc", "sem")]
+                    if all(x["cards"] for x in sets):
+                        ctl = [{"type": "custom:yadash-ev-control-card", "battery": b, "selected": s["id"], "sets": sets, "grid_options": {"columns": 12}}]
+                cards[1:1] = ctl   # right under the car card
             pops.append({"type": "custom:bubble-card", "card_type": "pop-up", "hash": h, "name": name, "icon": "mdi:car-electric", "full_width_on_mobile": True, "cards": cards, "grid_options": {"columns": 12}})
         if len(tiles) > 2:   # more than two cars: one "Cars" tile that opens a list of them
             names = [(p["name"], p["hash"]) for p in pops]

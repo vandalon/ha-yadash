@@ -81,3 +81,40 @@ def test_two_cars_and_a_battery_sensor_lookup():
     assert [c["name"] for c in ev.detect_cars(snap)] == ["ID.3", "Model Y"]
     assert ev.car_for_battery(snap, "sensor.id3_soc")["range"] == "sensor.id3_electric_range"
     assert ev.car_for_battery(snap, "sensor.unknown_battery")["battery"] == "sensor.unknown_battery"   # a stored battery sensor that is not found still works
+
+
+def charging_snap():
+    """EV Smart Charging (one entry) and a SEM charger, as their registry entries look; one entity renamed."""
+    rows = [("sensor.ev_smart_charging_charging", "ev_smart_charging", "abc.sensor"), ("sensor.my_status", "ev_smart_charging", "abc.sensor.status"),
+            ("button.start", "ev_smart_charging", "abc.button.manuallystartcharging"), ("select.sem_charger_ev_charger_charge_mode", "solar_energy_management", "xyz_charger_ev_charger_charge_mode"),
+            ("sensor.sem_charger_ev_charger_power", "solar_energy_management", "sem_charger_ev_charger_power"), ("sensor.sem_charger_ev_charger_flow_solar_to_ev_power", "solar_energy_management", "sem_charger_ev_charger_flow_solar_to_ev_power")]
+    snap = build({"d1": TESLA})
+    for e, platform, uid in rows:
+        snap["states"][e] = S("on"); snap["entities"].append({"entity_id": e, "platform": platform, "unique_id": uid, "disabled_by": None})
+    snap["ev_entries"] = {"abc": {"title": "Car", "ev_soc_sensor": "sensor.my_battery_level"}}
+    return snap
+
+
+def test_the_charging_setups_and_which_one_a_car_gets():
+    setups = ev.charge_setups(charging_snap())
+    assert [s["id"] for s in setups] == ["evsc:abc", "sem:ev_charger"]
+    assert setups[0]["entities"]["status"] == "sensor.my_status"
+    assert setups[1]["entities"] == {"mode": "select.sem_charger_ev_charger_charge_mode", "power": "sensor.sem_charger_ev_charger_power"}   # not the flow sensor that also ends in power
+    pick = lambda choice, battery="sensor.my_battery_level", cars=1: (ev.setup_for(setups, battery, cars, choice) or {}).get("id")
+    assert pick(None) == "evsc:abc" and pick("sem:ev_charger") == "sem:ev_charger" and pick("none") is None
+    assert pick(None, "sensor.other", 2) is None and pick(None, "sensor.other", 1) == "sem:ev_charger"   # a setup that reads another battery is not used
+
+
+def test_the_switch_offers_one_setup_of_each_system_that_serves_the_car():
+    setups = [{"id": "evsc:a", "system": "evsc", "battery": "sensor.a"}, {"id": "evsc:b", "system": "evsc", "battery": "sensor.b"},
+              {"id": "sem:c", "system": "sem", "battery": None}]
+    ids = lambda battery, cars: {k: v["id"] for k, v in ev.car_setups(setups, battery, cars).items()}
+    assert ids("sensor.a", 1) == {"evsc": "evsc:a", "sem": "sem:c"}
+    assert ids("sensor.b", 2) == {"evsc": "evsc:b"}   # with two cars a setup with no battery sensor belongs to neither
+    assert ids("sensor.x", 2) == {}
+
+
+def test_sem_gets_the_home_energy_plan_when_it_has_one():
+    snap = charging_snap()
+    snap["states"]["sensor.sem_energy_plan"] = S("idle"); snap["entities"].append({"entity_id": "sensor.sem_energy_plan", "platform": "solar_energy_management", "unique_id": "sem_energy_plan", "disabled_by": None})
+    assert ev.charge_setups(snap)[1]["entities"]["plan"] == "sensor.sem_energy_plan"

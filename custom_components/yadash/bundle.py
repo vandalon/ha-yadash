@@ -62,7 +62,7 @@ def _module(card: str, name: str):
 
 
 
-async def async_load_cards(hass: HomeAssistant) -> dict[str, str]:
+async def async_load_cards(hass: HomeAssistant, conf: dict[str, dict] | None = None) -> dict[str, str]:
     """Register the bundled cards that no standalone integration provides. Returns card -> 'bundle' | 'standalone' | 'missing'."""
     out: dict[str, str] = {}
     for card, (lazy, skip, backend) in CARDS.items():
@@ -80,7 +80,7 @@ async def async_load_cards(hass: HomeAssistant) -> dict[str, str]:
                 obj = getattr(await hass.async_add_executor_job(_module, card, mod), fn)
                 if fn == "SnapshotView": hass.http.register_view(obj(hass, hass.config.path("camera_tools_cache")))
                 else:
-                    r = obj(hass)
+                    r = obj(hass, conf[card]) if conf and card in conf else obj(hass)
                     if inspect.isawaitable(r): await r
             except Exception:  # noqa: BLE001 - the card still loads, only its server part is missing
                 _LOGGER.exception("YADASH: server part of %s not loaded", card)

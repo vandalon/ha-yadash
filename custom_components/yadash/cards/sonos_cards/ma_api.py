@@ -37,7 +37,8 @@ READ_COMMANDS = frozenset({
 })
 PLAY_COMMANDS = frozenset({   # playback and queue edits: what any user of the player card can do
     "player_queues/play_media", "player_queues/play_index", "player_queues/next", "player_queues/delete_item", "player_queues/move_item",
-    "music/library/add_item", "music/favorites/add_item",   # adding is harmless; removing and editing metadata stay admin-only
+    "music/library/add_item", "music/favorites/add_item",   # adding is harmless; removing from the library and editing metadata stay admin-only
+    "music/favorites/remove_item",   # un-favouriting (the star on the media card): the item stays in the library
 })
 USER_COMMANDS = READ_COMMANDS | PLAY_COMMANDS
 MAX_ARGS_BYTES = 20000

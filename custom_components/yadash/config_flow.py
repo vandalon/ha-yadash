@@ -25,7 +25,7 @@ from .cards_install import CardsFlowMixin
 from .const import DOMAIN
 from .engine.backgrounds import PRESETS
 from .engine.climate import found as climate_found, resolve as climate_resolve, default_card as climate_default_card, default_main as climate_default_main, default_acs as climate_default_acs
-from .engine.ev import detect_cars, detect_chargers
+from .engine.ev import charge_setups, detect_cars, detect_chargers
 from .engine.discovery import HIDDEN_NOTE, area_warning, candidates, link_how, ma_in_use, ma_twin, sonos_link, speaker_link, default_hidden, device_groups, registry_map_cached, room_entities
 from .engine.options import CHIP_KINDS, CHIP_MAX, INPUT_ICONS, input_source, normalize_chips, default_players as _default_players, player_area, assist_available, assistant_card_available, default_tts_players, default_weather, effective_home, weather_entities
 from .engine.options import (BEHAVIOUR, GENERAL, group_keys, ROOM, apply_devices, apply_groups, device_ticked, floors_view, found_players, guess_type, home_carousel,
@@ -766,6 +766,7 @@ def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-m
     if sec == "behaviour":   # frontend/yadash-behaviour.js; the dial's players per room are in the room settings
         f = {vol.Optional(k, default=bool(G[k])): BOOL for k in BEHAVIOUR if k != "haptics" and not (edit and k in SAFETY_NETS)}   # haptics is in General
         f.update({_opt("dial_player", G["dial_player"] or None): ent("media_player"), vol.Optional("dial_turn", default=G["dial_turn"]): num(45, 720, 15)})
+        if not edit: f.update({vol.Optional("side_channel", default=bool(G["side_channel"])): BOOL, vol.Optional("side_port", default=G["side_port"]): num(1, 65535)})   # needs a restart: integration settings only
         return f
     return {}
 
@@ -872,18 +873,25 @@ def lock_apply(snap, h, u) -> dict:
 
 
 EV_KEYS = ("ev_cars", "ev_chargers", "ev_names")
-EV_NAMES = sel.ObjectSelector(sel.ObjectSelectorConfig(multiple=True, label_field="battery", fields={
-    "battery": {"label": "Car (its battery sensor)", "required": True, "selector": {"entity": {"domain": "sensor", "device_class": "battery"}}},
-    "name": {"label": "Name", "required": True, "selector": {"text": {}}}}))
+def ev_names_selector(setups):
+    """A row per car: its name, its device tracker, and (with more than one way to control charging) which one to use."""
+    fields = {"battery": {"label": "Car (its battery sensor)", "required": True, "selector": {"entity": {"domain": "sensor", "device_class": "battery"}}},
+              "name": {"label": "Name", "selector": {"text": {}}},
+              "tracker": {"label": "Location (device tracker, empty: automatic)", "selector": {"entity": {"domain": "device_tracker"}}}}
+    if len(setups) > 1:
+        fields["control"] = {"label": "Charging control (empty: automatic)", "selector": {"select": {"mode": "dropdown", "options": [{"value": s["id"], "label": s["label"]} for s in setups] + [{"value": "none", "label": "None"}]}}}
+    return sel.ObjectSelector(sel.ObjectSelectorConfig(multiple=True, label_field="battery", fields=fields))
 
 
 def ev_fields(snap, h) -> dict:
-    """Electric cars: the cars found (by device) and the chargers are shown as chips; a name can be set per car."""
+    """Electric cars: the cars found (by device) and the chargers are shown as chips; name, device tracker and charging control can be set per car."""
     E = h.get("ev") or {}
     cars = E["cars"] if E.get("cars") is not None else [c["battery"] for c in detect_cars(snap)]
     chs = E["chargers"] if E.get("chargers") is not None else [c["power"] for c in detect_chargers(snap) if c.get("power")]
+    stored = {"name": E.get("names") or {}, "tracker": E.get("trackers") or {}, "control": E.get("control") or {}}
+    rows = [{"battery": b, **{f: v[b] for f, v in stored.items() if b in v}} for b in {b: None for v in stored.values() for b in v}]
     return {_opt("ev_cars", cars): ent("sensor", multiple=True, device_class="battery"), _opt("ev_chargers", chs): ent("sensor", multiple=True, device_class="power"),
-            _opt("ev_names", [{"battery": b, "name": n} for b, n in (E.get("names") or {}).items()]): EV_NAMES}
+            _opt("ev_names", rows): ev_names_selector(charge_setups(snap))}
 
 
 def ev_apply(snap, h, u) -> dict:
@@ -895,9 +903,12 @@ def ev_apply(snap, h, u) -> dict:
         if sorted(v) == sorted(found[k]): E.pop(k, None)   # the found ones = automatic, not stored
         else: E[k] = v   # anything else, also an empty list (none)
     if "ev_names" in u:
-        names = {r["battery"]: r["name"] for r in (u["ev_names"] or []) if isinstance(r, dict) and r.get("battery") and r.get("name")}
-        if names: E["names"] = names
-        else: E.pop("names", None)
+        rows = [r for r in (u["ev_names"] or []) if isinstance(r, dict) and r.get("battery")]
+        for field, k in (("name", "names"), ("tracker", "trackers"), ("control", "control")):
+            if field == "control" and len(charge_setups(snap)) < 2: continue   # the field is not shown: a stored choice stays
+            v = {r["battery"]: r[field] for r in rows if r.get(field)}
+            if v: E[k] = v
+            else: E.pop(k, None)
     if E: h["ev"] = E
     else: h.pop("ev", None)
     return h

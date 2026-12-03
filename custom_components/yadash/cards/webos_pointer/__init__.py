@@ -61,11 +61,11 @@ def _client(hass: HomeAssistant, entity_id: str | None = None):
 
 
 def _start_side_server(hass: HomeAssistant, port: int) -> None:
-    """wss://<ha-host>:8124/pointer in its own thread, with HA's own certificate, straight to the TV's pointer socket."""
+    """<ha-host>:8124/pointer in its own thread, straight to the TV's pointer socket: wss with HA's own certificate, plain ws when HA has none."""
     from aiohttp import ClientSession, WSMsgType, web
 
-    cert = getattr(hass.http, "ssl_certificate", None) or "/ssl/fullchain.pem"
-    key = getattr(hass.http, "ssl_key", None) or "/ssl/privkey.pem"
+    cert = getattr(hass.http, "ssl_certificate", None)
+    key = getattr(hass.http, "ssl_key", None)
 
     def on_hass(coro):   # run something on HA's loop and wait for it (only used once per connection)
         return asyncio.wrap_future(asyncio.run_coroutine_threadsafe(coro, hass.loop))
@@ -128,8 +128,10 @@ def _start_side_server(hass: HomeAssistant, port: int) -> None:
         app.router.add_get("/pointer", handler)
         runner = web.AppRunner(app)
         await runner.setup()
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(cert, key)
+        ctx = None
+        if cert:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(cert, key)
         await web.TCPSite(runner, "0.0.0.0", port, ssl_context=ctx).start()
         await asyncio.Event().wait()
 
@@ -475,5 +477,5 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
     hass.services.async_register(DOMAIN, "scroll", scroll, schema=XY)
     js = Path(__file__).parent / "frontend" / "webos-touchpad.js"
     await async_serve(hass, [(JS_URL, js)])
-    if conf.get(CONF_SIDE, True) and getattr(hass.http, "ssl_certificate", None):
+    if conf.get(CONF_SIDE, True):
         _start_side_server(hass, conf.get(CONF_PORT, 8124))

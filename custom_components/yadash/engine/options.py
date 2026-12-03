@@ -40,6 +40,7 @@ GENERAL = {
     "alert_sensors": ["sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings"],
     "room_lights_script": "", "strip_area_names": True, "currency": "", "tts_presets": [], "color_presets": COLOR_PRESETS, **TEXTS,
     **{k: True for k in ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "esc_close", "chip_placement")}, "two_finger_volume": True, "dial_player": "", "dial_turn": 180,   # Dashboard behaviour
+    "side_channel": False, "side_port": 8124,   # LG pointer side channel (bundled webos_pointer); read at start
 }
 BEHAVIOUR = ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "esc_close", "chip_placement", "two_finger_volume")   # switches read by frontend/yadash-behaviour.js
 EXISTING_HELPERS = {"room_sensor": "sensor.room_{area}", "alert_sensors": ["sensor.alerts_errors", "sensor.alerts_warnings"]}

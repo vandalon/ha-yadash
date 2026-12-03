@@ -11,6 +11,7 @@ const pbLoc = h => { const nf = h && h.locale && h.locale.number_format; return 
 const pbNum = (h, x, d) => { try { return x.toLocaleString(pbLoc(h), { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false }); } catch (e) { return x.toFixed(d); } };
 const pbHour = (h, t) => { const tf = h && h.locale && h.locale.time_format; try { return new Date(t).toLocaleTimeString((h && h.locale && h.locale.language) || navigator.language, { hour: "2-digit", minute: "2-digit", ...(tf === "12" ? { hour12: true } : tf === "24" ? { hour12: false, hourCycle: "h23" } : {}) }); } catch (e) { return String(new Date(t).getHours()).padStart(2, "0") + ":00"; } };
 const pbUnit = (h, e) => { const u = ((h && h.states[e]) || { attributes: {} }).attributes.unit_of_measurement; if (u) return u; const c = h && h.config && h.config.currency; try { return c ? new Intl.NumberFormat(pbLoc(h), { style: "currency", currency: c }).formatToParts(0).find(p => p.type === "currency").value + "/kWh" : "/kWh"; } catch (x) { return c + "/kWh"; } };
+function pbDay(h, t) { return new Date(t).toLocaleDateString((h.locale && h.locale.language) || undefined, { day: "numeric", month: "short" }); }
 class PriceBars extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity) throw new Error("price-bars: entity is required");
@@ -54,8 +55,9 @@ class PriceBars extends HTMLElement {
         const d = this._d || []; if (!d.length) return;
         const r = w.getBoundingClientRect(), i = Math.max(0, Math.min(d.length - 1, Math.floor((e.clientX - r.left) / r.width * d.length)));
         const bars = w.querySelectorAll(".b"); bars.forEach((b, k) => b.classList.toggle("sel", k === i));
+        if (this._c.history_days) { tip.innerHTML = `${pbDay(this._hass, d[i][0])} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>`; } else {
         const day = new Date(d[i][0]).toDateString() === new Date().toDateString() ? "" : "tomorrow ";
-        tip.innerHTML = `${day}${hh(d[i][0])}–${hh(d[i][0] + 3600000)} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>`;
+        tip.innerHTML = `${day}${hh(d[i][0])}–${hh(d[i][0] + 3600000)} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>`; }
         tip.style.display = "block";
         const x = (i + 0.5) / d.length * r.width, half = tip.offsetWidth / 2;
         tip.style.left = Math.max(half, Math.min(r.width - half, x)) + "px";
@@ -73,6 +75,7 @@ class PriceBars extends HTMLElement {
     const h = this._hass, c = this._c, w = this.shadowRoot && this.shadowRoot.querySelector(".w");
     if (!h || !c || !w) return;
     const st = h.states[c.entity]; if (!st) return;
+    if (c.history_days) return this._drawDays(h, c, st, w, force);
     const now = Date.now(), H = 3600000;
     const gas = c.gas_entity && h.states[c.gas_entity], gp = gas ? parseFloat(gas.state) : NaN;   // today's gas price: one value a day, a line of its own (not on the electricity scale)
     const key = st.last_updated + "|" + Math.floor(now / 60000) + "|" + gp;
@@ -108,6 +111,26 @@ class PriceBars extends HTMLElement {
       const pe = R.querySelector(".p"), cp = d.find(p => now >= p[0] && now < p[0] + H);
       if (pe) pe.textContent = cp ? f(cp[1]) + " " + pbUnit(h, c.entity) : "";
     }
+  }
+  _drawDays(h, c, st, w, force) {   // one bar a day from the long-term statistics (a price that changes once a day, e.g. gas), in blue
+    const now = Date.now();
+    if (!this._hist || now - this._histAt > 3600000) {
+      this._histAt = now; this._hist = this._hist || [];
+      const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - c.history_days + 1);
+      h.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), statistic_ids: [c.entity], period: "day", types: ["mean"] })
+        .then((r) => { this._hist = (r[c.entity] || []).map((p) => [new Date(p.start).getTime(), +p.mean]).filter((p) => !isNaN(p[1])); this._draw(true); }, () => { this._histAt = now - 3540000; });   // retry in a minute
+    }
+    const key = st.last_updated + "|" + this._hist.length;
+    if (!force && key === this._key) return; this._key = key;
+    const d = this._d = this._hist, R = this.shadowRoot, f = (x) => pbNum(h, x, 2);
+    const pe = R.querySelector(".p"), cur = parseFloat(st.state);
+    if (pe) pe.textContent = isNaN(cur) ? "" : f(cur) + " " + pbUnit(h, c.entity);
+    if (!d.length) { w.innerHTML = ""; return; }
+    const v = d.map((p) => p[1]).sort((x, y) => x - y), lo = v[Math.floor(v.length * 0.33)], hi = v[Math.floor(v.length * 0.66)], min = v[0] * 0.8, max = v[v.length - 1];
+    w.innerHTML = d.map((p) => `<div class="b" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 100))}%;background:${p[1] < lo ? "#93c5fd" : p[1] > hi ? "#2563eb" : "#60a5fa"}"></div>`).join("");
+    const lab = R.querySelector(".lab");
+    if (lab) lab.innerHTML = d.map((p, i) => ((d.length - 1 - i) % 7 === 0 ? `<span style="left:${((i + 0.5) / d.length * 100).toFixed(2)}%">${pbDay(h, p[0])}</span>` : "")).join("");
+    const y = R.querySelector(".y"); if (y) y.innerHTML = `<span>${f(v[v.length - 1])}</span><span>${f(v[0])}</span>`;
   }
   getCardSize() { return 1; }
   getGridOptions() { return { columns: 6, rows: 1 }; }

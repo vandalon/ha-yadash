@@ -1171,6 +1171,26 @@ async def ws_home_section_set(hass: HomeAssistant, connection, msg: dict[str, An
     connection.send_result(msg["id"], {"ok": True, **({"undo": undo} if undo is not None else {})})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "yadash/ev/control", vol.Required("battery"): str, vol.Required("setup"): str})
+@callback
+def ws_ev_control(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The EVSC | SEM switch of a car's pop-up: for everyone who may see the dashboard, so not behind the edit rights."""
+    from .engine.ev import car_setups, charge_setups, detect_cars
+    mgr = _mgr(hass)
+    if not _visible(mgr, connection): connection.send_error(msg["id"], "unauthorized", "Only administrators can use this dashboard."); return
+    snap = _bs(hass); o = _opts(mgr); home = o.get("home") or {}; E = dict(home.get("ev") or {})
+    b = msg["battery"]; cars = E["cars"] if E.get("cars") is not None else [c["battery"] for c in detect_cars(snap)]
+    setups = charge_setups(snap)
+    both = car_setups(setups, b, len(cars))
+    stored = next((s for s in setups if s["id"] == (E.get("control") or {}).get(b)), None)   # a setup chosen in the options can be picked again
+    if b not in cars or msg["setup"] not in {s["id"] for s in (*both.values(), *([stored] if stored else []))}:
+        connection.send_error(msg["id"], "invalid_format", "unknown car or charging setup"); return
+    E["control"] = {**(E.get("control") or {}), b: msg["setup"]}
+    o["home"] = {**home, "ev": E}
+    _write_all(hass, mgr, o)
+    connection.send_result(msg["id"], {"ok": True})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/settings/get"})
 @websocket_api.async_response
 async def ws_settings_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -1357,3 +1377,4 @@ def async_register(hass: HomeAssistant) -> None:
     for h in (ws_batch, ws_room_hide, ws_group_hide, ws_groups_get, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_helpers, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
               ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_popup_get, ws_popup_set):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))
+    websocket_api.async_register_command(hass, ws_ev_control)

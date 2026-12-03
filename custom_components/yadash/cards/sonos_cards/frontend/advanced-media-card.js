@@ -18,6 +18,8 @@
            Next on the last song of the Sonos queue = Music Assistant radio from that song (similar songs, like MA's own "keep playing").
            While Music Assistant plays on Sonos speakers only, the Up next sheet offers "Play on Sonos" (the built-in sonos_cards.takeover service moves the same song, position and rest of the queue);
            auto_native: off | ask (default: a centred "Play on Sonos again?" dialog when the last non-Sonos speaker leaves the group) | auto (move at once). Visual editor: all options.
+   show_fav: star next to the song title (default true): filled = the song is a Music Assistant favourite, tap to change. Songs played by Music Assistant and Apple Music
+           songs on the Sonos itself; none for radio, TV, AirPlay or the Sonos's local files.
    show_source: badge with where the music comes from (default true): "Sonos" while the card follows the Sonos itself (native), "Music Assistant" while MA streams to it
            ("· AirPlay" while MA syncs the Sonos with AirPlay speakers); none while idle, on the TV input / line-in, or for players that are neither. source_pos: top (default: small, above the title) | controls (after the buttons).
    state_text: true = show the player state (Playing / Paused / ...) under the title when there is no artist.
@@ -154,10 +156,17 @@ const stationArt = (a, cb) => {
 };
 // native Sonos play (e.g. an Apple Music share link started on the Sonos itself): the Music Assistant twin keeps its last track, so the card follows the Sonos entity for everything
 const maStream = a => /music assistant/i.test(a.media_playlist || "") || /^https?:\/\/[^/]+:8097\/|^x-sonos-vli:/.test(a.media_content_id || "");   // x-sonos-vli: MA syncing the Sonos with AirPlay speakers (line-in)   // what Music Assistant streams to a Sonos
-const nativeOf = (h, c, shown) => {   // the Sonos-integration player (option native, else the first of entity / skip / ps / ctl that is a Sonos: queue_size, no MA active_queue) while it plays something MA did not start
+const sonosTwin = (h, e) => {   // Music Assistant player -> the Sonos-integration player of the same speaker: media_player.x for media_player.ma_x, else the one Sonos with the same name
+  const reg = h.entities || {}, s = e && h.states[e], a = (s && s.attributes) || {}; if (!s || !("active_queue" in a || a.mass_player_type || (reg[e] || {}).platform === "music_assistant")) return null;
+  const son = x => !!h.states[x] && ((reg[x] || {}).platform === "sonos" || "queue_size" in h.states[x].attributes), t = e.replace(/^media_player\.ma_/, "media_player.");
+  if (t !== e && son(t)) return t;
+  const same = a.friendly_name ? Object.keys(h.states).filter(x => x !== e && x.startsWith("media_player.") && h.states[x].attributes.friendly_name === a.friendly_name && son(x)) : [];
+  return same.length === 1 ? same[0] : null;
+};
+const nativeOf = (h, c, shown) => {   // the Sonos-integration player (option native, else the first of entity / skip / ps / ctl / the entity's twin that is a Sonos, no MA active_queue) while it plays something MA did not start
   if (c.native === false) return null;
-  for (const e of c.native ? [c.native] : [shown, c.skip, c.ps, c.ctl]) {
-    const s = e && h.states[e], a = s && s.attributes; if (!a || !("queue_size" in a) || "active_queue" in a) continue;
+  for (const e of c.native ? [c.native] : [shown, c.skip, c.ps, c.ctl, sonosTwin(h, shown)]) {
+    const s = e && h.states[e], a = s && s.attributes; if (!a || !("queue_size" in a || ((h.entities || {})[e] || {}).platform === "sonos") || "active_queue" in a) continue;   // registry platform: newer Home Assistant gives no queue_size
     const id = String(a.media_content_id || "");
     return (s.state === "playing" || s.state === "paused") && id && a.media_title && !maStream(a) && !/^x-sonos-htastream:/.test(id) && a.source !== "TV" ? e : null;   // TV / line-in: the existing TV-input look
   }
@@ -236,6 +245,8 @@ const askMove = o => {
 };
 const SRC_ICON = { sonos: "M20.07,19.07L18.66,17.66C20.11,16.22 21,14.21 21,12C21,9.78 20.11,7.78 18.66,6.34L20.07,4.93C21.88,6.74 23,9.24 23,12C23,14.76 21.88,17.26 20.07,19.07M17.24,16.24L15.83,14.83C16.55,14.11 17,13.11 17,12C17,10.89 16.55,9.89 15.83,9.17L17.24,7.76C18.33,8.85 19,10.35 19,12C19,13.65 18.33,15.15 17.24,16.24M4,3H12A2,2 0 0,1 14,5V19A2,2 0 0,1 12,21H4A2,2 0 0,1 2,19V5A2,2 0 0,1 4,3M8,5A2,2 0 0,0 6,7A2,2 0 0,0 8,9A2,2 0 0,0 10,7A2,2 0 0,0 8,5M8,11A4,4 0 0,0 4,15A4,4 0 0,0 8,19A4,4 0 0,0 12,15A4,4 0 0,0 8,11M8,13A2,2 0 0,1 10,15A2,2 0 0,1 8,17A2,2 0 0,1 6,15A2,2 0 0,1 8,13Z",
   ma: "M4,6H2V20A2,2 0 0,0 4,22H18V20H4M18,7H15V12.5A2.5,2.5 0 0,1 12.5,15A2.5,2.5 0 0,1 10,12.5A2.5,2.5 0 0,1 12.5,10C13.07,10 13.58,10.19 14,10.5V5H18M20,2H8A2,2 0 0,0 6,4V16A2,2 0 0,0 8,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2Z" };   // mdi:speaker-wireless, mdi:music-box-multiple
+const STAR = { on: "M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z",
+  off: "M12,15.39L8.24,17.66L9.23,13.38L5.91,10.5L10.29,10.13L12,6.09L13.71,10.13L18.09,10.5L14.77,13.38L15.76,17.66M22,9.24L14.81,8.63L12,2L9.19,8.63L2,9.24L7.45,13.97L5.82,21L12,17.27L18.18,21L16.54,13.97L22,9.24Z" };
 const ICON = { prev: "M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z", next: "M16,18H18V6H16M6,18L14.5,12L6,6V18Z", play: "M8,5.14V19.14L19,12.14L8,5.14Z", pause: "M14,19H18V5H14M6,19H10V5H6V19Z", list: "M3,13H5V11H3V13M3,17H5V15H3V17M3,9H5V7H3V9M7,13H21V11H7V13M7,17H21V15H7V17M7,7V9H21V7H7Z",
   shuf: "M14.83,13.41L13.42,14.82L16.55,17.95L14.5,20H20V14.5L17.96,16.54L14.83,13.41M14.5,4L16.54,6.04L4,18.59L5.41,20L17.96,7.46L20,9.5V4M10.59,9.17L5.41,4L4,5.41L9.17,10.58L10.59,9.17Z",
   rep: "M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z",
@@ -566,7 +577,8 @@ class AdvancedMediaCard extends HTMLElement {
       .art{position:absolute;top:0;bottom:0;right:0;width:62%;background:center/cover no-repeat;-webkit-mask-image:linear-gradient(to right,transparent,#000 70%);mask-image:linear-gradient(to right,transparent,#000 70%);pointer-events:none}   /* a wide band of the cover on the right 62% (cover fill, centred: cut evenly top + bottom), fading into the card on the left */
       .nobg .art{display:none}
       .tx{position:absolute;left:18px;right:18px;top:22px;pointer-events:none;text-shadow:var(--tsh,0 1px 6px rgba(0,0,0,.25))}
-      .t{font:500 20px/1.25 var(--paper-font-body1_-_font-family,system-ui,sans-serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:78%}
+      .t{font:500 20px/1.25 var(--paper-font-body1_-_font-family,system-ui,sans-serif);white-space:nowrap;overflow:hidden;max-width:calc(50% + 18px)}.t span{display:inline-block}@media (prefers-reduced-motion:reduce){.t{text-overflow:ellipsis}.t span{display:inline}}   /* title: at most half the card (.tx starts 18px in on both sides); longer scrolls */
+      .th{display:flex;align-items:center;gap:8px}.th .t{min-width:0}.c .fs{display:none;flex:none;position:relative;width:26px;height:25px;pointer-events:auto}.c .fs.on{display:flex}.c .fs::after{content:'';position:absolute;inset:-8px}.c .fs svg{width:26px;height:26px;flex:none}.c.mini .fs{width:22px;height:20px}.c.mini .fs svg{width:22px;height:22px}
       .s{font:400 16px/1.3 var(--paper-font-body1_-_font-family,system-ui,sans-serif);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:78%}
       .ctl{position:absolute;left:6px;bottom:12px;display:flex;align-items:center}
       button{all:unset;box-sizing:border-box;width:46px;height:46px;display:flex;align-items:center;justify-content:center;border-radius:50%;cursor:pointer;color:inherit;-webkit-tap-highlight-color:transparent}
@@ -581,7 +593,7 @@ class AdvancedMediaCard extends HTMLElement {
       .wm.eq{background-image:none !important}.wm i{display:none;position:absolute;bottom:55px;width:25px;height:100px;background:#fff;border-radius:2px;transform-origin:50% 100%;transform:scaleY(.4)}.wm.eq i{display:block}.wm i:nth-child(1){left:25px}.wm i:nth-child(2){left:62.5px;transform:scaleY(.65)}.wm i:nth-child(3){left:100px;transform:scaleY(.5)}.wm{position:absolute;right:44px;top:-6px;width:150px;height:150px;opacity:.10;background:center/contain no-repeat;pointer-events:none;display:none}.wm.on{display:block}.tvin .wm{opacity:.2;right:20px}.c.tvin .wm.bar{left:14px;right:14px;width:auto;top:50px;height:32px;opacity:1;filter:none}.c .wm.ia{opacity:1;filter:none !important;background-position:center}.c .wm.ia.bar{left:14px;right:14px;width:auto;top:50px;height:32px}.ia-bar .sr{display:none !important}.c .wm.ia.amp{left:auto;right:16px;top:44px;width:96px;height:40px}.wm.ia:not(.bar)::after{content:'';position:absolute;left:22%;right:22%;bottom:var(--shb,0);height:6px;transform:translateY(50%);border-radius:50%;background:rgba(0,0,0,.35);filter:blur(3px);z-index:-1}.ia-amp .t,.ia-amp .sr{max-width:calc(100% - 140px)}.c.lt.tvin .wm.bar{opacity:.9;filter:none}
       .lg{position:absolute;right:18px;top:14px;background:right top/contain no-repeat;pointer-events:none;display:none;color:#fff;font:800 34px/1 system-ui,sans-serif;letter-spacing:-.5px;text-shadow:0 1px 8px rgba(0,0,0,.35)}.app .lg{display:block}.app .art{display:none}.app .t,.app .sr{max-width:calc(100% - var(--lw,120px) - 24px)}
       button.xb{display:none;width:34px;height:34px;opacity:.55}button.xb.on{display:inline-flex}button.xb.act{opacity:1}button.xb svg{width:22px;height:22px}.h-shuf [data-a=shuf],.h-rep [data-a=rep],.h-se [data-a=se],.h-xf [data-a=xf],.idle .xb,.mini .xb{display:none !important}
-      .h-prev [data-a=prev],.h-play [data-a=pp],.h-next [data-a=next],.h-ctl .ctl,.h-title .t,.h-artist .s{display:none !important}.h-seek .range{display:none !important}.nop [data-a=prev],.non [data-a=next]{display:none !important}.idle.noctl .ctl,.idle .range{display:none !important}.tvin .range{display:none !important}
+      .h-prev [data-a=prev],.h-play [data-a=pp],.h-next [data-a=next],.h-ctl .ctl,.h-title .t,.h-title .fs,.h-artist .s{display:none !important}.h-seek .range{display:none !important}.nop [data-a=prev],.non [data-a=next]{display:none !important}.idle.noctl .ctl,.idle .range{display:none !important}.tvin .range{display:none !important}
       .busy .tx{opacity:.45;transition:opacity .1s}@keyframes sp{to{transform:rotate(360deg)}}.wait button.pp{position:relative}.wait button.pp::after{content:'';position:absolute;inset:2px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;opacity:.6;animation:sp .8s linear infinite;pointer-events:none}.nobg .range{display:none}.hide{display:none !important}
       .src{position:absolute;left:18px;top:8px;z-index:3;display:none;align-items:center;gap:4px;height:16px;padding:0 7px 0 5px;border-radius:8px;box-sizing:border-box;white-space:nowrap;pointer-events:none;
         font:600 10px/1 var(--paper-font-body1_-_font-family,system-ui,sans-serif);letter-spacing:.3px;background:rgba(0,0,0,.24);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
@@ -591,13 +603,14 @@ class AdvancedMediaCard extends HTMLElement {
       .c.mini{height:72px}.mini .tx{top:13px;right:156px}.mini .t{font-size:16px;max-width:100%}.mini .s{font-size:13px}.mini .sr{max-width:100%}.mini .wm{display:none}.mini .lg{display:none}
       .mini .ctl{left:auto;right:4px;bottom:auto;top:50%;transform:translateY(-50%)}.mini button{width:40px;height:40px}.mini button svg{width:26px;height:26px}.mini button.pp{width:46px;height:46px}.mini button.pp svg{width:34px;height:34px}
       .mini.tvin .tx{right:64px}.mini.h-ctl .tx{right:18px}.mini .range{left:8px;right:8px;height:12px}.mini .range b,.mini .range i{bottom:3px;height:3px}   /* compact row while the search is open */
-    </style><div class="c"><div class="art"></div><div class="wm"><i></i><i></i><i></i></div><div class="lg"></div><div class="src"><svg viewBox="0 0 24 24"><path/></svg><span></span></div><div class="tx"><div class="t"></div><div class="sr"><div class="s"></div><svg class="cv" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg></div></div>
+    </style><div class="c"><div class="art"></div><div class="wm"><i></i><i></i><i></i></div><div class="lg"></div><div class="src"><svg viewBox="0 0 24 24"><path/></svg><span></span></div><div class="tx"><div class="th"><div class="t"><span></span></div><button class="fs"><svg viewBox="0 0 24 24"><path/></svg></button></div><div class="sr"><div class="s"></div><svg class="cv" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg></div></div>
       <div class="ctl">${btn("prev", ICON.prev)}${btn("pp", ICON.play, "pp")}${btn("next", ICON.next)}${btn("shuf", ICON.shuf, "xb")}${btn("rep", ICON.rep, "xb")}${btn("se", ICON.voice, "xb")}${btn("xf", ICON.xf, "xb")}</div>
       <div class="range" data-no-hold><b></b><i></i></div></div>`;
     const c = this._root = r.querySelector(".c");
     c.setAttribute("role", "button"); c.tabIndex = 0;   // the card itself is the tap target: keyboard reachable
     c.addEventListener("keydown", e => { if (e.target === c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); this._act("tap_action"); } });
-    this._wm = r.querySelector(".wm"); this._lg = r.querySelector(".lg"); this._t = r.querySelector(".t"); this._s = r.querySelector(".s"); this._art = r.querySelector(".art"); this._pp = r.querySelector(".pp path"); this._ppb = r.querySelector("button.pp");
+    this._wm = r.querySelector(".wm"); this._lg = r.querySelector(".lg"); this._t = r.querySelector(".t span"); this._s = r.querySelector(".s"); this._art = r.querySelector(".art"); this._pp = r.querySelector(".pp path"); this._ppb = r.querySelector("button.pp");
+    this._scrollTitle(); this._fs = r.querySelector(".fs"); this._favUri = null; this._fs.onclick = e => { e.stopPropagation(); this._favToggle(); }; this._fs.onpointerdown = e => e.stopPropagation();
     this._fill = r.querySelector(".range i"); this._rg = r.querySelector(".range"); this._src = r.querySelector(".src");
     for (const t of ["pointerdown", "pointerup"]) this._src.addEventListener(t, ev => { if (this._src.classList.contains("sw")) ev.stopPropagation(); });   // the badge is a button while it can move the music: no card tap behind it
     this._src.addEventListener("click", ev => {   // tap the badge: a question first, then Music Assistant <-> the Sonos itself
@@ -614,7 +627,7 @@ class AdvancedMediaCard extends HTMLElement {
       if (was) { ask(); return; }
       this._skipNote().then(ask, () => ask());   // Sonos can only play Apple Music songs: say first how many of the queue are left behind
     });
-    r.querySelectorAll("button").forEach(b => { b.onclick = e => { e.stopPropagation(); this._btn(b.dataset.a); }; b.onpointerdown = e => e.stopPropagation(); });
+    r.querySelectorAll("button:not(.fs)").forEach(b => { b.onclick = e => { e.stopPropagation(); this._btn(b.dataset.a); }; b.onpointerdown = e => e.stopPropagation(); });
     this._xbRo?.disconnect();
     if (this._config.xb_top) {   // a narrow card (phone): shuffle + crossfade at the top, left of the volume chip (the button row is shared with the player chips); wider: in their row
       const right = Number(this._config.xb_top), card = this._root, top = document.createElement("div");
@@ -899,9 +912,47 @@ class AdvancedMediaCard extends HTMLElement {
     call("player_queues/play_media", { queue_id: q, media: ["apple_music://track/" + id], option: "replace", radio_mode: true }).then(() => new Promise(r => setTimeout(r, 1200))).then(() => call("player_queues/next", { queue_id: q })).catch(() => {});
     return true;
   }
+  _scrollTitle() {   // a title that does not fit scrolls back and forth, with a rest at both ends; not with reduced motion (ellipsis)
+    const t = this._t, box = t.parentNode; let anim = null, last = "";
+    const run = () => {
+      const d = matchMedia("(prefers-reduced-motion: reduce)").matches || !box.clientWidth ? 0 : Math.max(0, t.offsetWidth - box.clientWidth), key = t.textContent + "|" + d;
+      if (key === last) return; last = key; if (anim) anim.cancel(); anim = null;
+      if (!d || !t.animate) return;
+      const ms = d * 1000 / 30 + 3000, o = 1500 / ms, to = "translateX(" + -d + "px)";
+      anim = t.animate([{ transform: "none" }, { transform: "none", offset: o }, { transform: to, offset: 1 - o }, { transform: to }], { duration: ms, iterations: Infinity, direction: "alternate" });
+    };
+    if (window.ResizeObserver) { const ro = new ResizeObserver(run); ro.observe(box); ro.observe(t); }
+    new MutationObserver(run).observe(t, { childList: true });
+  }
+  _favSync(h, c, a, title) {   // star next to the song title: is the playing song a Music Assistant favourite (option show_fav)
+    let uri = "";
+    if (c.show_fav !== false && title && title === a.media_title) for (const e of [c.entity, this._ps(), this._ctl(), this._sk()]) {   // a player that shows this very song: Music Assistant's track uri, or the Apple Music song id of a Sonos playing by itself
+      const x = (h.states[e] || {}).attributes || {}, id = String(x.media_content_id || ""); if (x.media_title !== title) continue;
+      const am = !maStream(x) && /song(?:%3a|:)(\d+)/i.exec(id);
+      uri = /^[\w-]+:\/\/track\//.test(id) ? id : am ? "apple_music://track/" + am[1] : "";
+      if (uri) break;
+    }
+    if (uri === this._favUri) return; this._favUri = uri; this._fav = null; this._fs.classList.remove("on");
+    if (!uri) return;
+    window.maApi(h, "music/item_by_uri", { uri }).then(r => { if (this._favUri === uri && r) this._favShow({ on: !!r.favorite, lib: r.provider === "library" ? r.item_id : null }); }).catch(() => {});   // unknown to Music Assistant / not reachable: no star
+  }
+  _favShow(f) {
+    this._fav = f; this._fs.querySelector("path").setAttribute("d", f.on ? STAR.on : STAR.off);
+    this._fs.setAttribute("aria-label", f.on ? "Remove from favorites" : "Add to favorites"); this._fs.setAttribute("aria-pressed", String(f.on)); this._fs.classList.add("on");
+  }
+  async _favToggle() {
+    const f = this._fav, uri = this._favUri, h = this._hass; if (!f || f.busy) return;
+    window.dispatchEvent(new CustomEvent("haptic", { detail: "light" }));
+    const n = { on: !f.on, lib: f.lib, busy: true }; this._favShow(n);
+    try {
+      if (f.on) await window.maApi(h, "music/favorites/remove_item", { media_type: "track", library_item_id: f.lib });
+      else { const r = await window.maApi(h, "music/library/add_item", { item: uri }); n.lib = r.item_id; await window.maApi(h, "music/favorites/add_item", { item: r.uri }); }
+      n.busy = false;
+    } catch (e) { if (this._favUri === uri) { this._favShow(f); this._flash("Favorite not saved"); } }
+  }
   _showOpt(it) {
     const o = this._opt = { title: it.title, until: Date.now() + 8000, from: this._opt && "from" in this._opt ? this._opt.from : this._pt, sk: this._opt && "sk" in this._opt ? this._opt.sk : (((this._hass.states[this._config.skip] || {}).attributes || {}).media_title) };
-    this._t.textContent = it.title; this._s.textContent = it.artist; this._s.classList.toggle("hide", !it.artist);
+    this._favUri = null; this._fs.classList.remove("on"); this._t.textContent = it.title; this._s.textContent = it.artist; this._s.classList.toggle("hide", !it.artist);
     if (!this._config.nobg && it.pic) { this._art.style.backgroundImage = `url("${String(it.pic).replace(/"/g, "%22")}")`; this._crop(it.pic); palette(it.pic, p => { if (this._opt !== o) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
   }
   _hasApi() { return true; }   // Up next and the skip prefetch use the Music Assistant API proxy (window.maApi), which is always there; failures fall back quietly
@@ -979,6 +1030,7 @@ class AdvancedMediaCard extends HTMLElement {
     const pic = c.noart || !live ? "" : ban ? ban : ban === undefined && isRadio ? "" : (a.entity_picture_local || a.entity_picture || "");   // no artwork once nothing plays (idle / stopped): it would sit there without controls
     const none = !live && !tvin;   // nothing playing: the card's own name, never the last track
     const title = none ? (c.name || a.friendly_name || "") : stale ? (a.media_album_name || a.media_title) : c.keep_name ? (c.name || a.friendly_name || "") : c.name ? (a.media_title || c.name) : (a.media_title || a.media_channel || a.source || a.friendly_name || ""), sub = none ? (c.idle_text !== undefined ? c.idle_text : c.state_text ? ({ off: "Off", standby: "Off", unavailable: "" }[s.state] ?? "Nothing playing") : "") : stale ? "" : c.keep_name ? ({ idle: "Idle", off: "Off", standby: "Off" }[s.state] || a.app_name || a.source || "") : (a.media_artist || (c.sub_attrs || []).map(k => a[k]).find(Boolean) || (c.state_text ? { playing: "Playing", paused: "Paused", idle: "Nothing playing", off: "Off", standby: "Off" }[s.state] || "" : ""));
+    if (!this._opt) this._favSync(h, c, live && !tvin ? a : {}, title);
     if (this._opt) {
       const ps = h.states[this._ps()], real = this._ps() === c.entity || !ps || (ps.attributes || {}).media_title === this._opt.title;   // confirmed = MA and the Sonos twin both show it
       if ((title === this._opt.title && real) || (c.skip && ((h.states[c.skip] || {}).attributes || {}).media_title !== this._opt.sk) || Date.now() > this._opt.until) { this._carry = (this._nx || []).slice(this._skips); this._opt = null; this._skips = 0; this._k = null; } else return; }   // optimistic next track on screen until the player confirms it
@@ -1036,7 +1088,7 @@ const AMC_SCHEMA = [
   { type: "expandable", title: "Look", icon: "mdi:palette", schema: [
     { name: "nobg", selector: BOOL }, { name: "noart", selector: BOOL }, { name: "noeq", selector: BOOL }, { name: "bg", selector: TXT }, { name: "bg_light", selector: TXT }, { name: "fg", selector: TXT }, { name: "fg_light", selector: TXT },
     { name: "watermark", selector: TXT }, { name: "idle_art", selector: { select: { mode: "dropdown", options: [{ value: "", label: "None" }, { value: "soundbar", label: "Soundbar" }, { value: "amp", label: "Amp" }, { value: "one", label: "Sonos One / Play:1" }, { value: "era100", label: "Era 100" }, { value: "era300", label: "Era 300" }, { value: "five", label: "Five / Play:5" }, { value: "move", label: "Move" }, { value: "roam", label: "Roam" }, { value: "homepod", label: "HomePod" }, { value: "homepodmini", label: "HomePod mini" }, { value: "echodot", label: "Echo Dot" }, { value: "echo", label: "Echo" }, { value: "echoshow", label: "Echo Show" }, { value: "echostudio", label: "Echo Studio" }, { value: "nestmini", label: "Nest Mini" }, { value: "nestaudio", label: "Nest Audio" }, { value: "nesthub", label: "Nest Hub" }, { value: "symshelf", label: "Symfonisk shelf" }, { value: "symlamp", label: "Symfonisk lamp" }, { value: "symframe", label: "Symfonisk frame" }, { value: "receiver", label: "AV receiver" }, { value: "streamer", label: "Streamer box" }, { value: "sony", label: "Sony speaker" }, { value: "generic", label: "Speaker" }] } } },
-    { name: "show_source", selector: BOOL }, { name: "source_pos", selector: { select: { mode: "dropdown", options: [{ value: "top", label: "Top left, above the title" }, { value: "controls", label: "After the buttons" }] } } },
+    { name: "show_fav", selector: BOOL }, { name: "show_source", selector: BOOL }, { name: "source_pos", selector: { select: { mode: "dropdown", options: [{ value: "top", label: "Top left, above the title" }, { value: "controls", label: "After the buttons" }] } } },
     { name: "keep_name", selector: BOOL }, { name: "state_text", selector: BOOL }, { name: "idle_text", selector: TXT },
     { name: "sub_attrs", selector: { select: { multiple: true, custom_value: true, options: ["app_name", "source", "media_album_name"] } } }, { name: "apps", selector: OBJ } ] },
   { type: "expandable", title: "TV input", icon: "mdi:television", schema: [
@@ -1057,6 +1109,7 @@ const AMC_LABELS = {
   seek_hold: ["Hold time before sliding the progress bar (touch)", "How long to hold a finger on the progress bar before sliding moves the song, in milliseconds. Empty: 350."], tap_to_seek: ["A tap on the bar seeks"], seek_hint: ["Progress bar hint", "The text shown when someone slides the progress bar without holding it first."],
   nobg: ["Transparent", "On: the card has no background of its own, for example when a banner card sits behind it."], noart: ["Ignore the cover picture", "On: never show the cover art, only the background."], noeq: ["No equalizer", "Hide the bouncing bars shown while playing without a picture"], bg: ["Background", "The background when there is no cover picture, written as CSS (for example a colour or a gradient)."], bg_light: ["Background (light theme)"],
   fg: ["Text colour"], fg_light: ["Text colour (light theme)"], watermark: ["Watermark", "A faint logo on the right of the card, written as an SVG path."], idle_art: ["Idle drawing"],
+  show_fav: ["Show favorite star", "Star next to the song title: filled when the song is a Music Assistant favorite, tap to change."],
   show_source: ["Show where it plays from", "Small badge: the speaker plays by itself (for example Sonos) or through Music Assistant."], source_pos: ["Source badge position"],
   keep_name: ["Title is always the name", "On: the title is always the name of the card, and the line below it shows the app or source that plays."], state_text: ["Show the state"], idle_text: ["Idle subtitle"],
   sub_attrs: ["Second line when there is no artist", "Attributes of the player to show on the second line when there is no artist. The first one that has a value is shown."], apps: ["App looks", "For experts: a list of looks per app, for example its own background and logo. Each entry has a match (part of the app name) and bg, fg, logo or text."],
@@ -1074,7 +1127,7 @@ class AdvancedMediaCardEditor extends HTMLElement {
     }
     const c = this._c;
     this._f.data = { ...c, native_entity: typeof c.native === "string" ? c.native : "", native_off: c.native === false, control_entity: c.control_entity || "auto", auto_native: c.auto_native || "ask", idle_controls: c.idle_controls !== false,
-      seek_hold: c.seek_hold ?? 350, tv_icon: c.tv_icon || "soundbar", idle_art: c.idle_art || "", show_source: c.show_source !== false, source_pos: c.source_pos || "top" };
+      seek_hold: c.seek_hold ?? 350, tv_icon: c.tv_icon || "soundbar", idle_art: c.idle_art || "", show_fav: c.show_fav !== false, show_source: c.show_source !== false, source_pos: c.source_pos || "top" };
     if (this._hass) this._f.hass = this._hass;
   }
   _changed(v) {
@@ -1083,6 +1136,7 @@ class AdvancedMediaCardEditor extends HTMLElement {
     if (v.native_off) out.native = false; else if (v.native_entity) out.native = v.native_entity; else delete out.native;
     for (const [k, d] of [["control_entity", "auto"], ["auto_native", "ask"], ["seek_hold", 350], ["tv_icon", "soundbar"], ["source_pos", "top"]]) if (out[k] === d && !(k in c)) delete out[k];
     if (v.idle_controls === false) out.idle_controls = false; else delete out.idle_controls;
+    if (v.show_fav === false) out.show_fav = false; else delete out.show_fav;
     if (v.show_source === false) out.show_source = false; else delete out.show_source;
     this._c = out; this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: out }, bubbles: true, composed: true }));
   }

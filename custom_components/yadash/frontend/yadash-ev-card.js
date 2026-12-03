@@ -62,6 +62,52 @@
         ${lim != null ? `<div><div class="bar"><i style="width:${pct}%"></i><b style="left:calc(${Math.max(0, Math.min(100, lim))}% - 1px)"></b></div><div class="l">Charge limit ${Math.round(lim)}%</div></div>` : ""}</div></ha-card>`;
     }
   }
+  // The charging plan: the price per slot, the planned times marked. type: custom:yadash-ev-plan-card.
+  //   EV Smart Charging: entity: its charging sensor, level: its low price number (optional)
+  //   SEM: entity: its energy plan sensor, demand: ev:<charger id>
+  class YadashEvPlanCard extends HTMLElement {
+    setConfig(c) { if (!c || !c.entity) throw new Error("entity is required"); this._c = c; this._key = null; }
+    set hass(h) { this._hass = h; this._render(); }
+    getCardSize() { return 3; }
+    getGridOptions() { return { columns: 12, min_columns: 6 }; }
+    _render() {
+      const h = this._hass, c = this._c; if (!h || !c) return;
+      const st = h.states[c.entity], a = (st && st.attributes) || {}, level = num(h, c.level);
+      const now = Date.now(), quarter = Math.floor(now / 9e5);
+      const key = [st && st.last_updated, level, quarter].join(); if (key === this._key) return; this._key = key;
+      if (!this._root) this._root = this.attachShadow({ mode: "open" });
+      const sem = !!c.demand;
+      const raw = sem ? (a.slots || []).map((x) => ({ from: Date.parse(x.start), to: Date.parse(x.end), price: x.price == null ? NaN : Number(x.price), cheap: !!x.cheap }))
+        : (a.raw_two_days || []).map((x) => ({ from: Date.parse(x.start), to: Date.parse(x.end), price: Number(x.value) }));
+      const slots = raw.filter((x) => x.to > now - 72e5 && Number.isFinite(x.price));
+      const planned = new Set((a.charging_schedule || []).filter((x) => Number(x.value) > 0).map((x) => Date.parse(x.start)));
+      // SEM plans in runs of any length (its blocks, or each demand's runs when it drops the blocks), not in whole slots
+      let runs = (a.blocks || []).filter((x) => x.id === c.demand).map((x) => [x.start, x.end]);
+      if (sem && !runs.length) runs = (((a.demands || []).find((x) => x.id === c.demand) || {}).runs || []);
+      runs = sem ? runs.map((r) => [Date.parse(r[0]), Date.parse(r[1])]) : [];
+      const current = sem ? (slots.find((s) => s.from <= now && now < s.to) || {}).price : a.current_price;
+      const away = sem && (a.not_scheduled || []).some((x) => x.id === c.demand && x.why === "disconnected");
+      const note = sem && !runs.length ? `<div class="l">No charging planned${away ? ": the car is not connected" : ""}</div>` : "";
+      const head = `<div class="h"><span>Charging plan</span><span>${current != null ? "now " + Number(current).toFixed(2) : ""}</span></div>`;
+      let body = `<div class="l">No prices yet</div>`;
+      if (slots.length) {
+        const W = 400, H = 110, t0 = slots[0].from, t1 = slots[slots.length - 1].to, x = (t) => (t - t0) / (t1 - t0) * W;
+        const lo = Math.min(0, ...slots.map((s) => s.price)), hi = Math.max(lo + 0.01, ...slots.map((s) => s.price)), y = (v) => H - 2 - (v - lo) / (hi - lo) * (H - 8);
+        const bars = slots.map((s) => `<rect class="${planned.has(s.from) ? "on" : s.cheap || (level != null && s.price <= level) ? "low" : ""}" x="${x(s.from)}" y="${y(s.price)}" width="${Math.max(0.5, x(s.to) - x(s.from) - 0.4)}" height="${H - y(s.price)}"/>`).join("");
+        const marked = slots.flatMap((s) => runs.map(([from, to]) => [Math.max(from, s.from), Math.min(to, s.to), s]).filter(([from, to]) => to > from))
+          .map(([from, to, s]) => `<rect class="on" x="${x(from)}" y="${y(s.price)}" width="${Math.max(0.5, x(to) - x(from) - 0.4)}" height="${H - y(s.price)}"/>`).join("");
+        const marks = [], d = new Date(t0); d.setMinutes(0, 0, 0); d.setHours(d.getHours() - (d.getHours() % 6) + 6);
+        for (; d.getTime() < t1; d.setHours(d.getHours() + 6)) marks.push(`<span style="left:${x(d.getTime()) / W * 100}%">${String(d.getHours()).padStart(2, "0")}:00</span>`);
+        body = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${bars}${marked}<line x1="${x(now)}" x2="${x(now)}" y1="0" y2="${H}"/></svg><div class="x">${marks.join("")}</div>
+          <div class="l"><i class="on"></i>Charging planned ${sem ? '<i class="low"></i>Cheap price ' : level != null ? '<i class="low"></i>Low price ' : ""}<i></i>Price</div>${note}`;
+      }
+      this._root.innerHTML = `<style>ha-card{padding:12px 16px}.h{display:flex;justify-content:space-between;font-weight:600;margin-bottom:8px}.h span+span{font-weight:400;color:var(--secondary-text-color)}
+        svg{width:100%;height:110px;display:block}rect{fill:var(--disabled-color,#9e9e9e)}rect.on{fill:var(--success-color,#43a047)}rect.low{fill:var(--info-color,#039be5)}line{stroke:var(--primary-text-color);stroke-width:1;vector-effect:non-scaling-stroke}
+        .x{position:relative;height:16px;font-size:.75em;color:var(--secondary-text-color)}.x span{position:absolute;transform:translateX(-50%)}
+        .l{font-size:.8em;color:var(--secondary-text-color);margin-top:4px}i{display:inline-block;width:8px;height:8px;margin:0 4px 0 10px;border-radius:2px;background:var(--disabled-color,#9e9e9e)}i:first-child{margin-left:0}i.on{background:var(--success-color,#43a047)}i.low{background:var(--info-color,#039be5)}</style><ha-card>${head}${body}</ha-card>`;
+    }
+  }
+  customElements.define("yadash-ev-plan-card", YadashEvPlanCard);
   class YadashEvCardEditor extends HTMLElement {
     setConfig(c) { this._c = c; this._draw(); }
     set hass(h) { this._hass = h; if (this._f) { this._f.hass = h; this._fill(); } }
@@ -87,6 +133,41 @@
       this._f.hass = this._hass; this._fill();
     }
   }
+  /* The EVSC | SEM switch in a car's pop-up (generated): holds the controls of both and shows one. It changes nothing in EVSC or SEM itself. */
+  class YadashEvControlCard extends HTMLElement {
+    setConfig(c) { this._c = c; this._sel = c.selected; this._draw(); }
+    set hass(h) { this._hass = h; for (const el of this._cards || []) el.hass = h; }
+    getCardSize() { return 6; }
+    _card(config, cols) {
+      const el = document.createElement("hui-card"); el.hass = this._hass; el.config = config; el.load();
+      el.style.gridColumn = `span ${cols}`; el.style.minWidth = "0"; this._cards.push(el); return el;
+    }
+    _draw() {
+      const root = this.shadowRoot || this.attachShadow({ mode: "open" });
+      root.innerHTML = `<style>:host{display:block}.top{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:8px}
+        .sw{display:flex;gap:2px;padding:2px;border-radius:18px;background:var(--secondary-background-color)}
+        button{border:0;border-radius:16px;padding:6px 14px;font:500 13px inherit;font-family:inherit;color:var(--secondary-text-color);background:none;cursor:pointer}button[aria-pressed=true]{background:var(--primary-color);color:var(--text-primary-color,#fff)}
+        .set{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px}.set[hidden]{display:none}</style><div class="top"></div>`;
+      this._cards = []; this._views = [];
+      const top = root.querySelector(".top"), sw = document.createElement("div"); sw.className = "sw";
+      top.append(this._card({ type: "heading", heading: "Charging" }, 1), sw);
+      for (const s of this._c.sets || []) {
+        const b = document.createElement("button"); b.textContent = s.name; b.addEventListener("click", () => this._pick(s.id)); sw.append(b);
+        const set = document.createElement("div"); set.className = "set";
+        for (const c of s.cards) set.append(this._card(c, (c.grid_options && c.grid_options.columns) || 6));
+        root.append(set); this._views.push({ id: s.id, b, set });
+      }
+      this._show();
+    }
+    _show() { for (const v of this._views) { v.set.hidden = v.id !== this._sel; v.b.setAttribute("aria-pressed", v.id === this._sel); } }
+    async _pick(id) {
+      const was = this._sel; if (id === was || !this._hass) return;
+      this._sel = id; this._show();
+      try { await this._hass.callWS({ type: "yadash/ev/control", battery: this._c.battery, setup: id }); }
+      catch (e) { this._sel = was; this._show(); this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: (e && e.message) || "Could not switch" }, bubbles: true, composed: true })); }
+    }
+  }
+  customElements.define("yadash-ev-control-card", YadashEvControlCard);
   customElements.define("yadash-ev-card", YadashEvCard);
   customElements.define("yadash-ev-card-editor", YadashEvCardEditor);
   window.customCards = window.customCards || [];

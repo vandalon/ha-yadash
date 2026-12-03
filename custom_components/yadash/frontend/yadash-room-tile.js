@@ -36,7 +36,11 @@
     ha-icon { position: relative; }
     .badge { position: absolute; right: -3px; top: -3px; width: 16px; height: 16px; border-radius: 50%; display: none; align-items: center; justify-content: center; color: #fff; --mdc-icon-size: 12px; background: var(--bd, #2196f3); }
     .al { position: absolute; left: 2.5px; top: 3px; width: 16px; height: 16px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; color: #fff; z-index: 2; display: var(--room-alert, none); background: #e03a3a; }
-    .tx { min-width: 0; display: flex; flex-direction: column; gap: var(--ha-tile-info-gap, 2px); }
+    .l { display: flex; align-items: center; gap: 3px; min-width: 0; }
+    .l > div { min-width: 0; }
+    .pw { display: none; flex: none; margin-left: auto; align-items: center; font-size: 12px; line-height: 16px; white-space: nowrap; color: var(--secondary-text-color); }
+    .pw ha-icon { display: flex; align-items: center; --mdc-icon-size: 12px; width: 12px; height: 12px; color: var(--orange-color, #ff9800); }
+    .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--ha-tile-info-gap, 2px); }
     .p { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .s { font-size: 12px; font-weight: 400; line-height: 16px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .s ha-icon { --mdc-icon-size: 12px; width: 12px; height: 12px; vertical-align: -2px; color: var(--secondary-text-color); opacity: .8; }`;
@@ -60,9 +64,10 @@
       this._c = c;
       if (!this._root) {
         this._root = this.attachShadow({ mode: "open" });
-        this._root.innerHTML = `<style>${CSS}</style><ha-card><div class="ic"><ha-icon></ha-icon><span class="badge"><ha-icon></ha-icon></span><span class="al">!</span></div><div class="tx"><div class="p"></div><div class="s"></div></div></ha-card>`;
+        this._root.innerHTML = `<style>${CSS}</style><ha-card><div class="ic"><ha-icon></ha-icon><span class="badge"><ha-icon></ha-icon></span><span class="al">!</span></div><div class="tx"><div class="l l1"><div class="p"></div><span class="pw"><ha-icon icon="mdi:flash"></ha-icon><span></span></span></div><div class="l l2"><div class="s"></div><span class="pw"><ha-icon icon="mdi:flash"></ha-icon><span></span></span></div></div></ha-card>`;
         const q = (s) => this._root.querySelector(s);
-        this._e = { card: q("ha-card"), ic: q(".ic"), icon: q(".ic > ha-icon"), badge: q(".badge"), bicon: q(".badge ha-icon"), p: q(".p"), s: q(".s") };
+        this._e = { card: q("ha-card"), ic: q(".ic"), icon: q(".ic > ha-icon"), badge: q(".badge"), bicon: q(".badge ha-icon"), p: q(".p"), s: q(".s"), l1: q(".l1"), w1: q(".l1 .pw"), w2: q(".l2 .pw") };
+        if (window.ResizeObserver) new ResizeObserver(() => this._place()).observe(this._e.card);
         this._wire();
       }
       (S.cards.get(c.room) || S.cards.set(c.room, []).get(c.room));
@@ -75,6 +80,17 @@
     disconnectedCallback() { if (!this._c) return; const l = S.cards.get(this._c.room); if (l) { const i = l.indexOf(this); if (i >= 0) l.splice(i, 1); } }
     getCardSize() { return 1; }
     getGridOptions() { return { columns: (this._c && this._c.columns) || 6, rows: 1 }; }
+    _place() {   // the room's power, only where nothing else has to give way: the second line, else the name line (left of the appliance / door icons)
+      const e = this._e; if (!e) return;
+      const w = String((S.vals[this._c.room] || {}).power || "");
+      e.w1.style.display = e.w2.style.display = "none"; e.l1.style.paddingRight = "";
+      if (!w || !e.card.clientWidth) return;
+      const fits = (el, pw) => { pw.lastChild.textContent = w; pw.style.display = "flex"; if (el.scrollWidth <= el.clientWidth) return true; pw.style.display = "none"; return false; };
+      if (fits(e.s, e.w2)) return;
+      const a = getComputedStyle(e.card, "::after"), aw = a.content !== "none" && a.display !== "none" ? (parseFloat(a.width) || 0) : 0;
+      e.l1.style.paddingRight = aw ? aw + 6 + "px" : "";
+      if (!fits(e.p, e.w1)) e.l1.style.paddingRight = "";
+    }
     _apply() {
       const c = this._c, e = this._e; if (!c || !e) return;
       const v = S.vals[c.room] || {};
@@ -92,6 +108,7 @@
       else { bi = motion ? "mdi:motion-sensor" : c.pet && pet ? "mdi:paw" : ""; if (c.pet && pet && !motion) bc = "var(--orange-color, #ff9800)"; }
       e.badge.style.display = bi ? "flex" : "none"; if (bi) { e.bicon.setAttribute("icon", bi); e.badge.style.setProperty("--bd", bc); }
       for (const k of Object.keys(v)) if (k.indexOf("app_") === 0) this.style.setProperty("--" + k.replace(/_/g, "-"), String(v[k]));   // appliance icons (the appliance_vars of the old tile)
+      requestAnimationFrame(() => this._place());
     }
     _wire() {
       const card = this._e.card; let t = 0, held = false;

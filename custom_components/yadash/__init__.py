@@ -85,6 +85,9 @@ def snapshot_parts(hass: HomeAssistant) -> dict[str, Any]:
         "states": hass.states.async_all(), "entities": list(ents.entities.values()), "devices": list(devs.devices.values()),
         "areas": list(areas.async_list_areas()), "floors": list(floors.async_list_floors()),
         "ma_entries": [x.entry_id for x in hass.config_entries.async_entries("music_assistant")],   # one entry: the favourites need no mass_entry set by hand
+        "ev_entries": {x.entry_id: {"title": x.title, **{k: v for k, v in {**x.data, **x.options}.items() if k in ("charger_entity", "ev_soc_sensor")},   # which car / charger a charging integration drives (these keys only)
+                                    "ev_chargers": [{k: c.get(k) for k in ("id", "name", "vehicle_soc_entity")} for c in {**x.data, **x.options}.get("ev_chargers") or []]}
+                       for d in ("ev_smart_charging", "solar_energy_management") for x in hass.config_entries.async_entries(d)},
         "ma_apple": apple.get("v"),   # Apple Music in Music Assistant: True / False, None = unknown (see async_ma_apple)
         "ma_has_sonos": apple.get("sonos"),   # Music Assistant has the Sonos provider: True / False, None = unknown
         "locale": {"currency": hass.config.currency, "temperature_unit": hass.config.units.temperature_unit, "language": hass.config.language},   # units and currency of this HA
@@ -105,7 +108,7 @@ def snapshot_from_parts(p: dict[str, Any]) -> dict[str, Any]:
         "areas": [{"area_id": a.id, "name": a.name, "icon": a.icon, "floor_id": a.floor_id, "temperature_entity_id": getattr(a, "temperature_entity_id", None),
                    "humidity_entity_id": getattr(a, "humidity_entity_id", None)} for a in p["areas"]],
         "floors": [{"floor_id": f.floor_id, "name": f.name, "icon": f.icon, "level": f.level} for f in p["floors"]],
-        "ma_entries": p["ma_entries"], "ma_apple": p["ma_apple"], "ma_has_sonos": p["ma_has_sonos"], "locale": p["locale"], "cards": p["cards"],
+        "ma_entries": p["ma_entries"], "ev_entries": p.get("ev_entries") or {}, "ma_apple": p["ma_apple"], "ma_has_sonos": p["ma_has_sonos"], "locale": p["locale"], "cards": p["cards"],
     }
 
 
@@ -436,7 +439,8 @@ async def _async_install_switch(hass: HomeAssistant, mgr: "Manager") -> None:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
     if CARDS_KEY not in hass.data:   # bundled cards: once per run (scripts cannot be unregistered)
-        hass.data[CARDS_KEY] = await async_load_cards(hass)
+        g = general_options(entry.options)
+        hass.data[CARDS_KEY] = await async_load_cards(hass, {"webos_pointer": {"side_channel": bool(g["side_channel"]), "side_port": int(g["side_port"])}})
     hass.async_create_task(async_ma_apple(hass))   # after the cards: their Music Assistant API asks it
     if EDIT_KEY not in hass.data:   # edit mode: own guard, set only when it worked (a failed setup can be retried by a reload)
         from .ws import async_register as ws_register

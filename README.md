@@ -142,11 +142,22 @@ intercom endpoint), weather, alerts, price bars, blinds, front door tools, card 
 with its picture cache), the chat assistant card, the glass theme, the vacuum room picker, the person trail map, the air conditioner card and the TV remotes with a touchpad for LG webOS and Apple TV (loaded only when Home Assistant has
 such a TV; the plain TV remote card works with any TV).
 
+The media player shows a star next to the song title: filled when the song is a Music Assistant favorite, and a tap
+changes it. It works for songs played by Music Assistant and for Apple Music songs on the Sonos itself. Radio, TV,
+AirPlay and the Sonos's local files have no star. Turn it off with "Show favorite star" in the card editor.
+
 Dashboard behaviour (built in, each with its own switch under Settings > Dashboard behaviour and in Configure): haptic
 feedback, slider guard, loading big cards only when needed, a cover while reconnecting, preparing pop-ups in the
 background, Escape closes dialogs, keeping floating buttons in place, and the two-finger volume dial (on by default: it
 takes over two-finger pinch-zoom and scrolling). They act only on the YADASH dashboard. When one of them is also
 installed as its own integration, that one is used and the bundled copy is not loaded, so nothing loads twice.
+
+LG TV pointer side channel: the LG touchpad can send pointer movement over its own connection, which can feel smoother.
+It is off by default. To turn it on, open Configure, then Dashboard behaviour, and restart Home Assistant. The port is
+8124 by default, and your device must be able to reach it. The side channel uses HTTPS when Home Assistant has its own
+certificate, else HTTP. If only a proxy adds HTTPS, the side channel cannot connect. If the connection fails,
+the touchpad uses the normal Home Assistant connection. If you also installed `webos_pointer` as its own integration,
+turn the side channel on or off in that integration instead.
 
 Only the legacy `tv_touchpad` card is not bundled.
 
@@ -188,3 +199,14 @@ edit mode for **Electric cars**: the cars and chargers are chips with the found 
 The card can also be used on its own: `type: custom:yadash-ev-card`, `battery: sensor.xxx`; the other entities are found on
 the same device (visual editor included). A personal car tile (`home.car`) keeps its own tile and pop-up.
 
+
+### Charging control
+
+A car's pop-up can show controls from [EV Smart Charging](https://github.com/jonasbkarlsson/ev_smart_charging) or [Solar Energy Management](https://github.com/traktore-org/sem-community) (SEM).
+
+- EV Smart Charging: status, start and stop, the charger switch, **EV connected**, **Continuous**, **Keep powered** and the charging plan with the price per time slot.
+- SEM: status, charge mode, the targets **At least** and **Up to**, **Charge by**, pause, charging power, session energy, solar share and the charging plan with the price per time slot.
+
+YADASH picks the setup that reads the battery sensor of the car. With one car, it picks the only setup, EV Smart Charging first. If more than one setup exists, **Electric cars** in edit mode has a **Charging control** choice per car.
+
+If both EV Smart Charging and SEM can serve a car, its pop-up has an **EVSC | SEM** switch next to the **Charging** heading. Each user can change it. The switch only selects which controls show. It does not change EV Smart Charging or SEM, so both can still operate the charger.

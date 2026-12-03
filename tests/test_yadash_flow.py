@@ -306,6 +306,8 @@ def test_electric_cars_section_stores_only_changes():
     assert cf.home_section_apply(S, {}, "ev", {"shown": True, "ev_cars": ["sensor.c_battery"], "ev_chargers": [], "ev_names": []}) .get("ev", {}) == {}   # the found car and (no) found chargers = automatic: nothing stored
     h = cf.home_section_apply(S, {}, "ev", {"shown": True, "ev_cars": [], "ev_names": [{"battery": "sensor.c_battery", "name": "Spring"}]})
     assert h["ev"] == {"cars": [], "names": {"sensor.c_battery": "Spring"}}
+    t = cf.home_section_apply(S, {}, "ev", {"shown": True, "ev_names": [{"battery": "sensor.c_battery", "tracker": "device_tracker.phone"}]})
+    assert t["ev"] == {"trackers": {"sensor.c_battery": "device_tracker.phone"}}   # a tracker without a name
     assert "ev" not in cf.home_section_apply(S, h, "ev", None, reset=True)   # Reset this section
     cf.CTX["snap"] = None
 
