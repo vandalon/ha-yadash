@@ -414,6 +414,7 @@
   const keyOf = (c) => JSON.stringify(sortKeys(c)).slice(0, 300);
   const openRoom = () => S.info && S.info.rooms[(location.hash || "").slice(1)];
   const openPop = () => S.info && (S.info.popups || []).includes(location.hash) ? location.hash : null;   // an open Home pop-up (#power, #weather, ...)
+  const lightsRoom = () => { const m = /^#(.+)-lights$/.exec(location.hash || ""); return (m && S.info && (S.info.rooms["room-" + m[1]] || S.info.rooms[m[1]])) || null; };   // a room's "all lights" pop-up: tap a light for its settings (no drag)
   function pkey(c) {   // as engine/generator.py pkey: type|entity of a generated pop-up card
     if (c && c.type === "conditional" && c.card) c = c.card;
     let e = c && c.entity;
@@ -509,7 +510,7 @@
   const holdsPopup = (c) => !!c && typeof c === "object" && (c.type === "custom:popup-card" || (c.type === "custom:bubble-card" && c.card_type === "pop-up") || holdsPopup(c.card) || (Array.isArray(c.cards) && c.cards.some(holdsPopup)));   // a pop-up, also inside a conditional card or a stack
   const popHash = (n) => { const c = cfgOf(n); return c && (c.type === "custom:popup-card" || c.type === "custom:bubble-card") && typeof c.hash === "string" ? c.hash : null; };
   function foreignPop() {   // a pop-up we do not edit is open (climate, locks, personal ones...): nothing behind or inside it is outlined
-    const h = location.hash || ""; if (!h || h === "#" || !S.info || openRoom() || openPop()) return false;
+    const h = location.hash || ""; if (!h || h === "#" || !S.info || openRoom() || openPop() || lightsRoom()) return false;
     let found = false; walk(document.body, (n) => { if (popHash(n) === h) { found = true; return false; } });
     return found;
   }
@@ -523,13 +524,15 @@
   function targets() {
     if (!S.info || foreignPop()) return { list: [], room: null };   // nothing is known before the dashboard info arrived
     const out = []; const keys = new Set(); const dupRooms = {}; const room = openRoom(); const pop = !room && openPop();
-    const root = room || pop ? findPopup((location.hash || "").slice(1)) : document.body;
+    const lr = !room && !pop && lightsRoom();
+    let root = room || pop || lr ? findPopup((location.hash || "").slice(1)) : document.body;
+    if (lr && !root) walk(document.body, (n) => { if (popHash(n) === location.hash) { root = n; return false; } });
     if (root) walk(root, (n) => {
       if (n === root) return;
       const c = cfgOf(n);
       if (c && c.type && n.localName === "hui-card" && !holdsPopup(c)) inertOn(n);   // not a pop-up's own host: its handle (swipe down to close), X and backdrop keep working; the cards inside it are inert themselves
       if (c && ((c.type === "custom:bubble-card" && (c.card_type === "pop-up" || !c.entity)) || (c.type === "custom:popup-card" && c.hash !== location.hash))) return false;   // other pop-ups (a bubble button / slider is a card)
-      const t = classify(n, room);
+      const t = lr ? (c && c.type === "custom:mushroom-light-card" && c.entity ? { kind: "card", key: "e" + c.entity, area: lr.area_id, entity: c.entity, node: n, fixed: true } : null) : classify(n, room);
       if (!t) return;
       if (keys.has(t.key) && t.kind === "room" && !room) { const b = n.getBoundingClientRect().width < 1 ? sizedBox(n) : null; const r = (b || n).getBoundingClientRect(); if (r.width >= 30 && r.height >= 20) (dupRooms[t.key] = dupRooms[t.key] || []).push({ ...t, box: b, rect: r }); return false; }   // the same room opened from elsewhere (a top tile): kept aside, the group's own tile is chosen below
       if (!keys.has(t.key)) {
@@ -626,7 +629,7 @@
       const pc = pill && cfgOf(pill);
       if (pc) return { target: { kind: "presets", key: "t", target: room ? (pc.players || [])[0] : "home", node: pill }, card: true };
     }
-    if (room || openPop()) { const t = byPosition(ev); if (t) return { target: t, card: true }; }   // inert cards: a touch can land on the page behind a pop-up, so the item under the finger decides
+    if (room || openPop() || lightsRoom()) { const t = byPosition(ev); if (t) return { target: t, card: true }; }   // inert cards: a touch can land on the page behind a pop-up, so the item under the finger decides
     for (const n of path) {   // a tap anywhere in a carousel edits that carousel (not the player under the finger)
       if (!(n instanceof Element)) continue;
       const c = cfgOf(n);
@@ -878,7 +881,7 @@
     S.doneT = []; S.doneT.t0 = performance.now(); doneMark("click");
     const wait = el("div", { class: "hd-toast" }, "Saving…"); document.body.append(wait);
     try {
-      const first = new Promise((ok, no) => { const f = flushDraft(ok); (f || Promise.resolve(null)).then(ok, no); });   // the batch reply is enough: the refresh goes on in the background (the page already shows the draft)
+      const first = new Promise((ok, no) => { const f = flushDraft(S.ph ? null : ok); (f || Promise.resolve(null)).then(ok, no); });   // with placeholders: wait for the new page, leaving now would draw the old sizes first; else the batch reply is enough (the page shows the draft)
       const res = await first; wait.remove(); setEdit(false); doneMark("edit mode left");
       if (res && res.undo) undoToast(res.undo, "Saved.");
     }
@@ -1043,7 +1046,7 @@
     const h = (S.items || []).map((x) => x.t).find((x) => x.kind === "floors" && ids.includes("group:" + x.floor));
     return h && dragInfo(h) ? h : null;
   }
-  const movable = (t) => (dragInfo(t) ? t : partOf(t) || outHead(t));   // what a hold on t moves: t itself, its part, its group heading, or nothing
+  const movable = (t) => t.fixed ? null : (dragInfo(t) ? t : partOf(t) || outHead(t));   // what a hold on t moves: t itself, its part, its group heading, or nothing
   function groupOf(t) {   // the items of t's group (page order) and t's place in it
     const di = dragInfo(t); if (!di) return null;
     const list = S.items.map((x) => x.t).filter((x) => x.node.isConnected && di.same(x));

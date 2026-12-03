@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.10
+
+- FEATURE: "Lights with their own slider" now sits right under "Main light" in the room settings.
+- FEATURE: the loading screen at startup leaves as soon as the main dashboard has its states, without waiting for all of Home Assistant.
+- FEATURE: holding a room shows a see-through on/off pop-up.
+- BUG: pinch to zoom on a map, camera image or chart no longer turns the volume dial or the room light.
+- BUG: in edit mode the lights in a room's "lights" pop-up can be tapped for their settings.
+- BUG: after Done, a resized tile no longer shows its old size for a few seconds.
+- BUG: a person's map pop-up has a close button.
+- BUG: switch tiles show the power of the connected device, not the power that the smart plug itself uses.
+
 ## 0.3.9
 
 - FEATURE: a car pop-up with SEM shows a price chart of the SEM energy plan, with the planned charging times marked.

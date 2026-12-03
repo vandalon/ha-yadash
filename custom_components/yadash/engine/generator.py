@@ -300,7 +300,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     power_idx.setdefault("ps", {}).setdefault(x["device_id"], []).append(x["entity_id"])
             power_idx.setdefault("dev", {})
         dev = power_idx["dev"].get(e)
-        ps = sorted(power_idx.get("ps", {}).get(dev, [])) if dev else []
+        ps = sorted(power_idx.get("ps", {}).get(dev, []), key=lambda p: (p.endswith("_device_power"), p)) if dev else []   # the load, not the plug's own use
         return ("states('%s')" % ps[0], "state_attr('%s','unit_of_measurement')" % ps[0]) if ps else None
 
     def strip_room(rid, n): return n.removeprefix(rname(rid) + " ").strip() if G.get("strip_area_names", True) else n
@@ -1578,7 +1578,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if p.get("_vacuum"): n.update(window_columns=2, landscape_width="calc(100vw - 144px)", styles=VACUUM_POPUP_CSS)
         if p.get("_padding"): n["padding"] = p["_padding"]
         if h == "#location": n["styles"] = POPUP_LANDSCAPE
-        if h.startswith("#person-"): n["styles"] = POPUP_PERSON_LAND
+        if h.startswith("#person-"): n.update(styles=POPUP_PERSON_LAND, close_button=True)   # full screen in landscape: nothing to tap beside it, so it needs the x
         n.update(SWIPES.get(h, {}))
         n.update(copy.deepcopy(PO.get(h) or {}))
         return {k: v for k, v in n.items() if v is not None}

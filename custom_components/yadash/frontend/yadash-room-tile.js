@@ -48,7 +48,7 @@
   const popup = (name, on, h) => {   // short confirmation of a hold: what happens to the room's lights
     clearTimeout(popT); if (pop) pop.remove();
     pop = document.createElement("div"); pop.className = "yadash-room-popup"; pop.setAttribute("role", "status");
-    pop.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483000;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;width:75vmin;height:75vmin;box-sizing:border-box;padding:6vmin;border-radius:50%;background:var(--card-background-color,#222);color:var(--primary-text-color,#fff);box-shadow:0 6px 28px rgba(0,0,0,.45);font:500 6vmin/1.3 var(--ha-font-family-body,sans-serif);text-align:center";
+    pop.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483000;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;width:75vmin;height:75vmin;box-sizing:border-box;padding:6vmin;border-radius:50%;background:color-mix(in srgb,var(--card-background-color,#222) 65%,transparent);color:var(--primary-text-color,#fff);box-shadow:0 6px 28px rgba(0,0,0,.45);font:500 6vmin/1.3 var(--ha-font-family-body,sans-serif);text-align:center";
     const ic = document.createElement("ha-icon"); ic.setAttribute("icon", on ? "mdi:lightbulb-on" : "mdi:lightbulb-off");
     ic.style.cssText = "opacity:.7;--mdc-icon-size:40vmin;width:40vmin;height:40vmin;color:" + (on ? "var(--amber-color,#ffc107)" : "var(--secondary-text-color,#999)");
     const word = (h.localize && h.localize("component.light.entity_component._.state." + (on ? "on" : "off"))) || (on ? "On" : "Off");

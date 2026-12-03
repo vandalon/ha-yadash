@@ -248,6 +248,7 @@
           "temperature": "Temperature on the tile",
           "humidity": "Humidity on the tile",
           "light_group": "Main light",
+          "featured_lights": "Lights with their own slider",
           "dial": "Two-finger dial in this room",
           "dial_player": "Dial player in this room",
           "reset": "Reset this room"
@@ -354,7 +355,6 @@
       "room_details": {
         "title": "Details: {room}",
         "data": {
-          "featured_lights": "Lights with their own slider",
           "color_popup": "Show the color button"
         },
         "data_description": {}

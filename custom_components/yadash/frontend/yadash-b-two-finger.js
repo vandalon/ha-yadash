@@ -142,7 +142,7 @@ export function start(api) {
   const hideHud = () => { hideLight(); hideHudOld(); };
 
   const ang = t => Math.atan2(t[1].clientY - t[0].clientY, t[1].clientX - t[0].clientX) * 180 / Math.PI;
-  const skip = ev => (ev.composedPath?.() || []).some(n => n?.tagName && /^(XIAOMI-VACUUM-MAP-CARD|HA-MAP|HUI-MAP-CARD|HA-CODE-EDITOR|BLE-MAP)$/.test(n.tagName)) || location.hash === "#location";   // radar pop-up open: pinch belongs to the map
+  const skip = ev => (ev.composedPath?.() || []).some(n => n?.tagName && /^(XIAOMI-VACUUM-MAP-CARD|HA-MAP|HUI-MAP-CARD|HA-CODE-EDITOR|BLE-MAP|HUI-PICTURE-ENTITY-CARD|HUI-PICTURE-GLANCE-CARD|HA-CAMERA-STREAM|HA-HLS-PLAYER|HA-WEB-RTC-PLAYER|CAMERA-SNAPSHOT-CARD|ADVANCED-CAMERA-CARD|FRIGATE-HASS-CARD|APEXCHARTS-CARD|PLOTLY-GRAPH|HA-CHART-BASE)$/.test(n.tagName)) || location.hash === "#location";   // zoomable cards (maps, camera images, charts) keep their pinch; radar pop-up open: pinch belongs to the map
 
   let g = null, sent = 0, pend = null;
   const send = (final) => {

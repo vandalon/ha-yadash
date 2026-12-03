@@ -7,6 +7,7 @@
   window.__yadashSwitch = true;
 
   const GIVE_UP_MS = 30000;   // Home Assistant runs and the dashboard still is not there: stop covering the page
+  const READY_SHARE = 0.9;   // share of the first view's entities that must have a state
   const first = { path: location.pathname, search: location.search };   // before the frontend changes it to /home
   let last = "", dismissed = false, runningSince = 0, cover = null;
   let stale = false;   // this page was loaded before YADASH was: it lacks the card scripts
@@ -103,6 +104,25 @@
     document.body.append(cover);
   };
 
+  // The entities of the dashboard's first view (not those in its pop-ups). The placeholder can leave once nearly all of
+  // them have a state, long before a slow integration that is not on this view has started.
+  let wanted = null, asked = false;
+  const collect = (node, hass, out) => {
+    if (typeof node === "string") { if (/^[a-z_]+\.[a-z0-9_]+$/.test(node) && (hass.states[node] || hass.entities?.[node])) out.add(node); }
+    else if (node && typeof node === "object" && node.type !== "custom:popup-card" && node.card_type !== "pop-up") Object.values(node).forEach(v => collect(v, hass, out));
+  };
+  const ready = (hass, panel) => {
+    if (!asked) {
+      asked = true;
+      hass.callWS({ type: "lovelace/config", url_path: panel })
+        .then(c => { const out = new Set(); collect(c?.views?.[0], hass, out); wanted = [...out]; })
+        .catch(() => setTimeout(() => { asked = false; }, 2000));
+    }
+    if (!wanted?.length) return false;   // nothing to go by: wait until Home Assistant runs
+    const up = wanted.filter(id => hass.states[id] && hass.states[id].state !== "unavailable").length;
+    return up >= wanted.length * READY_SHARE;   // not all: one broken device must not hold the dashboard back
+  };
+
   const check = () => {
     const hass = document.querySelector("home-assistant")?.hass;
     if (!hass?.panels || !hass.config || !hass.userData || !hass.systemData) return;
@@ -112,12 +132,14 @@
     if (under(path, panel)) last = path;
 
     // The dashboard exists from the start of Home Assistant; its cards only once the integration is loaded. The placeholder
-    // stays until Home Assistant has started: the integration alone is loaded within a second or two.
+    // stays until the first view has its states, or at the latest until Home Assistant has started.
     const loaded = hass.config.components?.includes("yadash");
     if (!loaded) stale = true;
-    if (hass.panels[panel] && loaded && hass.config.state === "RUNNING") {
+    if (hass.panels[panel] && loaded && (hass.config.state === "RUNNING" || ready(hass, panel))) {
       // covered: the dashboard opens, whatever page is behind the cover. Cover closed: reload once the dashboard is on screen
-      const go = Boolean(cover) || (stale && under(path, panel));
+      // A page that already has the card scripts and is on the dashboard needs no reload (and must not loop on one).
+      const need = stale || !under(path, panel) || !customElements.get("popup-card");
+      const go = need && (Boolean(cover) || (stale && under(path, panel)));
       dismissed = false;
       runningSince = 0;
       if (!go) return hide();

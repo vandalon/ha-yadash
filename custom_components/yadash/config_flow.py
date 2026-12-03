@@ -273,6 +273,7 @@ def room_fields(snap, rid, r) -> dict:
         _opt("extra", R["extra"]): ent(multiple=True),
         _opt("temperature", cur("temperature")): ent("sensor", device_class="temperature"), _opt("humidity", cur("humidity")): ent("sensor", device_class="humidity"),
         _opt("light_group", R["light_group"] or A["light_group"] or None): ent("light"),
+        _opt("featured_lights", R["featured_lights"]): ent("light", multiple=True),
         vol.Optional("dial", default=R["dial"] is not False): BOOL, _opt("dial_player", R["dial_player"]): ent("media_player"),   # the two-finger volume dial in this room's pop-up
     }
 
@@ -312,7 +313,7 @@ SECTIONS = [("header", "Room header"), ("tts", "Announce field"), ("scenes", "Sc
 def room_details_fields(r) -> dict:
     R = {**ROOM, **r}
     return {
-        _opt("featured_lights", R["featured_lights"]): ent("light", multiple=True), vol.Optional("color_popup", default=R["color_popup"]): BOOL,
+        vol.Optional("color_popup", default=R["color_popup"]): BOOL,
     }
 
 
