@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.12
+
+- CHORE: YADASH now needs Home Assistant 2026.9 or newer, and no longer reads devices (child devices too) in a way that 2027.9 removes.
+
 ## 0.3.11
 
 - BUG: rooms and devices that Home Assistant lists as child devices (for example a Shelly channel) show again.

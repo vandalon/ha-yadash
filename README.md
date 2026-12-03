@@ -27,7 +27,7 @@ Updates: the Marketplace shows a new version when a release is published here. I
 
 ## Before you start
 
-- Home Assistant 2026.6.0 or newer. To install from the Marketplace you need 2026.11 or newer.
+- Home Assistant 2026.9.0 or newer. To install from the Marketplace you need 2026.11 or newer.
 - Areas and floors set up in Home Assistant. A device without an area appears in no room.
 - Community cards: see "Requirements" below. The setup flow offers to install them from the Marketplace.
 - The cards that YADASH ships (pop-up, media carousel, media player, weather, alerts and others) are inside this integration. You do not install them separately.

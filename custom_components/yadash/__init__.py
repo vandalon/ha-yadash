@@ -82,7 +82,7 @@ def snapshot_parts(hass: HomeAssistant) -> dict[str, Any]:
     ents = er.async_get(hass); devs = dr.async_get(hass); areas = ar.async_get(hass); floors = fr.async_get(hass)
     apple = hass.data.get(MA_APPLE_KEY) or {}
     return {
-        "states": hass.states.async_all(), "entities": list(ents.entities.values()), "devices": [*devs.devices.values(), *getattr(devs, "child_devices", ())],   # child devices (a Shelly channel, HA 2026.x+) are listed apart
+        "states": hass.states.async_all(), "entities": list(ents.entities.values()), "devices": [*devs.devices, *devs.child_devices],   # child devices (a Shelly channel, HA 2026.x+) are listed apart
         "areas": list(areas.async_list_areas()), "floors": list(floors.async_list_floors()),
         "ma_entries": [x.entry_id for x in hass.config_entries.async_entries("music_assistant")],   # one entry: the favourites need no mass_entry set by hand
         "ev_entries": {x.entry_id: {"title": x.title, **{k: v for k, v in {**x.data, **x.options}.items() if k in ("charger_entity", "ev_soc_sensor")},   # which car / charger a charging integration drives (these keys only)
@@ -95,6 +95,15 @@ def snapshot_parts(hass: HomeAssistant) -> dict[str, Any]:
     }
 
 
+def _device(d: Any, by_id: dict[str, Any]) -> dict[str, Any]:
+    """One device as a plain dict. A child device has an area (else its parent's) and a name; asking it for more makes Home Assistant warn."""
+    parent = getattr(d, "parent_device_id", None)
+    if parent:
+        return {"id": d.id, "area_id": d.area_id or getattr(by_id.get(parent), "area_id", None), "macs": [], "name": d.name_by_user or d.name, "via_device_id": None}
+    return {"id": d.id, "area_id": d.area_id, "macs": [c[1].lower().replace(":", "") for c in d.connections if c[0] == "mac"], "name": d.name_by_user or d.name,
+            "via_device_id": getattr(d, "via_device_id", None), "manufacturer": d.manufacturer, "model": d.model}
+
+
 def snapshot_from_parts(p: dict[str, Any]) -> dict[str, Any]:
     """Registries + states as plain dicts (the engine input). Touches nothing of Home Assistant that needs the event loop."""
     by_id = {d.id: d for d in p["devices"]}
@@ -103,8 +112,7 @@ def snapshot_from_parts(p: dict[str, Any]) -> dict[str, Any]:
         "states": {s.entity_id: {"state": s.state, "attributes": dict(s.attributes)} for s in p["states"]},
         "entities": [{"entity_id": e.entity_id, "area_id": e.area_id, "device_id": e.device_id, "hidden_by": e.hidden_by, "disabled_by": e.disabled_by,
                       "entity_category": e.entity_category, "platform": e.platform, "unique_id": e.unique_id} for e in p["entities"]],
-        "devices": [{"id": d.id, "area_id": d.area_id or getattr(by_id.get(getattr(d, "parent_device_id", None)), "area_id", None), "macs": [c[1].lower().replace(":", "") for c in getattr(d, "connections", ()) if c[0] == "mac"], "name": d.name_by_user or d.name, "via_device_id": getattr(d, "via_device_id", None), **({} if getattr(d, "parent_device_id", None) else {"manufacturer": d.manufacturer, "model": d.model})}   # a child device (HA 2026.x+) has no manufacturer / model
-                    for d in (by_id.get(i) for i in used) if d],
+        "devices": [_device(d, by_id) for d in (by_id.get(i) for i in used) if d],
         "areas": [{"area_id": a.id, "name": a.name, "icon": a.icon, "floor_id": a.floor_id, "temperature_entity_id": getattr(a, "temperature_entity_id", None),
                    "humidity_entity_id": getattr(a, "humidity_entity_id", None)} for a in p["areas"]],
         "floors": [{"floor_id": f.floor_id, "name": f.name, "icon": f.icon, "level": f.level} for f in p["floors"]],
