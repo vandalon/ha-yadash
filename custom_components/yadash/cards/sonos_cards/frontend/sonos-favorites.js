@@ -99,6 +99,7 @@ const sfDom = it => {
 const sfName = d => /^filesystem/.test(d) ? "Local" : String(SF_NAMES[d] || d.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())).replace(/\s+((Media Server )?Library|Radio)$/i, "") || d;   // short: "Plex Media Server Library" -> Plex, "Tune-In Radio" -> Tune-In
 const sfLabel = it => {
   if (!it || it.kind === "playall") return "";
+  if (it.sonos_fav && it.ma_too) return "S + MA";   // saved in both: the Sonos one is shown and plays
   if (it.sonos_fav || !it.ma) return "Sonos";   // a Sonos favourite: HA does not tell the service behind it
   const d = sfDom(it); return d ? "MA: " + sfName(d) : "MA";
 };
@@ -107,7 +108,7 @@ const sfQ = x => String(x == null ? "" : x).replace(/[&<>"']/g, c => ({ "&": "&a
 window.__sfu = window.__sfu || (u => { u = String(u || ""); return /^(https?:\/\/|\/(?!\/))/i.test(u) ? u : ""; });   // a cover URL: http(s) or a path on this server, nothing else
 const sfTag = (it, c) => {   // the chip carries its MA domain (data-d) or, for a library item not looked up yet, its uri (data-u): the text is redone once the names / services are known
   const t = c && c.show_source_tags !== false && !((it.vers || []).length > 1) && sfLabel(it); if (!t) return "";
-  const ma = t !== "Sonos", d = ma ? sfDom(it) : "";
+  const ma = t.startsWith("MA"), d = ma ? sfDom(it) : "";
   return `<i class="sb"${ma ? ` data-d="${sfQ(d)}"` : ""}${sfOpen(it) ? ` data-u="${sfQ(it.media_content_id)}"` : ""}>${sfQ(t)}</i>`;
 };   // a tile merged from several versions keeps its versions chip instead
 const sfScore = t => { const m = t.maps || []; if (!m.length) return (t.doms || []).some(d => /^filesystem/.test(d)) ? 1 : 2; return Math.max(...m.map(x => /^filesystem/.test(x.d) ? 1 : x.d === "apple_music" ? (/^\d+$/.test(x.i) ? 3 : /^l\./.test(x.i) ? 0 : 2) : 2)); };
@@ -145,7 +146,7 @@ class SonosFavorites extends HTMLElement {
   }
   // stale-while-revalidate: show the last loaded grid at once (localStorage), then refresh it from HA / Music Assistant in the background
   _ck() { return "sonosFav2:" + ((this._h && this._h.user && this._h.user.id) || "") + ":" + this._c.entity; }   // per user (own accounts, foreign filter) + per card (its Sonos favourites)
-  _sigOf(items, groups) { return JSON.stringify([groups || [], (items || []).map(i => [i.group, i.title, i.media_content_id, i.thumbnail || "", i.sub || "", i.sonos_fav ? 1 : 0])]); }
+  _sigOf(items, groups) { return JSON.stringify([groups || [], (items || []).map(i => [i.group, i.title, i.media_content_id, i.thumbnail || "", i.sub || "", i.sonos_fav ? 1 : 0, i.ma_too ? 1 : 0])]); }
   // stale-while-revalidate: fresh data only touches the DOM when what this card shows changed (same list = no re-render; another chip changed = no re-render)
   _apply(items, groups) {
     const sig = this._sigOf(items, groups), old = this._sig; this._sig = sig;
@@ -322,7 +323,7 @@ class SonosFavorites extends HTMLElement {
     const same = (a, b) => nz(a.title) === nz(b.title) && (!art(a.thumbnail) || !art(b.thumbnail) || art(a.thumbnail) === art(b.thumbnail));
     const sonos = Object.entries(sf).flatMap(([g, l]) => l.map(i => ({ ...i, group: g })));
     if (!sonos.length) return m;
-    const items = m.items.filter(i => !(["Playlists", "Radio", "Favorites"].includes(i.group) && sonos.some(x => same(x, i))));
+    const items = m.items.filter(i => { if (!["Playlists", "Radio", "Favorites"].includes(i.group)) return true; const d = sonos.filter(x => same(x, i)); d.forEach(x => { x.ma_too = true; }); return !d.length; });
     const groups = [...m.groups]; ["Favorites", "Playlists", "Radio"].forEach(g => { if ((g === "Favorites" || (sf[g] && sf[g].length)) && !groups.includes(g)) groups.splice(g === "Favorites" ? Math.min(groups.length, 2) : groups.length, 0, g); });
     const first = g => items.findIndex(i => i.group === g);
     const fav = ["Playlists", "Radio"].flatMap(g => sonos.filter(i => i.group === g)).map(i => ({ ...i, group: "Favorites" }));   // all Sonos favourites also in Favorites, and each in its own chip
@@ -604,7 +605,7 @@ class SonosFavorites extends HTMLElement {
       .t{content-visibility:auto;contain-intrinsic-size:auto 150px}.g.l .t{contain-intrinsic-size:auto 56px}
       .h{grid-column:1/-1;font-weight:600;font-size:13px;opacity:.8;padding:6px 2px 0}.h:first-child{padding-top:0}
       .bd{position:absolute;left:5px;top:5px;font-style:normal;font-size:10px;font-weight:600;letter-spacing:.3px;text-transform:uppercase;padding:2px 6px;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;backdrop-filter:blur(4px)}
-      .t{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.sv{position:absolute;right:5px;top:38px;display:flex;gap:3px;font-style:normal;padding:2px 6px;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;backdrop-filter:blur(4px);align-items:center;font-size:10px}.sv ha-icon{--mdc-icon-size:13px}.sv b{font-weight:600}
+      .t{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.t img{pointer-events:none;-webkit-touch-callout:none;-webkit-user-drag:none}.sv{position:absolute;right:5px;top:38px;display:flex;gap:3px;font-style:normal;padding:2px 6px;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;backdrop-filter:blur(4px);align-items:center;font-size:10px}.sv ha-icon{--mdc-icon-size:13px}.sv b{font-weight:600}
       .g.l .sv{position:static;grid-column:2;grid-row:1;justify-self:end;align-self:start;background:var(--primary-background-color)}.g.l .t:has(.sv) span{padding-right:44px}.g.l.s .sv{grid-column:1}.g.l.s .t:has(.sv) span{padding-right:44px}
       .sfs{position:relative}.df{font-style:normal;font-size:10px;font-weight:600;margin-left:6px;padding:1px 6px;border-radius:8px;background:var(--primary-color);color:#fff;vertical-align:1px}.vs2{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;background:rgba(0,0,0,.3);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);border-radius:inherit}.vp{width:100%;max-height:100%;overflow-y:auto;box-sizing:border-box;padding:12px;border-radius:16px;background:var(--card-background-color,#1c1c1c);box-shadow:0 8px 24px rgba(0,0,0,.5)}
       .vh{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:16px;font-weight:600;margin-bottom:10px}.vh span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
