@@ -384,7 +384,7 @@
         },
         "data_description": {
           "headers": "The small subtitles that split the room into Lights, Motion, Shutters and Devices. No headings: none of them.",
-          "graphs": "One graph per kind of sensor (for example temperature and humidity) instead of one per sensor.",
+          "graphs": "For sensors shown as graph: one graph per kind (for example temperature), instead of one per sensor.",
           "popup_width": "How wide this room pop-up is on wide screens. Empty: automatic (1.5 columns).",
           "popup_columns": "How many columns the tiles in this room pop-up use (1-4). Empty: automatic."
         }

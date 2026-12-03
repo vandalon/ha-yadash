@@ -1183,7 +1183,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         sens = [e for e in rooms[rid]["sensor"] if e in st]
         byc: dict[str, list[str]] = {}
         for e in sens: byc.setdefault(st[e]["attributes"].get("device_class") or st[e]["attributes"].get("unit_of_measurement") or "other", []).append(e)
-        byc = {k: v for k, v in byc.items() if len(v) > 1} if RO.get("graphs", True) else {}
+        asked = set(RO.get("graph_sensors") or [])   # only sensors switched to "Show as graph" are drawn as one
+        byc = {k: [e for e in v if e in asked] for k, v in byc.items()}
+        byc = {k: v for k, v in byc.items() if v}
+        if not RO.get("graphs", True): byc = {e: [e] for v in byc.values() for e in v}   # one graph per sensor
         graphed = {e for v in byc.values() for e in v}
         sens = [e for e in sens if e not in graphed]
         sname = lambda e: strip(fname(e)) or e
@@ -1192,6 +1195,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             out.append({"type": "grid", "columns": 2, "square": False, "cards": [{"type": "tile", "entity": e, "name": sname(e), "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}} for e in sens], "card_mod": {"style": MOD2}})
         GT = {"temperature": "Temperature", "humidity": "Humidity", "illuminance": "Light level", "power": "Power"}
         for dc, es in byc.items():
+            if dc in es: dc = st[dc]["attributes"].get("device_class") or st[dc]["attributes"].get("unit_of_measurement") or "other"
             ser = [{"entity": e, "name": sname(e), "stroke_width": 2, "yaxis_id": "m", "group_by": {"func": "avg", "duration": "15min", "fill": "last"}} for e in es]
             out.append({"type": "custom:apexcharts-card", "header": {"show": True, "title": GT.get(dc, dc.title()), "show_states": False}, "graph_span": "24h", "chart_type": "line", "series": ser,
                         "yaxis": [{"id": "m", "decimals": 1 if dc == "temperature" else 0, "min": "|-%s|" % ("0.5" if dc == "temperature" else "2"), "max": "|+%s|" % ("0.5" if dc == "temperature" else "2"), "apex_config": {"tickAmount": 5}}],

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11
+
+- BUG: rooms and devices that Home Assistant lists as child devices (for example a Shelly channel) show again.
+- FEATURE: each sensor in a room has a "Show as graph" switch, off by default. Tap the sensor or the graph in edit mode. Sensor graphs that appeared by themselves are now normal cards.
+
 ## 0.3.10
 
 - FEATURE: "Lights with their own slider" now sits right under "Main light" in the room settings.

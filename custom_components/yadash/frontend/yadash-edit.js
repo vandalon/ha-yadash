@@ -446,6 +446,7 @@
     const pmap = S.info.player_map || Object.fromEntries((S.info.players || []).map((e) => [e, e]));
     if (!room) { const i = homeCards().findIndex((a) => same(a, c)); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // a card added to the Home column (also a group heading)
     if (room) {
+      if (c.type === "custom:apexcharts-card" && c.series && c.series[0] && c.series[0].entity) return { kind: "card", key: "g" + c.series.map((x) => x.entity).join(), area: room.area_id, entity: c.series[0].entity, node: n };   // a sensor graph is its own item (its sensor can have a card elsewhere in the pop-up)
       if (c.type === "custom:tts-pill" && (c.players || [])[0]) return { kind: "talk", key: "t" + room.area_id, entity: pmap[c.players[0]] || c.players[0], area: room.area_id, node: n };   // a room's talk field: its own dialog (show, text, speakers, presets)
       if (typeof c.entity === "string" && pmap[c.entity]) return { kind: "player", key: "p" + pmap[c.entity], entity: pmap[c.entity], area: room.area_id, node: n };
       const rc = S.roomCards[room.area_id] || []; let i = rc.findIndex((a) => same(a, c));
@@ -2269,6 +2270,7 @@
   function popCardDialog(...a) { return dlg().then((d) => d["popCardDialog"](...a)); }
   function editCard(...a) { return dlg().then((d) => d["editCard"](...a)); }
   function entityDialog(...a) { return dlg().then((d) => d["entityDialog"](...a)); }
+  function graphDialog(...a) { return dlg().then((d) => d["graphDialog"](...a)); }
   function talkDialog(...a) { return dlg().then((d) => d["talkDialog"](...a)); }
   function carouselDialog(...a) { return dlg().then((d) => d["carouselDialog"](...a)); }
   function presetsDialog(...a) { return dlg().then((d) => d["presetsDialog"](...a)); }
@@ -2368,7 +2370,7 @@
     if (t.kind === "card" && t.hash) return popCardDialog(t);
     if (t.kind === "custom" && t.home) return editCard("home", "Main screen", homeCards(), t.index, homeCards()[t.index]);
     if (t.kind === "custom" && t.hash) { const P = S.pops[t.hash]; return editCard(t.hash, P.name, P.added || [], t.index, P.added[t.index]); }
-    if (t.kind === "card") return entityDialog(t);
+    if (t.kind === "card") { const c = cfgOf(t.node); const series = c && c.type === "custom:apexcharts-card" && (c.series || []).map((x) => x.entity); return series && series.length ? graphDialog({ ...t, series }) : entityDialog(t); }
     if (t.kind === "player") return playerDialog(t);
     if (t.kind === "talk") return talkDialog(t);
     if (t.kind === "carousel") return carouselDialog(t.area);

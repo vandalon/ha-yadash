@@ -202,6 +202,25 @@ window.__yadashDialogs = function (X) {
 
   const DOMAIN_KIND = { light: "Light", switch: "Switch", fan: "Fan", cover: "Cover", climate: "Climate", media_player: "Media player", vacuum: "Vacuum", lock: "Lock", camera: "Camera", sensor: "Sensor", binary_sensor: "Sensor", scene: "Scene", script: "Script", button: "Button", humidifier: "Humidifier", valve: "Valve", select: "Selector", number: "Number", input_boolean: "Switch" };
   const kindSub = (entity) => (DOMAIN_KIND[String(entity || "").split(".")[0]] || "Device") + " in this room";   // the dialog's first line: a plain sentence, never the entity id
+  async function graphDialog(t) {   // a sensor graph of a room pop-up: which of its sensors stay in a graph
+    const ds = await Promise.all(t.series.map((e) => hass().callWS({ type: "yadash/edit/card/get", area_id: t.area, entity_id: e })));
+    const f = document.createElement("ha-form");
+    f.hass = hass(); f.schema = t.series.map((e) => ({ name: e, selector: { boolean: {} } }));
+    f.data = Object.fromEntries(t.series.map((e) => [e, true]));
+    f.computeLabel = (x) => ds[t.series.indexOf(x.name)].name;
+    f.computeHelper = (x) => x.name === t.series[0] ? "Off: the sensor is shown as a normal card again." : "";
+    f.addEventListener("value-changed", (e) => { f.data = e.detail.value; });
+    const panel = modal("Graph", "Sensors shown in this graph", f, [
+      el("span", { class: "hd-grow" }),
+      el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: async () => {
+        const calls = t.series.filter((e) => !f.data[e]).map((e) => ({ type: "yadash/edit/card/set", area_id: t.area, entity_id: e, data: { graph: false } }));
+        if (!calls.length) return closeDialog();
+        const last = calls.pop();
+        try { for (const c of calls) await hass().callWS(c); } catch (e) { return fail("Could not save.", e); }
+        save(last, panel); } }, "Save")]);
+  }
+
   async function entityDialog(t) {   // a card of a room pop-up: show / hide + the settings of this one device (same room options as the room dialog)
     const d = await hass().callWS({ type: "yadash/edit/card/get", area_id: t.area, entity_id: t.entity });
     const tg = d.toggles || [];
@@ -786,5 +805,5 @@ window.__yadashDialogs = function (X) {
       [el("button", { class: "hd-btn primary", onclick: () => closeDialog() }, "Close")]);
     return panel;
   }
-  return { playerDialog, hideCard, helpDialog, pickType, popupDialog, homeSectionDialog, cardDialog, groupDialog, roomDialog, settingsDialog, popCardDialog, editCard, entityDialog, talkDialog, carouselDialog, presetsDialog, formDialog };
+  return { graphDialog, playerDialog, hideCard, helpDialog, pickType, popupDialog, homeSectionDialog, cardDialog, groupDialog, roomDialog, settingsDialog, popCardDialog, editCard, entityDialog, talkDialog, carouselDialog, presetsDialog, formDialog };
 };

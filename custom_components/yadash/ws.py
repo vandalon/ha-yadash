@@ -600,6 +600,8 @@ def _entity_toggles(snap, rid, r, e) -> list[dict]:
     elif dom == "sensor" and dc in ("temperature", "humidity"):
         A = room_auto(snap, rid); cur = r.get(dc) if r.get(dc) is not None else A.get(dc)
         out.append({"name": dc, "label": "Use as the room " + dc, "helper": "On: the tile and pop-up show this sensor as the " + dc + " of the room.", "on": cur == e, "list": dc, "scope": "sensor"})
+    if dom == "sensor" and st.get("unit_of_measurement"):
+        out.append({"name": "graph", "label": "Show as graph", "helper": "On: a graph of the last 24 hours. Sensors of the same kind share one graph.", "on": e in (r.get("graph_sensors") or []), "list": "graph_sensors", "scope": "details"})
     return out
 
 
