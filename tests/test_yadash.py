@@ -225,15 +225,15 @@ def test_home_popup_cards():
     o2 = {"home": {**o["home"], "popups": {"#power": {"hidden": ["custom:price-bars|sensor.price"], "order": ["custom:apexcharts-card|", "custom:power-flow-card-plus|"], "cards": [{"type": "markdown", "content": "x"}]}}}}
     p2 = pop(gen(o2, s), "#power")
     k2 = [generator.pkey(c) for c in p2["cards"][0]["cards"]]
-    assert k2 == ["custom:apexcharts-card|", "custom:power-flow-card-plus|", "markdown|"]   # hidden, moved, own card at the end
+    assert k2 == ["custom:yadash-graph-card|", "custom:power-flow-card-plus|", "markdown|"]   # hidden, moved, own card at the end (a stored ApexCharts key = the graph)
     land = p2["cards"][1]["cards"]
-    assert [generator.pkey(c) for c in land[0]["cards"]] == ["custom:apexcharts-card|"] and land[1]["cards"][-1]["type"] == "markdown"
+    assert [generator.pkey(c) for c in land[0]["cards"]] == ["custom:yadash-graph-card|"] and land[1]["cards"][-1]["type"] == "markdown"
     o3 = {"home": {"popups": {"#weather": {"cards": [{"type": "markdown", "content": "y"}]}}}}
     w = pop(gen(o3, s), "#weather")
     assert w["cards"][-1]["type"] == "markdown" and w["cards"][0]["type"] == "custom:weather-panel"
     o4 = {"home": {**o["home"], "power": {**o["home"]["power"], "price_hours": 12, "graph_hours": 48}}}
     p4 = pop(gen(o4, s), "#power")["cards"][0]["cards"]
-    assert p4[0]["after"] == 12 and any(c.get("graph_span") == "48h" for c in p4)
+    assert p4[0]["after"] == 12 and any(c.get("hours") == 48 and c["type"] == "custom:yadash-graph-card" for c in p4)
 
 
 def test_tile_indicators():
@@ -527,6 +527,25 @@ def test_ev_tile_is_in_the_top_row_and_several_cars_share_one_tile():
     assert len(t) == 1 and t[0]["tap_action"]["navigation_path"] == "#ev-cars" and '"#ev-cars"' in json.dumps(gen({}, s)["config"])   # one tile, a list pop-up
 
 
+def test_two_cars_one_tile_and_a_car_switch_in_the_pop_up():
+    s = _with_car(snap()); s["devices"].append({"id": "d_b", "area_id": None, "name": "Car B"})
+    for e, st in {"sensor.b_bat": S("15", device_class="battery", unit_of_measurement="%"), "binary_sensor.b_chg": S("off", device_class="battery_charging"), "lock.b": S("locked"), "sensor.b_rng": S("100", device_class="distance", unit_of_measurement="km"), "device_tracker.b": S("home")}.items():
+        s["states"][e] = st; s["entities"].append({"entity_id": e, "area_id": None, "device_id": "d_b", "hidden_by": None, "disabled_by": None, "entity_category": None, "platform": "x"})
+    out = gen({}, s); j = json.dumps(out["config"]); P = popups(out)
+    assert '"#ev-model-y"' not in j and '"#ev-car-b"' not in j and "#ev-cars" in P   # one pop-up, no pop-up per car
+    tiles = [x.get("card", x) for c in cards(out)[0]["cards"] for x in [c] + (c.get("cards") or []) if (x.get("card", x).get("tap_action") or {}).get("navigation_path") == "#ev-cars"]
+    assert len(tiles) == 1 and tiles[0]["entity"] == "sensor.b_bat" and tiles[0]["icon"] == "mdi:car-electric"   # the first car's entity: a stored place of its tile stays
+    t = tiles[0]
+    assert "binary_sensor.car_charging" in t["icon_color"] and "binary_sensor.b_chg" in t["icon_color"] and "| min" in t["badge_icon"]   # green if any car charges, else the lowest battery
+    sw = P["#ev-cars"]["cards"][0]
+    assert sw["type"] == "custom:yadash-ev-cars-card" and [c["name"] for c in sw["cars"]] == ["Car B", "Model Y"]   # first car first (chosen at start)
+    assert "lock.b" in json.dumps(sw["cars"][0]["cards"]) and "lock.b" not in json.dumps(sw["cars"][1]["cards"]) and "custom:yadash-ev-card" in json.dumps(sw["cars"][1]["cards"])   # each car keeps its own cards
+    kept = gen({"home": {"popups": {"#ev-car-b": {"cards": [{"type": "markdown", "content": "mine"}]}}}}, s)
+    assert '"mine"' in json.dumps(popups(kept)["#ev-cars"]["cards"][0]["cars"][0])   # settings of a pop-up of one car, stored before, still apply to that car
+    one = _with_car(snap())
+    assert "custom:yadash-ev-cars-card" not in json.dumps(gen({}, one)["config"]) and '"#ev-model-y"' in json.dumps(gen({}, one)["config"])   # one car: as before
+
+
 def test_room_parts_user_group():
     """A heading added to a room pop-up starts a part of its own (grp:<text>): heading + its cards move as one; no heading = the parts as before."""
     h = {"type": "heading", "heading": "Mine", "heading_style": "subtitle", "grid_options": {"columns": 12}}
@@ -694,3 +713,27 @@ def test_top_chips_normalized_and_suggested():
     assert normalize_chips([{"type": "entity"}, "location"]) == [{"type": "entity"}]   # the removed location chip drops quietly
     snap = {"states": {"light.a": {"attributes": {}}, "alarm_control_panel.x": {"attributes": {}}}, "entities": []}
     assert suggest_chips(snap, {}) == ["alarm", "lights", "alerts"]
+
+
+def test_single_group_heading_says_rooms():   # a one-floor house (no floors in Home Assistant): the only group shows as Rooms, its key stays Other
+    def heads(out):
+        found = []
+        def walk(x):
+            if isinstance(x, dict):
+                if x.get("type") == "custom:mushroom-chips-card":
+                    ch = (x.get("chips") or [{}])[0]; ta = ch.get("tap_action") or {}
+                    if "yadash_fold" in ta: found.append((ch.get("content"), ta.get("yadash_group"), ch.get("icon")))
+                for v in x.values(): walk(v)
+            elif isinstance(x, list):
+                for v in x: walk(v)
+        walk(out["config"]); return found
+    s = snap(); s["floors"] = []
+    for a in s["areas"]: a["floor_id"] = None
+    P = options.resolve(s, {})
+    assert [f["name"] for f in P["floors"]] == ["Other"]   # the internal name (moves, order, saved settings) does not change
+    assert heads(generator.generate(s, P)) == [("Rooms", "Other", "mdi:floor-plan")]
+    assert [h[0] for h in heads(gen())] == ["Ground", "First"]   # with floors there, no Rooms heading
+    s2 = snap(); s2["floors"] = []
+    for a in s2["areas"]: a["floor_id"] = None
+    own = generator.generate(s2, options.resolve(s2, {"floors": [{"name": "Other", "icon": "mdi:star", "areas": ["living", "bedroom"]}]}))
+    assert [h[:2] for h in heads(own)] == [("Other", None)]   # an own group named Other is not renamed

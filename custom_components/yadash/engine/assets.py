@@ -23,6 +23,7 @@ def tpl_vars(css):   # card_mod templates of the form 'a' if is_state(e,s1) [els
     try: out=TPL_VAR.sub(rep,css)
     except ValueError: return None
     return None if "{{" in out or "{%" in out else (out,sv)
+FIT_NAME_CSS="\n:host { --fit-name: 1; }\n"
 def styles_pass(node):   # card_mod -> `styles` (custom_components/card_styles, same CSS, applied once), pop-ups included; simple state templates -> style_vars; dict form (chips) kept as is
     if isinstance(node,list):
         for x in node: styles_pass(x)
@@ -35,6 +36,11 @@ def styles_pass(node):   # card_mod -> `styles` (custom_components/card_styles, 
         elif isinstance(cm["style"],str):
             r=tpl_vars(cm["style"])
             if r: node["styles"],node["style_vars"]=r; del node["card_mod"]
+    t=node.get("type")
+    if (t=="tile" or (isinstance(t,str) and t.startswith("custom:mushroom-") and t not in ("custom:mushroom-chips-card","custom:mushroom-title-card"))) and "card_mod" not in node:
+        st=node.get("styles")   # a name too long for a half-width card: card_styles makes it smaller (down to 80%) before the ellipsis
+        if st is None or isinstance(st,str): node["styles"]=(st or "")+FIT_NAME_CSS
+        elif isinstance(st,dict) and isinstance(st.get(".",""),str): st["."]=st.get(".","")+FIT_NAME_CSS
     for v in node.values(): styles_pass(v)
 APPLIANCE_CSS=("ha-card { container-type: inline-size; }\n"   # 100cqw = the tile width, for hiding the time when it does not fit
   "ha-card::after { content: var(--app-text, ''); position: absolute; right: 12px; top: 11px; height: 18px; pointer-events: none; box-sizing: border-box;"
@@ -65,7 +71,6 @@ ATV_PATH="M18.71,19.5C17.88,20.74 17,21.95 15.66,21.97C14.32,22 13.89,21.18 12.3
 NOGAP=":host{position:relative;display:block;--stack-card-gap:0px;--chip-background:rgba(var(--rgb-card-background-color,28,28,28),.6)} #root{gap:0 !important}"   # overlay stacks: the absolute children must not add stack gaps above/below the tile
 POPUP_LANDSCAPE="@media (orientation: landscape) { .panel { left: 0 !important; top: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100dvh !important; max-height: none !important; translate: none !important; border-radius: 0 !important; } }"   # radar / person map: full screen in landscape
 POPUP_PERSON_LAND=POPUP_LANDSCAPE+"\n@media (orientation: landscape) { .panel { --person-map-top: 28px; } .panel:is(.side-l, .side-r) { --person-map-top: 0px; } .panel.win { --person-map-top: 44px; } .body { position: relative; } .grid > :first-child { position: absolute; left: 22px; bottom: 22px; z-index: 2; width: auto; } .body { padding: 12px !important; } .body::after { display: none !important; } .panel:is(.side-l, .side-r) { padding-left: 0 !important; padding-right: 0 !important; } .panel:is(.side-l, .side-r) .top { height: 0 !important; } .panel:is(.side-l, .side-r) .close { top: 8px; margin-top: 0; } }\n.panel .close { opacity: 1 !important; background: var(--card-background-color, #fff); box-shadow: 0 1px 6px rgba(0,0,0,.35); }"   # person map in landscape: no person row above the map, the picture sits in the map's bottom-left corner (top-left = zoom buttons; anchored to .body, 12 px margin + 10: the grid as containing block put it mid-left); equal 12 px margin around the map (the side handle sits in it; a tablet window keeps its top bar with the x)
-TIPJS="EVAL:function(o){var w=o.w,series=o.series,x=w.globals.seriesX[o.seriesIndex][o.dataPointIndex];var h='<div style=\"padding:6px 8px;font-size:12px\"><div style=\"opacity:.7;margin-bottom:4px\">'+new Date(x).toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'})+'</div>';for(var i=0;i<series.length;i++){var xs=w.globals.seriesX[i],k=-1;for(var j=0;j<xs.length;j++){if(xs[j]<=x)k=j;else break;}if(k<0||series[i][k]==null)continue;h+='<div style=\"display:flex;gap:6px;align-items:center\"><span style=\"width:8px;height:8px;border-radius:50%;background:'+w.globals.colors[i]+'\"></span>'+w.globals.seriesNames[i]+': <b>'+Number(series[i][k]).toFixed(1)+' UNIT</b></div>';}return h+'</div>';}"
 CHEV=("ha-card { position: relative; padding-right: 52px !important; cursor: pointer; }\n"
               "ha-card::after { content: ''; position: absolute; right: 12px; top: 50%; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%; pointer-events: none;"
               " background: rgba(var(--rgb-primary-text-color, 255,255,255), 0.10) center / 24px no-repeat url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23999' d='M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z'/%3E%3C/svg%3E\");"

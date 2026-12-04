@@ -22,5 +22,150 @@
       "usisivač",
       "усисивач"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "сауна",
+      "sauna"
+    ],
+    "laundry": [
+      "вешерница",
+      "vešernica",
+      "перионица",
+      "perionica"
+    ],
+    "bathroom": [
+      "купатило",
+      "kupatilo"
+    ],
+    "toilet": [
+      "тоалет",
+      "toalet",
+      "wc",
+      "нужник"
+    ],
+    "child": [
+      "дечија соба",
+      "dečija soba",
+      "дечија",
+      "dečija",
+      "играоница",
+      "igraonica"
+    ],
+    "cinema": [
+      "кућни биоскоп",
+      "kućni bioskop",
+      "биоскоп",
+      "bioskop"
+    ],
+    "gym": [
+      "теретана",
+      "teretana",
+      "фитнес",
+      "fitnes"
+    ],
+    "dining": [
+      "трпезарија",
+      "trpezarija"
+    ],
+    "living": [
+      "дневна соба",
+      "dnevna soba",
+      "дневни боравак",
+      "dnevni boravak",
+      "салон",
+      "salon"
+    ],
+    "kitchen": [
+      "кухиња",
+      "kuhinja"
+    ],
+    "bedroom": [
+      "спаваћа соба",
+      "spavaća soba",
+      "spavaca soba",
+      "спаваоница",
+      "spavaonica",
+      "гостинска",
+      "gostinska"
+    ],
+    "office": [
+      "канцеларија",
+      "kancelarija",
+      "радна соба",
+      "radna soba",
+      "кабинет",
+      "kabinet"
+    ],
+    "hobby": [
+      "хоби",
+      "hobi"
+    ],
+    "workshop": [
+      "радионица",
+      "radionica"
+    ],
+    "garage": [
+      "гаража",
+      "garaža",
+      "garaza"
+    ],
+    "shed": [
+      "шупа",
+      "šupa",
+      "остава",
+      "ostava",
+      "дрварница",
+      "drvarnica",
+      "спремиште",
+      "spremište"
+    ],
+    "balcony": [
+      "балкон",
+      "balkon",
+      "лођа",
+      "lođa"
+    ],
+    "garden": [
+      "башта",
+      "bašta",
+      "basta",
+      "двориште",
+      "dvorište",
+      "dvoriste",
+      "врт",
+      "vrt",
+      "тераса",
+      "terasa"
+    ],
+    "attic": [
+      "поткровље",
+      "potkrovlje",
+      "таван",
+      "tavan",
+      "мансарда",
+      "mansarda"
+    ],
+    "basement": [
+      "подрум",
+      "podrum",
+      "сутерен",
+      "suteren"
+    ],
+    "stairs": [
+      "степениште",
+      "stepenište",
+      "stepeniste",
+      "степенице",
+      "stepenice"
+    ],
+    "hall": [
+      "ходник",
+      "hodnik",
+      "предсобље",
+      "predsoblje",
+      "улаз",
+      "ulaz"
+    ]
   }
 }

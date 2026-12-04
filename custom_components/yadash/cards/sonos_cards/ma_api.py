@@ -89,11 +89,11 @@ async def ma_call(hass: HomeAssistant, command: str, args: dict | None = None, e
             tok = (e.data or {}).get("token") or (e.data or {}).get("access_token")
             try:
                 async with asyncio.timeout(TIMEOUT_S):
-                    r = await async_get_clientsession(hass).post(url + "/api", json={"command": command, "args": args},
-                                                                 headers={"Authorization": "Bearer " + tok} if tok else None)
-                    if r.status < 400: return await r.json(content_type=None)
-                    err = MaUnavailable("Music Assistant refused the request (HTTP %d)" % r.status)
-                    if r.status >= 500 and command not in READ_COMMANDS: raise err   # may have run
+                    async with async_get_clientsession(hass).post(url + "/api", json={"command": command, "args": args},
+                                                                  headers={"Authorization": "Bearer " + tok} if tok else None) as r:   # released on every path
+                        if r.status < 400: return await r.json(content_type=None)
+                        err = MaUnavailable("Music Assistant refused the request (HTTP %d)" % r.status)
+                        if r.status >= 500 and command not in READ_COMMANDS: raise err   # may have run
             except MaUnavailable: raise
             except Exception as x:  # noqa: BLE001
                 err = x; _LOGGER.debug("Music Assistant command %s over HTTP failed: %s", command, type(x).__name__)

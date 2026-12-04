@@ -55,15 +55,18 @@ export function start(api) {
     use.sort((x, y) => x.top - y.top);
     return use[0]?.id || null;
   };
+  const autoVol = (st, a, own) => { const h = ((a && a.rx) || []).filter(r => { const s = st[r]; return s && !["off", "unavailable", "unknown", "standby"].includes(s.state) && a.src.includes(String(s.attributes.source || "").toLowerCase().replace(/[^0-9a-z]/g, "")); }); return h.length === 1 ? h[0] : own; };   // a TV on automatic: the one receiver of its room that is on with a TV / ARC source, else own
   const targets = () => {
     const st = hass() && hass().states; if (!st) return null;
     const D = DIAL(), rooms = D.rooms || {}, h = location.hash;
     const room = /^#room-/.test(h) ? h : null;
     if (room && rooms[room] === false) return null;   // the dial is off in this room: two fingers do what they normally do
-    const id = shownEntity();
-    if (id && st[id]) return [id];
-    const p = (room && rooms[room]) || D.home;
-    return p && st[p] ? [p] : null;
+    const vol = e => { const v = (D.volume || {})[e]; return autoVol(st, (D.auto || {})[e], v && st[v] ? v : e); };   // the player's Volume control (a TV on automatic: its receiver while that plays the TV's sound)
+    const level = e => { const a = st[e].attributes || {}; return a.volume_level !== undefined && a.volume_level !== null && ((a.supported_features || 0) & 4) ? [e] : null; };   // no volume level (VOLUME_SET 4): no dial at all, no other player
+    const shown = shownEntity(), id = shown && vol(shown);
+    if (id && st[id]) return level(id);
+    const p = (room && rooms[room]) || D.home, v = p && vol(p);
+    return v && st[v] ? level(v) : null;
   };
 
   // HUD: a dial that turns with the hand, volume in the middle. Uses the top layer (popover) so pop-ups can't cover it.
@@ -271,7 +274,18 @@ export function start(api) {
     showHud(hass().states[main].attributes.friendly_name || main, v * 100, g.total);
     send(false);
   };
+  // After a dial or light slider nothing under the fingers reacts (tap, click, long press) until 0.1 s after the last finger lifts.
+  let busy = false, quietUntil = 0;
+  const eat = ev => { if (ev.cancelable) ev.preventDefault(); api.stopAll(ev); };
   const onEnd = ev => {
+    const was = !!g || busy;
+    endGesture(ev);
+    if (!was) return;
+    busy = ev.touches.length > 0;
+    if (!busy) quietUntil = performance.now() + 100;
+    afterTouch(ev); eat(ev);   // eat stops the later listeners too: the finger count below runs here first
+  };
+  const endGesture = ev => {
     if (!ev.touches.length && (g || lock)) { if (g && g.active) { g.mode === "light" ? sendLight(true) : send(true); } const was = g; g = null; unlockScroll(); if (was) { hideHud(); cancelSliderDrag(); } return; }   // all fingers up: always release everything
     if (!g) return;
     if (ev.touches.length < 2) { if (g.active) { g.mode === "light" ? sendLight(true) : send(true); ev.preventDefault(); } hideHud(); g = null; cancelSliderDrag(); unlockScroll(); }
@@ -279,13 +293,15 @@ export function start(api) {
 
   const opt = { passive: false };   // these may cancel the touch (only while a dial or light slider runs)
   offs.push(api.listen("touchstart", onStart, opt), api.listen("touchmove", onMove, opt), api.listen("touchend", onEnd, opt), api.listen("touchcancel", onEnd, opt));
+  ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "contextmenu"].forEach(t => offs.push(api.listen(t, ev => { if (g || busy || performance.now() < quietUntil) eat(ev); }, opt)));   // the quiet time above
   // HA's long-press indicator (<action-handler>, one per page) draws an unclipped circle under the finger. With two fingers
   // down it can start two hold timers and lose one, which then fires after release and leaves the circle stuck. Once no
   // finger is on the screen, stop it (again a bit later, for a timer that fires late) unless a new touch has begun.
   let fingers = 0;
   const stopHold = () => { if (fingers) return; document.body.querySelectorAll("action-handler, mushroom-action-handler").forEach(a => { a.style.left = a.style.top = ""; a.style.transform = "translate(-50%, -50%) scale(0)"; }); };   // what its own _stopAnimation does
   offs.push(api.listen("touchstart", ev => { fingers = ev.touches.length; }));
-  ["touchend", "touchcancel"].forEach(t => offs.push(api.listen(t, ev => { fingers = ev.touches.length; if (!fingers) [0, 600, 1200].forEach(ms => setTimeout(stopHold, ms)); })));
+  const afterTouch = ev => { fingers = ev.touches.length; if (!fingers) [0, 600, 1200].forEach(ms => setTimeout(stopHold, ms)); };
+  ["touchend", "touchcancel"].forEach(t => offs.push(api.listen(t, afterTouch)));
   ["gesturestart", "gesturechange"].forEach(t => offs.push(api.listen(t, ev => { if (g) ev.preventDefault(); })));   // iOS pinch: only while the dial runs
   offs.push(() => { g = null; unlockScroll(); hideHud(); for (const el of [hud, lh, bd]) if (el) el.remove(); hud = lh = bd = null; });
 

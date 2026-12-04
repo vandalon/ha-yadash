@@ -18,5 +18,102 @@
     "vacuum": [
       "vysávač"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "sauna"
+    ],
+    "bathroom": [
+      "kúpeľň",
+      "kupeln"
+    ],
+    "toilet": [
+      "záchod",
+      "toalet",
+      "wc"
+    ],
+    "child": [
+      "detská",
+      "detsk",
+      "herňa"
+    ],
+    "cinema": [
+      "domáce kino",
+      "kinosál"
+    ],
+    "gym": [
+      "posilňov",
+      "fitness",
+      "telocvič"
+    ],
+    "dining": [
+      "jedáleň",
+      "jedáln"
+    ],
+    "living": [
+      "obývačk",
+      "obývac",
+      "salón"
+    ],
+    "kitchen": [
+      "kuchyn",
+      "kuchyň"
+    ],
+    "bedroom": [
+      "spálň",
+      "hosťovsk"
+    ],
+    "office": [
+      "pracovň",
+      "kancelár",
+      "kabinet"
+    ],
+    "hobby": [
+      "hobby",
+      "rukodielň"
+    ],
+    "workshop": [
+      "dielň",
+      "dieln"
+    ],
+    "garage": [
+      "garáž"
+    ],
+    "shed": [
+      "kôlň",
+      "sklad",
+      "komora",
+      "spíž"
+    ],
+    "balcony": [
+      "balkón",
+      "balkon",
+      "lodžia"
+    ],
+    "garden": [
+      "záhrad",
+      "dvor",
+      "atrium",
+      "terasa"
+    ],
+    "attic": [
+      "podkrov",
+      "povala",
+      "mansard"
+    ],
+    "basement": [
+      "pivnic",
+      "suterén"
+    ],
+    "stairs": [
+      "schodisk",
+      "schody"
+    ],
+    "hall": [
+      "chodb",
+      "predsieň",
+      "hala",
+      "zádverie"
+    ]
   }
 }

@@ -12,5 +12,98 @@
     "oven": [
       "forn"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "sauna"
+    ],
+    "laundry": [
+      "bugaderia",
+      "safareig"
+    ],
+    "bathroom": [
+      "bany"
+    ],
+    "toilet": [
+      "lavabo",
+      "vàter"
+    ],
+    "child": [
+      "infantil",
+      "joguines"
+    ],
+    "cinema": [
+      "cinema"
+    ],
+    "gym": [
+      "gimnàs",
+      "fitness"
+    ],
+    "dining": [
+      "menjador"
+    ],
+    "living": [
+      "sala d'estar",
+      "saló",
+      "estar"
+    ],
+    "kitchen": [
+      "cuina"
+    ],
+    "bedroom": [
+      "dormitori",
+      "habitació",
+      "cambra",
+      "hostes"
+    ],
+    "office": [
+      "despatx",
+      "oficina",
+      "estudi"
+    ],
+    "hobby": [
+      "hobbies",
+      "manualitats"
+    ],
+    "workshop": [
+      "taller"
+    ],
+    "garage": [
+      "garatge"
+    ],
+    "shed": [
+      "trastero",
+      "cobert",
+      "magatzem",
+      "rebost"
+    ],
+    "balcony": [
+      "balcó"
+    ],
+    "garden": [
+      "jardí",
+      "terrassa",
+      "pati"
+    ],
+    "attic": [
+      "golfes",
+      "àtic",
+      "bohardilla"
+    ],
+    "basement": [
+      "soterrani",
+      "celler"
+    ],
+    "stairs": [
+      "escala",
+      "escales",
+      "replà"
+    ],
+    "hall": [
+      "rebedor",
+      "vestíbul",
+      "passadís",
+      "entrada"
+    ]
   }
 }

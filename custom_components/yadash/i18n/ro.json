@@ -22,5 +22,105 @@
     "vacuum": [
       "aspirator"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "saună",
+      "sauna"
+    ],
+    "laundry": [
+      "spălătorie",
+      "uscătorie"
+    ],
+    "bathroom": [
+      "baie",
+      "baia"
+    ],
+    "toilet": [
+      "toaletă",
+      "wc",
+      "grup sanitar"
+    ],
+    "child": [
+      "camera copilului",
+      "camera copiilor",
+      "camera de joacă"
+    ],
+    "cinema": [
+      "cinema",
+      "home cinema"
+    ],
+    "gym": [
+      "sală de sport",
+      "sală fitness",
+      "fitness"
+    ],
+    "dining": [
+      "sufragerie"
+    ],
+    "living": [
+      "living",
+      "camera de zi",
+      "salon"
+    ],
+    "kitchen": [
+      "bucătări",
+      "bucătărie"
+    ],
+    "bedroom": [
+      "dormitor",
+      "camera de oaspeți"
+    ],
+    "office": [
+      "birou",
+      "cabinet",
+      "camera de lucru"
+    ],
+    "hobby": [
+      "hobby",
+      "camera de hobby"
+    ],
+    "garage": [
+      "garaj"
+    ],
+    "shed": [
+      "magazie",
+      "șopron",
+      "debara",
+      "anexă",
+      "cămară"
+    ],
+    "balcony": [
+      "balcon",
+      "loggie"
+    ],
+    "garden": [
+      "grădin",
+      "curte",
+      "terasă",
+      "patio"
+    ],
+    "attic": [
+      "mansardă",
+      "pod"
+    ],
+    "basement": [
+      "subsol",
+      "pivniț",
+      "beci",
+      "demisol"
+    ],
+    "stairs": [
+      "scări",
+      "scară",
+      "palier",
+      "casa scării"
+    ],
+    "hall": [
+      "hol",
+      "coridor",
+      "antreu",
+      "vestibul"
+    ]
   }
 }

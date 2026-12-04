@@ -18,5 +18,70 @@
     "vacuum": [
       "støvsuger"
     ]
+  },
+  "rooms": {
+    "laundry": [
+      "vaskerum",
+      "bryggers"
+    ],
+    "child": [
+      "børneværelse",
+      "legeværelse"
+    ],
+    "bathroom": [
+      "badeværelse",
+      "bad"
+    ],
+    "toilet": [
+      "toilet",
+      "wc"
+    ],
+    "dining": [
+      "spisestue"
+    ],
+    "kitchen": [
+      "køkken"
+    ],
+    "living": [
+      "stue",
+      "dagligstue",
+      "opholdsstue"
+    ],
+    "bedroom": [
+      "soveværelse",
+      "gæsteværelse"
+    ],
+    "office": [
+      "kontor"
+    ],
+    "garage": [
+      "garage"
+    ],
+    "shed": [
+      "skur",
+      "redskabsrum"
+    ],
+    "balcony": [
+      "balkon"
+    ],
+    "garden": [
+      "have",
+      "terrasse",
+      "gårdhave"
+    ],
+    "attic": [
+      "loft"
+    ],
+    "basement": [
+      "kælder"
+    ],
+    "stairs": [
+      "trappe"
+    ],
+    "hall": [
+      "gang",
+      "entré",
+      "entre"
+    ]
   }
 }

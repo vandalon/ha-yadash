@@ -13,4 +13,4 @@ def test_apexcharts_keeps_card_mod():
     tree = [{"type": "vertical-stack", "cards": [apex, tile]}]
     assets.styles_pass(tree)
     assert "styles" not in apex and apex["card_mod"] == {"style": "ha-card{}"}
-    assert tile["styles"] == "ha-card{}" and "card_mod" not in tile
+    assert tile["styles"] == "ha-card{}" + assets.FIT_NAME_CSS and "card_mod" not in tile

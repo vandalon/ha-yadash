@@ -19,5 +19,67 @@
       "støvsuger",
       "støvsugar"
     ]
+  },
+  "rooms": {
+    "laundry": [
+      "vaskerom"
+    ],
+    "child": [
+      "barnerom",
+      "lekerom"
+    ],
+    "bathroom": [
+      "bad",
+      "baderom"
+    ],
+    "toilet": [
+      "toalett",
+      "wc"
+    ],
+    "dining": [
+      "spisestue"
+    ],
+    "kitchen": [
+      "kjøkken"
+    ],
+    "living": [
+      "stue",
+      "dagligstue"
+    ],
+    "bedroom": [
+      "soverom",
+      "gjesterom"
+    ],
+    "office": [
+      "kontor"
+    ],
+    "garage": [
+      "garasje"
+    ],
+    "shed": [
+      "bod",
+      "uthus"
+    ],
+    "balcony": [
+      "balkong"
+    ],
+    "garden": [
+      "hage",
+      "terrasse"
+    ],
+    "attic": [
+      "loft"
+    ],
+    "basement": [
+      "kjeller"
+    ],
+    "stairs": [
+      "trapp"
+    ],
+    "hall": [
+      "gang",
+      "entré",
+      "entre"
+    ]
   }
 }

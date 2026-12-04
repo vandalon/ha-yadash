@@ -18,5 +18,97 @@
     "vacuum": [
       "sesalnik"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "savna"
+    ],
+    "laundry": [
+      "pralnic"
+    ],
+    "bathroom": [
+      "kopalnic"
+    ],
+    "toilet": [
+      "stranišč",
+      "toalet",
+      "wc"
+    ],
+    "child": [
+      "otroška",
+      "otroški",
+      "igralnic"
+    ],
+    "cinema": [
+      "domači kino",
+      "kino"
+    ],
+    "gym": [
+      "fitnes",
+      "telovadnic"
+    ],
+    "dining": [
+      "jedilnic"
+    ],
+    "living": [
+      "dnevna",
+      "dnevni",
+      "dnevna soba"
+    ],
+    "kitchen": [
+      "kuhinj"
+    ],
+    "bedroom": [
+      "spalnic",
+      "gostinsk"
+    ],
+    "office": [
+      "pisarn",
+      "delovna soba",
+      "kabinet"
+    ],
+    "hobby": [
+      "hobi",
+      "ustvarjalnic"
+    ],
+    "workshop": [
+      "delavnic"
+    ],
+    "garage": [
+      "garaž"
+    ],
+    "shed": [
+      "skladišč",
+      "shramb",
+      "drvarnic",
+      "vrtna lopa"
+    ],
+    "balcony": [
+      "balkon"
+    ],
+    "garden": [
+      "vrt",
+      "dvorišč",
+      "terasa",
+      "atrij"
+    ],
+    "attic": [
+      "podstreš",
+      "mansard"
+    ],
+    "basement": [
+      "klet",
+      "kleti"
+    ],
+    "stairs": [
+      "stopnišč",
+      "stopnic"
+    ],
+    "hall": [
+      "hodnik",
+      "veža",
+      "predsob",
+      "vhod"
+    ]
   }
 }

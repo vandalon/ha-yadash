@@ -18,5 +18,101 @@
     "vacuum": [
       "porszívó"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "szauna"
+    ],
+    "laundry": [
+      "mosókonyha",
+      "mosoda"
+    ],
+    "bathroom": [
+      "fürdőszob",
+      "fürdő"
+    ],
+    "toilet": [
+      "vécé",
+      "wc",
+      "mosdó",
+      "toalett"
+    ],
+    "child": [
+      "gyerekszob",
+      "gyermekszob",
+      "játszószob"
+    ],
+    "cinema": [
+      "házimozi",
+      "mozi"
+    ],
+    "gym": [
+      "edzőterem",
+      "konditerem",
+      "fitnesz"
+    ],
+    "dining": [
+      "étkező",
+      "ebédlő"
+    ],
+    "living": [
+      "nappali"
+    ],
+    "kitchen": [
+      "konyha"
+    ],
+    "bedroom": [
+      "hálószob",
+      "háló",
+      "vendégszob"
+    ],
+    "office": [
+      "dolgozószob",
+      "iroda"
+    ],
+    "hobby": [
+      "hobbiszob",
+      "hobbi"
+    ],
+    "workshop": [
+      "műhely"
+    ],
+    "garage": [
+      "garázs"
+    ],
+    "shed": [
+      "kamra",
+      "raktár",
+      "fészer",
+      "tároló",
+      "kerti ház"
+    ],
+    "balcony": [
+      "erkély",
+      "loggia"
+    ],
+    "garden": [
+      "kert",
+      "terasz",
+      "udvar"
+    ],
+    "attic": [
+      "padlás",
+      "tetőtér"
+    ],
+    "basement": [
+      "pince",
+      "alagsor"
+    ],
+    "stairs": [
+      "lépcső",
+      "lépcsőház"
+    ],
+    "hall": [
+      "előszob",
+      "előtér",
+      "folyosó",
+      "hall"
+    ]
   }
 }

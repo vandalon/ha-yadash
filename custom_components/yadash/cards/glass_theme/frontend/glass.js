@@ -21,6 +21,7 @@
   const hover = css => `@media (hover:hover) and (pointer:fine){${css}}`;
   const CARD = hover(`ha-card:hover{${TINT}}`);   // Mushroom tiles/chips: tint on top of the card colour
   const CSS = {
+    "hui-root": `.header:has(~ hui-view-container[style*="--glass-tab-fade"]) ha-tab-group::part(scroll-button){background:none}`,   // tab bar arrows: HA fades from the top bar colour of the user's own theme, a dark block over a glass view (its theme sits on hui-view-container)
     "ha-control-button": `:host{--control-button-background-color:var(--glass-control-bg,var(--disabled-color))}
       .button:not(:focus-visible){box-shadow:${RIM}}
       ${hover(`.button:not(:disabled):hover::before{opacity:calc(var(--control-button-background-opacity) + .08)}`)}`,
@@ -54,7 +55,7 @@
   // card rim (was a card-mod rule in the theme): only on button / panel-like cards, so invisible chip rows get none
   const CARD_RIM = ["hui-tile-card", "yadash-light-slider", "mushroom-template-card", "mushroom-light-card", "mushroom-entity-card", "mushroom-climate-card", "mushroom-vacuum-card",
     "mushroom-fan-card", "mushroom-select-card", "mushroom-cover-card", "mushroom-media-player-card", "hui-area-card", "hui-shortcut-card", "hui-entities-card",
-    "hui-thermostat-card", "hui-markdown-card", "apexcharts-card", "mhi-ac-card", "blind-dual-card", "price-bars", "alert-glance", "camera-snapshot-card",
+    "hui-thermostat-card", "hui-markdown-card", "apexcharts-card", "yadash-graph-card", "mhi-ac-card", "blind-dual-card", "price-bars", "alert-glance", "camera-snapshot-card",
     "advanced-media-card", "power-flow-card-plus", "weather-icon", "xiaomi-vacuum-map-card"];
   const RIM_CSS = `ha-card::before{content:"";display:var(--glass-rim-display,none);position:absolute;inset:calc(-1 * var(--ha-card-border-width, 1px));border-radius:inherit;padding:1px;pointer-events:none;z-index:1;
     background:linear-gradient(90deg,var(--glass-rim-faint) 0%,var(--glass-rim-mid) 7%,var(--glass-rim-edge) 20%,var(--glass-rim-edge) 80%,var(--glass-rim-mid) 93%,var(--glass-rim-faint) 100%);
@@ -103,4 +104,29 @@
     for (const e of all) { n.c++; if (e.localName === tag) adopt(e); if (e.shadowRoot) sweep(e.shadowRoot, tag, n); }
   };
   [...new Set([...Object.keys(CSS), ...RIMS])].forEach(tag => customElements.whenDefined(tag).then(() => { patch(customElements.get(tag)); sweep(document, tag); }));
+  // docked sidebar on a glass view: the sidebar uses the profile theme, the glass theme sits on hui-view-container (marked by
+  // --glass-tab-fade). While such a view is shown, the sidebar takes the view's colours: the see-through top bar tint over the view
+  // background (that one is position:fixed over the whole window, so it runs on under the sidebar). The narrow pop-out drawer keeps its
+  // own look. Re-checked on navigation and after each hui-root update (view or theme change), no polling.
+  const SB = { "--sidebar-background-color": "--app-header-background-color", "--sidebar-text-color": "--primary-text-color",
+    "--sidebar-icon-color": "--secondary-text-color", "--sidebar-selected-icon-color": "--primary-color",
+    "--sidebar-selected-text-color": "--primary-color", "--sidebar-menu-button-background-color": "" };
+  let sbQueued = false;
+  const sidebar = () => { if (sbQueued) return; sbQueued = true; requestAnimationFrame(() => {
+    sbQueued = false;
+    const main = document.querySelector("home-assistant")?.shadowRoot?.querySelector("home-assistant-main"), sb = main?.shadowRoot?.querySelector("ha-sidebar");
+    if (!sb) return;
+    const lov = main.shadowRoot.querySelector("partial-panel-resolver > ha-panel-lovelace");
+    const vc = lov?.shadowRoot?.querySelector("hui-root")?.shadowRoot?.querySelector("hui-view-container");
+    const here = lov?.panel?.url_path === decodeURIComponent(location.pathname.split("/")[1] || "");   // the panel may still be swapping
+    const on = !!(here && vc && (vc.getAttribute("style") || "").includes("--glass-tab-fade") && !sb.hasAttribute("narrow"));
+    if (on) { const cs = getComputedStyle(vc); for (const [k, v] of Object.entries(SB)) sb.style.setProperty(k, v ? cs.getPropertyValue(v).trim() : "transparent"); sb.__glassSb = true; }
+    else if (sb.__glassSb) { for (const k of Object.keys(SB)) sb.style.removeProperty(k); sb.__glassSb = false; }
+  }); };
+  customElements.whenDefined("hui-root").then(() => {
+    const p = customElements.get("hui-root").prototype, u = p.updated;
+    p.updated = function () { const r = u ? u.apply(this, arguments) : undefined; sidebar(); return r; };
+    sidebar();
+  });
+  window.addEventListener("location-changed", sidebar); window.addEventListener("popstate", sidebar);
 })();

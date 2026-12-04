@@ -80,7 +80,7 @@ def test_apple_tv_chip_on_the_carousel_with_music_assistant():
     s["states"]["input_select.car"] = T.S("Sonos", options=["Auto", "Sonos", "TV", "Apple TV"])
     P = options.resolve(s, {"media": {"carousel": {"main": "media_player.ma_living", "select_entity": "input_select.car",
                                                     "players": ["media_player.ma_living", "media_player.tv", "media_player.atv"]}}})
-    assert '"icon": "mdi:apple"' in json.dumps(T.generator.generate(s, P)["config"])   # the switch chip to the Apple TV slide
+    assert '"icon": "mdi:set-top-box"' in json.dumps(T.generator.generate(s, P)["config"])   # the switch chip to the Apple TV slide
 
 
 def test_new_player_joins_a_stored_list():

@@ -135,8 +135,11 @@ class RoomHub:
 
     @callback
     def shutdown(self) -> None:
-        """The entry unloads: drop the subscribers (their sockets stay open) and every tracker."""
-        self._subs.clear(); self._stop()
+        """The entry unloads: tell the subscribers that this subscription ended (the tiles subscribe again, to the next entry's hub), drop them and every tracker."""
+        subs = list(self._subs.values()); self._subs.clear(); self._stop()
+        for send in subs:
+            try: send(None)   # None = ended
+            except Exception: pass  # noqa: BLE001 - a closed socket
 
     @callback
     def _stop(self) -> None:

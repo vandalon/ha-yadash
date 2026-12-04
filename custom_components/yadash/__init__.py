@@ -39,6 +39,7 @@ from .const import DOMAIN, EXTRA_CARDS, HACS_CARDS, missing_own_cards, HUE_ICONS
 from .engine.generator import generate
 from .engine.remote_keep import merge_remote_cards
 from .engine.options import general_options, migrate_options, resolve
+from .engine.energy_today import ENTITY as ENERGY_TODAY
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR]
@@ -456,7 +457,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ws_register(hass)
         from .frontend_serve import async_serve
         fdir = Path(__file__).parent / "frontend"
-        await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-light-slider.js", "yadash-master.js", "yadash-behaviour.js", "yadash-switch.js", "yadash-icons.js")])
+        await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-light-slider.js", "yadash-master.js", "yadash-graph.js", "yadash-behaviour.js", "yadash-switch.js", "yadash-icons.js")])
         beh = await hass.async_add_executor_job(lambda: sorted(fdir.glob("yadash-b-*.js")))   # Dashboard behaviour: imported by yadash-behaviour.js when switched on
         await async_serve(hass, [(f"/{DOMAIN}/{p.name}", p) for p in beh], {p.name for p in beh})
         hass.data[EDIT_KEY] = True
@@ -509,6 +510,15 @@ _WATCH = {
 }
 
 
+def _own_entities(hass: HomeAssistant) -> set[str]:
+    """The entity ids of YADASH's own sensors (alert sensors, today's energy cost)."""
+    out = {ENERGY_TODAY}
+    for mgr in (hass.data.get(DOMAIN) or {}).values():
+        try: out.update(mgr.result.get("profile", {}).get("general", {}).get("alert_sensors") or [])
+        except AttributeError: pass   # not a manager
+    return out
+
+
 def _registry_filter(hass: HomeAssistant, ev: str):
     watch = _WATCH[ev]
     @callback
@@ -519,6 +529,10 @@ def _registry_filter(hass: HomeAssistant, ev: str):
             if ev == er.EVENT_ENTITY_REGISTRY_UPDATED:
                 ent = er.async_get(hass).async_get(data.get("entity_id", ""))
                 if ent is not None and ent.platform == DOMAIN: return False   # our own helper entities
+                if action == "remove" and data.get("entity_id") in _own_entities(hass): return False   # gone from the registry already: known by its id
+            if ev == dr.EVENT_DEVICE_REGISTRY_UPDATED and action == "create":
+                dev = dr.async_get(hass).async_get(data.get("device_id", ""))
+                if dev is None or not dev.area_id: return False   # a new device without a room changes no room (setting its area later is an update)
             return True
         return bool(data.get("old_entity_id")) or bool(watch & set(data.get("changes") or ()))   # update: `changes` holds the fields that changed
     return _f

@@ -18,5 +18,75 @@
     "vacuum": [
       "dammsugare"
     ]
+  },
+  "rooms": {
+    "laundry": [
+      "tvättstuga"
+    ],
+    "child": [
+      "barnrum",
+      "barnens rum",
+      "lekrum"
+    ],
+    "bathroom": [
+      "badrum",
+      "dusch"
+    ],
+    "toilet": [
+      "toalett",
+      "wc"
+    ],
+    "dining": [
+      "matsal",
+      "matrum"
+    ],
+    "kitchen": [
+      "kök"
+    ],
+    "living": [
+      "vardagsrum",
+      "allrum"
+    ],
+    "bedroom": [
+      "sovrum",
+      "gästrum"
+    ],
+    "office": [
+      "kontor",
+      "arbetsrum"
+    ],
+    "garage": [
+      "garage"
+    ],
+    "shed": [
+      "förråd",
+      "bod",
+      "friggebod"
+    ],
+    "balcony": [
+      "balkong"
+    ],
+    "garden": [
+      "trädgård",
+      "altan",
+      "uteplats"
+    ],
+    "attic": [
+      "vind",
+      "vindsrum"
+    ],
+    "basement": [
+      "källare"
+    ],
+    "stairs": [
+      "trappa",
+      "trapphus"
+    ],
+    "hall": [
+      "hall",
+      "hallen",
+      "entré",
+      "korridor"
+    ]
   }
 }

@@ -18,7 +18,7 @@ _LOGGER = logging.getLogger(__name__)
 # name -> (GitHub repository, required)
 REPOS: dict[str, tuple[str, bool]] = {
     "Mushroom": ("piitaya/lovelace-mushroom", True),
-    "ApexCharts Card": ("RomRider/apexcharts-card", True),
+    "ApexCharts Card": ("RomRider/apexcharts-card", False),   # no longer used by YADASH (own graph card): only for your own cards that still use it
     "Power Flow Card Plus": ("flixlix/power-flow-card-plus", True),
     "Hue icons": ("arallsopp/hass-hue-icons", False),
 }

@@ -19,5 +19,94 @@
     "vacuum": [
       "vysavač"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "sauna"
+    ],
+    "laundry": [
+      "prádeln"
+    ],
+    "bathroom": [
+      "koupeln"
+    ],
+    "toilet": [
+      "záchod",
+      "toalet",
+      "wc"
+    ],
+    "child": [
+      "dětsk",
+      "herna"
+    ],
+    "cinema": [
+      "domácí kino",
+      "kino"
+    ],
+    "gym": [
+      "posilovn",
+      "fitness"
+    ],
+    "dining": [
+      "jídeln"
+    ],
+    "living": [
+      "obývac",
+      "obývák",
+      "obyvak"
+    ],
+    "kitchen": [
+      "kuchyn"
+    ],
+    "bedroom": [
+      "ložnic",
+      "pokoj pro hosty"
+    ],
+    "office": [
+      "pracovn",
+      "kancelář"
+    ],
+    "hobby": [
+      "hobby",
+      "kutilsk"
+    ],
+    "workshop": [
+      "dílna",
+      "dílně"
+    ],
+    "garage": [
+      "garáž"
+    ],
+    "shed": [
+      "kůlna",
+      "sklad",
+      "spíž"
+    ],
+    "balcony": [
+      "balkon",
+      "lodžie"
+    ],
+    "garden": [
+      "zahrad",
+      "terasa",
+      "dvorek"
+    ],
+    "attic": [
+      "půda",
+      "podkroví"
+    ],
+    "basement": [
+      "sklep",
+      "suterén"
+    ],
+    "stairs": [
+      "schodišt",
+      "schody"
+    ],
+    "hall": [
+      "chodba",
+      "předsíň",
+      "hala"
+    ]
   }
 }

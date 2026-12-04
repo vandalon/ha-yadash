@@ -29,5 +29,111 @@
       "staubsauger",
       "saugroboter"
     ]
+  },
+  "rooms": {
+    "laundry": [
+      "waschküche",
+      "hauswirtschaftsraum",
+      "wäschekammer"
+    ],
+    "child": [
+      "kinderzimmer",
+      "kinder",
+      "babyzimmer",
+      "spielzimmer"
+    ],
+    "bathroom": [
+      "badezimmer",
+      "bad",
+      "dusche",
+      "duschbad"
+    ],
+    "toilet": [
+      "toilette",
+      "wc",
+      "gäste-wc",
+      "gästeklo",
+      "klo"
+    ],
+    "dining": [
+      "esszimmer",
+      "essbereich",
+      "essecke"
+    ],
+    "kitchen": [
+      "küche"
+    ],
+    "living": [
+      "wohnzimmer",
+      "wohnbereich",
+      "stube",
+      "wohnküche"
+    ],
+    "bedroom": [
+      "schlafzimmer",
+      "gästezimmer",
+      "elternzimmer"
+    ],
+    "office": [
+      "büro",
+      "arbeitszimmer",
+      "homeoffice"
+    ],
+    "hobby": [
+      "hobbyraum",
+      "bastelraum"
+    ],
+    "workshop": [
+      "werkstatt"
+    ],
+    "gym": [
+      "fitnessraum"
+    ],
+    "cinema": [
+      "heimkino",
+      "kino"
+    ],
+    "garage": [
+      "garage"
+    ],
+    "shed": [
+      "schuppen",
+      "gartenhaus",
+      "abstellraum",
+      "lager",
+      "geräteschuppen"
+    ],
+    "balcony": [
+      "balkon",
+      "loggia"
+    ],
+    "garden": [
+      "garten",
+      "terrasse",
+      "hof",
+      "draußen",
+      "vorgarten"
+    ],
+    "attic": [
+      "dachboden",
+      "speicher",
+      "dachgeschoss"
+    ],
+    "basement": [
+      "keller",
+      "untergeschoss"
+    ],
+    "stairs": [
+      "treppe",
+      "treppenhaus"
+    ],
+    "hall": [
+      "flur",
+      "diele",
+      "eingang",
+      "korridor",
+      "windfang",
+      "gang"
+    ]
   }
 }

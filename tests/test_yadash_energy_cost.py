@@ -120,3 +120,40 @@ def test_in_progress_hour_counts_with_five_minute_rows():
     pr = {"sensor.np": {MID: 0.1, h10: 0.5}}
     r = E.compute(p, MID, MID + 24 * H, en, {"sensor.gas_c": [(MID, 1.5), (h10 + 300, 0.45)]}, pr)
     assert r["import_kwh"] == 1.5 and r["import_cost"] == 0.35 and r["gas_amount"] == 3.9 and r["gas_cost"] == 1.95
+
+
+def _tile(pw, extra=None):
+    s = T.snap()
+    for k, v in {"sensor.home_power": "78", "sensor.price": "0.3", "sensor.home_today": "4.2", **(extra or {})}.items(): s["states"][k] = T.S(v)
+    out = T.generator.generate(s, T.options.resolve(s, {"home": {"power": pw}}, {}))["config"]
+    return next(c for c in T._walk(out) if c.get("type") == "vertical-stack" and any(x.get("type") == "custom:price-bars" and "left:42%" in x.get("style", "") for x in c.get("cards", [])))
+
+
+def test_power_tile_without_price_shows_power_bars_and_kwh_today():
+    t = _tile({"home_power": "sensor.home_power", "home_daily": "sensor.home_today"})
+    bars = t["cards"][1]
+    assert bars["entity"] == "sensor.home_power" and bars["power_hours"] == 24 and "before" not in bars   # the last 24 hours of power, not prices
+    assert "sensor.home_today" in t["cards"][0]["secondary"] and " kWh{%" in t["cards"][0]["secondary"]
+
+
+def test_power_tile_with_price_is_unchanged():
+    t = _tile({"home_power": "sensor.home_power", "home_daily": "sensor.home_today", "price": "sensor.price"})
+    bars = t["cards"][1]
+    assert bars["entity"] == "sensor.price" and bars["before"] == 2 and bars["after"] == 12 and "power_hours" not in bars
+    assert "kWh" not in t["cards"][0]["secondary"]
+
+
+def test_power_tile_without_any_price_shows_kwh_from_the_energy_today_sensor():
+    e = {"energy_sources": [{"type": "grid", "stat_rate": "sensor.grid_w", "flow_from": [{"stat_energy_from": "sensor.grid_kwh"}]}]}
+    s = T.snap(); s["states"]["sensor.grid_w"] = T.S("78")
+    out = T.generator.generate(s, T.options.resolve(s, {}, e))["config"]
+    t = next(c for c in T._walk(out) if c.get("type") == "vertical-stack" and any(x.get("type") == "custom:price-bars" for x in c.get("cards", [])))
+    assert t["cards"][1]["entity"] == "sensor.grid_w" and t["cards"][1]["power_hours"] == 24
+    assert "{% else %}" in t["cards"][0]["secondary"] and "import_kwh" in t["cards"][0]["secondary"]   # no cost (no price): the kWh in its place
+
+
+def test_a_lifetime_total_as_one_change_is_ignored():
+    p = {"import": [{"energy": "sensor.in", "fixed": 0.3}], "export": [{"energy": "sensor.out", "fixed": 0.3}], "gas": []}
+    en = {"sensor.in": [(MID, 0.5), (MID + H, -11831.6), (MID + 2 * H, 0.2)], "sensor.out": [(MID, -4779.4)]}   # a statistics sum that started again from 0
+    r = E.compute(p, MID, MID + 24 * H, en, {})
+    assert r["import_kwh"] == 0.7 and r["export_kwh"] is None and r["electricity_cost"] == 0.21

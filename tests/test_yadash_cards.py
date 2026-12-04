@@ -27,7 +27,7 @@ def store_list(installed=()):
 
 def test_links_defaults_urls():
     assert ci.my_link("ApexCharts Card") == "https://my.home-assistant.io/redirect/hacs_repository/?owner=RomRider&repository=apexcharts-card&category=plugin"
-    assert ci.default_pick(["Mushroom", "Hue icons", "ApexCharts Card"]) == ["Mushroom", "ApexCharts Card"]   # optional unticked
+    assert ci.default_pick(["Mushroom", "Hue icons", "ApexCharts Card"]) == ["Mushroom"]   # optional unticked (ApexCharts: no longer used by YADASH)
     assert not any(w in "".join(ci.REPOS) for w in ("Scrypted", "Vehicle", "Xiaomi"))   # custom-only cards of this house are never offered
     assert ci.resource_url("/config/www/community/apexcharts-card", "apexcharts-card.js") == "/local/community/apexcharts-card/apexcharts-card.js"
     assert ci.resource_url("", "x.js") is None

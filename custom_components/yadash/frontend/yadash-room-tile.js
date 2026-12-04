@@ -19,9 +19,14 @@
   const queue = (r) => { S.queue.add(r); if (!S.raf) S.raf = requestAnimationFrame(flush); };
   async function subscribe(hass) {
     if (S.sub || S.tried || !hass || !hass.connection) return;
-    S.tried = true;
+    S.tried = true; S.hass = hass;
     try {
       S.sub = await hass.connection.subscribeMessage((ev) => {
+        if (ev && ev.ended) {   // the integration reloaded: this subscription is gone, subscribe again (to the new one) in a moment
+          const u = S.sub; S.sub = null; S.tried = false;
+          if (u) Promise.resolve().then(u).catch(() => {});
+          setTimeout(() => subscribe(S.hass), 3000); return;
+        }
         const rooms = (ev && ev.rooms) || {};
         for (const r of Object.keys(rooms)) { S.vals[r] = rooms[r]; queue(r); }
       }, { type: "yadash/rooms" });
@@ -77,7 +82,8 @@
   class YadashRoomTile extends HTMLElement {
     setConfig(c) {
       if (!c || !c.room) throw new Error("room is required");
-      this._c = c;
+      if (this._c && this._c.room !== c.room) { const o = S.cards.get(this._c.room); if (o) { const i = o.indexOf(this); if (i >= 0) o.splice(i, 1); } }   // moved to another room: out of the old room's list
+      this._c = c; this._key = null;   // drawn again: a new name, subtitle, pet or badge_first shows even when the values did not change
       if (!this._root) {
         this._root = this.attachShadow({ mode: "open" });
         this._root.innerHTML = `<style>${CSS}</style><ha-card><div class="ic"><ha-icon></ha-icon><span class="badge"><ha-icon></ha-icon></span><span class="al">!</span></div><div class="tx"><div class="l l1"><div class="p"></div><span class="pw"><ha-icon icon="mdi:flash"></ha-icon><span></span></span></div><div class="l l2"><div class="s"></div><span class="pw"><ha-icon icon="mdi:flash"></ha-icon><span></span></span></div></div></ha-card>`;
@@ -91,7 +97,7 @@
       setIcon(this._e.icon, c.icon || "mdi:door"); this._base = null;
       this._apply();
     }
-    set hass(h) { this._hass = h; if (!S.sub && !S.tried) subscribe(h); }
+    set hass(h) { this._hass = h; S.hass = h; if (!S.sub && !S.tried) subscribe(h); }
     connectedCallback() { if (this._c) { const l = S.cards.get(this._c.room) || S.cards.set(this._c.room, []).get(this._c.room); if (!l.includes(this)) l.push(this); queue(this._c.room); } }
     disconnectedCallback() { if (!this._c) return; const l = S.cards.get(this._c.room); if (l) { const i = l.indexOf(this); if (i >= 0) l.splice(i, 1); } }
     getCardSize() { return 1; }

@@ -21,8 +21,12 @@ export function start(api) {
   const vsHide = () => { clearTimeout(vsT); if (!vs) return; vs.style.opacity = "0"; setTimeout(() => { try { if (vs.style.opacity === "0" && vs.matches(":popover-open")) vs.hidePopover(); } catch (e) {} }, 500); };   // stays in the top layer a bit longer so the closing tap cannot land on a card below };
   const vsArm = () => { clearTimeout(vsT); vsT = setTimeout(vsHide, 5000); };
   const onVol = e => {
-    const id = e.detail && e.detail.vol_slider; if (!id) return;
-    const h = api.hass(), st = h && h.states; if (!st || !st[id]) return;
+    const own = e.detail && e.detail.vol_slider; if (!own) return;
+    const h = api.hass(), st = h && h.states; if (!st) return;
+    const id = ((a) => { const h = ((a && a.rx) || []).filter(r => { const s = st[r]; return s && !["off", "unavailable", "unknown", "standby"].includes(s.state) && a.src.includes(String(s.attributes.source || "").toLowerCase().replace(/[^0-9a-z]/g, "")); }); return h.length === 1 ? h[0] : own; })(e.detail.vol_auto);   // a TV on automatic: its receiver while that plays the TV's sound
+    if (!st[id]) return;
+    const btn = e.detail.vol_btn;   // a player without a volume level: the - / mute / + chips
+    if (btn) { h.callService("media_player", btn === "mute" ? "volume_mute" : btn === "up" ? "volume_up" : "volume_down", { entity_id: id, ...(btn === "mute" ? { is_volume_muted: !st[id].attributes.is_volume_muted } : {}) }); return; }
     const ids = [id];
     if (!vs) {
       vs = document.createElement("div"); vs.setAttribute("popover", "manual");

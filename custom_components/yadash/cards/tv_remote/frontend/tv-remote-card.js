@@ -191,7 +191,8 @@ class TvRemoteCard extends HTMLElement {
     on("playpause", () => this._mp("media_play_pause")); on("stop", () => this._mp("media_stop"));
     on("prev", () => this._mp("media_previous_track")); on("next", () => this._mp("media_next_track"));
     const sl = q("vol_slider");
-    if (sl) { sl.addEventListener("pointerdown", () => (this._drag = true)); sl.addEventListener("change", () => { this._drag = false; this._mp("volume_set", { volume_level: sl.value / 100 }); }); }
+    if (sl) { sl.addEventListener("pointerdown", () => (this._drag = true)); sl.addEventListener("change", () => { this._drag = false; clearTimeout(this._volT); this._mp("volume_set", { volume_level: sl.value / 100 }); });
+      sl.addEventListener("input", () => { if (this._volT) return; this._volT = setTimeout(() => { this._volT = null; this._mp("volume_set", { volume_level: sl.value / 100 }); }, 250); }); }   // while dragging: the volume follows (at most 4 calls a second), the final value on release
     const sel = q("source"); if (sel) sel.addEventListener("change", () => this._mp("select_source", { source: sel.value }));
     this.shadowRoot.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => this._mp("select_source", { source: b.dataset.src })));
   }
