@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- FEATURE: domain tabs. If you switch on Settings > Domain tabs, the dashboard gets extra tabs after Home, one per kind of device (lights, switches, sensors and more). Sensors, binary sensors, covers and media players are grouped by type, the others by room. Hidden devices show too, slightly dimmed. Lights, switches, fans and toggles get one switch for the whole tab and one per group. These switches do not change hidden devices. If a device has a power sensor, its card and the group and tab switches show the power use, with a faint graph of the last 24 hours behind it. You choose the tabs and their order in the same place. Off by default.
 - CHORE: YADASH no longer needs Bubble Card. The light sliders in room pop-ups are now a YADASH card (`custom:yadash-light-slider`): you drag anywhere on the pill to set the brightness, down to off. The palette and power buttons, the icon tap and the long press work as before.
 - BUG: rooms showed "Configuration error" instead of the light sliders when Bubble Card was not installed.
 - BUG: the power on a room tile also counts power sensors that are hidden in Home Assistant, including a plug's own use.

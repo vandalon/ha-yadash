@@ -1880,7 +1880,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     if G.get("theme"): view["theme"] = G["theme"]
     strip_short_tile_features(secs)
     styles_pass(secs)
-    conf = {"views": [view], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}
+    from .domain_tabs import domain_views
+    conf = {"views": [view, *domain_views(snap, P)], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}
     def xb_top(x):   # a card with the volume chip top right: shuffle and crossfade sit left of that chip (every kind of player)
         if isinstance(x, list):
             for v in x: xb_top(v)

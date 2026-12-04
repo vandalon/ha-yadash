@@ -175,6 +175,18 @@ The dashboard is **managed**: the integration rewrites it on every options chang
 registry changes (debounced 15 s) and when you call `yadash.regenerate`. Edits made in the dashboard editor are
 overwritten; use the dashboard edit mode and its Settings for your own overrides. Removing the integration deletes the generated dashboard.
 
+## Domain tabs
+
+If you switch on Settings > Domain tabs in edit mode, the dashboard gets extra tabs after Home. Each tab shows one kind of device: lights, switches, fans, covers, climate, media, locks, vacuums, sensors, binary sensors, cameras or toggles (`input_boolean`).
+
+- Sensors, binary sensors, covers and media players are grouped by device class. The other kinds are grouped by room.
+- The tabs show every device of that kind, also the hidden ones. A device is hidden if it is hidden in Home Assistant or hidden in a YADASH room. Hidden tiles are slightly dimmed.
+- Lights, switches, fans and toggles get one switch for the whole tab and one switch per group (`custom:yadash-master-card`). These switches do not change hidden devices.
+- If a light, switch or fan has a power sensor (on the same device, or named `sensor.<name>_power`), its card shows the power use. The group and tab switches show the total. A faint graph behind the text shows the last 24 hours.
+- In the same settings you choose which tabs show, in which order. To move a tab to the end, remove it and add it again.
+- Settings entities (configuration and diagnostic) are left out. Edit mode does not change these tabs.
+- If "Hide the top bar" is on, pull down at the top of the page to see the tabs.
+
 ## While Home Assistant starts
 
 YADASH is a normal Home Assistant dashboard (Settings > Dashboards), so it exists from the first moment of a start. If it

@@ -533,7 +533,7 @@ def default_players(snap, o):
 def media_fields(snap, o, wizard: bool, has_ma: bool) -> dict:
     m = o.get("media") or {}
     cur = [p["entity"] for p in resolve(snap, o)["media"]["players"]]   # the shown players (stored ones + newly found ones; excluded / hidden ones are not in it)
-    fields = {_opt("players", cur): ent("media_player", multiple=True, reorder=True)}
+    fields = {_opt("players", cur): ent("media_player", multiple=True)}
     if not wizard:
         fields[_opt("group_ignore", m.get("group_ignore"))] = ent("media_player", multiple=True)
         if has_ma or m.get("music_assistant_entry"):
@@ -734,7 +734,7 @@ def home_apply(snap, h, u) -> dict:
 
 # ---- global settings: the edit-mode Settings dialog (ws.py); not tied to one room / section / pop-up ----
 
-SETTINGS = [("general", "General"), ("style", "Style"), ("behaviour", "Dashboard behaviour")]
+SETTINGS = [("general", "General"), ("style", "Style"), ("behaviour", "Dashboard behaviour"), ("tabs", "Domain tabs")]
 
 
 def _bar_chips(o, G) -> list:
@@ -770,6 +770,10 @@ def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-m
         f.update({_opt("dial_player", G["dial_player"] or None): ent("media_player"), vol.Optional("dial_turn", default=G["dial_turn"]): num(45, 720, 15)})
         if not edit: f.update({vol.Optional("side_channel", default=bool(G["side_channel"])): BOOL, vol.Optional("side_port", default=G["side_port"]): num(1, 65535)})   # needs a restart: integration settings only
         return f
+    if sec == "tabs":   # engine/domain_tabs.py: on/off, and which domains get a tab, in this order
+        from .engine.domain_tabs import DOMAINS
+        return {vol.Optional("domain_tabs", default=bool(G["domain_tabs"])): BOOL,
+                vol.Optional("tab_domains", default=[d for d in G["tab_domains"] if d in DOMAINS]): choice([(d, t) for d, (t, _i) in DOMAINS.items()], multiple=True)}
     return {}
 
 

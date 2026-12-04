@@ -418,7 +418,9 @@
           "chip_placement": "Hide card buttons until in place",
           "two_finger_volume": "Two-finger volume dial",
           "dial_player": "Dial player on the main screen",
-          "dial_turn": "Dial: degrees for full volume"
+          "dial_turn": "Dial: degrees for full volume",
+          "domain_tabs": "Domain tabs",
+          "tab_domains": "Tabs and their order"
         },
         "data_description": {
           "url_path": "The last part of the address, for example home-dashboard. It needs a dash.",
@@ -441,7 +443,9 @@
           "chip_placement": "Stops the small buttons on a media card from jumping when the page loads. Turn off only to find a display problem.",
           "two_finger_volume": "Turn two fingers like a knob to change the volume. Move two fingers up or down to dim the light on screen. Pinch-zoom and two-finger scrolling stop working on this dashboard.",
           "dial_player": "Used when no player card is on screen. Empty: the main player of the main screen carousel. Each room has its own choice in its room settings.",
-          "dial_turn": "How far you turn from silent to full volume. Default: 180 (half a turn)."
+          "dial_turn": "How far you turn from silent to full volume. Default: 180 (half a turn).",
+          "domain_tabs": "Extra tabs after Home, one per kind of device. Hidden devices show too, slightly dimmed.",
+          "tab_domains": "Which kinds get a tab, in this order. To move one to the end, remove it and add it again."
         }
       },
       "behaviour": {

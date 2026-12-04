@@ -154,7 +154,7 @@ def test_entrance_and_front_door_lock_are_not_in_the_ui():
 def test_global_settings_sections_round_trip():
     cf = _load()
     o = {"general": {"theme": "x", "title": "Mine"}, "access": {"kiosk_users": ["k"]}}
-    assert [k for k, _ in cf.SETTINGS] == ["general", "style", "behaviour"]
+    assert [k for k, _ in cf.SETTINGS] == ["general", "style", "behaviour", "tabs"]
     for k, _ in cf.SETTINGS: assert cf.settings_fields(o, k, ("x",))
     o2 = cf.settings_apply(o, "general", {"currency": "$"})
     assert o2["general"]["currency"] == "$" and o2["general"]["theme"] == "x" and o2["access"] == {"kiosk_users": ["k"]}   # other keys untouched

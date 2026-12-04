@@ -1,0 +1,96 @@
+"""Domain tabs: extra views after Home, one per entity domain (Lights, Switches, Sensors ...), split in groups.
+
+Sensors, binary sensors, covers and media players are grouped by device class, the other domains by room.
+Every entity of the domain is listed, also the hidden ones: hidden in Home Assistant (hidden_by) or hidden in a
+YADASH room (hidden, hidden_devices). Hidden tiles are slightly dimmed. Switchable domains get a master switch for
+the whole tab and one per group (custom:yadash-master-card); these switch only the entities that are not hidden.
+Settings entities (entity_category) and the entities of YADASH itself are left out."""
+from __future__ import annotations
+
+from typing import Any
+
+from .discovery import area_entities_cached, registry_map_cached
+
+# domain -> (tab title, icon), in the default tab order
+DOMAINS: dict[str, tuple[str, str]] = {
+    "light": ("Lights", "mdi:lightbulb-group"), "switch": ("Switches", "mdi:toggle-switch"), "fan": ("Fans", "mdi:fan"),
+    "cover": ("Covers", "mdi:window-shutter"), "climate": ("Climate", "mdi:thermostat"), "media_player": ("Media", "mdi:speaker"),
+    "lock": ("Locks", "mdi:lock"), "vacuum": ("Vacuums", "mdi:robot-vacuum"), "sensor": ("Sensors", "mdi:gauge"),
+    "binary_sensor": ("Binary sensors", "mdi:checkbox-marked-circle-outline"), "camera": ("Cameras", "mdi:cctv"),
+    "input_boolean": ("Toggles", "mdi:toggle-switch-outline"),
+}
+BY_CLASS = {"sensor", "binary_sensor", "cover", "media_player"}   # grouped by device class; the others by room
+SWITCHABLE = {"light", "switch", "fan", "input_boolean"}   # a master switch per tab and per group
+HIDDEN_STYLE = ":host { opacity: .6; }"   # bundled card_styles (`styles` option)
+
+
+def hidden_entities(snap: dict[str, Any], rooms: dict[str, dict]) -> set[str]:
+    """Entities the dashboard hides: hidden in Home Assistant (unless a room shows it on purpose) or hidden in a YADASH room."""
+    reg = registry_map_cached(snap)
+    out = {e for e, r in reg.items() if r.get("hidden_by")}
+    for area, ents in area_entities_cached(snap).items():
+        room = rooms.get(area) or {}
+        out -= set(room.get("show_hidden") or [])
+        hid, hd = set(room.get("hidden") or []), set(room.get("hidden_devices") or [])
+        out |= {e for e in ents if e in hid or (reg.get(e) or {}).get("device_id") in hd}
+    return out
+
+
+def _area_of(snap: dict[str, Any]) -> dict[str, str]:
+    return {e: a for a, ents in area_entities_cached(snap).items() for e in ents}
+
+
+def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
+    G = P["general"]
+    if not G.get("domain_tabs"):
+        return []
+    st, reg = snap["states"], registry_map_cached(snap)
+    hidden = hidden_entities(snap, P.get("rooms") or {})
+    area_of = _area_of(snap)
+    area_name = {a["area_id"]: a.get("name") or a["area_id"] for a in snap.get("areas", [])}
+    pw_of: dict[str, str] = {}   # device id -> its first power sensor (W)
+    for e in sorted(st):
+        a = st[e].get("attributes", {})
+        if e.startswith("sensor.") and a.get("device_class") == "power" and a.get("unit_of_measurement") in ("W", "kW"):
+            d = (reg.get(e) or {}).get("device_id")
+            if d: pw_of.setdefault(d, e)
+    def power(e):   # the power sensor of the same device, else sensor.<same name>_power
+        if dom not in SWITCHABLE: return None
+        p = pw_of.get((reg.get(e) or {}).get("device_id"))
+        q = "sensor." + e.split(".", 1)[1] + "_power"
+        return p or (q if st.get(q, {}).get("attributes", {}).get("device_class") == "power" else None)
+    name = lambda e: st[e].get("attributes", {}).get("friendly_name") or e
+    views = []
+    for dom in G.get("tab_domains") or []:
+        if dom not in DOMAINS:
+            continue
+        ents = [e for e in st if e.split(".", 1)[0] == dom and not (reg.get(e) or {}).get("entity_category") and (reg.get(e) or {}).get("platform") != "yadash"]
+        if not ents:
+            continue
+        groups: dict[str, list[str]] = {}
+        for e in sorted(ents, key=lambda x: name(x).lower()):
+            if dom in BY_CLASS:
+                dc = st[e].get("attributes", {}).get("device_class")
+                g = dc.replace("_", " ").capitalize() if dc else ""
+            else:
+                g = area_name.get(area_of.get(e), "")
+            groups.setdefault(g, []).append(e)
+        rest = "Other" if dom in BY_CLASS else "No room"
+        order = sorted((g for g in groups if g), key=str.lower) + ([""] if "" in groups else [])
+        title, icon = DOMAINS[dom]
+        secs = []
+        if dom in SWITCHABLE and len(order) > 1:
+            secs.append({"type": "grid", "column_span": G["max_columns"], "cards": [{"type": "custom:yadash-master-card", "name": "All " + title.lower(), "icon": icon, "grid_options": {"columns": "full"}, "entities": [e for e in ents if e not in hidden], "power": sorted({power(e) for e in ents if e not in hidden and power(e)})}]})
+        for g in order:
+            label = g or rest
+            on = [e for e in groups[g] if e not in hidden]
+            head = ({"type": "custom:yadash-master-card", "name": label, "entities": on, "power": sorted({power(e) for e in on if power(e)})} if dom in SWITCHABLE and on
+                    else {"type": "heading", "heading": label})
+            tiles = [{**({"type": "custom:yadash-master-card", "name": name(e), "icon": st[e].get("attributes", {}).get("icon") or {"light": "mdi:lightbulb", "fan": "mdi:fan", "switch": "mdi:power-socket-eu"}.get(dom, "mdi:toggle-switch"), "entities": [e], "power": [power(e)], "grid_options": {"columns": 6}}
+                         if power(e) else {"type": "tile", "entity": e}), **({"styles": HIDDEN_STYLE} if e in hidden else {})} for e in groups[g]]
+            secs.append({"type": "grid", "cards": [head, *tiles]})
+        view = {"type": "sections", "title": title, "path": "d-" + dom.replace("_", "-"), "icon": icon, "max_columns": G["max_columns"], "sections": secs}
+        if G.get("background"): view["background"] = G["background"]
+        if G.get("theme"): view["theme"] = G["theme"]
+        views.append(view)
+    return views
