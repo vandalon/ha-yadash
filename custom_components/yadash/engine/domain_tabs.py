@@ -21,6 +21,7 @@ DOMAINS: dict[str, tuple[str, str]] = {
 }
 BY_CLASS = {"sensor", "binary_sensor", "cover", "media_player"}   # grouped by device class; the others by room
 SWITCHABLE = {"light", "switch", "fan", "input_boolean"}   # a master switch per tab and per group
+OTHER = "\x00other"   # group key of the switches that do not power anything
 HIDDEN_STYLE = ":host { opacity: .6; }"   # bundled card_styles (`styles` option)
 
 
@@ -48,18 +49,22 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
     hidden = hidden_entities(snap, P.get("rooms") or {})
     area_of = _area_of(snap)
     area_name = {a["area_id"]: a.get("name") or a["area_id"] for a in snap.get("areas", [])}
-    pw_of: dict[str, str] = {}   # device id -> its first power sensor (W)
+    pw_of: dict[str, list[str]] = {}   # device id -> its power sensors (W)
     for e in sorted(st):
         a = st[e].get("attributes", {})
         if e.startswith("sensor.") and a.get("device_class") == "power" and a.get("unit_of_measurement") in ("W", "kW"):
             d = (reg.get(e) or {}).get("device_id")
-            if d: pw_of.setdefault(d, e)
-    def power(e):   # the power sensor of the same device, else sensor.<same name>_power
-        if dom not in SWITCHABLE: return None
-        p = pw_of.get((reg.get(e) or {}).get("device_id"))
-        q = "sensor." + e.split(".", 1)[1] + "_power"
-        return p or (q if st.get(q, {}).get("attributes", {}).get("device_class") == "power" else None)
+            if d: pw_of.setdefault(d, []).append(e)
+    def power(e):   # the load (power through the switch), not the plug's own use (*_device_power, only when there is no other):
+        if dom not in SWITCHABLE: return None   # sensor.<same name>_power first, then a sensor of the same device named like the switch, then the others
+        obj = e.split(".", 1)[1]; q = "sensor." + obj + "_power"
+        ps = sorted(set(pw_of.get((reg.get(e) or {}).get("device_id")) or []) | ({q} if st.get(q, {}).get("attributes", {}).get("device_class") == "power" else set()),
+                    key=lambda p: (p.endswith("_device_power"), p != q, not p.split(".", 1)[1].startswith(obj), p))
+        return ps[0] if ps else None
     name = lambda e: st[e].get("attributes", {}).get("friendly_name") or e
+    def is_power(e):   # a switch that powers something: outlet class, a power sensor, or plug / socket / outlet / light / lamp in its name
+        n = (name(e) + " " + e).lower()
+        return st[e].get("attributes", {}).get("device_class") == "outlet" or bool(power(e)) or any(w in n for w in ("plug", "socket", "outlet", "stekker", "stopcontact", "light", "lamp"))
     views = []
     for dom in G.get("tab_domains") or []:
         if dom not in DOMAINS:
@@ -72,19 +77,22 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
             if dom in BY_CLASS:
                 dc = st[e].get("attributes", {}).get("device_class")
                 g = dc.replace("_", " ").capitalize() if dc else ""
+            elif dom == "switch" and not is_power(e):
+                g = OTHER   # settings and feature switches: one group at the end, no master switch
             else:
                 g = area_name.get(area_of.get(e), "")
             groups.setdefault(g, []).append(e)
         rest = "Other" if dom in BY_CLASS else "No room"
-        order = sorted((g for g in groups if g), key=str.lower) + ([""] if "" in groups else [])
+        order = sorted((g for g in groups if g and g != OTHER), key=str.lower) + [g for g in ("", OTHER) if g in groups]
+        main = [e for e in ents if e not in hidden and e not in groups.get(OTHER, [])]
         title, icon = DOMAINS[dom]
         secs = []
         if dom in SWITCHABLE and len(order) > 1:
-            secs.append({"type": "grid", "column_span": G["max_columns"], "cards": [{"type": "custom:yadash-master-card", "name": "All " + title.lower(), "icon": icon, "grid_options": {"columns": "full"}, "entities": [e for e in ents if e not in hidden], "power": sorted({power(e) for e in ents if e not in hidden and power(e)})}]})
+            secs.append({"type": "grid", "column_span": G["max_columns"], "cards": [{"type": "custom:yadash-master-card", "name": "All " + title.lower(), "icon": icon, "grid_options": {"columns": "full"}, "entities": main, "power": sorted({power(e) for e in main if power(e)})}]})
         for g in order:
-            label = g or rest
+            label = "Other switches" if g == OTHER else g or rest
             on = [e for e in groups[g] if e not in hidden]
-            head = ({"type": "custom:yadash-master-card", "name": label, "entities": on, "power": sorted({power(e) for e in on if power(e)})} if dom in SWITCHABLE and on
+            head = ({"type": "custom:yadash-master-card", "name": label, "entities": on, "power": sorted({power(e) for e in on if power(e)})} if dom in SWITCHABLE and on and g != OTHER
                     else {"type": "heading", "heading": label})
             tiles = [{**({"type": "custom:yadash-master-card", "name": name(e), "icon": st[e].get("attributes", {}).get("icon") or {"light": "mdi:lightbulb", "fan": "mdi:fan", "switch": "mdi:power-socket-eu"}.get(dom, "mdi:toggle-switch"), "entities": [e], "power": [power(e)], "grid_options": {"columns": 6}}
                          if power(e) else {"type": "tile", "entity": e}), **({"styles": HIDDEN_STYLE} if e in hidden else {})} for e in groups[g]]

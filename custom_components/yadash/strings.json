@@ -445,7 +445,7 @@
           "dial_player": "Used when no player card is on screen. Empty: the main player of the main screen carousel. Each room has its own choice in its room settings.",
           "dial_turn": "How far you turn from silent to full volume. Default: 180 (half a turn).",
           "domain_tabs": "Extra tabs after Home, one per kind of device. Hidden devices show too, slightly dimmed.",
-          "tab_domains": "Which kinds get a tab, in this order. To move one to the end, remove it and add it again."
+          "tab_domains": "Which kinds get a tab, in this order. In edit mode you drag them."
         }
       },
       "behaviour": {

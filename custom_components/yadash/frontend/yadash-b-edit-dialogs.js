@@ -572,6 +572,20 @@ window.__yadashDialogs = function (X) {
             cur.length + nCustom > MAXC ? el("div", { class: "hd-sub", style: "margin-top:6px" }, "The bar can hold at most 6 chips; saving keeps the first 6.") : null].filter(Boolean)); };   // no null child: replaceChildren(null) would print "null"
         draw(); extra = box;
       }
+      if (sec.key === "tabs" && f.schema.some((sc) => sc.name === "tab_domains")) {   // domain tabs: one drag list of every domain, a tick = it gets a tab; ticked ones in list order = tab order
+        const sc = f.schema.find((x) => x.name === "tab_domains"); f.schema = f.schema.filter((x) => x !== sc);
+        const opts = ((sc.selector && sc.selector.select && sc.selector.select.options) || []).map((o) => typeof o === "string" ? { value: o, label: o } : o);
+        const on = () => f.data.tab_domains || sc.default || [];
+        let all = [...on().filter((v) => opts.some((o) => o.value === v)), ...opts.map((o) => o.value).filter((v) => !on().includes(v))];
+        const box = el("div", { class: "hd-cards" });
+        const draw = () => { const cur = on();
+          box.replaceChildren(el("div", { style: "font-weight:500;margin-top:8px" }, "Tabs and their order"), el("div", { class: "hd-sub", style: "margin-bottom:4px" }, "Tick a kind to give it a tab. Drag to change the order."),
+            ...all.map((v) => { const cbx = el("input", { type: "checkbox" }); cbx.checked = cur.includes(v);
+              cbx.addEventListener("change", () => { f.data = { ...f.data, tab_domains: all.filter((x) => x === v ? cbx.checked : on().includes(x)) }; });
+              return el("div", { class: "row" }, [grip(), el("label", { style: "display:flex;gap:8px;align-items:center" }, [cbx, (opts.find((o) => o.value === v) || {}).label || v])]); }));
+          sortable(box, (from, to) => { all.splice(to, 0, all.splice(from, 1)[0]); f.data = { ...f.data, tab_domains: all.filter((x) => on().includes(x)) }; }); };
+        draw(); extra = box;
+      }
       body.append(el("details", {}, [el("summary", { style: "font-weight:500;padding:8px 0" }, sec.title), f, extra, ...(sec.key === "general" ? [editRows] : []), ...(sec.key === "behaviour" ? [el("div", { class: "hd-sub", style: "margin:8px 0" }, "More options are in the integration settings (Settings > Devices & services > YADASH > Configure).")] : []), autoRow(f), ...(sec.key === "general" ? [buildLine] : [])]));
     }
     let hs = { sections: [] };   // filled in after the dialog is shown. A Home section that is switched off cannot be tapped: open it from here (older backend: no order, no drag)

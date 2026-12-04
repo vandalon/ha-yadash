@@ -182,8 +182,9 @@ If you switch on Settings > Domain tabs in edit mode, the dashboard gets extra t
 - Sensors, binary sensors, covers and media players are grouped by device class. The other kinds are grouped by room.
 - The tabs show every device of that kind, also the hidden ones. A device is hidden if it is hidden in Home Assistant or hidden in a YADASH room. Hidden tiles are slightly dimmed.
 - Lights, switches, fans and toggles get one switch for the whole tab and one switch per group (`custom:yadash-master-card`). These switches do not change hidden devices.
-- If a light, switch or fan has a power sensor (on the same device, or named `sensor.<name>_power`), its card shows the power use. The group and tab switches show the total. A faint graph behind the text shows the last 24 hours.
-- In the same settings you choose which tabs show, in which order. To move a tab to the end, remove it and add it again.
+- On the Switches tab, a switch counts as power if its device class is outlet, it has a power sensor, or its name has plug, socket, outlet, light or lamp. These are grouped by room. All other switches are in one group "Other switches" at the end, without a master switch.
+- If a light, switch or fan has a power sensor (on the same device, or named `sensor.<name>_power`), its card shows the power use. The power is the load through the switch. A plug's own use (`*_device_power`) is used only when the device has no other power sensor. The group and tab switches show the total. A faint graph behind the text shows the last 24 hours.
+- In the same settings you tick which kinds get a tab, and you drag them to set the tab order.
 - Settings entities (configuration and diagnostic) are left out. Edit mode does not change these tabs.
 - If "Hide the top bar" is on, pull down at the top of the page to see the tabs.
 
