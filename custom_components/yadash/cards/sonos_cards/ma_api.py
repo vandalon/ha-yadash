@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from typing import Any
 
 import aiohttp
@@ -120,7 +121,42 @@ async def ws_ma_api(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
     connection.send_result(msg["id"], {"content": res})
 
 
+STREAM_KEY = "sonos_cards_ma_stream"   # hass.data: {"port", "host"} of the Music Assistant stream server, once known
+DEFAULT_STREAM_PORT = 8097   # Music Assistant's default, used until the real port is read or when it cannot be read
+RETRY_S = 600   # after a failed read, ask again only after this long
+
+
+def stream_port(hass: HomeAssistant) -> int:
+    """The stream port read before (ma_stream), else Music Assistant's default."""
+    return (hass.data.get(STREAM_KEY) or {}).get("port") or DEFAULT_STREAM_PORT
+
+
+async def ma_stream(hass: HomeAssistant) -> dict[str, Any]:
+    """Port and address of the Music Assistant stream server (core settings of "streams"). Empty values when they cannot be read."""
+    if hass.data.get(STREAM_KEY): return hass.data[STREAM_KEY]
+    if time.monotonic() < hass.data.get(STREAM_KEY + "_retry", 0): return {"port": None, "host": None}
+    out: dict[str, Any] = {"port": None, "host": None}
+    try:
+        port = await ma_call(hass, "config/core/get_value", {"domain": "streams", "key": "bind_port"})
+        if isinstance(port, int) or (isinstance(port, str) and port.isdigit()): out["port"] = int(port)
+        host = await ma_call(hass, "config/core/get_value", {"domain": "streams", "key": "publish_ip"})
+        if isinstance(host, str) and host and host != "auto": out["host"] = host   # "auto": Music Assistant picks it, not an address
+    except Exception as x:  # noqa: BLE001 - not set up, not reachable or not allowed: the cards use their fallback
+        _LOGGER.debug("Music Assistant stream settings not read: %s", type(x).__name__)
+    if out["port"]: hass.data[STREAM_KEY] = out
+    else: hass.data[STREAM_KEY + "_retry"] = time.monotonic() + RETRY_S
+    return out
+
+
+@websocket_api.websocket_command({vol.Required("type"): "sonos_cards/ma_stream"})
+@websocket_api.async_response
+async def ws_ma_stream(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Any signed-in user: only the stream port and address, so a card can tell a Music Assistant stream on a speaker."""
+    connection.send_result(msg["id"], await ma_stream(hass))
+
+
 def async_setup_ma_api(hass: HomeAssistant) -> None:
     if hass.data.get(KEY): return
     hass.data[KEY] = ma_call
     websocket_api.async_register_command(hass, ws_ma_api)
+    websocket_api.async_register_command(hass, ws_ma_stream)

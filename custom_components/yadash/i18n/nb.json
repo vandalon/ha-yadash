@@ -1,0 +1,23 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "vaskemaskin"
+    ],
+    "dryer": [
+      "tørketrommel"
+    ],
+    "dishwasher": [
+      "oppvaskmaskin"
+    ],
+    "oven": [
+      "ovn"
+    ],
+    "microwave": [
+      "mikrobølgeovn"
+    ],
+    "vacuum": [
+      "støvsuger",
+      "støvsugar"
+    ]
+  }
+}

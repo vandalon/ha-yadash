@@ -53,7 +53,7 @@ def _first(result):
 
 def test_first_generation_after_the_start():
     assert _first({"profile": {"general": {}}, "alerts": {"errors": 1}}) == ["reload"]   # the helper sensors need the result: reload
-    assert _first({"profile": {"general": {"use_existing_helpers": True}}, "alerts": {"errors": 1}}) == ["stale"]
+    assert _first({"profile": {"general": {"use_existing_helpers": True}}, "alerts": {"errors": 1}}) == ["reload"]   # removed option: ignored
     assert _first({"profile": {"general": {}}}) == ["stale"]
 
 

@@ -18,7 +18,7 @@
      - { name: Live TV, app_id: com.webos.app.livetv, icon: mdi:antenna }
      - { name: AV, app_id: com.webos.app.externalinput.av1 }
    tv_controls: auto                 # live-TV controls (channel +/-, recall, guide, zap channels, keypad): auto = only while Live TV is on, always, never
-   channels: [NPO 1, { name: RTL 4, number: 4 }]   # zap buttons: tap = switch to that channel (by name or number as the TV knows it)
+   channels: [News 1, { name: Sports 2, number: 4 }]   # zap buttons: tap = switch to that channel (by name or number as the TV knows it)
    channel_sort: manual              # manual (default): the order of your channel list (never reordered automatically; use "Sort by number" in the editor); number: always show the buttons sorted by number
    # The zap buttons come from YOUR channel list, stored in Home Assistant per TV (fill it with "Scan now" in the card editor
    # and edit it there). `channels` below is an optional fixed list that is shown first.

@@ -116,10 +116,10 @@ def test_room_options():
     assert "#living-color" in p and "#living-lights" in p   # light group -> slider + colour + lights pop-ups
 
 
-def test_existing_helpers_patterns():
-    out = gen({"general": {"use_existing_helpers": True}}, snap())
+def test_old_use_existing_helpers_option_is_ignored():
+    out = gen({"general": {"use_existing_helpers": True}}, snap())   # removed option: old saved options still load
     j = json.dumps(out["config"])
-    assert "sensor.room_" not in j and "input_boolean.hide" not in j and "switch.yadash_hide" not in j
+    assert "sensor.alerts_errors" not in j and "sensor.room_" not in j and "use_existing_helpers" not in j
 
 
 def test_hidden_group_and_collapse_key():
@@ -691,6 +691,6 @@ def test_alarm_panel_tile_and_popup_only_when_there_is_one():
 def test_top_chips_normalized_and_suggested():
     normalize_chips, suggest_chips = options.normalize_chips, options.suggest_chips
     assert normalize_chips(["alarm", "bogus", "alarm", "weather", "lights", "energy", "media", "alerts", "updates"]) == ["alarm", "weather", "lights", "energy", "media", "alerts"]
-    assert normalize_chips([{"type": "entity"}, "location"]) == [{"type": "entity"}, "location"]
+    assert normalize_chips([{"type": "entity"}, "location"]) == [{"type": "entity"}]   # the removed location chip drops quietly
     snap = {"states": {"light.a": {"attributes": {}}, "alarm_control_panel.x": {"attributes": {}}}, "entities": []}
     assert suggest_chips(snap, {}) == ["alarm", "lights", "alerts"]

@@ -1,0 +1,24 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "pesukone"
+    ],
+    "dryer": [
+      "kuivausrumpu",
+      "kuivaaja"
+    ],
+    "dishwasher": [
+      "astianpesukone"
+    ],
+    "oven": [
+      "uuni"
+    ],
+    "microwave": [
+      "mikroaaltouuni"
+    ],
+    "vacuum": [
+      "pölynimuri",
+      "imuri"
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "rentadora"
+    ],
+    "dryer": [
+      "assecadora"
+    ],
+    "dishwasher": [
+      "rentaplats"
+    ],
+    "oven": [
+      "forn"
+    ]
+  }
+}

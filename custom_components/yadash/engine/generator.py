@@ -11,7 +11,7 @@ import json
 from typing import Any
 
 from .assets import (APPLIANCE_CSS, APP_BG, ATV_BG, ATV_BG_LIGHT, ATV_PATH, CHEV, MDI_PATH, MEDIA_KIND, NOGAP,
-                     PERSON_MAP_LAND, PERSON_PIC_LAND, PET_TPL, POPUP_LANDSCAPE, POPUP_PERSON_LAND, TIPJS,
+                     PERSON_MAP_LAND, PERSON_PIC_LAND, PET_TPL, POPUP_PERSON_LAND, TIPJS,
                      TV_BG, TV_BG_LIGHT, styles_pass, ASSIST_CHIP_CSS, VACUUM_POPUP_CSS)
 from .appliances import detect as detect_appliances
 from .discovery import AREA_HINT, area_warning, area_entities_cached, ma_twin, registry_map_cached, room_entities, sonos_link
@@ -586,7 +586,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def foldwrap(key, card):   # the card hides with its group: display follows the variable the heading tap sets (no entities, no switches)
         return {"type": "vertical-stack", "cards": [card], "styles": FOLD_CSS % key, **({"grid_options": card["grid_options"]} if "grid_options" in card else {})}
 
-    def chips_bar():   # fixed top bar: device location chip, presence chips, Layout
+    def chips_bar():   # fixed top bar: presence chips, Layout
         chips = []
         for ch in normalize_chips(G["chips"]) if "chips" in G else []:   # no chips by default (the Top bar option offers them)
             if isinstance(ch, dict): chips.append(copy.deepcopy(ch)); continue
@@ -595,8 +595,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
 
     def chip_of(kind):
         chips = []
-        if kind == "location" and DEV_AREA:
-            chips.append({"type": "conditional", "conditions": [{"condition": "state", "entity": DEV_AREA, "state_not": NO_AREA}], "chip": {"type": "entity", "entity": DEV_AREA, "icon": "mdi:map-marker-radius", "icon_color": "grey", "tap_action": {"action": "navigate", "navigation_path": "#location" if H.get("location_cards") else "none"}}})
         for pc in (G.get("presence_chips") or []) if kind == "presence" else []:
             p = pc["person"]
             chips.append({"type": "conditional", "conditions": [{"condition": "user", "users": [pc["user"]]}], "chip": {"type": "template", "icon": "mdi:map-marker", "icon_color": "grey", "content": "{{ " + jstr(G["text_at_home"]) + " if is_state('" + p + "','home') else ('" + G["text_away"] + "' if is_state('" + p + "','not_home') else states('" + p + "')) }}", "tap_action": {"action": "none"}}})
@@ -1371,7 +1369,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return [{"type": "grid", "columns": 2, "square": False, "cards": [{"type": "vertical-stack", "cards": left}, {"type": "vertical-stack", "cards": out}],
                  "card_mod": {"style": "#root {\n  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)) !important;\n  align-items: start;\n}\n"}}]
 
-    # ---------- power, alerts, vacuum, location, cameras, assistant ----------
+    # ---------- power, alerts, vacuum, cameras, assistant ----------
     PW = H.get("power") or {}
 
     def power_cards():
@@ -1558,9 +1556,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         head = [{"type": "custom:mushroom-select-card", "entity": VC["mode_select"], "name": "Cleaning mode", "icon_type": "none", "layout": "horizontal", "primary_info": "none", "secondary_info": "none", "fill_container": True}] if VC.get("mode_select") else []
         return {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#vacuum", "name": VC.get("name") or "Vacuum", "icon": "mdi:robot-vacuum", "entity": V, "full_width_on_mobile": True, "cards": head + ctl + conds, "grid_options": {"columns": 12}, "_vacuum": True}
 
-    def location_popup():
-        return {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#location", "name": G["text_location"], "icon": "mdi:map-marker-radius", "full_width_on_mobile": True, "width_desktop": "100%", "cards": copy.deepcopy(H["location_cards"]), "grid_options": {"columns": 12}}
-
     CAMS = H.get("cameras_popup") or {}
 
     def cameras_popup():
@@ -1603,7 +1598,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if h == "#power": n["width"] = "clamp(520px, 520px + (100vw - 100vh) * 2, 1000px)"
         if p.get("_vacuum"): n.update(window_columns=2, landscape_width="calc(100vw - 144px)", styles=VACUUM_POPUP_CSS)
         if p.get("_padding"): n["padding"] = p["_padding"]
-        if h == "#location": n["styles"] = POPUP_LANDSCAPE
         if h.startswith("#person-"): n.update(styles=POPUP_PERSON_LAND, close_button=True)   # full screen in landscape: nothing to tap beside it, so it needs the x
         n.update(SWIPES.get(h, {}))
         n.update(copy.deepcopy(PO.get(h) or {}))
@@ -1828,7 +1822,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     if ALARM: top.append(alarm_popup())
     if OPENINGS and AL.get("doors_tile", True) and not AL.get("doors_tap"): top.append(openings_popup())   # a stored own pop-up for the doors tile (doors_tap) wins
     top += remote_popups() + sonos_popups() + homepod_popups() + player_remote_popups()
-    if DEV_AREA and H.get("location_cards"): top.append(location_popup())
     if PEOPLE: top.append(people_popup())
     if assist_pop: top.append(assist_pop)
     if PEOPLE and H.get("person_popups", True): top += person_popups()

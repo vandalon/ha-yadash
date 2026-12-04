@@ -27,6 +27,22 @@
       }, { type: "yadash/rooms" });
     } catch (e) { setTimeout(() => { S.tried = false; }, 60000); }   // the tiles stay static; try again after a minute
   }
+  /* ha-icon looks up a custom icon set ("hue:", window.customIcons) only once, when its icon is set. If the set is not there yet it marks
+   * itself legacy for good and stays empty. This tile loads as an early frontend module, so it often renders before a Lovelace resource
+   * (hass-hue-icons and the like) registers its set: random empty circles after a refresh. So a custom-set icon is set only once its set exists. */
+  const MDI = ["mdi", "hass", "hassio", "hademo"], waiting = new Set(); let waitT = 0, waitN = 0;
+  const ready = (icon) => { const p = icon.split(":")[0]; return MDI.includes(p) || !!(window.customIcons && window.customIcons[p]) || !!(window.customIconsets && window.customIconsets[p]); };
+  const setIcon = (el, icon) => {
+    el._ydIcon = icon; waiting.delete(el);
+    if (ready(icon)) { el.setAttribute("icon", icon); return; }
+    el.removeAttribute("icon"); waiting.add(el);
+    if (waitT) return; waitN = 0;
+    waitT = setInterval(() => {   // 0.1 s, at most 30 s; after that the icon is set anyway (the set is not installed)
+      const late = ++waitN >= 300;
+      for (const x of waiting) if (late || ready(x._ydIcon)) { waiting.delete(x); x.setAttribute("icon", x._ydIcon); }
+      if (!waiting.size) { clearInterval(waitT); waitT = 0; }
+    }, 100);
+  };
   const CSS = `
     :host { display: block; --ha-tile-info-gap: 2px; }
     ha-card { position: relative; height: 100%; min-height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 10px;
@@ -72,7 +88,7 @@
       }
       (S.cards.get(c.room) || S.cards.set(c.room, []).get(c.room));
       const l = S.cards.get(c.room); if (!l.includes(this)) l.push(this);
-      this._e.icon.setAttribute("icon", c.icon || "mdi:door"); this._base = null;
+      setIcon(this._e.icon, c.icon || "mdi:door"); this._base = null;
       this._apply();
     }
     set hass(h) { this._hass = h; if (!S.sub && !S.tried) subscribe(h); }

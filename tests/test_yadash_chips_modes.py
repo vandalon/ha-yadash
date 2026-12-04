@@ -54,7 +54,7 @@ def test_picker_equals_bar():
     from test_yadash_edit import _load_ws
     _load_ws(); cf = _s.modules["hdflow.config_flow"]
     sel = lambda o: next(k for k in cf.settings_fields(o, "general", ()) if k.schema == "chips").default()
-    assert len(O.CHIP_KINDS) == 12 and len({k for k, _l, _i in O.CHIP_KINDS}) == 12 and "assistant" not in {k for k, _l, _i in O.CHIP_KINDS}
+    assert len(O.CHIP_KINDS) == 11 and len({k for k, _l, _i in O.CHIP_KINDS}) == 11 and not {"assistant", "location"} & {k for k, _l, _i in O.CHIP_KINDS}
     # default: no chips (the bar is empty until the user adds some)
     assert sel({}) == []
     # a stored list: the picker shows it as is, and the bar renders one entry per kind that has something to show

@@ -1,0 +1,22 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "mosógép"
+    ],
+    "dryer": [
+      "szárítógép"
+    ],
+    "dishwasher": [
+      "mosogatógép"
+    ],
+    "oven": [
+      "sütő"
+    ],
+    "microwave": [
+      "mikrohullámú"
+    ],
+    "vacuum": [
+      "porszívó"
+    ]
+  }
+}

@@ -65,7 +65,7 @@
   const KIND_LABELS = { "custom:tts-pill": "Announce field", "picture-entity": "Camera", "picture-glance": "Camera", "picture-elements": "Picture", "entities": "List", "entity": "Entity", "glance": "Overview", "history-graph": "Graph", "statistics-graph": "Graph", "weather-forecast": "Weather", "media-control": "Media player", "todo-list": "To-do list", "markdown": "Text", "vertical-stack": "Group of cards", "horizontal-stack": "Group of cards", "grid": "Group of cards",
     "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:yadash-light-slider": "Light", "custom:popup-card": "Pop-up", "custom:shortcut": "Button" };   // a plain name for the edit overlay when a card has no name of its own (never the raw type)
   const phKind = (c) => { const t = String((c && c.type) || "card"); return KIND_LABELS[t] || t.replace(/^custom:/, "").replace(/^mushroom-/, "").replace(/-card$/, "").replace(/-/g, " ").replace(/^./, (x) => x.toUpperCase()); };
-  const phLit = (x) => {   // plain text, or the literal words before a template ("Woonkamer{{ ... }}" -> "Woonkamer")
+  const phLit = (x) => {   // plain text, or the literal words before a template ("Living room{{ ... }}" -> "Living room")
     if (typeof x !== "string") return ""; const i = x.search(/\{\{|\{%|\[\[\[/); const t = (i < 0 ? x : x.slice(0, i)).trim();
     return i < 0 || t.length >= 2 ? t : "";
   };
@@ -251,6 +251,7 @@
     .hd-loading{display:flex;justify-content:center;padding:28px 0}.hd-spin{width:28px;height:28px;border-radius:50%;border:3px solid var(--divider-color,#555);
       border-top-color:var(--primary-color);animation:hdspin .8s linear infinite}@keyframes hdspin{to{transform:rotate(360deg)}}
     body.hd-typing .hd-cog,body.hd-typing .hd-cog-zone,body.hd-kb .hd-cog,body.hd-kb .hd-cog-zone{display:none !important}
+    body:has(> #yadash-switch-cover) .hd-cog,body:has(> #yadash-switch-cover) .hd-cog-zone{display:none !important}   /* the startup screen (yadash-switch.js) is up: no gear over it */
     html:not([data-yadash-edit]) body.hd-remote .hd-cog,html:not([data-yadash-edit]) body.hd-remote .hd-cog-zone{display:none !important}   /* a remote on screen (the remote cards set hd-remote while visible): no gear over its buttons, so the remote needs no room under it (the build number next to it goes too); edit mode has its own bar */
     .hd-busy{position:fixed;inset:0;z-index:2147483048;background:rgba(17,18,22,.94);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-size:15px;touch-action:none;-webkit-user-select:none;user-select:none}
     @media (prefers-reduced-motion:reduce){.hd-busy .hd-spin{animation:none;border-style:dotted}}

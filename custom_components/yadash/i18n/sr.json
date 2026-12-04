@@ -1,0 +1,26 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "veš mašina",
+      "mašina za veš",
+      "веш машина"
+    ],
+    "dryer": [
+      "mašina za sušenje",
+      "сушилица"
+    ],
+    "dishwasher": [
+      "mašina za sudove",
+      "mašina za suđe",
+      "машина за судове"
+    ],
+    "oven": [
+      "rerna",
+      "рерна"
+    ],
+    "vacuum": [
+      "usisivač",
+      "усисивач"
+    ]
+  }
+}

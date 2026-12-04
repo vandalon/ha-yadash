@@ -65,11 +65,19 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
     def is_power(e):   # a switch that powers something: outlet class, a power sensor, or plug / socket / outlet / light / lamp in its name
         n = (name(e) + " " + e).lower()
         return st[e].get("attributes", {}).get("device_class") == "outlet" or bool(power(e)) or any(w in n for w in ("plug", "socket", "outlet", "stekker", "stopcontact", "light", "lamp"))
+    wraps = [(r.get("device_id"), e.split(".", 1)[1]) for e, r in reg.items() if r.get("platform") == "switch_as_x"]
+    def wrapped(e):   # hidden by its integration and a switch_as_x entity on the same device (or with the same name when there is no device)
+        r = reg.get(e) or {}
+        if r.get("hidden_by") != "integration": return False
+        d, obj = r.get("device_id"), e.split(".", 1)[1]
+        return any((d and wd == d) or (not d and wo == obj) for wd, wo in wraps)
     views = []
     for dom in G.get("tab_domains") or []:
         if dom not in DOMAINS:
             continue
         ents = [e for e in st if e.split(".", 1)[0] == dom and not (reg.get(e) or {}).get("entity_category") and (reg.get(e) or {}).get("platform") != "yadash"]
+        if dom == "switch":   # a switch shown as a fan / light / cover ... (HA "Show as", switch_as_x): the wrapper has its own tab, the switch stays off
+            ents = [e for e in ents if not wrapped(e)]
         if not ents:
             continue
         groups: dict[str, list[str]] = {}

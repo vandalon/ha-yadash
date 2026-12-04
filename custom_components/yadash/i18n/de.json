@@ -1,0 +1,33 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "waschmaschine",
+      "waschautomat"
+    ],
+    "dryer": [
+      "trockner",
+      "wäschetrockner",
+      "waschetrockner"
+    ],
+    "dishwasher": [
+      "geschirrspüler",
+      "geschirrspulmaschine",
+      "geschirrspülmaschine",
+      "spülmaschine",
+      "spulmaschine"
+    ],
+    "oven": [
+      "backofen",
+      "dampfgarer",
+      "herd",
+      "ofen"
+    ],
+    "microwave": [
+      "mikrowelle"
+    ],
+    "vacuum": [
+      "staubsauger",
+      "saugroboter"
+    ]
+  }
+}

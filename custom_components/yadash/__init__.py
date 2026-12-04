@@ -111,7 +111,8 @@ def snapshot_from_parts(p: dict[str, Any]) -> dict[str, Any]:
     return {
         "states": {s.entity_id: {"state": s.state, "attributes": dict(s.attributes)} for s in p["states"]},
         "entities": [{"entity_id": e.entity_id, "area_id": e.area_id, "device_id": e.device_id, "hidden_by": e.hidden_by, "disabled_by": e.disabled_by,
-                      "entity_category": e.entity_category, "platform": e.platform, "unique_id": e.unique_id} for e in p["entities"]],
+                      "entity_category": e.entity_category, "platform": e.platform, "unique_id": e.unique_id,
+                      "translation_key": getattr(e, "translation_key", None), "original_name": getattr(e, "original_name", None)} for e in p["entities"]],   # English in any HA language (appliance detection)
         "devices": [_device(d, by_id) for d in (by_id.get(i) for i in used) if d],
         "areas": [{"area_id": a.id, "name": a.name, "icon": a.icon, "floor_id": a.floor_id, "temperature_entity_id": getattr(a, "temperature_entity_id", None),
                    "humidity_entity_id": getattr(a, "humidity_entity_id", None)} for a in p["areas"]],
@@ -494,7 +495,7 @@ def _make_first(entry: ConfigEntry, mgr: Manager):
         if hass.data.get(DOMAIN, {}).get(entry.entry_id) is not mgr: return   # unloaded or replaced meanwhile
         await mgr.async_regenerate()
         G = (mgr.result.get("profile") or {}).get("general") or {}
-        if not G.get("use_existing_helpers") and mgr.result.get("alerts"): await _reload(hass, entry)
+        if mgr.result.get("alerts"): await _reload(hass, entry)
         else: _remove_stale_entities(hass, entry)
     return _first
 
@@ -557,7 +558,7 @@ def _migrate_fold_switches(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 @callback
 def _remove_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop this entry's own helper entities the current options no longer create (e.g. after switching to existing helpers) and the
+    """Drop this entry's own helper entities the current options no longer create and the
     old room sensors (the room tiles have no entities any more)."""
     reg = er.async_get(hass)
     for e in er.async_entries_for_config_entry(reg, entry.entry_id):
@@ -569,7 +570,7 @@ def _remove_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
 def _helpers(res: dict[str, Any]) -> str:
     """What the sensor / switch platforms create from a result (their templates follow SIGNAL_GENERATED without a reload)."""
     G = res.get("profile", {}).get("general", {})
-    return json.dumps([G.get("use_existing_helpers"), G.get("room_sensor"), G.get("alert_sensors"), G.get("fold_entity"), bool(res.get("alerts")),
+    return json.dumps([G.get("room_sensor"), G.get("alert_sensors"), G.get("fold_entity"), bool(res.get("alerts")),
                        res.get("folds")], sort_keys=True, default=str)
 
 

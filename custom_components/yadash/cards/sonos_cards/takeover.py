@@ -16,7 +16,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .ma_api import ma_call
+from .ma_api import DEFAULT_STREAM_PORT, ma_call, ma_stream, stream_port
 
 _LOGGER = logging.getLogger(__name__)
 APPLE_URL = "https://music.apple.com/us/song/x/{}"
@@ -25,11 +25,11 @@ _LOCK_KEY = "sonos_cards_takeover_lock"
 _NOT_NATIVE = ("x-sonos-htastream:", "x-sonos-vli:")
 
 
-def is_native(state: str | None, attrs: dict) -> bool:
-    """The Sonos plays on its own (Apple Music on the speaker), not a Music Assistant stream, TV input or AirPlay sync."""
+def is_native(state: str | None, attrs: dict, port: int = DEFAULT_STREAM_PORT) -> bool:
+    """The Sonos plays on its own (Apple Music on the speaker), not a Music Assistant stream (a URL on the stream port), TV input or AirPlay sync."""
     cid = str(attrs.get("media_content_id") or "")
     return (state in ("playing", "paused") and cid != "" and attrs.get("media_playlist") != "Music Assistant"
-            and ":8097/" not in cid and not cid.startswith(_NOT_NATIVE))
+            and not re.match(r"https?://[^/]+:%d/" % port, cid) and not cid.startswith(_NOT_NATIVE))
 
 
 def apple_ids(items: Any) -> list[str]:
@@ -123,7 +123,8 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
     if not qid: return 0
     first = hass.states.get(twins[0]); coord = (first.attributes.get("group_members") or [twins[0]])[0] if first else twins[0]
     cs = hass.states.get(coord); cid = str((cs.attributes.get("media_content_id") if cs else "") or "")
-    if cs and is_native(cs.state, cs.attributes): return 0   # already playing on the Sonos itself
+    await ma_stream(hass)   # the real stream port, read once
+    if cs and is_native(cs.state, cs.attributes, stream_port(hass)): return 0   # already playing on the Sonos itself
     vli = cid.startswith("x-sonos-vli:")
     vols: dict[str, float] = {}   # the Sonos's own volume, but MA's for a speaker MA was syncing over AirPlay (the Sonos then reads 0)
     for m, t in zip(members, twins):

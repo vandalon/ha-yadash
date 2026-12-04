@@ -1,0 +1,23 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "skalbimo mašina",
+      "skalbyklė"
+    ],
+    "dryer": [
+      "džiovyklė"
+    ],
+    "dishwasher": [
+      "indaplovė"
+    ],
+    "oven": [
+      "orkaitė"
+    ],
+    "microwave": [
+      "mikrobangų"
+    ],
+    "vacuum": [
+      "dulkių siurblys"
+    ]
+  }
+}

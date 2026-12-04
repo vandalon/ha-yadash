@@ -106,9 +106,8 @@ def test_explicit_options_win_over_energy_today():
     assert "sensor.mine_today" in j and "electricity_cost" not in j
 
 
-def test_no_sensor_when_existing_helpers_or_no_sources():
+def test_no_sensor_without_sources():
     s = T.snap()
-    assert "energy_today" not in T.options.resolve(s, {"general": {"use_existing_helpers": True}}, PREFS)["home"]["power"]
     assert "energy_today" not in T.options.resolve(s, {}, {"energy_sources": []})["home"]["power"]
 
 

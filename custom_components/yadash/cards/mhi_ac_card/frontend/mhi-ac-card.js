@@ -1,5 +1,5 @@
 /* mhi-ac-card: custom:mhi-ac-card  (Mitsubishi Heavy Industries air conditioner, ESPHome entities)
-   config: { climate: climate.airco_slaapkamer_mhi_air_conditioner, prefix: airco_slaapkamer, name?: "Slaapkamer" }
+   config: { climate: climate.bedroom_ac_mhi_air_conditioner, prefix: bedroom_ac, name?: "Bedroom" }
    Uses: climate.<...> (temperature, hvac mode), select.<prefix>_fan_speed / _fan_control_up_down / _fan_control_left_right,
    switch.<prefix>_3d_auto, sensor.<prefix>_outdoor_temperature / _compressor_frequency / _error_code, binary_sensor.<prefix>_defrost.
    transparent (default false): no card background (the dashboard/pop-up shows through); also turns edge_to_edge off.

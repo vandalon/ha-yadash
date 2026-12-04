@@ -1,0 +1,22 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "pralka"
+    ],
+    "dryer": [
+      "suszarka"
+    ],
+    "dishwasher": [
+      "zmywarka"
+    ],
+    "oven": [
+      "piekarnik"
+    ],
+    "microwave": [
+      "mikrofalówka"
+    ],
+    "vacuum": [
+      "odkurzacz"
+    ]
+  }
+}

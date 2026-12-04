@@ -6,7 +6,7 @@ const NAME = (process.env.YADASH_INSTANCE ? "yadash-demo-" + process.env.YADASH_
 const sh = (c) => execSync(c, { stdio: ["ignore", "pipe", "pipe"], timeout: 120000 }).toString();
 const OURS = "custom_components\\.(yadash|media_carousel|popup_card|sonos_cards|tts_pill|tv_remote|weather_cards|alert_glance|chat_assistant|vacuum_tools|apple_tv_remote|card_styles|glass_theme)";
 const FLIPS = { detect_appliances: false, autohide_header: true, strip_area_names: false, haptics: false, slider_guard: false, lazy_load: false, resume_blur: false, warmup: false, esc_close: false,
-  chip_placement: false, two_finger_volume: true, device_location: true, use_existing_helpers: true, max_columns: [1, 3, 4], tile_columns: [3, 9, 12], room_popup_width: ["1 column", "2 columns"], dial_turn: [90, 360] };
+  chip_placement: false, two_finger_volume: true, device_location: true, max_columns: [1, 3, 4], tile_columns: [3, 9, 12], room_popup_width: ["1 column", "2 columns"], dial_turn: [90, 360] };
 const ROOM_FLIPS = { color_popup: false, graphs: false, always: true, show_tts: false, tile_alert: false, alert_players: true, dial: false, popup_columns: ["1", "4"], popup_width: ["1 column", "2 columns"], hidden: true };
 const HOME_HIDE = ["people", "weather", "cameras", "vacuum", "talk", "climate", "outside", "power", "ev", "locks", "alarm"];
 const clone = (x) => JSON.parse(JSON.stringify(x));
