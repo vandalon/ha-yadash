@@ -236,19 +236,26 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             L += [g for g in Gs if g != master and not any(m in L for m in leafs(g))]
         return L
 
+    _hp_idx: dict[str, list] = {}
+    def _hidden_power_by_area():   # once per generation: hidden power sensors with a device, per area (own, else the device's)
+        if not _hp_idx:
+            _hp_idx[""] = []
+            for x in snap.get("entities", []):
+                e, d = x["entity_id"], x.get("device_id")
+                if not (d and x.get("hidden_by") and not x.get("disabled_by") and not x.get("entity_category") and e.startswith("sensor.")): continue
+                if st.get(e, {}).get("attributes", {}).get("device_class") != "power": continue
+                _hp_idx.setdefault(x.get("area_id") or _devs.get(d, {}).get("area_id") or "", []).append((e, d))
+        return _hp_idx
+
     def hidden_power(rid, shown):
         """Power sensors hidden in Home Assistant that still count in the room total: the plug's own use, and the load of a device that shows
         no load sensor. Hidden in the room settings = left out. The sensor needs a device (groups without one would count twice)."""
         off = set(R[rid].get("hidden") or []); off_dev = set(R[rid].get("hidden_devices") or [])
-        dev = {d["id"]: d for d in snap.get("devices", [])}
         reg = registry_map_cached(snap)
         metered = {reg.get(e, {}).get("device_id") for e in shown if not e.endswith("_device_power")}
         own: list[str] = []; load: dict[str, list[str]] = {}
-        for x in snap.get("entities", []):
-            e, d = x["entity_id"], x.get("device_id")
-            if not (d and x.get("hidden_by") and not x.get("disabled_by") and not x.get("entity_category") and e.startswith("sensor.")): continue
-            if e in off or d in off_dev or st.get(e, {}).get("attributes", {}).get("device_class") != "power": continue
-            if (x.get("area_id") or dev.get(d, {}).get("area_id")) != rid: continue
+        for e, d in _hidden_power_by_area().get(rid or "", []) if rid else []:
+            if e in off or d in off_dev: continue
             if e.endswith("_device_power"): own.append(e)
             elif d not in metered: load.setdefault(d, []).append(e)
         for es in load.values():   # Z-Wave gives the same reading twice
@@ -470,8 +477,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 "cards": [{"type": "alarm-panel", "entity": ALARM, "states": modes or ["arm_home", "arm_away"], "grid_options": {"columns": 12}}], "grid_options": {"columns": 12}}
 
     def area_label(e):   # the area of an entity (its own, else its device's) for the openings list
-        reg = next((x for x in snap.get("entities", []) if x["entity_id"] == e), {}) if e else {}
-        a = reg.get("area_id") or next((d.get("area_id") for d in snap.get("devices", []) if d["id"] == reg.get("device_id")), None)
+        reg = registry_map_cached(snap).get(e) or {} if e else {}
+        a = reg.get("area_id") or _devs.get(reg.get("device_id"), {}).get("area_id")
         return (R.get(a) or {}).get("name") or areas.get(a, {}).get("name") or ""
 
     def openings_popup():   # every door and window: open ones first (red: outside doors), then the closed ones; "all closed" when nothing is open
@@ -1001,7 +1008,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for p in [x for x in (TVP, ATVP) if x]:
             h = remote_hash(p); back_room = proom(p["entity"])
             for hh, back in ((h, {"back": "#" + slug(back_room)} if back_room in R else {}), (h + "-home", {})):
-                plat = next((x.get("platform") for x in snap.get("entities", []) if x["entity_id"] == p["entity"]), None)
+                plat = registry_map_cached(snap).get(p["entity"], {}).get("platform")
                 webos = (p.get("remote") == "webos") or (p.get("remote") != "generic" and plat == "webostv")   # LG webOS: touchpad card; every other TV: the generic remote
                 card = ({"type": "custom:webos-touchpad", "entity": p["entity"], "live_tv": bool(p.get("live_tv")), "source_rows": 1, "inputs": [], "source_order": p.get("source_order") or [], "tv_controls": p.get("tv_controls") or "never", "side_padding": 0, "top_padding": 0, "bottom_padding": 0, "style": "transparent", "pad_ratio": 1.15, "pad_extra": 56, **{k: p[k] for k in ("hide_sources", "pointer_speed", "volume_entity") if p.get(k)}, **({"side_port": int(G["side_port"])} if G.get("side_channel") else {})}   # the player dialog's remote options: only what was changed
                         if p["type"] == "tv" and webos else

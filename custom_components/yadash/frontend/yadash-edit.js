@@ -1856,9 +1856,14 @@
     }
     if (sp) sp.remove();
     if (S.edit || !cog || cog.style.display === "none" || !h || document.body.classList.contains("hd-remote")) return release();   // a remote on screen hides the gear: no room under it
-    const root = findPopup(h); if (!root) return release();
-    let best = null, bh = 0; walk(root, (n) => { if (n.nodeType === 1 && /auto|scroll/.test(getComputedStyle(n).overflowY) && n.clientHeight > bh) { bh = n.clientHeight; best = n; } });
-    if (!best) return release();
+    let best = S.cogBest;
+    if (!best || !best.isConnected || S.cogHash !== h) {   // the pop-up's scroll area, found once per pop-up (a whole-document walk): again only after a hash change or a rebuild
+      S.cogBest = null; const root = findPopup(h); if (!root) return release();
+      let bh = 0; best = null; walk(root, (n) => { if (n.nodeType === 1 && /auto|scroll/.test(getComputedStyle(n).overflowY) && n.clientHeight > bh) { bh = n.clientHeight; best = n; } });
+      if (!best) return release();
+      S.cogBest = best; S.cogHash = h;
+      if (window.ResizeObserver) { S.cogRO = S.cogRO || new ResizeObserver(() => { try { reserveCog(); } catch (e) { /* the page is in between */ } }); S.cogRO.disconnect(); S.cogRO.observe(best); }   // its size changes: placed again at once
+    }
     for (const [n, v] of [...S.cogPad]) if (n !== best || !n.isConnected) { if (v[0]) n.style.setProperty("padding-bottom", v[0], v[1]); else n.style.removeProperty("padding-bottom"); S.cogPad.delete(n); }
     const r = best.getBoundingClientRect(), c = cog.getBoundingClientRect();
     const hit = r.bottom > c.top - 4 && r.right > c.left - 4 && r.left < c.right + 4;   // the scroll area reaches the cog's corner

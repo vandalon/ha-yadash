@@ -326,10 +326,11 @@ def resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | No
     try: key = json.dumps([opts, energy], sort_keys=True, default=str)
     except (TypeError, ValueError): return _resolve(snap, opts, energy)
     memo = snap.setdefault("_resolved", {})
-    if key not in memo:
+    v = memo.get(key)   # a local copy: an executor job may clear the memo at the same time
+    if v is None:
         if len(memo) > 16: memo.clear()
-        memo[key] = _resolve(snap, opts, energy)
-    return copy.deepcopy(memo[key])
+        v = memo[key] = _resolve(snap, opts, energy)
+    return copy.deepcopy(v)
 
 
 def general_options(opts: dict[str, Any] | None) -> dict[str, Any]:
@@ -608,8 +609,8 @@ def excluded_player(snap, eid: str) -> str | None:
 
 def _ma_halves(snap) -> set:
     """Speakers (not Music Assistant) that have a linked Music Assistant player; once per snapshot. Without Music Assistant: none."""
-    m = snap.get("_mahalves")
-    if m is None:
+    got = snap.get("_mahalves")
+    if got is None:
         from .discovery import ma_in_use, ma_twin
         m = set(); atv = set()
         if ma_in_use(snap):
@@ -620,14 +621,14 @@ def _ma_halves(snap) -> set:
                     if t and t != e and t in snap["states"]:
                         if guess_type(snap, e) == "apple_tv": atv.add(t)   # an Apple TV stays the player (it has the remote); its Music Assistant AirPlay twin is the one left out
                         else: m.add(e)
-        snap["_mahalves"] = m; snap["_atvtwins"] = atv
-    return m
+        got = snap["_mahalves"] = (m, atv)   # both in one assignment: an executor job and the event loop may read it at the same time
+    return got[0]
 
 
 def _atv_twins(snap) -> set:
     """Music Assistant players that are the AirPlay twin of an Apple TV (not a HomePod: that one stays shown as its Music Assistant player)."""
     _ma_halves(snap)
-    return snap.get("_atvtwins") or set()
+    return snap["_mahalves"][1]
 
 
 def found_players(snap, ents: list[str]) -> list[dict]:

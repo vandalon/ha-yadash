@@ -238,20 +238,22 @@ NO_DEFAULT = {   # nothing is used when empty: the field shows empty
     "presets", "rooms", "floors", "room", "group_ignore", "ev_names", "card_control", "card_hide", "fav_sonos_entity", "card_extra", "fav_ma_entity", "location_areas"}
 
 
-_PICKS: dict[str, Any] = {"id": None, "v": None}
+_PICKS: tuple[Any, Any] = (None, None)   # (snapshot, picks), replaced as a whole: an executor job and the event loop both use it
 
 
 def picks(snap) -> dict:
     """What the generator picks when nothing is chosen (main light group, the lights of a tile, the doors entity, the safety classes): the forms show it.
     This runs the whole generator: call it in an executor job (flows: `_prime`; edit calls: ws._seed_picks hands over the last generation's picks)."""
-    if _PICKS["id"] is not snap:
+    global _PICKS
+    sid, v = _PICKS
+    if sid is not snap:
         try:
             from .engine.generator import generate
-            _PICKS["v"] = generate(snap, resolve(snap, {}))["picks"]
+            v = generate(snap, resolve(snap, {}))["picks"]
         except Exception:  # noqa: BLE001 - never block a form on this
-            _PICKS["v"] = {"rooms": {}, "home": {}}
-        _PICKS["id"] = snap
-    return _PICKS["v"]
+            v = {"rooms": {}, "home": {}}
+        _PICKS = (snap, v)
+    return v
 
 
 def room_auto(snap, rid) -> dict:

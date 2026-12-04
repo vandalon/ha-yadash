@@ -10,10 +10,11 @@ import ha_stub  # noqa: E402
 Y = ha_stub.load()
 
 
-def _filter(ev, running=True, platform_of=None):
+def _filter(ev, running=True, platform_of=None, area="a1"):
     ent = None if platform_of is None else NS(platform=platform_of)
     Y.er.async_get = lambda hass: NS(async_get=lambda eid: ent)
-    return Y._registry_filter(NS(is_running=running), ev)
+    Y.dr.async_get = lambda hass: NS(async_get=lambda did: NS(area_id=area))
+    return Y._registry_filter(NS(is_running=running, data={}), ev)
 
 
 def test_registry_filter_only_passes_changes_the_dashboard_uses():
@@ -31,6 +32,14 @@ def test_registry_filter_ignores_the_start_up_flood_and_own_entities():
     assert not _filter(ev, running=False)({"action": "create", "entity_id": "sensor.x"})
     assert not _filter(ev, platform_of="yadash")({"action": "create", "entity_id": "sensor.yadash_alerts"})
     assert _filter(ev, platform_of="hue")({"action": "create", "entity_id": "light.x"})
+    assert not _filter(ev)({"action": "remove", "entity_id": "sensor.yadash_energy_today"})   # own sensor, already gone from the registry
+    assert _filter(ev)({"action": "remove", "entity_id": "light.x"})
+
+
+def test_registry_filter_ignores_a_new_device_without_a_room():
+    ev = Y.dr.EVENT_DEVICE_REGISTRY_UPDATED
+    assert not _filter(ev, area=None)({"action": "create", "device_id": "d1"})
+    assert _filter(ev)({"action": "create", "device_id": "d1"}) and _filter(ev, area=None)({"action": "remove", "device_id": "d1"})
 
 
 def test_four_registries_are_watched():

@@ -84,16 +84,22 @@ def _start_side_server(hass: HomeAssistant, port: int) -> None:
         acc = [0, 0]
 
         async def run_pump():
-            while True:
-                await asyncio.sleep(0.016)
-                dx, dy, acc[0], acc[1] = acc[0], acc[1], 0, 0
-                if not (dx or dy):
-                    continue
-                n = max(1, -(-max(abs(dx), abs(dy)) // 30))
-                for i in range(n):
-                    sx = dx // n if i < n - 1 else dx - (dx // n) * (n - 1)
-                    sy = dy // n if i < n - 1 else dy - (dy // n) * (n - 1)
-                    await tv.send_str(f"type:move\ndx:{sx}\ndy:{sy}\ndown:0\n\n")
+            try:
+                while True:
+                    await asyncio.sleep(0.016)
+                    dx, dy, acc[0], acc[1] = acc[0], acc[1], 0, 0
+                    if not (dx or dy):
+                        continue
+                    n = max(1, -(-max(abs(dx), abs(dy)) // 30))
+                    for i in range(n):
+                        sx = dx // n if i < n - 1 else dx - (dx // n) * (n - 1)
+                        sy = dy // n if i < n - 1 else dy - (dy // n) * (n - 1)
+                        await tv.send_str(f"type:move\ndx:{sx}\ndy:{sy}\ndown:0\n\n")
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - the TV socket broke: close the browser side, the card falls back to the HA connection
+                _LOGGER.debug("webos_pointer: TV pointer socket failed", exc_info=True)
+                await ws.close()
 
         try:
             first = await asyncio.wait_for(ws.receive_str(), 10)

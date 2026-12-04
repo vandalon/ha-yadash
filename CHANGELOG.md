@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- BUG: room tiles kept old values after YADASH reloaded (this happens after a Home Assistant start when there are alerts). The tiles now connect again by themselves.
+- BUG: a room tile now shows a new name, subtitle, pet or badge setting at once, and a tile that moves to another room no longer gets the values of the old room.
+- BUG: making the dashboard is much faster on homes with many devices. Appliance detection and speaker matching no longer scan all entities again for each room or speaker.
+- BUG: edit mode no longer fails with an error when a Music Assistant player is not in the entity registry.
+- BUG: rare errors in edit mode when two requests used the same snapshot at the same time.
+- BUG: a new device without a room, or the removal of a YADASH sensor, no longer makes the whole dashboard again.
+- BUG: the power graphs on the domain tabs load the history once for all cards, not once per card.
+- BUG: an open pop-up uses less processor time: the place for the settings button is no longer searched again every second.
+- BUG: the LG TV pointer no longer freezes when the connection to the TV breaks. It goes back to the normal Home Assistant connection.
+- BUG: a refused Music Assistant request no longer leaves a connection open.
+
 ## 0.3.14
 
 - FEATURE: the YADASH dashboard uses the glass theme and the Ocean background by default. It applies only to the YADASH dashboard, so your other dashboards keep their own theme. A theme or background that you chose in Settings stays. To turn them off, pick "None" in Settings > Style.

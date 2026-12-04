@@ -5,6 +5,28 @@
  * (homeassistant.turn_on / turn_off). Used by the domain tabs (engine/domain_tabs.py); hidden entities are not in the list. */
 (() => {
   if (customElements.get("yadash-master-card")) return;
+  // One shared 24 h history per power sensor (5 min), fetched in one call for all cards that ask at about the same moment:
+  // a tab has a card per group plus the tab's own card, and they share most sensors.
+  const N = 48, SLOT = 864e5 / N, HIST = new Map(); let want = new Set(), wantT = 0;   // sensor -> {at, p: Promise<48 watt values | null>, res}
+  async function fetchHist(h) {
+    const ids = [...want]; want = new Set(); wantT = 0;
+    const end = Date.now(), start = end - 864e5; let r = null;
+    try { r = await h.callWS({ type: "history/history_during_period", start_time: new Date(start).toISOString(), end_time: new Date(end).toISOString(), entity_ids: ids, minimal_response: true, no_attributes: true }); } catch (err) { r = null; }
+    for (const e of ids) {
+      const c = HIST.get(e); if (!c) continue;
+      if (!r) { HIST.delete(e); c.res(null); continue; }   // asked again by the next card render after its own 5 min
+      const pts = (r[e] || []).map((x) => [x.lu * 1000, parseFloat(x.s)]), out = new Array(N).fill(0); let j = 0, v = 0;
+      const k = ((h.states[e] || {}).attributes || {}).unit_of_measurement === "kW" ? 1000 : 1;
+      for (let i = 0; i < N; i++) { const t = start + (i + 1) * SLOT; while (j < pts.length && pts[j][0] <= t) { if (Number.isFinite(pts[j][1])) v = pts[j][1] * k; j++; } out[i] = v; }
+      c.res(out);
+    }
+  }
+  const slotsOf = (h, e) => {
+    const c = HIST.get(e); if (c && Date.now() - c.at < 300000) return c.p;
+    let res; const p = new Promise((ok) => { res = ok; }); HIST.set(e, { at: Date.now(), p, res }); want.add(e);
+    if (!wantT) wantT = setTimeout(() => fetchHist(h), 30);
+    return p;
+  };
   class YadashMasterCard extends HTMLElement {
     setConfig(c) { if (!c || !Array.isArray(c.entities)) throw new Error("entities is required"); this._c = c; this._key = null; if (this._hass) this._render(); }
     set hass(h) { this._hass = h; this._render(); }
@@ -38,15 +60,8 @@
     async _graph() {   // last 24 h of the summed power, 48 half-hour slots, drawn as a filled area behind the text
       const h = this._hass, p = (this._c.power || []).filter((e) => h.states[e]); if (!p.length || !this.shadowRoot) return;
       if (this._gAt && Date.now() - this._gAt < 300000) return; this._gAt = Date.now();
-      const end = Date.now(), start = end - 864e5, N = 48, slot = 864e5 / N, sum = new Array(N).fill(0);
-      try {
-        const r = await h.callWS({ type: "history/history_during_period", start_time: new Date(start).toISOString(), end_time: new Date(end).toISOString(), entity_ids: p, minimal_response: true, no_attributes: true });
-        for (const e of p) {
-          const pts = (r[e] || []).map((x) => [x.lu * 1000, parseFloat(x.s)]); let j = 0, v = 0;
-          const k = h.states[e].attributes.unit_of_measurement === "kW" ? 1000 : 1;
-          for (let i = 0; i < N; i++) { const t = start + (i + 1) * slot; while (j < pts.length && pts[j][0] <= t) { if (Number.isFinite(pts[j][1])) v = pts[j][1] * k; j++; } sum[i] += v; }
-        }
-      } catch (err) { return; }
+      const got = await Promise.all(p.map((e) => slotsOf(h, e))); if (got.some((x) => !x)) return;
+      const sum = new Array(N).fill(0); for (const g of got) for (let i = 0; i < N; i++) sum[i] += g[i];
       const mx = Math.max(...sum), mn = Math.min(...sum), y = (v) => (10 - (mx > mn ? 1 + (v - mn) / (mx - mn) * 8.5 : 1.5)).toFixed(2); const path = this.shadowRoot.querySelector("svg.g path"); if (!path) return;
       path.setAttribute("d", mx > 0 ? "M0 10 " + sum.map((v, i) => `L${i} ${y(v)} L${i + 1} ${y(v)}`).join(" ") + " L48 10Z" : "");
     }

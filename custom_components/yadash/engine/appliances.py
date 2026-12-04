@@ -56,9 +56,20 @@ def _printer_device(dev: dict, devs: dict, reg_platforms: set, texts: str, vac_d
     return False
 
 
+_RX: dict[tuple[str, ...], re.Pattern] = {}
+
+
+def _rx(words: tuple[str, ...]) -> re.Pattern:
+    """One compiled alternation per word list (built once, a generation asks thousands of times)."""
+    r = _RX.get(words)
+    if r is None:
+        r = _RX[words] = re.compile(r"(?<![^\W\d_])(?:" + "|".join(re.escape(w) + (r"(?![^\W\d_])" if len(w) <= 4 else "") for w in words) + ")")
+    return r
+
+
 def _has(text: str, words: tuple[str, ...]) -> bool:
     """A word at the start of a word in text (no letter before it, in any script); a word of 4 letters or fewer must be whole."""
-    return any(re.search(r"(?<![^\W\d_])" + re.escape(w) + (r"(?![^\W\d_])" if len(w) <= 4 else ""), text) for w in words)
+    return bool(words) and _rx(words).search(text) is not None
 
 
 def _icon(text: str) -> str | None:
@@ -80,10 +91,14 @@ def detect(snap: dict[str, Any], area_id: str) -> list[dict[str, Any]]:
     """The appliances found in one area: [{entity, name, icon, mode, ...timers}], stable order (registry order of the running signal)."""
     states = snap.get("states", {})
     reg = registry_map_cached(snap)
-    dev_name = {d["id"]: (d.get("name_by_user") or d.get("name") or "") for d in snap.get("devices", [])}
-    dev_extra = {d["id"]: ((d.get("manufacturer") or "") + " " + (d.get("model") or "")).strip() for d in snap.get("devices", [])}
-    devs = {d["id"]: d for d in snap.get("devices", [])}
-    vac_devs = frozenset(r.get("device_id") for e, r in reg.items() if e.startswith("vacuum.") and r.get("device_id"))   # devices that hold a vacuum entity
+    ix = snap.get("_appl_idx")
+    if ix is None:   # once per snapshot, not per room
+        ix = snap["_appl_idx"] = (
+            {d["id"]: (d.get("name_by_user") or d.get("name") or "") for d in snap.get("devices", [])},
+            {d["id"]: ((d.get("manufacturer") or "") + " " + (d.get("model") or "")).strip() for d in snap.get("devices", [])},
+            {d["id"]: d for d in snap.get("devices", [])},
+            frozenset(r.get("device_id") for e, r in reg.items() if e.startswith("vacuum.") and r.get("device_id")))   # devices that hold a vacuum entity
+    dev_name, dev_extra, devs, vac_devs = ix
     groups: dict[str, list[str]] = {}
     for eid in area_entities_cached(snap).get(area_id, []):
         r = reg.get(eid, {})
@@ -102,8 +117,10 @@ def detect(snap: dict[str, Any], area_id: str) -> list[dict[str, Any]]:
             return (dname + " " + dextra + " " + (states.get(e, {}).get("attributes", {}).get("friendly_name") or "") + " " + en(e)).lower()
         hints = [str(states.get(e, {}).get("attributes", {}).get("friendly_name") or "") + " " + en(e) + " " + " ".join(str(o) for o in (states.get(e, {}).get("attributes", {}).get("options") or [])) for e in ents]
         gicon = _type_hint(hints) or _icon((dname + " " + dextra).lower()) or (GENERIC_ICON if any(reg.get(e, {}).get("platform") in APPLIANCE_PLATFORMS for e in ents) else None)
+        icons: dict[str, str | None] = {}
         def ic(e: str) -> str | None:   # the entity's own appliance word first (an oven plug), else the device's type
-            return _icon(text(e)) or gicon
+            if e not in icons: icons[e] = _icon(text(e)) or gicon
+            return icons[e]
         def attrs(e: str) -> dict:
             return states.get(e, {}).get("attributes", {})
         def named(e: str, ws: tuple[str, ...]) -> bool:

@@ -213,7 +213,7 @@ def test_type_from_model_text_and_unknown_type_on_appliance_platform():
     s = snap({"d21": "Alfred"}, [("binary_sensor.a_run", "d21", "Alfred Running", {"device_class": "running"})])
     s["devices"][0]["model"] = "Washing machine WM14"
     assert A.detect(s, "kitchen")[0]["icon"] == "mdi:washing-machine"
-    s["devices"][0]["model"] = "X1"
+    s["devices"][0]["model"] = "X1"; s.pop("_appl_idx")   # a snapshot never changes in use: drop its device memo after changing it here
     assert A.detect(s, "kitchen") == []   # no type, no appliance integration
     s["entities"][0]["platform"] = "miele"
     assert A.detect(s, "kitchen")[0]["icon"] == "mdi:washing-machine"   # appliance integration, type unknown: generic icon

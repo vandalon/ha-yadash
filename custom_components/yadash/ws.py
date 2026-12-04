@@ -247,7 +247,11 @@ def _renew_snapshot(hass) -> None:
     from . import async_build_snapshot
     _RENEWING.add(k)
     async def run():
-        try: cache_snapshot(hass, await async_build_snapshot(hass))
+        try:
+            snap = await async_build_snapshot(hass)
+            from .engine.options import _ma_halves
+            await hass.async_add_executor_job(_ma_halves, snap)   # the speaker matching, done here and not on the event loop by the first edit call
+            cache_snapshot(hass, snap)
         except Exception: _LOGGER.debug("YADASH: renewing the snapshot failed", exc_info=True)   # the old one stays
         finally: _RENEWING.discard(k)
     hass.async_create_task(run())
@@ -268,7 +272,7 @@ def _seed_picks(hass, snap) -> None:
     got = ((_mgr(hass).result or {}).get("picks"))
     if got:
         from . import config_flow as cf
-        cf._PICKS.update(id=snap, v=got)
+        cf._PICKS = (snap, got)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/info"})
@@ -1295,7 +1299,7 @@ def ws_rooms(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     if not _visible(mgr, connection):
         connection.send_error(msg["id"], "unauthorized", "This dashboard is for administrators."); return
     mid = msg["id"]
-    connection.subscriptions[mid] = mgr.hub.subscribe(lambda rooms: connection.send_message(websocket_api.event_message(mid, {"rooms": rooms})))
+    connection.subscriptions[mid] = mgr.hub.subscribe(lambda rooms: connection.send_message(websocket_api.event_message(mid, {"rooms": rooms} if rooms is not None else {"ended": True})))
     connection.send_result(mid)
 
 

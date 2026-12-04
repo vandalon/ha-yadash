@@ -182,24 +182,55 @@ def device_groups(snap: dict[str, Any], area_id: str) -> list[tuple[str, str, li
     return out
 
 
+_NOT_ALNUM = re.compile(r"[^0-9a-z]")
+
+
+def _norm_uid(x) -> str:
+    return _NOT_ALNUM.sub("", str(x or "").lower())
+
+
 def same_device(a, b) -> bool:
     """Two unique_ids of one physical speaker: equal, or one is the other with Music Assistant's AirPlay prefix ("ap" + the MAC without colons, e.g.
     apaabbccddee02 for the Apple entity AA:BB:CC:DD:EE:02). A Sonos shares its RINCON_... id as is."""
-    k = lambda x: re.sub(r"[^0-9a-z]", "", str(x or "").lower())
-    a, b = k(a), k(b)
+    a, b = _norm_uid(a), _norm_uid(b)
     return bool(a and b and (a == b or a == "ap" + b or b == "ap" + a))
+
+
+def _same_device_keys(uid) -> tuple[str, ...]:
+    """The normalised unique_ids that same_device() matches with uid (lookup keys for _ma_index)."""
+    u = _norm_uid(uid)
+    if not u: return ()
+    return (u, "ap" + u) + ((u[2:],) if u.startswith("ap") and u[2:] else ())
+
+
+def _ma_index(snap: dict[str, Any]) -> dict[str, Any]:
+    """Lookups for the speaker matching, once per snapshot: devices by id, Music Assistant media players by normalised unique_id and
+    by the MAC in their AirPlay id, other media players by normalised unique_id. Replaces a scan of every entity per speaker."""
+    ix = snap.get("_maindex")
+    if ix is None:
+        ma_uid: dict[str, list] = {}; ma_mac: dict[str, list] = {}; other_uid: dict[str, list] = {}
+        for e in snap.get("entities") or []:
+            eid = e["entity_id"]
+            if not eid.startswith("media_player."): continue
+            if e.get("platform") == "music_assistant":
+                ma_uid.setdefault(_norm_uid(e.get("unique_id")), []).append(eid)
+                u = str(e.get("unique_id") or "").lower()
+                if u.startswith("ap"): ma_mac.setdefault(u[2:], []).append(eid)
+            else:
+                other_uid.setdefault(_norm_uid(e.get("unique_id")), []).append(eid)
+        ix = snap["_maindex"] = {"devs": {d.get("id"): d for d in snap.get("devices") or []}, "ma_uid": ma_uid, "ma_mac": ma_mac, "other_uid": other_uid}
+    return ix
 
 
 def macs_of(snap, entity: str) -> set[str]:
     """MAC addresses (lower case, no colons) of an entity's device, from the device registry connections."""
-    reg = {e["entity_id"]: e for e in snap.get("entities") or []}
-    dev = next((d for d in snap.get("devices") or [] if d.get("id") == (reg.get(entity) or {}).get("device_id")), None)
+    dev = _ma_index(snap)["devs"].get(registry_map_cached(snap).get(entity, {}).get("device_id"))
     return set((dev or {}).get("macs") or [])
 
 
 def airplay_match(snap, entity: str, ma_entity: str) -> bool:
     """The Music Assistant player is the AirPlay one of this speaker: its id is "ap" + the MAC of the speaker's device."""
-    uid = str(next((e.get("unique_id") for e in snap.get("entities") or [] if e["entity_id"] == ma_entity), "") or "").lower()
+    uid = str(registry_map_cached(snap).get(ma_entity, {}).get("unique_id") or "").lower()
     return uid.startswith("ap") and uid[2:] in macs_of(snap, entity)
 
 
@@ -224,31 +255,27 @@ def _ma_peers(snap: dict[str, Any]) -> dict[str, set]:
     """Per Music Assistant entity: the other media players (not Music Assistant) of the same speaker by unique_id. Once per snapshot."""
     m = snap.get("_mapeers")
     if m is None:
-        ents = snap.get("entities") or []
-        ys = [y for y in ents if y.get("platform") != "music_assistant" and y["entity_id"].startswith("media_player.")]
-        m = snap["_mapeers"] = {x["entity_id"]: {y["entity_id"] for y in ys if same_device(y.get("unique_id"), x.get("unique_id"))}
-                                for x in ents if x.get("platform") == "music_assistant"}
+        other = _ma_index(snap)["other_uid"]
+        m = snap["_mapeers"] = {x["entity_id"]: {y for k in _same_device_keys(x.get("unique_id")) for y in other.get(k, ())}
+                                for x in snap.get("entities") or [] if x.get("platform") == "music_assistant"}
     return m
 
 
 def _ma_twin(snap: dict[str, Any], entity: str, hint: str | None = None) -> str | None:
     """The Music Assistant player of a speaker: the override `hint`, the entity itself when it is one, media_player.ma_<name>, else None."""
     reg = registry_map_cached(snap)
-    plat = {e: x.get("platform") for e, x in reg.items()}
     st = snap.get("states") or {}
     def is_ma(e):
         a = (st.get(e) or {}).get("attributes") or {}
-        return bool(e and e in st and (plat.get(e) == "music_assistant" or "active_queue" in a or a.get("mass_player_type")))
+        return bool(e and e in st and ((reg.get(e) or {}).get("platform") == "music_assistant" or "active_queue" in a or a.get("mass_player_type")))
     if hint == "none": return None   # set by hand: no linked speaker
     if is_ma(hint): return hint
     if is_ma(entity): return entity
     # the same physical speaker: Music Assistant's player id (a Sonos RINCON_... uid) is the unique_id of both entities; an id match beats any name guess
-    uid = next((e.get("unique_id") for e in snap.get("entities") or [] if e["entity_id"] == entity), None)
-    same_id = [e["entity_id"] for e in snap.get("entities") or [] if same_device(uid, e.get("unique_id")) and e["entity_id"] != entity
-               and e["entity_id"].startswith("media_player.") and e.get("platform") == "music_assistant" and is_ma(e["entity_id"])]
+    ix = _ma_index(snap)
+    same_id = [e for k in _same_device_keys((reg.get(entity) or {}).get("unique_id")) for e in ix["ma_uid"].get(k, ()) if e != entity and is_ma(e)]
     if len(same_id) == 1: return same_id[0]
-    air = [e["entity_id"] for e in snap.get("entities") or [] if e["entity_id"].startswith("media_player.") and e.get("platform") == "music_assistant" and e["entity_id"] != entity
-           and is_ma(e["entity_id"]) and airplay_match(snap, entity, e["entity_id"])]   # no Sonos-provider player: the AirPlay one, found by the speaker's MAC
+    air = list(dict.fromkeys(e for mac in macs_of(snap, entity) for e in ix["ma_mac"].get(mac, ()) if e != entity and is_ma(e)))   # no Sonos-provider player: the AirPlay one, found by the speaker's MAC
     if len(air) == 1: return air[0]
     if is_ma("media_player.ma_" + entity.split(".", 1)[1]): return "media_player.ma_" + entity.split(".", 1)[1]
     # not called ma_<name>: the one Music Assistant player with the same name, else the only one in the same area
@@ -277,7 +304,7 @@ def speaker_link(snap: dict[str, Any], entity: str, twin: str | None) -> tuple[s
     uid = (reg.get(me) or {}).get("unique_id")
     for how, ok in (("unique_id", lambda e: same_device(uid, reg[e].get("unique_id"))),
                     ("name", lambda e: e == "media_player." + me.split(".", 1)[1].removeprefix("ma_")),
-                    ("area", lambda e: reg[me].get("area_id") and reg[e].get("area_id") == reg[me].get("area_id"))):
+                    ("area", lambda e: (reg.get(me) or {}).get("area_id") and reg[e].get("area_id") == (reg.get(me) or {}).get("area_id"))):
         hit = [e for e in mp if ok(e)]
         if len(hit) == 1: return hit[0], reg[hit[0]].get("platform") or "", how
     return None
