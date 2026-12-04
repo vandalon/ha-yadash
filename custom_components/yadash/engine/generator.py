@@ -26,7 +26,7 @@ SHORT_FEATURES = ("climate-hvac-modes",)   # mode buttons: only on a tile that s
 
 
 IDLE_ARTS = ("soundbar", "amp", "one", "era100", "era300", "five", "move", "roam", "homepod", "homepodmini", "echodot", "echo", "echoshow", "echostudio",
-             "nestmini", "nestaudio", "nesthub", "symshelf", "symlamp", "symframe", "receiver", "streamer", "sony", "generic")
+             "nestmini", "nestaudio", "nesthub", "symshelf", "symlamp", "symframe", "receiver", "streamer", "appletv", "sony", "generic")
 
 
 def speaker_art(maker: str, mdl: str) -> str | None:
@@ -36,6 +36,7 @@ def speaker_art(maker: str, mdl: str) -> str | None:
     if has(r"sound ?bar") or has(r"\b(arc|beam|ray|playbar|playbase)\b") or (maker.startswith("sony") and has(r"^ht-")) or (maker.startswith("samsung") and has(r"^hw-")): return "soundbar"
     if has(r"\bamp\b"): return "amp"
     if "homepod" in mdl: return "homepodmini" if "mini" in mdl else "homepod"
+    if maker.startswith("apple") and has(r"apple ?tv|appletv|\b4k\b|gen ?4k|^tv ?hd$|^hd$"): return "appletv"   # HA apple_tv models: "Apple TV 4K (gen 3)", "4K (gen 2)", "Gen4K", "AppleTV6,2", "Apple TV HD"
     if (maker.startswith(("denon", "marantz")) and has(r"\b(avr|avc|sr|nr|cinema)")) or (maker.startswith("yamaha") and has(r"^(rx|tsr)")) or (maker.startswith("onkyo") and has(r"^tx")) or (maker.startswith("sony") and has(r"^str")): return "receiver"
     if maker.startswith("sony") and has(r"^srs"): return "sony"
     if "wiim" in mdl or "wiim" in maker or (maker.startswith("sonos") and has(r"\b(port|connect)\b")): return "streamer"
@@ -691,6 +692,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             d = _dev(x); mdl = str(d.get("model") or "").lower(); maker = str(d.get("manufacturer") or "").lower()
             name = speaker_art(maker, mdl)
             if name: return {"idle_art": name}
+            if registry_map_cached(snap).get(x, {}).get("platform") == "apple_tv": return {"idle_art": "appletv"}   # the Apple TV integration, whatever its model string
             if maker.startswith("apple"): return {"watermark": ATV_PATH}
             known = known or bool(mdl and maker and "music assistant" not in maker and "group" not in mdl)
         kind = next((q["type"] for q in M["players"] if q["entity"] == c), None)
@@ -860,11 +862,15 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     MAIN = M.get("main_player")   # the Home carousel's main player
     def remote_hash(p): return "remote-tv" if p["type"] == "tv" else "remote-atv"
 
+    def atv_art(p):   # the Apple TV card's picture when nothing plays: the Apple TV drawing, unless the player dialog picked another one or None
+        art = p.get("idle_art")
+        return {} if art == "none" else {"idle_art": art if art in IDLE_ARTS else "appletv"}
+
     def remote(p):
         c = p["entity"]; tv = p["type"] == "tv"
         nm = p.get("name") or ("TV" if tv else "Apple TV")
         apps = [{"match": k, "bg": b, **({"logo": lg} if lg else {}), "text": l, "w": w, "h": h} for k, b, lg, l, w, h in APP_BG]
-        return card_tune(c, {"type": "custom:advanced-media-card", "grid_options": {"columns": 12}, "entity": c, "name": nm, "sub_attrs": ["app_name", "source"], "bg": TV_BG if tv else ATV_BG, "bg_light": TV_BG_LIGHT if tv else ATV_BG_LIGHT, "keep_name": True, "watermark": TV_PATH if tv else ATV_PATH, "apps": apps, **({"noart": True} if tv else {}),
+        return card_tune(c, {"type": "custom:advanced-media-card", "grid_options": {"columns": 12}, "entity": c, "name": nm, "sub_attrs": ["app_name", "source"], "bg": TV_BG if tv else ATV_BG, "bg_light": TV_BG_LIGHT if tv else ATV_BG_LIGHT, "keep_name": True, "watermark": TV_PATH if tv else ATV_PATH, "apps": apps, **({"noart": True} if tv else {}), **({} if tv else atv_art(p)),
                 "tap_action": {"action": "navigate", "navigation_path": "#" + remote_hash(p) + "-home"}, "hold_action": {"action": "more-info", "entity": c}})
 
     def classic(cfg):   # the select-helper carousel of one music player + (at most) one TV and one Apple TV, with Auto switching
@@ -889,7 +895,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if ATV and SEL: conds["atv"] = {"condition": "and", "conditions": base + [uOK, {"condition": "or", "conditions": [sel(opt_of(ATVP)), {"condition": "and", "conditions": [inW, sel("Auto"), notw, {"condition": "state", "entity": ATV, "state": "playing"}]}]}]}
         if TV and SEL: conds["tv"] = {"condition": "and", "conditions": base + [uOK, {"condition": "or", "conditions": [sel(opt_of(TVP)), {"condition": "and", "conditions": [inW, sel("Auto"), notsh] + ([{"condition": "state", "entity": ATV, "state_not": "playing"}] if ATV else []) + [{"condition": "state", "entity": TV, "state_not": ["off", "unavailable", "unknown"]}]}]}]}
         notSwitched = {"condition": "not", "conditions": [{"condition": "or", "conditions": list(conds.values())}]} if conds else None
-        sw_opts = [(mo, "mdi:music-box-multiple-outline")] + ([(opt_of(TVP), "mdi:television")] if TV else []) + ([(opt_of(ATVP), "mdi:apple")] if ATV else [])
+        sw_opts = [(mo, "mdi:music-box-multiple-outline")] + ([(opt_of(TVP), "mdi:television")] if TV else []) + ([(opt_of(ATVP), "mdi:set-top-box")] if ATV else [])
 
         def switcher(inside=True, hide=mo, mid=False):
             def chip(o, ic): return {"type": "template", "icon": ic, "content": "", "tap_action": {"action": "perform-action", "perform_action": "input_select.select_option", "target": {"entity_id": SEL}, "data": {"option": o}}}
@@ -955,7 +961,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             p = players.get(e, {}); nm = (p.get("name") or fname(e) or "").lower()
             return p.get("option") or next((o for o in names if str(o).lower() in (nm, e.split(".")[1])), None) or p.get("name") or fname(e) or e
         if names and any(str(opt(e)) not in map(str, names) for e in ps): S = None   # a player without its own option: the carousel's own state, never an invalid select_option
-        icon = {"music": "mdi:music-box-multiple-outline", "homepod": "mdi:speaker", "tv": "mdi:television", "apple_tv": "mdi:apple"}
+        icon = {"music": "mdi:music-box-multiple-outline", "homepod": "mdi:speaker", "tv": "mdi:television", "apple_tv": "mdi:set-top-box"}   # device icons like the TV, not the brand logo
         order = {"music": 0, "homepod": 1, "tv": 2, "apple_tv": 3}
         def others_of(e): return sorted((x for x in ps if x != e), key=lambda x: order.get(players.get(x, {}).get("type"), 4))
         def switch(e):   # chips to jump to the other players of this carousel, at the right end of the button row (the carousel catches fire-dom-event media_carousel: no select helper needed)
@@ -1070,13 +1076,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         r = rooms[rid]; RO = R[rid]; cards = []
         L = r["light"]; Gs = r["light_group"]; master = master_of(rid)
         FEAT = [l for l in RO.get("featured_lights") or [] if l in st]
-        def feat_cards(l): return [{"type": "custom:mushroom-template-card", "entity": l, "icon": "{{ 'mdi:lightbulb-on' if is_state(entity,'on') else 'mdi:lightbulb-off-outline' }}", "icon_color": "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", "layout": "vertical", "fill_container": True, "tap_action": {"action": "toggle"}, "grid_options": {"columns": 2, "rows": 1}}, {"type": "custom:mushroom-light-card", "entity": l, "primary_info": "none", "secondary_info": "none", "show_brightness_control": True, "use_light_color": True, "collapsible_controls": False, "layout": "horizontal", "fill_container": True, "grid_options": {"columns": 10, "rows": 1}}]
+        def feat_cards(l): return [{"type": "custom:mushroom-template-card", "entity": l, "icon": "{{ 'mdi:lightbulb-on' if is_state(entity,'on') else 'mdi:lightbulb-off-outline' }}", "icon_color": "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", "layout": "vertical", "fill_container": True, "tap_action": {"action": "toggle"}, "grid_options": {"columns": 2, "rows": 1}}, {"type": "custom:mushroom-light-card", "entity": l, "primary_info": "none", "secondary_info": "none", "show_brightness_control": True, "use_light_color": True, "collapsible_controls": False, "layout": "horizontal", "fill_container": True, **({"tap_action": {"action": "more-info"}} if isinstance((st.get(l) or {}).get("attributes", {}).get("entity_id"), list) else {}), "grid_options": {"columns": 10, "rows": 1}}]   # a featured light group: its icon shows the members (more-info), a single light toggles
         SO = [e for e in (RO.get("slider_order") or []) if e == master or e in FEAT]   # the light sliders (main + featured) in an order of their own (edit mode drag); unset = main first, featured after
         if master:
             mc = []
             mc.append({"type": "custom:mushroom-template-card", "entity": master, "icon": "{{ 'mdi:lightbulb-on' if is_state(entity,'on') else 'mdi:lightbulb-off-outline' }}", "icon_color": "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", "layout": "vertical", "fill_container": True, "tap_action": {"action": "toggle"}, "grid_options": {"columns": 2, "rows": 1}})
             sl = {"type": "custom:mushroom-light-card", "entity": master, "primary_info": "none", "secondary_info": "none", "show_brightness_control": True, "use_light_color": True, "collapsible_controls": False, "layout": "horizontal", "fill_container": True,
-                  "tap_action": {"action": "navigate", "navigation_path": f"#{rid}-lights"}, "icon_tap_action": {"action": "toggle"}, "grid_options": {"columns": 10, "rows": 1}}
+                  "tap_action": {"action": "navigate", "navigation_path": f"#{rid}-lights"} if Gs else {"action": "more-info"}, "icon_tap_action": {"action": "toggle"}, "grid_options": {"columns": 10, "rows": 1}}   # the icon shows the members: the lights pop-up (made only when the room has light groups), else HA's more-info (a group lists its members there)
             if RO.get("color_popup", True): sl["hold_action"] = {"action": "navigate", "navigation_path": f"#{rid}-color"}
             mc.append(sl)
             if RO.get("color_popup", True): mc.append(color_popup(rid, master))
@@ -1086,7 +1092,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 for e in SO + [x for x in [master] + FEAT if x not in SO]: cards += blocks[e]
             else: cards += mc
         else:
-            for l in L: cards.append({"type": "custom:mushroom-light-card", "entity": l, "show_brightness_control": True, "use_light_color": True, "collapsible_controls": True, "grid_options": {"columns": 6}})
+            for l in L: cards += feat_cards(l)   # no main group: each light gets its own YADASH light slider (the pair becomes one slider in room_popups)
         BL = (RO.get("blinds") or {}).get("windows") or []
         if BL:
             cards.append({"type": "custom:blind-panels-card", "windows": [{"name": w["name"], "entity_top": w["top"], "entity_bottom": w["bottom"], "navigation_path": "#blind-" + w["key"]} for w in BL],
@@ -1146,9 +1152,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for m in ([x for x in RO["motion"] if x in st] if RO.get("motion") is not None else [x for x in r["motion"] if x not in (RO.get("popup_motion") or [])]): cards.append({"type": "custom:mushroom-entity-card", "entity": m, "icon_color": "blue", "grid_options": {"columns": 6}})
         for m in (RO.get("popup_motion") or []) if RO.get("motion") is None else []: cards.append({"type": "tile", "entity": m, "name": {"type": "entity"}, "color": "blue", "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 6}, "_keep_grid": True})
         if master and Gs:
-            ids = [l for l in r["light"] + [g for g in Gs if g != master] if l not in FEAT]
+            ids = [l for l in st[master]["attributes"].get("entity_id") or [] if l in st] or [l for l in r["light"] + [g for g in Gs if g != master]]   # every light of the group (featured ones too)
             MODCSS = "#root {\n  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)) !important;\n}\n"
-            def lcard(l): return {"type": "custom:mushroom-light-card", "entity": l, "use_light_color": True, "show_brightness_control": True, "collapsible_controls": True, "fill_container": True}
+            def lcard(l): return {"type": "custom:yadash-light-slider", "entity": l, "name": True, "tap_action": {"action": "more-info"}}
             def mk(ls): return {"type": "grid", "columns": 2, "square": False, "cards": [lcard(l) for l in ls], "card_mod": {"style": MODCSS}}
             SUB = RO.get("light_subgroups") or []
             parts = [mk([l for l in ids if not any(s["match"] in l for s in SUB)])]
@@ -1269,7 +1275,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if c.get("type") == "custom:mushroom-chips-card" and ("scene." in j or "script." in j): return "scenes"
             if "media_player." in j or "sonos" in j: return "media"
             if c.get("type") == "custom:yadash-light-slider": return "light"
-            if c.get("type") == "grid" and c.get("cards") and all(x.get("type") in ("custom:mushroom-light-card", "custom:mushroom-fan-card") for x in c["cards"]): return "light"
+            if c.get("type") == "grid" and c.get("cards") and all(x.get("type") in ("custom:mushroom-light-card", "custom:yadash-light-slider", "custom:mushroom-fan-card") for x in c["cards"]): return "light"
             if "binary_sensor." in j and c.get("type") == "grid" and any(x.get("color") == "blue" or x.get("icon_color") == "blue" for x in c.get("cards", [])): return "motion"
             if "blind-dual-card" in j or "cover." in j: return "curtains"
             return "other"

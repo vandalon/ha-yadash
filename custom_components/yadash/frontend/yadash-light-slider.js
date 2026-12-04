@@ -2,6 +2,7 @@
  * Tap or drag anywhere on the pill: the brightness goes to the spot under the finger (live while dragging, down to 0 = off). Round icon on the left, round buttons on the right.
  *   entity: light.xxx            (required)
  *   icon: mdi:xxx                (optional: else the entity's own icon)
+ *   name: true | "text"          (optional: a name next to the icon; true = the entity's name)
  *   tap_action: {...}            (tap on the icon; default more-info)
  *   hold_action: {...}           (hold anywhere on the pill; run by the YADASH long-press behaviour, like other YADASH hold actions)
  *   color_action: {...}          (optional: shows a palette button that runs this action, e.g. navigate to the colour pop-up)
@@ -22,13 +23,17 @@
     .ic { position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
       color: #fff; --mdc-icon-size: 24px; background: color-mix(in srgb, var(--lc) 65%, black); }
     .ic::before { display: none; }
-    .sp { flex: 1; align-self: stretch; }
+    .sp { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; }
+    .nm { position: relative; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 500; color: var(--primary-text-color); pointer-events: none; }
     .pct { position: relative; font-size: 13px; font-weight: 600; color: var(--primary-text-color); opacity: 0; transition: opacity .2s; pointer-events: none; }
     ha-card.drag .pct { opacity: 1; }
     button { position: relative; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
       cursor: pointer; color: #fff; --mdc-icon-size: 20px; background: color-mix(in srgb, var(--lc) 65%, black); -webkit-tap-highlight-color: transparent; }
     /* icon and buttons: a darker shade of the light colour, so they stay visible on the fill */
     button.on { color: #fff; }
+    /* light off: like the room tile icons, the theme's icon colour on a faint circle of the same colour */
+    ha-card.off .ic, ha-card.off button { color: var(--state-icon-color, var(--secondary-text-color)); background: color-mix(in srgb, currentColor 20%, transparent); }
+    ha-card.off .pal { display: none; }   /* no colour to pick while the light is off */
     ha-card.edit { cursor: default; }`;
   const DEF = "rgb(225, 225, 210)";
   class YadashLightSlider extends HTMLElement {
@@ -50,7 +55,7 @@
     }
     _build() {
       const r = this.shadowRoot || this.attachShadow({ mode: "open" }), c = this._config;
-      r.innerHTML = `<style>${CSS}</style><ha-card class="yd-slider"><div class="fill"></div><div class="ic"><ha-state-icon></ha-state-icon></div><div class="sp"></div><span class="pct"></span>`
+      r.innerHTML = `<style>${CSS}</style><ha-card class="yd-slider"><div class="fill"></div><div class="ic"><ha-state-icon></ha-state-icon></div><div class="sp">${c.name ? `<span class="nm"></span>` : ""}</div><span class="pct"></span>`
         + (c.color_action ? `<button class="pal" aria-label="Colour"><ha-icon icon="mdi:palette"></ha-icon></button>` : "")
         + (c.power !== false ? `<button class="pow" aria-label="Power"><ha-icon icon="mdi:power"></ha-icon></button>` : "") + `</ha-card>`;
       const card = this._card = r.querySelector("ha-card");
@@ -76,6 +81,9 @@
       this._card.style.setProperty("--lc", col);
       this._card.style.setProperty("--ic", on ? col : "var(--state-icon-color, var(--secondary-text-color))");
       this._card.classList.toggle("edit", this._edit());
+      this._card.classList.toggle("off", !on);
+      const nm = this._config.name && this.shadowRoot.querySelector(".nm");
+      if (nm) nm.textContent = typeof this._config.name === "string" ? this._config.name : (st && st.attributes.friendly_name) || this._config.entity;
       if (this._pow) this._pow.classList.toggle("on", on);
       if (!this._g && performance.now() > (this._holdUntil || 0)) this._show(this._pctOf(st));
     }

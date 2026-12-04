@@ -481,6 +481,7 @@ const MORE_ART = (() => {
       symframe: `<rect x='19' y='8' width='52' height='76' rx='3' ${B}/><rect x='24' y='13' width='42' height='66' ${C}/><circle cx='38' cy='34' r='9' ${D} opacity='.5'/><path d='M26 74L46 46L64 74Z' ${D} opacity='.5'/>`,
       receiver: `<rect x='3' y='30' width='84' height='40' rx='3' ${B}/><rect x='26' y='37' width='38' height='12' fill='#123a4a'/>${word("STEREO", 46, blue, 7)}<circle cx='15' cy='47' r='7' ${C}/><circle cx='75' cy='47' r='7' ${C}/><path d='M12 60H78' ${L}/><path d='M12 70v4h10v-4M68 70v4h10v-4' ${C}/>`,
       streamer: `<path d='M20 40H70L78 54V68H12V54Z' ${B}/><path d='M12 54H78' ${L}/><circle cx='45' cy='61' r='1.8' fill='${blue}'/>`,
+      appletv: `<defs><linearGradient id='att' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#4a4a4e'/><stop offset='1' stop-color='#2e2e31'/></linearGradient><linearGradient id='atf' x1='0' x2='1'><stop offset='0' stop-color='#5c5c60'/><stop offset='.05' stop-color='#1c1c1e'/><stop offset='.11' stop-color='#040404'/><stop offset='.89' stop-color='#040404'/><stop offset='.95' stop-color='#1c1c1e'/><stop offset='1' stop-color='#5c5c60'/></linearGradient></defs><ellipse cx='45' cy='69.6' rx='37' ry='1.6' fill='#000' fill-opacity='${fg === "#fff" ? .4 : .18}'/><path d='M7 42V63Q7 69 13 69H77Q83 69 83 63V42Z' fill='url(#atf)'/><path d='M20 26H70Q78 26 80 33L83 42Q83 45 80 45H10Q7 45 7 42L10 33Q12 26 20 26Z' fill='url(#att)'/><path d='M8 44.6H82' stroke='#fff' stroke-opacity='.1' stroke-width='.5'/><g transform='translate(40 32.4) scale(.42 .22)'><path fill='#050505' d='${TV_ICONS.apple}'/></g><circle cx='45' cy='62' r='.7' fill='#fff'/>`,
       sony: `<rect x='14' y='26' width='62' height='46' rx='20' ${B}/>${dots(24, 34, 46, 32)}${word("SONY", 52, fg, 7)}`,
       generic: `<rect x='24' y='10' width='42' height='72' rx='6' ${B}/><circle cx='45' cy='28' r='8' ${C}/><circle cx='45' cy='58' r='15' ${C}/><circle cx='45' cy='58' r='6' ${D} opacity='.6'/>`,
     };
@@ -492,7 +493,7 @@ const MORE_ART = (() => {
 Object.assign(IDLE_ART, MORE_ART);
 // visible height in px, then the top and bottom of the drawing inside its 90 px picture
 for (const [k, h, y0, y1] of [["echodot", 48, 21, 79], ["echo", 54, 10, 83], ["echoshow", 48, 18, 78], ["echostudio", 56, 8, 84], ["nestmini", 34, 42, 74], ["nestaudio", 56, 8, 84], ["nesthub", 46, 18, 79],
-  ["symshelf", 56, 8, 84], ["symlamp", 58, 6, 82], ["symframe", 56, 8, 84], ["receiver", 40, 30, 74], ["streamer", 30, 40, 68], ["sony", 40, 26, 72], ["generic", 54, 10, 82]]) IDLE_GEO[k] = [h, 1, (y1 - y0) / 90, (90 - y1) / 90];
+  ["symshelf", 56, 8, 84], ["symlamp", 58, 6, 82], ["symframe", 56, 8, 84], ["receiver", 40, 30, 74], ["streamer", 30, 40, 68], ["appletv", 58, 25, 71], ["sony", 40, 26, 72], ["generic", 54, 10, 82]]) IDLE_GEO[k] = [h, 1, (y1 - y0) / 90, (90 - y1) / 90];
 window.__appLogoUrl = window.__appLogoUrl || (async (n) => {   // the url of an app logo that exists, else null (no request for a missing file): index of /sonos_cards (shipped logos + the user's www/app-logos)
   window.__appLogoIdx = window.__appLogoIdx || fetch("/sonos_cards/app-logos-index.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const i = await window.__appLogoIdx;

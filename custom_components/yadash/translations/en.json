@@ -308,7 +308,7 @@
           "fav_sonos_entity": "The speaker that really plays the sound. Play, pause, next and previous go to it. Found automatically.",
           "card_hide": "Pick the buttons and texts to leave off the player card, for example the previous and next buttons or the progress bar. Empty: show everything.",
           "card_extra": "For experts: extra options for the player card, written as YAML (for example bg, fg or watermark). They override the settings above. Empty: none.",
-          "idle_art": "Automatic: a drawing of the speaker from its make and model (a plain speaker if the model is unknown), the Apple logo for another Apple device. None: no picture.",
+          "idle_art": "Automatic: a drawing of the speaker from its make and model (a plain speaker if the model is unknown), a drawing of the Apple TV for an Apple TV, the Apple logo for another Apple device. None: no picture.",
           "input_icon": "The icon of the input button on the player card (TV, line-in, optical). Empty: automatic, a television for TV and HDMI, a record player for phono and a plug for the others.",
           "room": "This player has no room in Home Assistant, so pick the room here. Players with a room always use it.",
           "location_areas": "A device in one of these rooms shows this player instead of the carousel. Needs device location.",
