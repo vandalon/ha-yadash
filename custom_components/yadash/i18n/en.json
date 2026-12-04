@@ -1,0 +1,31 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "washing machine",
+      "washer"
+    ],
+    "dryer": [
+      "tumble dryer",
+      "tumble",
+      "dryer"
+    ],
+    "dishwasher": [
+      "dishwasher",
+      "dish washer"
+    ],
+    "oven": [
+      "oven",
+      "combi oven",
+      "combi-oven",
+      "steam oven",
+      "stove"
+    ],
+    "microwave": [
+      "microwave"
+    ],
+    "vacuum": [
+      "vacuum",
+      "hoover"
+    ]
+  }
+}

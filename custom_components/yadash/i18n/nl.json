@@ -1,0 +1,30 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "wasmachine",
+      "wasautomaat"
+    ],
+    "dryer": [
+      "droger",
+      "wasdroger",
+      "droogkast"
+    ],
+    "dishwasher": [
+      "vaatwasser",
+      "vaatwasmachine",
+      "afwasmachine"
+    ],
+    "oven": [
+      "bakoven",
+      "combimagnetron",
+      "stoomoven",
+      "fornuis"
+    ],
+    "microwave": [
+      "magnetron"
+    ],
+    "vacuum": [
+      "stofzuiger"
+    ]
+  }
+}

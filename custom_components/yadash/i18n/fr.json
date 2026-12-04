@@ -1,0 +1,33 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "lave-linge",
+      "lave linge",
+      "machine à laver",
+      "machine a laver"
+    ],
+    "dryer": [
+      "sèche-linge",
+      "seche-linge",
+      "sèche linge",
+      "seche linge"
+    ],
+    "dishwasher": [
+      "lave-vaisselle",
+      "lave vaisselle"
+    ],
+    "oven": [
+      "four vapeur",
+      "four encastrable",
+      "four électrique",
+      "four electrique"
+    ],
+    "microwave": [
+      "micro-ondes",
+      "micro ondes"
+    ],
+    "vacuum": [
+      "aspirateur"
+    ]
+  }
+}

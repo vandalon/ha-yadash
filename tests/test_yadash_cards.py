@@ -22,14 +22,14 @@ class FakeResources:
 
 def store_list(installed=()):
     return [{"id": "1", "full_name": "piitaya/lovelace-mushroom", "installed": "Mushroom" in installed, "available_version": "v5", "local_path": "/config/www/community/lovelace-mushroom", "file_name": "mushroom.js", "installed_version": "v5"},
-            {"id": "2", "full_name": "Clooos/Bubble-Card", "installed": False, "available_version": "v3", "local_path": "/config/www/community/Bubble-Card", "file_name": "bubble-card.js", "installed_version": "v3"}]
+            {"id": "2", "full_name": "RomRider/apexcharts-card", "installed": False, "available_version": "v3", "local_path": "/config/www/community/apexcharts-card", "file_name": "apexcharts-card.js", "installed_version": "v3"}]
 
 
 def test_links_defaults_urls():
-    assert ci.my_link("Bubble Card") == "https://my.home-assistant.io/redirect/hacs_repository/?owner=Clooos&repository=Bubble-Card&category=plugin"
-    assert ci.default_pick(["Mushroom", "Hue icons", "Bubble Card"]) == ["Mushroom", "Bubble Card"]   # optional unticked
+    assert ci.my_link("ApexCharts Card") == "https://my.home-assistant.io/redirect/hacs_repository/?owner=RomRider&repository=apexcharts-card&category=plugin"
+    assert ci.default_pick(["Mushroom", "Hue icons", "ApexCharts Card"]) == ["Mushroom", "ApexCharts Card"]   # optional unticked
     assert not any(w in "".join(ci.REPOS) for w in ("Scrypted", "Vehicle", "Xiaomi"))   # custom-only cards of this house are never offered
-    assert ci.resource_url("/config/www/community/Bubble-Card", "bubble-card.js") == "/local/community/Bubble-Card/bubble-card.js"
+    assert ci.resource_url("/config/www/community/apexcharts-card", "apexcharts-card.js") == "/local/community/apexcharts-card/apexcharts-card.js"
     assert ci.resource_url("", "x.js") is None
 
 
@@ -45,8 +45,8 @@ def test_install_dry_run():
     sys.modules.setdefault("homeassistant.components", types.ModuleType("homeassistant.components"))
     lc = types.ModuleType("homeassistant.components.lovelace"); lcc = types.ModuleType("homeassistant.components.lovelace.const"); lcc.LOVELACE_DATA = "lovelace"
     sys.modules["homeassistant.components.lovelace"] = lc; sys.modules["homeassistant.components.lovelace.const"] = lcc
-    out = asyncio.run(ci.async_install(hass, ["Mushroom", "Bubble Card"], call=call, prefix="marketplace"))
-    assert out["Mushroom"] == "installed" and out["Bubble Card"].startswith("failed")
+    out = asyncio.run(ci.async_install(hass, ["Mushroom", "ApexCharts Card"], call=call, prefix="marketplace"))
+    assert out["Mushroom"] == "installed" and out["ApexCharts Card"].startswith("failed")
     assert ("marketplace/repository/install", {"repository": "1", "version": "v5"}) in calls
     assert res.created == []   # Mushroom's resource already there: no duplicate
     res2 = FakeResources([]); hass.data["lovelace"].resources = res2

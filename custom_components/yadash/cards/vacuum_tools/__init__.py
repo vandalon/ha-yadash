@@ -1,4 +1,4 @@
-"""Vacuum tools: synced default zoom for xiaomi-vacuum-map-card and the custom:vacuum-rooms room picker.
+"""Vacuum tools: the custom:vacuum-rooms room picker.
 
 Websocket vacuum_tools/rooms (entity_id): the vacuum's rooms (segments) and the HA area each is mapped to, for any user who may
 read that entity. Home Assistant's own vacuum/get_segments is admin-only, so non-admin users (a wall-panel login) saw no rooms.

@@ -1,0 +1,22 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "pesumasin"
+    ],
+    "dryer": [
+      "kuivati"
+    ],
+    "dishwasher": [
+      "nõudepesumasin"
+    ],
+    "oven": [
+      "ahi"
+    ],
+    "microwave": [
+      "mikrolaineahi"
+    ],
+    "vacuum": [
+      "tolmuimeja"
+    ]
+  }
+}

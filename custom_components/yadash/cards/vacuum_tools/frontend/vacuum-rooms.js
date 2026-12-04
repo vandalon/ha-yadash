@@ -66,7 +66,7 @@ class VacuumRooms extends HTMLElement {
   _lock(on) {   // while the floor is switching: block all input in the pop-up (buttons, drop downs, map) with a transparent shield
     if (!on) { if (this._shield) { this._shield.remove(); this._shield = null; } return; }
     let n = this, box = null;
-    while (n && !box) { if (n.classList && (n.classList.contains("bubble-pop-up-container") || n.classList.contains("popup-card-body"))) box = n; n = n.parentNode || n.host || null; }
+    while (n && !box) { if (n.classList && n.classList.contains("popup-card-body")) box = n; n = n.parentNode || n.host || null; }
     const r = (box || this).getBoundingClientRect();
     if (!this._shield) { this._shield = document.createElement("div"); this._shield.style.cssText = "position:fixed;z-index:2147482000;cursor:progress;touch-action:none;background:rgba(0,0,0,.12)"; ["click", "pointerdown", "touchstart", "touchmove", "wheel"].forEach(e => this._shield.addEventListener(e, ev => { ev.stopPropagation(); if (ev.cancelable) ev.preventDefault(); }, { passive: false })); document.body.appendChild(this._shield); }
     Object.assign(this._shield.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });

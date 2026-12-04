@@ -1,5 +1,4 @@
-"""The two alert sensors (errors / warnings), rendered server-side from the generated templates. Not created when the options use
-existing helpers. The room tiles have no entities (rooms_hub.py)."""
+"""The two alert sensors (errors / warnings), rendered server-side from the generated templates. The room tiles have no entities (rooms_hub.py)."""
 from __future__ import annotations
 
 import logging
@@ -25,8 +24,6 @@ _LOGGER = logging.getLogger(__name__)
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     mgr = hass.data[DOMAIN][entry.entry_id]
     G = mgr.result.get("profile", {}).get("general", {})
-    if G.get("use_existing_helpers"):
-        return
     ents: list[Any] = []
     from . import energy_prefs
     from .engine.energy_today import has_sources

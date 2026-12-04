@@ -1,0 +1,26 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "mașină de spălat",
+      "masina de spalat"
+    ],
+    "dryer": [
+      "uscător",
+      "uscator"
+    ],
+    "dishwasher": [
+      "mașină de spălat vase",
+      "masina de spalat vase"
+    ],
+    "oven": [
+      "cuptor"
+    ],
+    "microwave": [
+      "cuptor cu microunde",
+      "microunde"
+    ],
+    "vacuum": [
+      "aspirator"
+    ]
+  }
+}

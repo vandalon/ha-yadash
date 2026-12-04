@@ -19,7 +19,7 @@ from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 from homeassistant.components import websocket_api
 
-from .ma_api import ma_call
+from .ma_api import ma_call, ma_stream, stream_port
 from .takeover import APPLE_URL, is_native
 
 _LOGGER = logging.getLogger(__name__)
@@ -62,7 +62,8 @@ async def async_top_up(hass: HomeAssistant, sonos: str, seed: str = "", count: i
         cs = hass.states.get(coord) or st
         a = cs.attributes
         sid = seed or song_id(a)
-        if not sid or not (seed or (is_native(cs.state, a) and songs_left(a) < 2)): return 0
+        if not seed: await ma_stream(hass)   # the real stream port, read once
+        if not sid or not (seed or (is_native(cs.state, a, stream_port(hass)) and songs_left(a) < 2)): return 0
         n = max(1, min(int(count or 10), 25))
         try:
             q = await hass.services.async_call("sonos", "get_queue", {"entity_id": coord}, blocking=True, return_response=True)
@@ -94,7 +95,7 @@ def async_setup_listener(hass: HomeAssistant) -> None:
         ent = er.async_get(hass).async_get(eid)
         if not ent or ent.platform != "sonos": return
         if (n.attributes.get("group_members") or [eid])[0] != eid: return
-        if not is_native(n.state, n.attributes) or songs_left(n.attributes) >= 2: return
+        if not is_native(n.state, n.attributes, stream_port(hass)) or songs_left(n.attributes) >= 2: return
         hass.async_create_task(async_top_up(hass, eid))
     hass.bus.async_listen(EVENT_STATE_CHANGED, _on_change, event_filter=_filter)
 

@@ -12,37 +12,34 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .appliance_words import APPLIANCE_NAMES, MICROWAVE_NAMES, VACUUM_NAMES
 from .discovery import area_entities_cached, registry_map_cached
 
-WORDS = {   # icon -> appliance words (lower case)
-    "mdi:dishwasher": ("dishwasher", "dish washer", "vaatwasser", "afwasmachine", "vaatwasmachine"),
-    "mdi:tumble-dryer": ("tumble dryer", "tumble", "dryer", "droger", "wasdroger", "droogkast"),
-    "mdi:washing-machine": ("washing machine", "washer", "wasmachine", "wasautomaat"),
-    "mdi:stove": ("oven", "bakoven", "combi oven", "combi-oven", "combimagnetron", "stoomoven", "steam oven", "fornuis"),
-}
+WORDS = APPLIANCE_NAMES   # icon -> appliance names in European languages (engine/appliance_words.py)
 APPLIANCE_PLATFORMS = ("home_connect", "home_connect_alt", "homeconnect_ws", "miele", "lg_thinq", "whirlpool", "haier", "hon", "electrolux", "electrolux_status")   # integrations that only expose home appliances
-TYPE_HINTS = (   # icon -> substrings of entity names / select options (lower case; "_" and " " equal), first match wins: dishwasher before washer
-    ("mdi:dishwasher", ("rinse aid", "salt lack", "salt nearly", "dishcare", "spoelmiddel", "vaatwas")),
-    ("mdi:tumble-dryer", ("laundrycare dryer", "laundrycare_dryer", "lint", "drying", "droog")),
-    ("mdi:washing-machine", ("laundrycare washer", "laundrycare_washer", "drum", "spin", "rinse", "centrifug", "toeren")),
-    ("mdi:stove", ("cooking oven", "cooking_oven", "preheat", "cavity", "voorverwarm")),
+TYPE_HINTS = (   # icon -> English substrings of translation keys, original names, entity names and select options (lower case; "_" and " " equal), first match wins: dishwasher before washer
+    ("mdi:dishwasher", ("rinse aid", "salt lack", "salt nearly", "dishcare", "dishwasher")),
+    ("mdi:tumble-dryer", ("laundrycare dryer", "laundrycare_dryer", "lint", "drying")),
+    ("mdi:washing-machine", ("laundrycare washer", "laundrycare_washer", "drum", "spin", "rinse")),
+    ("mdi:stove", ("cooking oven", "cooking_oven", "preheat", "cavity")),
 )
 GENERIC_ICON = "mdi:washing-machine"   # an appliance integration whose type is unknown
-NOT_OVEN = ("microwave", "magnetron", "mikrowelle")   # a microwave oven is no oven (a combi magnetron is)
+NOT_OVEN = MICROWAVE_NAMES   # a microwave oven is no oven (a combi magnetron is)
 OVEN = "mdi:stove"
-OVEN_RUN_STATES = ("preheating", "preheat", "heating", "voorverwarmen", "opwarmen")   # oven-only running states, on top of RUN_STATES
+OVEN_RUN_STATES = ("preheating", "preheat", "heating")   # oven-only running states, on top of RUN_STATES
 OVEN_POWER_W = 20.0   # a plain oven on a plug: above its clock (~2-5 W), below the lamp + fan between thermostat cycles
 OVEN_COLOR = "#ff7043"
-RUN_STATES = ("run", "running", "active", "in_use", "in use", "working", "washing", "drying", "bezig", "aan het draaien")
-STATE_NAMES = ("operation", "program", "programme", "programma", "status", "state", "phase")
-REMAINING = ("remaining", "time left", "resttijd", "rest", "time remaining", "remain")
-FINISH = ("finish", "end", "ready", "klaar", "einde", "done", "completion")
-PROGRESS = ("progress", "voortgang")
+# English only from here: enum sensor states, translation keys and original names are English in every HA language
+RUN_STATES = ("run", "running", "active", "in_use", "in use", "working", "washing", "drying")
+STATE_NAMES = ("operation", "program", "programme", "status", "state", "phase")
+REMAINING = ("remaining", "time left", "time remaining", "remain")
+FINISH = ("finish", "end", "ready", "done", "completion")
+PROGRESS = ("progress",)
 POWER_ON_W = 5.0   # running above this many watts (plugs without an appliance word are ignored)
 
 
 PRINTER_PLATFORMS = ("bambu_lab", "bambu_lab_x", "bambulab", "octoprint", "prusalink", "moonraker", "creality")   # 3D printers: they have their own card, never an appliance
-VACUUM_RE = re.compile(r"\b(vacuum\w*|robot\w*|hoover|stofzuiger\w*|dust ?bin|mop(?:ping)?)\b")   # a robot vacuum (or its dock / charger plug): it has its own card, never an appliance
+VACUUM_RE = re.compile(r"\b(robot\w*|dust ?bin|mop(?:ping)?\b|(?:" + "|".join(map(re.escape, VACUUM_NAMES)) + r")\w*)")   # a robot vacuum (or its dock / charger plug): it has its own card, never an appliance
 PRINTER_RE = re.compile(r"\b(ams(?: ?ht)?|3d[ -]?print\w*|filament|spool|bambu)\b")   # a printer, or its filament changer (AMS) / spool unit
 
 
@@ -60,7 +57,8 @@ def _printer_device(dev: dict, devs: dict, reg_platforms: set, texts: str, vac_d
 
 
 def _has(text: str, words: tuple[str, ...]) -> bool:
-    return any(re.search(r"(?<![a-z])" + re.escape(w), text) for w in words)
+    """A word at the start of a word in text (no letter before it, in any script); a word of 4 letters or fewer must be whole."""
+    return any(re.search(r"(?<![^\W\d_])" + re.escape(w) + (r"(?![^\W\d_])" if len(w) <= 4 else ""), text) for w in words)
 
 
 def _icon(text: str) -> str | None:
@@ -97,16 +95,19 @@ def detect(snap: dict[str, Any], area_id: str) -> list[dict[str, Any]]:
         dextra = dev_extra.get(key, "") if not key.startswith("entity:") else ""
         if key in vac_devs or _printer_device(devs.get(key), devs, {reg.get(e, {}).get("platform") for e in ents}, dname + " " + dextra + " " + " ".join(e.split(".", 1)[1] + " " + str(states.get(e, {}).get("attributes", {}).get("friendly_name") or "") for e in ents), vac_devs):
             continue   # a 3D printer / its AMS: own layout, no appliance
+        def en(e: str) -> str:   # English in any HA language: the integration's translation key and original name, and the entity id
+            r = reg.get(e, {})
+            return " ".join(str(x) for x in (r.get("translation_key"), r.get("original_name"), e.split(".", 1)[1]) if x).replace("_", " ")
         def text(e: str) -> str:
-            return (dname + " " + dextra + " " + (states.get(e, {}).get("attributes", {}).get("friendly_name") or "")).lower()
-        hints = [str(states.get(e, {}).get("attributes", {}).get("friendly_name") or "") + " " + " ".join(str(o) for o in (states.get(e, {}).get("attributes", {}).get("options") or [])) for e in ents]
+            return (dname + " " + dextra + " " + (states.get(e, {}).get("attributes", {}).get("friendly_name") or "") + " " + en(e)).lower()
+        hints = [str(states.get(e, {}).get("attributes", {}).get("friendly_name") or "") + " " + en(e) + " " + " ".join(str(o) for o in (states.get(e, {}).get("attributes", {}).get("options") or [])) for e in ents]
         gicon = _type_hint(hints) or _icon((dname + " " + dextra).lower()) or (GENERIC_ICON if any(reg.get(e, {}).get("platform") in APPLIANCE_PLATFORMS for e in ents) else None)
         def ic(e: str) -> str | None:   # the entity's own appliance word first (an oven plug), else the device's type
             return _icon(text(e)) or gicon
         def attrs(e: str) -> dict:
             return states.get(e, {}).get("attributes", {})
         def named(e: str, ws: tuple[str, ...]) -> bool:
-            n = (attrs(e).get("friendly_name") or e.split(".", 1)[1]).lower().replace("_", " ")
+            n = (str(attrs(e).get("friendly_name") or "") + " " + en(e)).lower().replace("_", " ")
             return _has(n, ws)
         run = None
         for e in ents:   # 1. a running binary sensor

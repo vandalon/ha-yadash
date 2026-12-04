@@ -15,6 +15,12 @@ window.maApi = window.maApi || ((h, command, args) => h.connection.sendMessagePr
     return h.connection.sendMessagePromise({ type: "call_service", domain: "rest_command", service: "ma_api", service_data: { command, args: args || {} }, return_response: true }).then(r => (r.response || r).content);
   throw new Error((e && e.message) || "Music Assistant could not be reached");
 }));
+// Music Assistant stream server port (sonos_cards/ma_stream reads it from Music Assistant's settings): a speaker that plays a URL on this
+// port plays a Music Assistant stream. Asked once, with the first hass given; 8097 (Music Assistant's default) until then or when it cannot be read.
+window.maStreamPort = window.maStreamPort || (() => { const S = { port: 8097, asked: false }; return h => {
+  if (!S.asked && h && h.connection) { S.asked = true; h.connection.sendMessagePromise({ type: "sonos_cards/ma_stream" }).then(r => { if (r && r.port) S.port = Number(r.port); }, () => { /* older server: keep the default */ }); }
+  return S.port; }; })();
+window.maStreamUrl = window.maStreamUrl || ((u, h) => new RegExp("^https?://[^/]+:" + window.maStreamPort(h) + "/").test(String(u || "")));
 // RadioDB: station list from luisterradio.fm (cached in memory + localStorage 1 day), matched by stream URL or name.
 const RadioDB = {
   list: [], _p: null,
@@ -65,7 +71,7 @@ const sfPlayed = add => {
   if (ch) { h.sort((a, b) => b.t - a.t); h = h.slice(0, 30); window.__sfStore.set("played", h); }
   return h;
 };
-window.__sfPop = window.__sfPop || (el => { for (let n = el; n; n = n.parentNode || n.host) if (n.localName === "bubble-card" || n.localName === "popup-card") return n; return null; });   // the pop-up an element lives in (shared by sonos-favorites, sonos-loading, tts-pill)
+window.__sfPop = window.__sfPop || (el => { for (let n = el; n; n = n.parentNode || n.host) if (n.localName === "popup-card") return n; return null; });   // the pop-up an element lives in (shared by sonos-favorites, sonos-loading, tts-pill)
 window.__sfca = window.__sfca || (it => {   // cover for an item without one: the iTunes lookups already cached in localStorage, so a re-render shows it at once instead of placeholder -> cover flashes
   if (it.thumbnail || (it.kind !== "album" && it.kind !== "track")) return it.thumbnail;
   const C = SonosFavorites._art || (SonosFavorites._art = JSON.parse(localStorage.getItem("sf_art3") || "{}")), n = x => String(x || "").toLowerCase().replace(/æ/g, "ae").replace(/\(.*?\)|\[.*?\]|[^a-z0-9]/g, ""), a = n(String(it.sub || "").split(" · ")[0]), w = n(it.title);
@@ -310,7 +316,7 @@ class SonosFavorites extends HTMLElement {
     for (const grp of top.children || []) try {
       const g = await br(grp.media_content_id, grp.media_content_type), radio = /radio|broadcast/i.test(grp.title + " " + grp.media_content_id);
       for (const it of g.children || []) if (it.can_play) {
-        const r = radio || !!(this._c.streams || {})[this._name(it)] || /\.(m3u8?|pls)$/i.test(it.title);   // streams (KINK.m3u) belong under Radio
+        const r = radio || !!(this._c.streams || {})[this._name(it)] || /\.(m3u8?|pls)$/i.test(it.title);   // streams (Station.m3u) belong under Radio
         (out[r ? "Radio" : "Playlists"] = out[r ? "Radio" : "Playlists"] || []).push({ ...it, title: it.title, son: S, sonos_fav: true });
       }
     } catch (e) { /* skip a folder that fails */ }
@@ -380,7 +386,7 @@ class SonosFavorites extends HTMLElement {
       this._cached = false; this._apply([...(this._items || []).filter(i => !i.ma), ...m.items], [...sg, ...m.groups]); this._save();
     } catch (e) { /* MA not available: keep the Sonos grid */ this._cached = false; this._save(); }
   }
-  // config.streams: { "<name>": "<stream url>" } plays that URL as a Sonos radio stream instead of the favorite (for items Sonos cannot play, e.g. KINK.m3u).
+  // config.streams: { "<name>": "<stream url>" } plays that URL as a Sonos radio stream instead of the favorite (for items Sonos cannot play, e.g. Station.m3u).
   _openFrom(it) {   // home grid: an album / playlist opens (songs + "Play now") instead of playing straight away
     const m = /^([^:]+):\/\/(album|playlist)\/(?!ra\.)(.+)$/.exec(it.media_content_id || ""); if (!m) return this._play(it);
     this._s = true; this._nav = []; this._rc = false; this._render();
@@ -389,7 +395,7 @@ class SonosFavorites extends HTMLElement {
   }
   _now() {   // what this card's player plays: {st, ids (Apple Music song ids), uri, title, artist}. Native Sonos (coordinator) first, else the Music Assistant player
     const h = this._h, S = this._sonos(), co = S && ((((h.states[S] || {}).attributes || {}).group_members || [])[0] || S), sn = co && h.states[co], sa = (sn && sn.attributes) || {}, cid = String(sa.media_content_id || "");
-    if (sn && (sn.state === "playing" || sn.state === "paused") && cid && sa.media_playlist !== "Music Assistant" && !/:8097\//.test(cid) && !/^x-sonos-(htastream|vli):/.test(cid))
+    if (sn && (sn.state === "playing" || sn.state === "paused") && cid && sa.media_playlist !== "Music Assistant" && !window.maStreamUrl(cid, h) && !/^x-sonos-(htastream|vli):/.test(cid))
       return { st: sn.state, ids: [(/song%3a(\d+)/i.exec(cid) || [])[1]].filter(Boolean), uri: "", title: sa.media_title, artist: sa.media_artist };
     const m = h.states[this._me()], a = (m && m.attributes) || {}, u = String(a.media_content_id || "");
     if (!m || !(m.state === "playing" || m.state === "paused")) return null;
@@ -489,7 +495,7 @@ class SonosFavorites extends HTMLElement {
       return this._h.callService("media_player", "play_media", { entity_id: this._me(), media_content_id: it.media_content_id, media_content_type: it.media_content_type });
     }
     const tgt = it.son || this._c.entity, h = this._h;
-    setTimeout(() => {   // remember which Sonos favourite runs on that Sonos (its name, e.g. KINK.m3u): the group menu uses it to find the same station in Music Assistant
+    setTimeout(() => {   // remember which Sonos favourite runs on that Sonos (its name, e.g. Station.m3u): the group menu uses it to find the same station in Music Assistant
       try { const co = (((h.states[tgt] || {}).attributes || {}).group_members || [])[0] || tgt, cid = ((h.states[co] || {}).attributes || {}).media_content_id; if (!cid) return;
         const m = JSON.parse(localStorage.getItem("sonos_lastfav") || "{}"); m[co] = { title: it.title, cid }; localStorage.setItem("sonos_lastfav", JSON.stringify(m)); } catch (e) { /* storage full / off */ }
     }, 5000);
@@ -497,7 +503,7 @@ class SonosFavorites extends HTMLElement {
     if (url) return this._h.callService("media_player", "play_media", { entity_id: it.son || this._c.entity, media_content_id: "x-rincon-mp3radio://" + url.replace(/^https?:\/\//, ""), media_content_type: "music" });
     this._h.callService("media_player", "play_media", { entity_id: it.son || this._c.entity, media_content_id: it.media_content_id, media_content_type: it.media_content_type });   // son: a Sonos favourite in a Music Assistant card plays on the Sonos itself
   }
-  // Title without file extension (KINK.m3u -> KINK). No Sonos artwork: use /local/<name>.png (next to <name>.m3u) if it exists.
+  // Title without file extension (Station.m3u -> Station). No Sonos artwork: use /local/<name>.png (next to <name>.m3u) if it exists.
   _name(it) { return it.title.replace(/\.(m3u8?|pls|mp3|aac)$/i, ""); }
   async _fillArt(g, list, soft) {   // items with no https artwork (local files, library-only): covers from the iTunes catalogue, one artist lookup per artist (iTunes throttles ~20 calls/min), cached
     if (g.classList.contains("l")) return;   // song list shows no art
@@ -508,7 +514,8 @@ class SonosFavorites extends HTMLElement {
     const put = (it, u) => { u = window.__sfu(u); if (!u) return; const P = SonosFavorites._pend || (SonosFavorites._pend = []); P.push(() => { const i = list.indexOf(it), t = g.isConnected && g.querySelector(`.t[data-i="${i}"]`), ph = t && t.querySelector(".ph"); if (ph) ph.outerHTML = `<img src="${sfQ(u)}" alt="" style="${window.__sfbg(it.title)}" decoding="async" onerror="__sfie(this)">`; });
       if (!SonosFavorites._pt) { const fl = () => { if (Date.now() - (SonosFavorites._scr || 0) < 300) { SonosFavorites._pt = setTimeout(fl, 300); return; } SonosFavorites._pt = 0; const w = SonosFavorites._pend.splice(0); requestAnimationFrame(() => w.forEach(f => f())); }; SonosFavorites._pt = setTimeout(fl, 300); } };   // covers are applied in one batch, never while the list is being scrolled
     const q = SonosFavorites._aq || (SonosFavorites._aq = Promise.resolve());   // serial queue shared by all renders
-    const J = u => fetch(u + "&country=" + (window.__amcCC || "nl")).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });   // the Dutch store: some albums only exist there
+    const cc = String((this._h && this._h.config && this._h.config.country) || "us").toLowerCase();   // the store of the HA home country
+    const J = u => fetch(u + "&country=" + cc).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const stamp = g._fs = (g._fs || 0) + 1, live = () => g.isConnected && g._fs === stamp;   // a newer call (re-render, chunk append) or a closed grid makes this run stale
     const I = SonosFavorites._inf || (SonosFavorites._inf = {});   // in-flight lookups, shared between runs
@@ -1051,7 +1058,7 @@ class SonosFavoritesEditor extends HTMLElement {
 }
 if (!customElements.get("sonos-favorites-editor")) customElements.define("sonos-favorites-editor", SonosFavoritesEditor);
 // closing the pop-up with the search open: the next time it opens it shows the default view (the search state is only kept while the pop-up stays open)
-const sfShown = el => { for (let n = el; n; n = n.parentNode || n.host) { if (n.localName === "popup-card") return !!n._open; if (n.classList && n.classList.contains("bubble-pop-up")) return n.classList.contains("is-popup-opened"); } return el.isConnected; };
+const sfShown = el => { for (let n = el; n; n = n.parentNode || n.host) { if (n.localName === "popup-card") return !!n._open; } return el.isConnected; };
 ["hashchange", "location-changed", "popstate"].forEach(ev => window.addEventListener(ev, () => setTimeout(() => {   // location-changed too: pop-up swaps use replaceState, which fires no hashchange
   const all = [...(SonosFavorites._all || [])]; if (all.some(sfShown)) return;
   SonosFavorites._mem = null;

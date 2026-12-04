@@ -190,7 +190,7 @@ def test_oven_false_positives():
         ("sensor.mg_power", "d12", "Magnetron Power", {"device_class": "power"}),
         ("sensor.ol_power", "d13", "Overloop plug Power", {"device_class": "power"}),
         ("binary_sensor.heat", "d14", "Smart plug Heat", {"device_class": "heat"})])
-    assert A.detect(s, "kitchen") == []
+    assert [(a["entity"], a["icon"]) for a in A.detect(s, "kitchen")] == [("sensor.mw_power", "mdi:microwave"), ("sensor.mg_power", "mdi:microwave")]   # a microwave is its own appliance, never an oven
 
 
 def test_nickname_device_found_by_integration_and_entity_type():   # Home Connect dishwasher named 'Vaatima': no appliance word anywhere

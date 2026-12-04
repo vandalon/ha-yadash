@@ -31,7 +31,7 @@ export function start(api) {
     const walk = root => {
       for (const el of root.querySelectorAll("*")) {
         const t = el.localName;
-        if ((t === "bubble-card" || t === "popup-card") && location.hash && (el._config || el.config || {}).hash === location.hash) pops.push(el);
+        if (t === "popup-card" && location.hash && (el._config || el.config || {}).hash === location.hash) pops.push(el);
         if (CARDS.includes(t)) {
           const r = el.getBoundingClientRect();
           if (r.width > 40 && r.height > 40 && r.bottom > 0 && r.top < innerHeight) {
@@ -142,7 +142,7 @@ export function start(api) {
   const hideHud = () => { hideLight(); hideHudOld(); };
 
   const ang = t => Math.atan2(t[1].clientY - t[0].clientY, t[1].clientX - t[0].clientX) * 180 / Math.PI;
-  const skip = ev => (ev.composedPath?.() || []).some(n => n?.tagName && /^(XIAOMI-VACUUM-MAP-CARD|HA-MAP|HUI-MAP-CARD|HA-CODE-EDITOR|BLE-MAP|HUI-PICTURE-ENTITY-CARD|HUI-PICTURE-GLANCE-CARD|HA-CAMERA-STREAM|HA-HLS-PLAYER|HA-WEB-RTC-PLAYER|CAMERA-SNAPSHOT-CARD|ADVANCED-CAMERA-CARD|FRIGATE-HASS-CARD|APEXCHARTS-CARD|PLOTLY-GRAPH|HA-CHART-BASE)$/.test(n.tagName)) || location.hash === "#location";   // zoomable cards (maps, camera images, charts) keep their pinch; radar pop-up open: pinch belongs to the map
+  const skip = ev => (ev.composedPath?.() || []).some(n => n?.tagName && /^(XIAOMI-VACUUM-MAP-CARD|HA-MAP|HUI-MAP-CARD|HA-CODE-EDITOR|BLE-MAP|HUI-PICTURE-ENTITY-CARD|HUI-PICTURE-GLANCE-CARD|HA-CAMERA-STREAM|HA-HLS-PLAYER|HA-WEB-RTC-PLAYER|CAMERA-SNAPSHOT-CARD|ADVANCED-CAMERA-CARD|FRIGATE-HASS-CARD|APEXCHARTS-CARD|PLOTLY-GRAPH|HA-CHART-BASE)$/.test(n.tagName));   // zoomable cards (maps, camera images, charts) keep their pinch
 
   let g = null, sent = 0, pend = null;
   const send = (final) => {

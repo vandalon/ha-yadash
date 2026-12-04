@@ -1,0 +1,13 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "wäschmaschinn"
+    ],
+    "dishwasher": [
+      "spullmaschinn"
+    ],
+    "oven": [
+      "uewen"
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "çamaşır makinesi",
+      "camasir makinesi"
+    ],
+    "dryer": [
+      "kurutma makinesi"
+    ],
+    "dishwasher": [
+      "bulaşık makinesi",
+      "bulasik makinesi"
+    ],
+    "oven": [
+      "fırın",
+      "firin"
+    ],
+    "microwave": [
+      "mikrodalga"
+    ],
+    "vacuum": [
+      "süpürge",
+      "supurge"
+    ]
+  }
+}

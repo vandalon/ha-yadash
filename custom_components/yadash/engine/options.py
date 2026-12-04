@@ -14,7 +14,7 @@ from .discovery import candidates, registry_map_cached, room_entities
 TEXTS = {   # every visible string of the generated dashboard (English defaults; options can translate)
     "text_home": "Home", "text_climate": "Climate", "text_outside": "Outside", "text_layout": "Layout",
     "text_categories": "Categories", "text_whole_floor": "(whole floor)", "text_dashboard_layout": "Dashboard layout",
-    "text_hidden": "Hidden", "text_shown": "Shown", "text_people": "People", "text_weather": "Weather", "text_location": "Location",
+    "text_hidden": "Hidden", "text_shown": "Shown", "text_people": "People", "text_weather": "Weather",
     "text_cameras": "Cameras", "text_alerts": "Alerts", "text_at_home": "Home", "text_away": "Away",
     "text_motion": "Motion", "text_quiet": "No motion", "text_lights_off": "Lights off", "text_lights": "Lights", "text_lights_lower": "lights",
     "text_lights_fan": "Lights and fan", "text_shutters": "Shutters", "text_devices": "Devices", "text_switches": "Switches",
@@ -36,14 +36,14 @@ COLOR_PRESETS = [
 GENERAL = {
     "title": "Home", "url_path": "home-dashboard", "icon": "yadash:logo", "show_in_sidebar": True, "require_admin": False, "admin_edit": True, "theme": "", "background": "", "max_columns": 2, "tile_columns": 6, "room_popup_width": "1.5 columns",
     "detect_appliances": True, "autohide_header": True, "autohide_users": [], "presence_chips": [], "device_location": False, "location_entity": "sensor.this_device_area",
-    "use_existing_helpers": False, "room_sensor": "sensor.yadash_room_{area}",
+    "room_sensor": "sensor.yadash_room_{area}",
     "alert_sensors": ["sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings"],
     "room_lights_script": "", "strip_area_names": True, "currency": "", "tts_presets": [], "color_presets": COLOR_PRESETS, **TEXTS,
     **{k: True for k in ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "esc_close", "chip_placement")}, "two_finger_volume": True, "dial_player": "", "dial_turn": 180,   # Dashboard behaviour
     "side_channel": False, "side_port": 8124,   # LG pointer side channel (bundled webos_pointer); read at start
+    "domain_tabs": False, "tab_domains": ["light", "switch", "fan", "cover", "climate", "media_player", "lock", "vacuum", "sensor", "binary_sensor", "camera", "input_boolean"],   # extra tabs per domain (engine/domain_tabs.py)
 }
 BEHAVIOUR = ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "esc_close", "chip_placement", "two_finger_volume")   # switches read by frontend/yadash-behaviour.js
-EXISTING_HELPERS = {"room_sensor": "sensor.room_{area}", "alert_sensors": ["sensor.alerts_errors", "sensor.alerts_warnings"]}
 
 ROOM = {"include": None, "name": "", "icon": "", "hidden": None, "extra": [], "order": [], "temperature": None, "humidity": None,
         "appliances": None, "motion": None, "tile_motion": [], "popup_motion": [], "pet": [], "light_group": None, "featured_lights": [], "light_subgroups": [],
@@ -343,9 +343,7 @@ def _resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | N
     if "chips" in G: G["chips"] = normalize_chips(G["chips"])
     for k in ("autohide_users", "presence_chips"):
         if A.get(k): G[k] = copy.deepcopy(A[k])
-    if G.get("use_existing_helpers"):
-        for k, v in EXISTING_HELPERS.items():
-            if k not in (o.get("general") or {}): G[k] = v
+    G.pop("use_existing_helpers", None)   # removed option: old saved options may still have it
     st = snap["states"]
     rooms = {}
     for a in snap.get("areas", []):
@@ -363,7 +361,6 @@ def _resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | N
     if "people" not in H: H["people"] = sorted(e for e in st if e.startswith("person."))
     if "weather" not in H: H["weather"] = default_weather(st)
     pw = energy_power(energy); pw.update(daily_meters(st, pw)); pw.update({k: v for k, v in (H.get("power") or {}).items() if v not in (None, "")})
-    if G.get("use_existing_helpers"): pw.pop("energy_today", None); pw.pop("energy_today_has", None)   # no helper entities then
     H["power"] = pw
     for sec in H.get("hidden") or []:   # Home sections switched off in edit mode (Show on the dashboard)
         for k, v in HOME_HIDE.get(sec, {}).items(): H[k] = copy.deepcopy(v)
@@ -907,7 +904,7 @@ def input_source(snap: dict, entities) -> str | None:
 CHIP_MAX = 6
 CHIP_KINDS = [("alarm", "Alarm", "mdi:shield-home"), ("weather", "Weather", "mdi:weather-partly-cloudy"), ("openings", "Open doors and windows", "mdi:door-open"), ("lights", "Lights on", "mdi:lightbulb-on"),
               ("energy", "Energy now", "mdi:flash"), ("media", "Media playing", "mdi:play-circle"), ("alerts", "Alerts", "mdi:bell-alert"), ("updates", "Updates available", "mdi:package-up"),
-              ("location", "Location", "mdi:map-marker-radius"), ("presence", "Who is home", "mdi:account"),
+              ("presence", "Who is home", "mdi:account"),
               ("away", "Away or guest mode", "mdi:bag-suitcase"), ("night", "Night or do-not-disturb mode", "mdi:weather-night")]   # the kinds of chip of the fixed top bar on Home
 
 
@@ -943,11 +940,11 @@ def mode_entity(snap: dict, kind: str) -> str | None:
 
 
 def suggest_chips(snap: dict, o: dict | None = None) -> list:
-    """The chips that fit what this Home Assistant has, best first (alarm, weather, doors and windows, lights, power, media, presence, location, alerts, updates)."""
+    """The chips that fit what this Home Assistant has, best first (alarm, weather, doors and windows, lights, power, media, presence, alerts, updates)."""
     st = snap.get("states") or {}; g = (o or {}).get("general") or {}
     hidden = {e["entity_id"] for e in snap.get("entities", []) if e.get("hidden_by") or e.get("disabled_by")}
     has = lambda dom, cls=None: any(e.startswith(dom + ".") and e not in hidden and (cls is None or v["attributes"].get("device_class") in cls) for e, v in st.items())
     want = [("alarm", has("alarm_control_panel")), ("weather", has("weather")), ("openings", has("binary_sensor", ("door", "window", "opening", "garage_door"))), ("lights", has("light")),
-            ("energy", has("sensor", ("power",))), ("media", has("media_player")), ("presence", bool(g.get("presence_chips"))), ("location", bool(g.get("device_location"))),
+            ("energy", has("sensor", ("power",))), ("media", has("media_player")), ("presence", bool(g.get("presence_chips"))),
             ("alerts", True), ("updates", has("update")), ("away", bool(mode_entity(snap, "away"))), ("night", bool(mode_entity(snap, "night")))]
     return [k for k, ok in want if ok][:CHIP_MAX]

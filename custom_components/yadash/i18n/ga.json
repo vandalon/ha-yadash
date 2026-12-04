@@ -1,0 +1,22 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "meaisín níocháin"
+    ],
+    "dryer": [
+      "triomadóir"
+    ],
+    "dishwasher": [
+      "miasniteoir"
+    ],
+    "oven": [
+      "oigheann"
+    ],
+    "microwave": [
+      "micreathonn"
+    ],
+    "vacuum": [
+      "folúsghlantóir"
+    ]
+  }
+}

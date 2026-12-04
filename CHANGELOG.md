@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.13
+
+- BUG: edit mode starts and saves faster on systems with many entities. Finding the Music Assistant twin of each speaker no longer reads all entities again for every card.
+- FEATURE: domain tabs. If you switch on Settings > Domain tabs, the dashboard gets extra tabs after Home, one per kind of device (lights, switches, sensors and more). Sensors, binary sensors, covers and media players are grouped by type, the others by room. Hidden devices show too, slightly dimmed. Lights, switches, fans and toggles get one switch for the whole tab and one per group. These switches do not change hidden devices. If a device has a power sensor, its card and the group and tab switches show the power use, with a faint graph of the last 24 hours behind it. You choose the tabs and their order in the same place. Off by default. On the Switches tab, switches that power something (plugs, outlets, lights, or with a power sensor) are grouped by room, and the other switches are in one group "Other switches" without a master switch. The power shown is the power that goes through the switch, not the plug's own use (`*_device_power`, used only when there is nothing else). A switch that Home Assistant shows as a fan, light, cover, lock, siren or valve ("Show as") is left off the Switches tab, because its new entity has its own tab.
+- CHORE: YADASH no longer needs Bubble Card. The light sliders in room pop-ups are now a YADASH card (`custom:yadash-light-slider`): you drag anywhere on the pill to set the brightness, down to off. The palette and power buttons, the icon tap and the long press work as before.
+- BUG: rooms showed "Configuration error" instead of the light sliders when Bubble Card was not installed.
+- BUG: the power on a room tile also counts power sensors that are hidden in Home Assistant, including a plug's own use.
+- BUG: in edit mode the page or room pop-up no longer jumps to the top after you remove or change something.
+- BUG: if you touch or move the page a little in edit mode, the menu bar now stays. It hides only after about 30 px of real movement, and it comes back about 0.1 s after the movement stops. After you lift your finger, the slow end of a fling counts as stopped.
+- FEATURE: the cameras in a room pop-up are now their own part, "Cameras", with a heading. A camera card of your own goes there too. In edit mode you move or hide that part like Motion or Doors and windows. Before, a camera sat under Devices but on a row of its own, and a drop next to another device did not work.
+- BUG: the edit gear no longer shows on top of the startup screen. After the startup screen goes away, the gear comes back.
+- CHORE: the "Location" chip in the top bar and its pop-up are removed. If your saved settings still list the chip, YADASH skips it. The `sensor.this_device_area` support stays.
+- BUG: the media favorites card looked up missing covers in the Dutch Apple Music store. It now uses the country of your Home Assistant (Settings > System > General), or the US store if none is set.
+- CHORE: the vacuum map zoom script is removed. It needed a helper (`input_text.vacuum_map_view`) that YADASH does not create. The vacuum room picker works as before.
+- BUG: the media cards and "Play on Sonos" found a Music Assistant stream only on port 8097. They now read the stream port from Music Assistant. If Music Assistant cannot tell, they use 8097, its default.
+- FEATURE: a microwave is now found as an appliance, with its own icon. Before, YADASH skipped it so that it did not show as an oven.
+- FEATURE: appliance detection works in all European languages. YADASH first reads the English names that Home Assistant keeps for each entity (in any language). For names that you type, such as a smart plug called "Lave-linge" or "Pralka", it has a built-in list of washing machine, dryer, dishwasher, oven and microwave names in about 30 European languages. Each language has its own file in `i18n/<language>.json`, and the README tells you how to add a language.
+- CHORE: code comments and examples use neutral names instead of the author's own rooms and stations.
+- CHORE: the hidden option `use_existing_helpers` and the old helper names (`sensor.room_<area>`, `sensor.alerts_errors`, `sensor.alerts_warnings`) are removed. YADASH always uses its own helpers. If your saved settings still have the option, YADASH ignores it.
+- BUG: room tiles with an icon from an icon pack (for example `hue:room-living` from hass-hue-icons) often showed an empty circle after a page refresh. The tile now waits until the icon pack is loaded before it sets the icon.
+
 ## 0.3.12
 
 - CHORE: YADASH now needs Home Assistant 2026.9 or newer, and no longer reads devices (child devices too) in a way that 2027.9 removes.

@@ -1,5 +1,4 @@
-"""Websocket API for the edit mode in the generated dashboard (frontend/yadash-edit.js). Any logged-in user may use it, except
-yadash/edit/helpers (admin only).
+"""Websocket API for the edit mode in the generated dashboard (frontend/yadash-edit.js). Any logged-in user may use it.
 
 The dialogs use the same forms (config_flow.room_fields / room_details_fields) and option keys as the options flow,
 so both edit one set of options. Every change updates the config entry options; the dashboard regenerates (the entry reloads only when
@@ -295,7 +294,7 @@ def ws_info(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
 
 
 HOME_POPUPS = {"#power": "power", "#weather": "weather", "#people": "people", "#cameras": "cameras", "#alerts": "alerts", "#vacuum": "vacuum",
-               "#assistant": "assist", "#location": None, "#cars": None, "#locks": "locks", "#alarm": "alarm", "#openings": "alerts"}   # Home pop-up -> its Home section (settings)
+               "#assistant": "assist", "#cars": None, "#locks": "locks", "#alarm": "alarm", "#openings": "alerts"}   # Home pop-up -> its Home section (settings)
 
 
 POPUP_HASH = vol.Match(r"^#[a-z0-9-]+$")   # the Home pop-ups, one per electric car and one per climate device (checked in _check_hash)
@@ -350,20 +349,22 @@ def _ev_hashes(mgr) -> list[str]:
 def _popup_cards(snap, mgr, h: str) -> tuple[str, list[dict]]:
     """The generated cards of a Home pop-up (also the hidden ones: generated without that pop-up's own settings)."""
     from .engine.generator import generate, pkey
-    P = copy.deepcopy((mgr.result or {}).get("profile") or {})
-    (P.setdefault("home", {}).setdefault("popups", {})).pop(h, None)
-    conf = generate(snap, P)["config"]
-    pop = None
-    stack = [conf]
+    pop = ((mgr.result or {}).get("popup_raw") or {}).get(h)   # kept by the last generation: no second one (that took seconds on a big home)
+    if pop is None and snap is None: return None
+    stack = []
+    if pop is None:
+        P = copy.deepcopy((mgr.result or {}).get("profile") or {})
+        (P.setdefault("home", {}).setdefault("popups", {})).pop(h, None)
+        stack = [generate(snap, P)["config"]]
     while stack and pop is None:
         x = stack.pop()
         if isinstance(x, dict):
-            if x.get("type") in ("custom:popup-card", "custom:bubble-card") and x.get("hash") == h: pop = x; break
+            if x.get("type") == "custom:popup-card" and x.get("hash") == h: pop = x; break
             stack += list(x.values())
         elif isinstance(x, list): stack += x
     if pop is None: return h, []
     cards = pop.get("cards") or []
-    if h == "#vacuum" and any(((P.get("home") or {}).get("vacuum") or {}).get(k) for k in ("map_card", "mode_select", "map_select", "maps")): cards = []   # a personal vacuum layout is not edited here
+    if h == "#vacuum" and any(((((mgr.result or {}).get("profile") or {}).get("home") or {}).get("vacuum") or {}).get(k) for k in ("map_card", "mode_select", "map_select", "maps")): cards = []   # a personal vacuum layout is not edited here
     if h == "#power" and cards and cards[0].get("type") == "vertical-stack": cards = cards[0]["cards"]   # the portrait layout lists every card once
     name = lambda c: (c.get("card", c) if c.get("type") == "conditional" else c).get("type", "").replace("custom:", "")
     return pop.get("name") or h, [{"key": pkey(c), "name": name(c)} for c in cards if pkey(c) != "custom:popup-swipe|" and c.get("type") != "custom:mhi-ac-card"]   # a personal AC card is not edited here
@@ -373,7 +374,8 @@ def _popup_cards(snap, mgr, h: str) -> tuple[str, list[dict]]:
 @websocket_api.async_response
 async def ws_popup_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     mgr = _mgr(hass); h = msg["hash"]; section = _section_of(hass, mgr, h)
-    name, cards = await hass.async_add_executor_job(_popup_cards, _bs(hass), mgr, h)   # the snapshot is taken here, on the loop
+    got = _popup_cards(None, mgr, h)   # the list the last generation kept: at once
+    name, cards = got if got is not None else await hass.async_add_executor_job(_popup_cards, _bs(hass), mgr, h)   # none kept: generated again (the snapshot is taken here, on the loop)
     cfg = ((_opts(mgr).get("home") or {}).get("popups") or {}).get(h) or {}
     connection.send_result(msg["id"], {"name": name, "section": section, "cards": cards, "hidden": cfg.get("hidden") or [], "order": cfg.get("order") or [],
                                        "added": cfg.get("cards") or [], "customised": bool(cfg)})
@@ -411,7 +413,7 @@ def home_map(H: dict, climate=()) -> dict:
     put("outside", H.get("outdoor_temperature"), H.get("outdoor_humidity"))
     put("power", *[v for k, v in (H.get("power") or {}).items() if isinstance(v, str) and "." in v], *((H.get("power") or {}).get("cost_entities") or []))
     put("alerts", *((H.get("alerts") or {}).get("outside_doors") or []), (H.get("alerts") or {}).get("doors_entity"))
-    put("alerts", "sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings", "sensor.alerts_errors", "sensor.alerts_warnings")
+    put("alerts", "sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings")
     return out
 
 
@@ -1237,20 +1239,6 @@ async def ws_options_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -
     connection.send_result(msg["id"], {"options": copy.deepcopy(_opts(_mgr(hass)))})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/helpers", vol.Required("own"): bool})
-@websocket_api.require_admin
-@websocket_api.async_response
-async def ws_helpers(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    """Which helpers the dashboard reads: own = the integration's sensor.yadash_* / switch.yadash_* (kept up to date by the integration),
-    else existing ones (general.use_existing_helpers). The entry reloads, so the helpers are created / dropped right away."""
-    mgr = _mgr(hass); o = _opts(mgr); undo = copy.deepcopy(o)
-    g = dict(o.get("general") or {})
-    if msg["own"]: g.pop("use_existing_helpers", None)
-    else: g["use_existing_helpers"] = True
-    _write_all(hass, mgr, {**o, "general": g})
-    connection.send_result(msg["id"], {"ok": True, "undo": undo})
-
-
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/restore", vol.Required("options"): dict, vol.Optional("base_revision"): str,
                                   vol.Optional("since_revision"): str})
 @websocket_api.async_response
@@ -1376,7 +1364,7 @@ def async_register(hass: HomeAssistant) -> None:
         for k, c in list(_SNAP_CACHE.items()): _SNAP_CACHE[k] = (0.0, c[1], c[2])
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
-    for h in (ws_batch, ws_room_hide, ws_group_hide, ws_groups_get, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_helpers, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
+    for h in (ws_batch, ws_room_hide, ws_group_hide, ws_groups_get, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
               ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_popup_get, ws_popup_set):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))
     websocket_api.async_register_command(hass, ws_ev_control)

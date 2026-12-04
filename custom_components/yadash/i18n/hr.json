@@ -1,0 +1,24 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "perilica rublja",
+      "perilica"
+    ],
+    "dryer": [
+      "sušilica"
+    ],
+    "dishwasher": [
+      "perilica posuđa",
+      "perilica suđa"
+    ],
+    "oven": [
+      "pećnica"
+    ],
+    "microwave": [
+      "mikrovalna"
+    ],
+    "vacuum": [
+      "usisavač"
+    ]
+  }
+}

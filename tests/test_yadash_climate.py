@@ -39,7 +39,7 @@ def pops(out, hashes=()):
     res = {}
     def walk(x):
         if isinstance(x, dict):
-            if x.get("type") in ("custom:popup-card", "custom:bubble-card") and x.get("hash") and (x["hash"] in hashes or re.search(r'"(entity|climate)": "climate\.', json.dumps(x.get("cards")))): res[x["hash"]] = x
+            if x.get("type") == "custom:popup-card" and x.get("hash") and (x["hash"] in hashes or re.search(r'"(entity|climate)": "climate\.', json.dumps(x.get("cards")))): res[x["hash"]] = x
             for v in x.values(): walk(v)
         elif isinstance(x, list):
             for v in x: walk(v)

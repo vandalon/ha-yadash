@@ -93,9 +93,9 @@ def test_wizard_buttons_say_next():
         assert r["menu"] == ["wizard", "behaviour", "community_cards", "save"]   # rooms, players, Home column, settings: edit mode
         r = await o.async_step_wizard(); assert r["last_step"] is False
         # card flow: in the wizard its forms say Next, in Repairs (cards_final) the last one says Submit
-        o.cards_missing = ["Bubble Card"]; o.hass.data["websocket_api"] = {"marketplace/repositories/list": 1, "marketplace/repository/install": 1}
+        o.cards_missing = ["ApexCharts Card"]; o.hass.data["websocket_api"] = {"marketplace/repositories/list": 1, "marketplace/repository/install": 1}
         assert (await o.async_step_cards_pick())["last_step"] is False
-        o.cards_result = {"Bubble Card": "installed"}
+        o.cards_result = {"ApexCharts Card": "installed"}
         assert (await o.async_step_cards_done())["last_step"] is False
         o.cards_final = True
         assert (await o.async_step_cards_done())["last_step"] is True
@@ -154,7 +154,7 @@ def test_entrance_and_front_door_lock_are_not_in_the_ui():
 def test_global_settings_sections_round_trip():
     cf = _load()
     o = {"general": {"theme": "x", "title": "Mine"}, "access": {"kiosk_users": ["k"]}}
-    assert [k for k, _ in cf.SETTINGS] == ["general", "style", "behaviour"]
+    assert [k for k, _ in cf.SETTINGS] == ["general", "style", "behaviour", "tabs"]
     for k, _ in cf.SETTINGS: assert cf.settings_fields(o, k, ("x",))
     o2 = cf.settings_apply(o, "general", {"currency": "$"})
     assert o2["general"]["currency"] == "$" and o2["general"]["theme"] == "x" and o2["access"] == {"kiosk_users": ["k"]}   # other keys untouched

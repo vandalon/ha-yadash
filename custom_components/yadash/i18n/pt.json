@@ -1,0 +1,31 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "máquina de lavar",
+      "maquina de lavar",
+      "lavadora"
+    ],
+    "dryer": [
+      "máquina de secar",
+      "maquina de secar"
+    ],
+    "dishwasher": [
+      "máquina de lavar loiça",
+      "máquina de lavar louça",
+      "lava-loiça",
+      "lava-louça",
+      "lava loiça",
+      "lava louça"
+    ],
+    "oven": [
+      "forno"
+    ],
+    "microwave": [
+      "micro-ondas",
+      "microondas"
+    ],
+    "vacuum": [
+      "aspirador"
+    ]
+  }
+}

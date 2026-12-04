@@ -307,7 +307,7 @@ def room_apply(snap, rid, r, u) -> dict:
 
 
 SECTIONS = [("header", "Room header"), ("tts", "Announce field"), ("scenes", "Scenes"), ("media", "Media player"), ("light", "Lights"), ("other", "Devices"),
-            ("motion", "Motion"), ("curtains", "Shutters"), ("openings", "Doors and windows"), ("sensors", "Sensors"), ("switches", "Switches")]
+            ("cameras", "Cameras"), ("motion", "Motion"), ("curtains", "Shutters"), ("openings", "Doors and windows"), ("sensors", "Sensors"), ("switches", "Switches")]
 
 
 def room_details_fields(r) -> dict:
@@ -328,7 +328,7 @@ def room_layout_fields(r, width_default: str | None = None) -> dict:
     Width and Columns show what is used when nothing is stored: the general pop-up width, and Automatic."""
     R = {**ROOM, **r}
     return {
-        _opt("headers", ["none"] if R["headers"] == [] else R["headers"]): choice([("none", "No headings"), ("light", "Lights"), ("motion", "Motion"), ("curtains", "Shutters"), ("other", "Devices")], multiple=True),
+        _opt("headers", ["none"] if R["headers"] == [] else R["headers"]): choice([("none", "No headings"), ("light", "Lights"), ("motion", "Motion"), ("curtains", "Shutters"), ("other", "Devices"), ("cameras", "Cameras")], multiple=True),
         vol.Optional("graphs", default=R["graphs"]): BOOL,
         _opt("popup_width", R["popup_width"] or width_default): choice([(w, w) for w in ("1 column", "1.5 columns", "2 columns")], custom=True),
         _opt("popup_columns", R["popup_columns"] or COLUMNS_AUTO): choice([(COLUMNS_AUTO, "Automatic (3, fewer on phones)")] + [(str(n), str(n)) for n in (1, 2, 3, 4)]),
@@ -399,6 +399,7 @@ def section_default(r) -> list[str]:
 def section_order_view(r) -> list[dict]:
     """The parts of the room pop-up in the order they are shown now."""
     names = {**dict(SECTIONS), **dict(group_keys(r.get("extra_cards")))}; cur = [k for k in (r.get("section_order") or []) if k in names]
+    if cur and "cameras" not in cur: cur.insert(cur.index("other") + 1 if "other" in cur else len(cur), "cameras")   # an order stored before the Cameras part: after the devices (as the generator does)
     return [{"key": k, "label": names[k]} for k in cur + [k for k in section_default(r) if k not in cur]]
 
 
@@ -532,7 +533,7 @@ def default_players(snap, o):
 def media_fields(snap, o, wizard: bool, has_ma: bool) -> dict:
     m = o.get("media") or {}
     cur = [p["entity"] for p in resolve(snap, o)["media"]["players"]]   # the shown players (stored ones + newly found ones; excluded / hidden ones are not in it)
-    fields = {_opt("players", cur): ent("media_player", multiple=True, reorder=True)}
+    fields = {_opt("players", cur): ent("media_player", multiple=True)}
     if not wizard:
         fields[_opt("group_ignore", m.get("group_ignore"))] = ent("media_player", multiple=True)
         if has_ma or m.get("music_assistant_entry"):
@@ -733,7 +734,7 @@ def home_apply(snap, h, u) -> dict:
 
 # ---- global settings: the edit-mode Settings dialog (ws.py); not tied to one room / section / pop-up ----
 
-SETTINGS = [("general", "General"), ("style", "Style"), ("behaviour", "Dashboard behaviour")]
+SETTINGS = [("general", "General"), ("style", "Style"), ("behaviour", "Dashboard behaviour"), ("tabs", "Domain tabs")]
 
 
 def _bar_chips(o, G) -> list:
@@ -769,6 +770,10 @@ def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-m
         f.update({_opt("dial_player", G["dial_player"] or None): ent("media_player"), vol.Optional("dial_turn", default=G["dial_turn"]): num(45, 720, 15)})
         if not edit: f.update({vol.Optional("side_channel", default=bool(G["side_channel"])): BOOL, vol.Optional("side_port", default=G["side_port"]): num(1, 65535)})   # needs a restart: integration settings only
         return f
+    if sec == "tabs":   # engine/domain_tabs.py: on/off, and which domains get a tab, in this order
+        from .engine.domain_tabs import DOMAINS
+        return {vol.Optional("domain_tabs", default=bool(G["domain_tabs"])): BOOL,
+                vol.Optional("tab_domains", default=[d for d in G["tab_domains"] if d in DOMAINS]): choice([(d, t) for d, (t, _i) in DOMAINS.items()], multiple=True)}
     return {}
 
 
@@ -791,7 +796,7 @@ def settings_apply(o, sec, u, themes=()) -> dict:
 # ---- Reset to defaults: clears the overrides made in the UI; stored legacy / personal keys are never touched ----
 
 ROOM_KEEP = ("entry", "pet", "badge_first", "blinds", "always", "simple_covers", "camera_card", "popup_padding", "light_subgroups", "tile_motion", "popup_motion", "motion_group")
-GENERAL_KEEP = ("title", "url_path", "icon", "chips", "first_header_margin", "device_location", "location_entity", "room_sensor", "use_existing_helpers",
+GENERAL_KEEP = ("title", "url_path", "icon", "chips", "first_header_margin", "device_location", "location_entity", "room_sensor",
                 "alert_sensors", "autohide_users", "presence_chips", "color_presets")
 VACUUM_PERSONAL = ("map_card", "mode_select", "map_select", "maps")
 RESET_LIST = ["Rooms: devices, names, tile and layout settings, extra rooms", "Room groups (back to the floors of Home Assistant)", "Media players and carousels",

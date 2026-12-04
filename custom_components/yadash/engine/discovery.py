@@ -213,8 +213,28 @@ def link_how(snap, a: str, b: str) -> str:
 
 
 def ma_twin(snap: dict[str, Any], entity: str, hint: str | None = None) -> str | None:
+    """The Music Assistant player of a speaker, kept on the snapshot (as _regmap): each lookup scans every entity, and a generation asks
+    the same speakers many times (seconds on a home with thousands of entities)."""
+    m = snap.setdefault("_matwins", {}); k = (entity, hint)
+    if k not in m: m[k] = _ma_twin(snap, entity, hint)
+    return m[k]
+
+
+def _ma_peers(snap: dict[str, Any]) -> dict[str, set]:
+    """Per Music Assistant entity: the other media players (not Music Assistant) of the same speaker by unique_id. Once per snapshot."""
+    m = snap.get("_mapeers")
+    if m is None:
+        ents = snap.get("entities") or []
+        ys = [y for y in ents if y.get("platform") != "music_assistant" and y["entity_id"].startswith("media_player.")]
+        m = snap["_mapeers"] = {x["entity_id"]: {y["entity_id"] for y in ys if same_device(y.get("unique_id"), x.get("unique_id"))}
+                                for x in ents if x.get("platform") == "music_assistant"}
+    return m
+
+
+def _ma_twin(snap: dict[str, Any], entity: str, hint: str | None = None) -> str | None:
     """The Music Assistant player of a speaker: the override `hint`, the entity itself when it is one, media_player.ma_<name>, else None."""
-    plat = {e["entity_id"]: e.get("platform") for e in snap.get("entities") or []}
+    reg = registry_map_cached(snap)
+    plat = {e: x.get("platform") for e, x in reg.items()}
     st = snap.get("states") or {}
     def is_ma(e):
         a = (st.get(e) or {}).get("attributes") or {}
@@ -232,10 +252,8 @@ def ma_twin(snap: dict[str, Any], entity: str, hint: str | None = None) -> str |
     if len(air) == 1: return air[0]
     if is_ma("media_player.ma_" + entity.split(".", 1)[1]): return "media_player.ma_" + entity.split(".", 1)[1]
     # not called ma_<name>: the one Music Assistant player with the same name, else the only one in the same area
-    reg = {e["entity_id"]: e for e in snap.get("entities") or []}
     nm = lambda e: re.sub(r"^ma[\s_-]+|[\s_-]+ma$", "", str((st.get(e) or {}).get("attributes", {}).get("friendly_name") or e.split(".", 1)[1]).strip().lower())
-    taken = {e for e, x in reg.items() if x.get("platform") == "music_assistant" and any(y["entity_id"] not in (e, entity) and y.get("platform") != "music_assistant"
-             and y["entity_id"].startswith("media_player.") and same_device(y.get("unique_id"), x.get("unique_id")) for y in snap.get("entities") or [])}   # already the twin of another speaker by id (a Sonos and its Music Assistant player)
+    taken = {e for e, ys in _ma_peers(snap).items() if ys - {e, entity}}   # already the twin of another speaker by id (a Sonos and its Music Assistant player)
     mine = [e for e, x in reg.items() if e.startswith("media_player.") and x.get("platform") == "music_assistant" and e != entity and is_ma(e) and e not in taken]
     same = [e for e in mine if nm(e) == nm(entity)]
     if len(same) == 1: return same[0]
@@ -266,6 +284,13 @@ def speaker_link(snap: dict[str, Any], entity: str, twin: str | None) -> tuple[s
 
 
 def sonos_link(snap: dict[str, Any], entity: str, hint: str | None = None) -> str | None:
+    """sonos_link, kept on the snapshot (as ma_twin): asked many times per generation."""
+    m = snap.setdefault("_sonoslinks", {}); k = (entity, hint)
+    if k not in m: m[k] = _sonos_link(snap, entity, hint)
+    return m[k]
+
+
+def _sonos_link(snap: dict[str, Any], entity: str, hint: str | None = None) -> str | None:
     """The Sonos player linked to a player: the override `hint`, the entity itself when it is a Sonos, else the Sonos entity with the same
     unique_id (the pair of a Music Assistant player), else media_player.<name> without the ma_ prefix when that is a Sonos. None = no Sonos."""
     reg = {e["entity_id"]: e for e in snap.get("entities") or []}

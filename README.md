@@ -4,7 +4,12 @@
 
 YADASH is a Home Assistant integration. It reads your areas, devices, entities and floors and builds a complete dashboard: a room tile and a pop-up for each area, a media carousel, and a Home column with people, status, power, alerts, climate, vacuum, cameras and an Assist chip. You change the result in the dashboard itself (edit mode) or in the integration options. One install gives you the dashboard and all its own cards.
 
-Screenshots will follow.
+<p>
+  <a href="docs/screenshots/desktop.png"><img src="docs/screenshots/desktop.png" alt="YADASH on a desktop screen" height="240"></a>
+  <a href="docs/screenshots/phone.webp"><img src="docs/screenshots/phone.webp" alt="YADASH on a phone" height="240"></a>
+</p>
+
+Select a screenshot to see it at full size.
 
 ## Install from the Marketplace
 
@@ -34,9 +39,6 @@ Updates: the Marketplace shows a new version when a release is published here. I
 
 ## Known limits
 
-- One legacy card, `tv_touchpad`, is not included. The generic TV remote and the LG and Apple TV remotes replace it.
-- Some cards load only when Home Assistant has the matching device (LG webOS TV, Apple TV).
-- Several features need Home Assistant to run for a while before they work (for example, the energy and price cards need data).
 - This is a young project. Expect rough edges and report them in the issue tracker.
 
 ## Privacy
@@ -51,6 +53,19 @@ License: MIT, see [LICENSE](LICENSE). Bundled third-party material is listed in 
 
 ---
 
+
+## Add a language
+
+YADASH keeps its text in two places. Home Assistant text (setup, options, entity names, repairs) is in `strings.json` and `translations/<language>.json`. The text that belongs to YADASH itself is in `custom_components/yadash/i18n/<language>.json`. Home Assistant checks that the files in `translations/` contain only its own keys, so the YADASH text has a separate folder.
+
+To add a language:
+
+1. Copy `i18n/en.json` to `i18n/<code>.json`. Use the language code as the file name, for example `de.json` or `pt-BR.json`.
+2. Translate the values. Do not change the keys. You can leave out a key, and YADASH then uses the English text.
+3. For the setup screens, copy `translations/en.json` to `translations/<code>.json` and translate it.
+4. Run `python3 -m pytest -q tests --ignore=tests/e2e`. The tests make sure that every file is valid JSON and uses only keys that `en.json` has.
+
+The `appliances` section holds the names that people give their appliances, in lower case. YADASH reads the names of all languages at the same time, because a person can name a device in any language. A name of 4 letters or fewer must match a whole word. If YADASH learns a new kind of appliance, add its key to `en.json` and its names to every other language file.
 
 ## Areas and floors are required
 
@@ -70,20 +85,22 @@ How to fix it:
 
 ## Set up
 
-Adding the integration offers **Quick setup** (everything found automatically) or a short **wizard**: the name and web
-address of the dashboard, then a summary (with the community cards that are missing) and Generate. Rooms follow the
+Adding the integration offers **Quick setup** (everything found automatically) or a short **wizard**: the name, web
+address and icon of the dashboard, the main weather entity (asked only when you have more than one), the media players
+of the main carousel, and a summary (with the community cards that are missing). Last, the wizard asks if YADASH
+should be your default dashboard. It does this only if you say yes. Rooms follow the
 Home Assistant floors and areas. Everything else (devices per room, media players, Home sections, style) is set on the
 dashboard itself, in edit mode.
 
-Afterwards, Configure opens a short menu: run the wizard again (it keeps what you edited) or install community cards. Everything else is
+Afterwards, Configure opens a short menu: **Run the setup wizard again** (it keeps what you edited), **Dashboard behaviour**,
+**Custom cards** (install community cards) and **Save and close**. Everything else is
 changed on the dashboard itself, in edit mode (bar: Rooms, Players, Settings): rooms, cards, media players, the Home
 column and its sections (including energy, alerts and the voice assistant), and the global settings (title, address,
 sidebar, admin only, theme and style, currency, and Reset to defaults with Undo). Every field is a picker; there are no YAML fields.
 
 ## Edit mode on the dashboard
 
-Every logged-in user sees a small cog in the bottom right corner of the generated dashboard (or use Configure, Edit the
-dashboard). It puts the whole dashboard in edit mode, like Home Assistant's own dashboard editor: everything you can
+Every logged-in user sees a small cog in the bottom right corner of the generated dashboard. It puts the whole dashboard in edit mode, like Home Assistant's own dashboard editor: everything you can
 change gets a light dashed outline (highlighted under the pointer), and a tap opens its settings instead of its normal
 action.
 
@@ -91,8 +108,11 @@ action.
   featured lights, motion, pets, appliances, order of the parts, headings, graphs). **Open room** opens the
   room pop-up to change its cards. **Tile: badge and indicators** sets the sensors per indicator (motion badge,
   which badge wins, alert badge, open doors and windows, appliances with icon, colour and finish time, light count,
-  playing); empty means found in the room.
-- A media player: kind, name, room, idle picture, TV, move to the front while playing, input button, talk field, and for a music player the rooms of the viewing device in which the main screen shows it (needs device location);
+  playing); empty means found in the room. The room tile also shows the power use of the room. This includes power
+  sensors that are hidden in Home Assistant and the own use of a plug.
+- A sensor in the room list: **Show as graph** (off by default). Sensors of the same kind, for example temperature,
+  share one graph. The room setting **One graph per kind of sensor** works only for sensors that have this switch on.
+- A media player: kind, name, room, idle picture, TV, move to the front while playing, input button, talk field, and for a music player the rooms of the viewing device in which the main screen shows it (needs device location, see "Not in this version");
   move it earlier or later in the list of players, or take it off the dashboard. These settings are per player,
   shared by every carousel that shows it.
 - A carousel (on the Home screen or in a room pop-up): that carousel's **Media players** dialog: which players and
@@ -114,6 +134,9 @@ action.
   down, "Reset to defaults". In edit mode: tap opens a room or pop-up, press and hold lifts an item so you can drag it to a new place inside its group, hold and release opens its settings (a right-click too). Drag the bar on the right edge of a room tile or a Home pop-up card to resize it. **Add card** adds a card with the card's own visual editor and a live preview; added
   cards (orange outline) open their editor: edit, move or remove. They are stored in the room's options, so they
   survive regeneration.
+- In a room pop-up, the cameras found in the room are a part of their own, **Cameras**, with a heading like Motion
+  or Doors and windows. A camera does not go into another part: press and hold it to move the whole Cameras part, and
+  use its x to hide it. A camera card of your own (Add card) also goes in this part, and it replaces the cameras that YADASH finds.
 
 Leave edit mode with the cog, Done or Esc. Changes are saved when you choose Save (Cancel discards them); the page
 reloads its config by itself. With edit mode off nothing on the dashboard changes. Cards are recognised by their room
@@ -130,9 +153,8 @@ same install flow) appears when a needed card is missing. Nothing is installed w
 | Card | Used for | Needed |
 |---|---|---|
 | [Mushroom](https://github.com/piitaya/lovelace-mushroom) | chips, room tiles, lights, entities, people, climate, fans, locks, vacuum | required |
-| [Bubble Card](https://github.com/Clooos/Bubble-Card) | pop-ups for people, weather, climate, layout, players and light colours | required |
 | [ApexCharts Card](https://github.com/RomRider/apexcharts-card) | sensor graphs in room pop-ups, energy price graph | required for graphs (turn graphs off per room otherwise) |
-| [Power Flow Card Plus](https://github.com/flixlix/power-flow-card-plus) | energy flow in the Energy pop-up | only with an Energy dashboard |
+| [Power Flow Card Plus](https://github.com/flixlix/power-flow-card-plus) | energy flow in the Energy pop-up | needed for the Energy part (the Energy pop-up) |
 | [hass-hue-icons](https://github.com/arallsopp/hass-hue-icons) | `hue:` area icons | optional: without it they become mdi icons |
 
 ## Bundled cards
@@ -140,16 +162,18 @@ same install flow) appears when a needed card is missing. Nothing is installed w
 The own cards come with this integration: pop-up, media carousel, media player and favourites, talk field (with the
 intercom endpoint), weather, alerts, price bars, blinds, front door tools, card styles, camera tools (snapshot tile
 with its picture cache), the chat assistant card, the glass theme, the vacuum room picker, the person trail map, the air conditioner card and the TV remotes with a touchpad for LG webOS and Apple TV (loaded only when Home Assistant has
-such a TV; the plain TV remote card works with any TV).
+such a TV; the plain TV remote card works with any TV), the light slider card (`custom:yadash-light-slider`) and the
+master switch card (`custom:yadash-master-card`). Bubble Card is no longer needed.
 
 The media player shows a star next to the song title: filled when the song is a Music Assistant favorite, and a tap
 changes it. It works for songs played by Music Assistant and for Apple Music songs on the Sonos itself. Radio, TV,
 AirPlay and the Sonos's local files have no star. Turn it off with "Show favorite star" in the card editor.
 
-Dashboard behaviour (built in, each with its own switch under Settings > Dashboard behaviour and in Configure): haptic
-feedback, slider guard, loading big cards only when needed, a cover while reconnecting, preparing pop-ups in the
-background, Escape closes dialogs, keeping floating buttons in place, and the two-finger volume dial (on by default: it
-takes over two-finger pinch-zoom and scrolling). They act only on the YADASH dashboard. When one of them is also
+Dashboard behaviour (built in, each with its own switch): haptic feedback ("Vibrate on touch", under Settings > General),
+Escape closes dialogs and the two-finger volume dial (on by default: it takes over two-finger pinch-zoom and scrolling).
+These last two are under Settings > Dashboard behaviour in edit mode and in Configure. Five more switches are only in
+Configure, under Dashboard behaviour: slider guard, loading big cards only when needed, a cover while reconnecting,
+preparing pop-ups in the background and keeping floating buttons in place. They are always on in edit mode. They act only on the YADASH dashboard. When one of them is also
 installed as its own integration, that one is used and the bundled copy is not loaded, so nothing loads twice.
 
 LG TV pointer side channel: the LG touchpad can send pointer movement over its own connection, which can feel smoother.
@@ -159,19 +183,46 @@ certificate, else HTTP. If only a proxy adds HTTPS, the side channel cannot conn
 the touchpad uses the normal Home Assistant connection. If you also installed `webos_pointer` as its own integration,
 turn the side channel on or off in that integration instead.
 
-Only the legacy `tv_touchpad` card is not bundled.
+## Top bar
+
+The top bar of Home has small status buttons (chips). Choose them in Settings > General > Top bar, in the order you
+want. You can pick at most 6 of these 11 kinds: alarm, weather, open doors and windows, lights on, energy now, media
+playing, alerts, updates available, who is home, away or guest mode, and night or do-not-disturb mode. Most show only
+when they have something to say.
+
+## Appliances
+
+YADASH shows washing machines, dryers, dishwashers, ovens and microwaves that run, with the time left. Switch this off
+with "Detect appliances" in Settings > General. To find an appliance, YADASH reads the English names in the Home Assistant
+registry first. It also knows the names of appliances in 31 languages, because a person can name a device in any
+language. To add a language, see "Add a language" above.
 
 ## Not in this version
 
 Kept when they are already in the stored options (for example from an import), but not offered in the setup or
-options: the chips in the top bar of Home (Settings > General > Top chips: alarm, weather, open doors and windows, lights on, energy, media playing, alerts, updates, location, presence; at most 6, suggested from what your system has) and your own custom chips, device location and the BLE room map, the 3D printer section, the vacuum map
-pop-up, the cars pop-up, air conditioner cards, custom pop-ups and card overrides.
+options: your own custom chips, device location (the option `device_location` with the entity
+`sensor.this_device_area`, which the Home Assistant app provides; a music player then shows in the room of the viewing
+device), the BLE room map, the 3D printer section, the Xiaomi map layout of one house, custom pop-ups and card overrides.
 
 ## Managed dashboard
 
 The dashboard is **managed**: the integration rewrites it on every options change, on area / device / entity / floor
 registry changes (debounced 15 s) and when you call `yadash.regenerate`. Edits made in the dashboard editor are
 overwritten; use the dashboard edit mode and its Settings for your own overrides. Removing the integration deletes the generated dashboard.
+
+## Domain tabs
+
+If you switch on Settings > Domain tabs in edit mode, the dashboard gets extra tabs after Home. Each tab shows one kind of device: lights, switches, fans, covers, climate, media, locks, vacuums, sensors, binary sensors, cameras or toggles (`input_boolean`).
+
+- Sensors, binary sensors, covers and media players are grouped by device class. The other kinds are grouped by room.
+- The tabs show every device of that kind, also the hidden ones. A device is hidden if it is hidden in Home Assistant or hidden in a YADASH room. Hidden tiles are slightly dimmed.
+- Lights, switches, fans and toggles get one switch for the whole tab and one switch per group (`custom:yadash-master-card`). These switches do not change hidden devices.
+- On the Switches tab, a switch counts as power if its device class is outlet, it has a power sensor, or its name has plug, socket, outlet, light or lamp (or the Dutch words stekker or stopcontact). These are grouped by room. All other switches are in one group "Other switches" at the end, without a master switch.
+- A switch that Home Assistant shows as another type ("Show as": fan, light, cover, lock, siren or valve) is left off the Switches tab. Its new entity is on the tab of that type.
+- If a light, switch, fan or toggle has a power sensor (on the same device, or named `sensor.<name>_power`), its card shows the power use. The power is the load through the switch. A plug's own use (`*_device_power`) is used only when the device has no other power sensor. The group and tab switches show the total. A faint graph behind the text shows the last 24 hours.
+- In the same settings you tick which kinds get a tab, and you drag them to set the tab order.
+- Settings entities (configuration and diagnostic) are left out. Edit mode does not change these tabs.
+- If "Hide the top bar" is on, pull down at the top of the page to see the tabs.
 
 ## While Home Assistant starts
 

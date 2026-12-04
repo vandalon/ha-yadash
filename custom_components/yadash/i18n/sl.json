@@ -1,0 +1,22 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "pralni stroj"
+    ],
+    "dryer": [
+      "sušilni stroj"
+    ],
+    "dishwasher": [
+      "pomivalni stroj"
+    ],
+    "oven": [
+      "pečica"
+    ],
+    "microwave": [
+      "mikrovalovna"
+    ],
+    "vacuum": [
+      "sesalnik"
+    ]
+  }
+}

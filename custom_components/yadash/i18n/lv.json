@@ -1,0 +1,22 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "veļas mašīna"
+    ],
+    "dryer": [
+      "žāvētājs"
+    ],
+    "dishwasher": [
+      "trauku mazgājamā"
+    ],
+    "oven": [
+      "cepeškrāsns"
+    ],
+    "microwave": [
+      "mikroviļņu"
+    ],
+    "vacuum": [
+      "putekļsūcējs"
+    ]
+  }
+}

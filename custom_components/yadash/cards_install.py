@@ -18,7 +18,6 @@ _LOGGER = logging.getLogger(__name__)
 # name -> (GitHub repository, required)
 REPOS: dict[str, tuple[str, bool]] = {
     "Mushroom": ("piitaya/lovelace-mushroom", True),
-    "Bubble Card": ("Clooos/Bubble-Card", True),
     "ApexCharts Card": ("RomRider/apexcharts-card", True),
     "Power Flow Card Plus": ("flixlix/power-flow-card-plus", True),
     "Hue icons": ("arallsopp/hass-hue-icons", False),

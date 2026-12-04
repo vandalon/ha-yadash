@@ -40,6 +40,12 @@ window.maApi = window.maApi || ((h, command, args) => h.connection.sendMessagePr
     return h.connection.sendMessagePromise({ type: "call_service", domain: "rest_command", service: "ma_api", service_data: { command, args: args || {} }, return_response: true }).then(r => (r.response || r).content);
   throw new Error((e && e.message) || "Music Assistant could not be reached");
 }));
+// Music Assistant stream server port (sonos_cards/ma_stream reads it from Music Assistant's settings): a speaker that plays a URL on this
+// port plays a Music Assistant stream. Asked once, with the first hass given; 8097 (Music Assistant's default) until then or when it cannot be read.
+window.maStreamPort = window.maStreamPort || (() => { const S = { port: 8097, asked: false }; return h => {
+  if (!S.asked && h && h.connection) { S.asked = true; h.connection.sendMessagePromise({ type: "sonos_cards/ma_stream" }).then(r => { if (r && r.port) S.port = Number(r.port); }, () => { /* older server: keep the default */ }); }
+  return S.port; }; })();
+window.maStreamUrl = window.maStreamUrl || ((u, h) => new RegExp("^https?://[^/]+:" + window.maStreamPort(h) + "/").test(String(u || "")));
 const lumOf = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
 const ratio = (a, b) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05);   // WCAG contrast ratio of two luminances
 const readable = (...backs) => {   // white or dark text, whichever has the better worst-case contrast; a shadow in the opposite colour when even that is weak (busy / mid-tone art)
@@ -155,7 +161,7 @@ const stationArt = (a, cb) => {
   return undefined;
 };
 // native Sonos play (e.g. an Apple Music share link started on the Sonos itself): the Music Assistant twin keeps its last track, so the card follows the Sonos entity for everything
-const maStream = a => /music assistant/i.test(a.media_playlist || "") || /^https?:\/\/[^/]+:8097\/|^x-sonos-vli:/.test(a.media_content_id || "");   // x-sonos-vli: MA syncing the Sonos with AirPlay speakers (line-in)   // what Music Assistant streams to a Sonos
+const maStream = a => /music assistant/i.test(a.media_playlist || "") || window.maStreamUrl(a.media_content_id) || /^x-sonos-vli:/.test(a.media_content_id || "");   // x-sonos-vli: MA syncing the Sonos with AirPlay speakers (line-in)   // what Music Assistant streams to a Sonos
 const sonosTwin = (h, e) => {   // Music Assistant player -> the Sonos-integration player of the same speaker: media_player.x for media_player.ma_x, else the one Sonos with the same name
   const reg = h.entities || {}, s = e && h.states[e], a = (s && s.attributes) || {}; if (!s || !("active_queue" in a || a.mass_player_type || (reg[e] || {}).platform === "music_assistant")) return null;
   const son = x => !!h.states[x] && ((reg[x] || {}).platform === "sonos" || "queue_size" in h.states[x].attributes), t = e.replace(/^media_player\.ma_/, "media_player.");
@@ -735,7 +741,7 @@ class AdvancedMediaCard extends HTMLElement {
     const txt = kind === "sonos" ? "Sonos" : kind === "air" ? "Music Assistant \u00b7 AirPlay" : "Music Assistant";
     el._base = txt; el.querySelector("span").textContent = txt; el.title = kind === "sonos" ? "Playing on the Sonos itself" : "Playing via Music Assistant"; el.setAttribute("aria-label", el.title);
   }
-  // a room / station label next to the card (custom:sonos-station in the same stack, its own hui-card) goes INTO the badge: "Sonos · Woonkamer";
+  // a room / station label next to the card (custom:sonos-station in the same stack, its own hui-card) goes INTO the badge: "Sonos · Living room";
   // the label itself is hidden meanwhile and comes back as soon as there is no badge (idle, TV, show_source off, position controls)
   _stations() { let p = this.parentElement; if (p && p.localName === "hui-card") p = p.parentElement; return p ? [...p.querySelectorAll("sonos-station")] : []; }
   _srcRow(late) {   // no source to show (TV, line-in ...) but a room / station label: the same chip with only that text (no icon); show_source false / position controls = the plain label
@@ -991,6 +997,7 @@ class AdvancedMediaCard extends HTMLElement {
   }
   set hass(h) {
     if (h.config && h.config.country) window.__amcCC = String(h.config.country).toLowerCase();
+    window.maStreamPort(h);   // asks Music Assistant for its stream port once (maStream)
     this._hass = h;
     const lt = !!(h.themes && h.themes.darkMode === false);
     if (this._root && lt !== this._light) { this._light = lt; this._root.classList.toggle("lt", lt); this._k = null; }   // light theme: light backgrounds, dark text

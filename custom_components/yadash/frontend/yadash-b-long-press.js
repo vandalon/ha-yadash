@@ -16,12 +16,11 @@ export function start(api) {
   });
   let hz = false, nativeHeld = false, timer = null, fired = false, x0 = 0, y0 = 0, pid = null, own = null, cancelling = false;
   const holdOf = n => { const c = n && (n._config || n.config); return c && c.hold_action && c.hold_action.action && c.hold_action.action !== "none" ? c : null; };
-  const sliderHold = path => {   // [card, slider element] when the press starts on a mushroom / bubble-card slider of a card with a hold_action
-    const i = path.findIndex(n => n && (n.localName === "mushroom-slider" || (n.classList && [...n.classList].some(c => /range|slider/.test(c)))
-      || (n.classList && n.classList.contains("bubble-container") && [...n.children].some(c => c.classList && c.classList.contains("bubble-range-slider")))));   // Bubble slider button: also a press on its icon/name (they sit beside the range, not in it)
-    if (i > 0 && path.slice(0, i).some(n => n && n.classList && n.classList.contains("bubble-sub-button"))) return null;   // its sub-buttons (power, palette) keep their own actions
+  const sliderHold = path => {   // [card, slider element] when the press starts on a mushroom / YADASH slider of a card with a hold_action
+    const i = path.findIndex(n => n && (n.localName === "mushroom-slider" || (n.classList && [...n.classList].some(c => /range|slider/.test(c)))));
+    if (i > 0 && path.slice(0, i).some(n => n && n.localName === "button")) return null;   // its sub-buttons (power, palette) keep their own actions
     if (i < 0) return null;
-    const card = path.slice(i).find(n => n && (n.localName === "bubble-card" || holdOf(n)) && holdOf(n));
+    const card = path.slice(i).find(n => n && holdOf(n));
     return card ? [card, path[0]] : null;
   };
   const roomBtn = path => path.find(n => n && (n.localName === "mushroom-template-card" || /shortcut/.test(n.localName || "")) && holdOf(n));   // room buttons: tap = pop-up, hold = lights. HA's own hold timer sometimes gets lost, then the release counts as a tap and opens the pop-up
@@ -37,7 +36,7 @@ export function start(api) {
     const sh = sliderHold(e.composedPath ? e.composedPath() : []), rb = sh ? null : roomBtn(e.composedPath ? e.composedPath() : []);
     nativeHeld = false;
     const HM = (window.YADASH_BEHAVIOUR || {}).hold_ms || {};   // optional per pop-up hold time: { "#room-x": 700 } (tiles that register their more-info later)
-    const pop = Object.keys(HM).length ? (e.composedPath ? e.composedPath() : []).find(n => n && (n.localName === "bubble-card" || n.localName === "popup-card") && HM[(n._config || n.config || {}).hash]) : null;
+    const pop = Object.keys(HM).length ? (e.composedPath ? e.composedPath() : []).find(n => n && n.localName === "popup-card" && HM[(n._config || n.config || {}).hash]) : null;
     const holdMs = pop ? HM[(pop._config || pop.config).hash] : HOLD;
     timer = setTimeout(() => {
       timer = null; fired = true; buzz("medium");
@@ -62,14 +61,9 @@ export function start(api) {
       cancelling = true;
       try { slider.dispatchEvent(new PointerEvent("pointercancel", { pointerId: pid, pointerType: e.pointerType, isPrimary: true, bubbles: true, composed: true })); } catch (err) {}
       cancelling = false;
-      // mushroom cards listen for "action" on their inner ha-card; bubble-card and others use "hass-action"
+      // mushroom cards listen for "action" on their inner ha-card; others (the YADASH light slider) use "hass-action"
       const inner = card.shadowRoot && card.shadowRoot.querySelector("ha-card");
       if (card.localName.startsWith("mushroom") && inner) inner.dispatchEvent(new CustomEvent("action", { bubbles: true, composed: true, detail: { action: "hold" } }));
-      else if (card.localName === "bubble-card" && holdOf(card).hold_action.action === "navigate") {   // bubble ignores hass-action: navigate like HA does
-        const path = holdOf(card).hold_action.navigation_path;
-        if (path.startsWith("#")) location.hash = path;
-        else { history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
-      }
       else card.dispatchEvent(new CustomEvent("hass-action", { bubbles: true, composed: true, detail: { config: holdOf(card), action: "hold" } }));
     }, holdMs);
   }));

@@ -1,0 +1,22 @@
+{
+  "appliances": {
+    "washing_machine": [
+      "þvottavél"
+    ],
+    "dryer": [
+      "þurrkari"
+    ],
+    "dishwasher": [
+      "uppþvottavél"
+    ],
+    "oven": [
+      "ofn"
+    ],
+    "microwave": [
+      "örbylgjuofn"
+    ],
+    "vacuum": [
+      "ryksuga"
+    ]
+  }
+}
