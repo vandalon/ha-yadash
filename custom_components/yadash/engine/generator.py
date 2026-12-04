@@ -1415,6 +1415,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         costs = {"type": "horizontal-stack", "cards": cb}
         pr = {"type": "custom:price-bars", "entity": price, "before": 2, "after": int(PW.get("price_hours") or 24), "title": PW.get("price_title") or "Price", "labels": True} if price else None
         gpr = {"type": "custom:price-bars", "entity": gp, "history_days": 30, "title": "Gas price", "labels": True} if gp else None   # gas has its own chart: daily prices of the last month, in blue (per m³, not comparable with the kWh bars)
+        RAW_POPS["#power"] = {"name": "Power", "cards": [x for x in (pr, gpr, pf, costs if cb else None, gr) if x]}   # the phone layout before hidden / order / own cards
         PC = POPS.get("#power") or {}; hid = set(PC.get("hidden") or [])
         if pkey(pr or {}) in hid: pr = None
         if pkey(pf) in hid: pf = None
@@ -1588,6 +1589,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return {k: v for k, v in n.items() if v is not None}
 
     POPS = H.get("popups") or {}   # per Home pop-up: hidden / order of its generated cards (by pkey) + own cards
+    RAW_POPS: dict[str, dict[str, Any]] = {}   # per pop-up: its generated cards before those settings (the edit list asks for them: no second generation)
 
     def pop_cards(h, cards):
         cfg = POPS.get(h) or {}
@@ -1819,6 +1821,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     for p in top:
         if p.get("type") == "conditional": p = p["card"]
         if p.get("type") == "custom:bubble-card" and p.get("card_type") == "pop-up":
+            if p.get("hash") not in RAW_POPS: RAW_POPS[p.get("hash")] = {"name": p.get("name"), "cards": list(p["cards"])}
             if p.get("hash") in POPS and p["hash"] != "#power": p["cards"] = pop_cards(p["hash"], p["cards"])
             add_hold(p["cards"])
             nn = popup_card(p); p.clear(); p.update(nn)
@@ -1892,7 +1895,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         u = _umap.get(uid(c))
         if u in ITEMS and u not in SEC_ITEMS.setdefault(SECS[id(c)], []): SEC_ITEMS[SECS[id(c)]].append(u)
     if OUTS and OID in ITEMS and dict(grps).get(OID) is OUTS: SEC_ITEMS["outside"] = [OID]   # the Outside group belongs to the Outside section
-    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS}
+    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS}
 
 
 def _no_hue(x):

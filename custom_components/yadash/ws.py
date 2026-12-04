@@ -350,11 +350,13 @@ def _ev_hashes(mgr) -> list[str]:
 def _popup_cards(snap, mgr, h: str) -> tuple[str, list[dict]]:
     """The generated cards of a Home pop-up (also the hidden ones: generated without that pop-up's own settings)."""
     from .engine.generator import generate, pkey
-    P = copy.deepcopy((mgr.result or {}).get("profile") or {})
-    (P.setdefault("home", {}).setdefault("popups", {})).pop(h, None)
-    conf = generate(snap, P)["config"]
-    pop = None
-    stack = [conf]
+    pop = ((mgr.result or {}).get("popup_raw") or {}).get(h)   # kept by the last generation: no second one (that took seconds on a big home)
+    if pop is None and snap is None: return None
+    stack = []
+    if pop is None:
+        P = copy.deepcopy((mgr.result or {}).get("profile") or {})
+        (P.setdefault("home", {}).setdefault("popups", {})).pop(h, None)
+        stack = [generate(snap, P)["config"]]
     while stack and pop is None:
         x = stack.pop()
         if isinstance(x, dict):
@@ -363,7 +365,7 @@ def _popup_cards(snap, mgr, h: str) -> tuple[str, list[dict]]:
         elif isinstance(x, list): stack += x
     if pop is None: return h, []
     cards = pop.get("cards") or []
-    if h == "#vacuum" and any(((P.get("home") or {}).get("vacuum") or {}).get(k) for k in ("map_card", "mode_select", "map_select", "maps")): cards = []   # a personal vacuum layout is not edited here
+    if h == "#vacuum" and any(((((mgr.result or {}).get("profile") or {}).get("home") or {}).get("vacuum") or {}).get(k) for k in ("map_card", "mode_select", "map_select", "maps")): cards = []   # a personal vacuum layout is not edited here
     if h == "#power" and cards and cards[0].get("type") == "vertical-stack": cards = cards[0]["cards"]   # the portrait layout lists every card once
     name = lambda c: (c.get("card", c) if c.get("type") == "conditional" else c).get("type", "").replace("custom:", "")
     return pop.get("name") or h, [{"key": pkey(c), "name": name(c)} for c in cards if pkey(c) != "custom:popup-swipe|" and c.get("type") != "custom:mhi-ac-card"]   # a personal AC card is not edited here
@@ -373,7 +375,8 @@ def _popup_cards(snap, mgr, h: str) -> tuple[str, list[dict]]:
 @websocket_api.async_response
 async def ws_popup_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     mgr = _mgr(hass); h = msg["hash"]; section = _section_of(hass, mgr, h)
-    name, cards = await hass.async_add_executor_job(_popup_cards, _bs(hass), mgr, h)   # the snapshot is taken here, on the loop
+    got = _popup_cards(None, mgr, h)   # the list the last generation kept: at once
+    name, cards = got if got is not None else await hass.async_add_executor_job(_popup_cards, _bs(hass), mgr, h)   # none kept: generated again (the snapshot is taken here, on the loop)
     cfg = ((_opts(mgr).get("home") or {}).get("popups") or {}).get(h) or {}
     connection.send_result(msg["id"], {"name": name, "section": section, "cards": cards, "hidden": cfg.get("hidden") or [], "order": cfg.get("order") or [],
                                        "added": cfg.get("cards") or [], "customised": bool(cfg)})
