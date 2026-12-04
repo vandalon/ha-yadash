@@ -114,6 +114,9 @@ action.
   down, "Reset to defaults". In edit mode: tap opens a room or pop-up, press and hold lifts an item so you can drag it to a new place inside its group, hold and release opens its settings (a right-click too). Drag the bar on the right edge of a room tile or a Home pop-up card to resize it. **Add card** adds a card with the card's own visual editor and a live preview; added
   cards (orange outline) open their editor: edit, move or remove. They are stored in the room's options, so they
   survive regeneration.
+- In a room pop-up, the cameras found in the room are a part of their own, **Cameras**, with a heading like Motion
+  or Doors and windows. A camera does not go into another part: press and hold it to move the whole Cameras part, and
+  use its x to hide it. A camera card of your own (Add card) also goes in this part, and it replaces the cameras that YADASH finds.
 
 Leave edit mode with the cog, Done or Esc. Changes are saved when you choose Save (Cancel discards them); the page
 reloads its config by itself. With edit mode off nothing on the dashboard changes. Cards are recognised by their room
@@ -130,7 +133,6 @@ same install flow) appears when a needed card is missing. Nothing is installed w
 | Card | Used for | Needed |
 |---|---|---|
 | [Mushroom](https://github.com/piitaya/lovelace-mushroom) | chips, room tiles, lights, entities, people, climate, fans, locks, vacuum | required |
-| [Bubble Card](https://github.com/Clooos/Bubble-Card) | pop-ups for people, weather, climate, layout, players and light colours | required |
 | [ApexCharts Card](https://github.com/RomRider/apexcharts-card) | sensor graphs in room pop-ups, energy price graph | required for graphs (turn graphs off per room otherwise) |
 | [Power Flow Card Plus](https://github.com/flixlix/power-flow-card-plus) | energy flow in the Energy pop-up | only with an Energy dashboard |
 | [hass-hue-icons](https://github.com/arallsopp/hass-hue-icons) | `hue:` area icons | optional: without it they become mdi icons |

@@ -5,7 +5,7 @@
      glass-rim-mid, glass-rim-faint.
    - the buttons and sliders INSIDE cards (Home Assistant tile features / more-info controls: ha-control-button,
      ha-control-slider, ha-control-number-buttons, ha-control-select-menu, ha-control-select (mode bars),
-     ha-control-circular-slider (thermostat ring), ha-outlined-icon-button (thermostat +/-); Mushroom: mushroom-button, mushroom-slider, mushroom-input-number; Bubble Card slider fill; vacuum map card buttons).
+     ha-control-circular-slider (thermostat ring), ha-outlined-icon-button (thermostat +/-); Mushroom: mushroom-button, mushroom-slider, mushroom-input-number; YADASH light slider fill (reads glass-slider-fill-opacity itself); vacuum map card buttons).
      Only the DEFAULT (grey / inactive) look changes: colours a card sets from outside (a lit light's slider, an active button) still win.
      Theme variables: glass-control-bg (HA controls, shown at 20% by HA), glass-control-fill (Mushroom controls), glass-slider-fill-opacity,
      glass-control-rim (box-shadow), glass-control-flat-rim, glass-control-hover (mouse-only tint; default 5% of the text colour).
@@ -48,12 +48,11 @@
     "xvmc-icons-wrapper": `.icons-list{background:none !important;overflow:visible;gap:8px}
       xvmc-icon{display:block;background:var(--glass-control-fill,transparent);box-shadow:${RIM};border-radius:var(--glass-control-radius,14px);overflow:hidden}
       ${hover(`xvmc-icon:hover{${TINT}}`)}`,   // vacuum map card: separate glass buttons instead of one shared bar
-    "bubble-card": `.bubble-range-fill.slider-use-light-color,.bubble-range-fill.slider-use-accent-color{opacity:var(--glass-slider-fill-opacity,1)}`,   // Bubble Card slider fill (its own hidden state, opacity 0 !important, still wins)   // above the track (a shadow on .slider itself is covered by it)
     // whole Mushroom tiles and chips (hover tint only; not glass surfaces, see nested())
     "mushroom-template-card": CARD, "mushroom-entity-card": CARD, "mushroom-person-card": CARD, "mushroom-chip": CARD,
   };
   // card rim (was a card-mod rule in the theme): only on button / panel-like cards, so invisible chip rows get none
-  const CARD_RIM = ["hui-tile-card", "mushroom-template-card", "mushroom-light-card", "mushroom-entity-card", "mushroom-climate-card", "mushroom-vacuum-card",
+  const CARD_RIM = ["hui-tile-card", "yadash-light-slider", "mushroom-template-card", "mushroom-light-card", "mushroom-entity-card", "mushroom-climate-card", "mushroom-vacuum-card",
     "mushroom-fan-card", "mushroom-select-card", "mushroom-cover-card", "mushroom-media-player-card", "hui-area-card", "hui-shortcut-card", "hui-entities-card",
     "hui-thermostat-card", "hui-markdown-card", "apexcharts-card", "mhi-ac-card", "blind-dual-card", "price-bars", "alert-glance", "camera-snapshot-card",
     "advanced-media-card", "power-flow-card-plus", "weather-icon", "xiaomi-vacuum-map-card"];

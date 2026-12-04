@@ -455,7 +455,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ws_register(hass)
         from .frontend_serve import async_serve
         fdir = Path(__file__).parent / "frontend"
-        await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-behaviour.js", "yadash-switch.js", "yadash-icons.js")])
+        await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-light-slider.js", "yadash-behaviour.js", "yadash-switch.js", "yadash-icons.js")])
         beh = await hass.async_add_executor_job(lambda: sorted(fdir.glob("yadash-b-*.js")))   # Dashboard behaviour: imported by yadash-behaviour.js when switched on
         await async_serve(hass, [(f"/{DOMAIN}/{p.name}", p) for p in beh], {p.name for p in beh})
         hass.data[EDIT_KEY] = True

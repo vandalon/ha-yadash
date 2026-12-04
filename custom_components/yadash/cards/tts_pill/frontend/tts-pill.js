@@ -14,7 +14,7 @@ window.ttsPillSpeak = window.ttsPillSpeak || ((hass, c, players, message) => {
   if (c.script) return hass.callService("script", String(c.script).replace(/^script\./, ""), { players, message, ...o });
   return hass.callWS({ type: "tts_pill/speak", players, message, engine: c.engine || c.tts || undefined, ...o });
 });
-window.__sfPop = window.__sfPop || (el => { for (let n = el; n; n = n.parentNode || n.host) if (n.localName === "bubble-card" || n.localName === "popup-card") return n; return null; });   // the pop-up an element lives in (shared by sonos-favorites, sonos-loading, tts-pill)
+window.__sfPop = window.__sfPop || (el => { for (let n = el; n; n = n.parentNode || n.host) if (n.localName === "popup-card") return n; return null; });   // the pop-up an element lives in (shared by sonos-favorites, sonos-loading, tts-pill)
 class TtsPill extends HTMLElement {
   _fitS() { const P = window.__sfPop(this); this.style.display = P && window.__sfSearch && window.__sfSearch.has(P) ? "none" : "block"; }   // hidden while the full music search is open in this pop-up
   connectedCallback() {

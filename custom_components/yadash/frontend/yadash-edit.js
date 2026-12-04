@@ -63,7 +63,7 @@
   // Its config is { type: PH, config: <the real card>, ph: { h, w, grid, player } }; cfgOf() hands the real config to the editor, so a
   // placeholder is the same edit item as its card. A carousel's placeholder shows its visible player (_slides / _cur as media-carousel has).
   const KIND_LABELS = { "custom:tts-pill": "Announce field", "picture-entity": "Camera", "picture-glance": "Camera", "picture-elements": "Picture", "entities": "List", "entity": "Entity", "glance": "Overview", "history-graph": "Graph", "statistics-graph": "Graph", "weather-forecast": "Weather", "media-control": "Media player", "todo-list": "To-do list", "markdown": "Text", "vertical-stack": "Group of cards", "horizontal-stack": "Group of cards", "grid": "Group of cards",
-    "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:bubble-card": "Pop-up", "custom:popup-card": "Pop-up", "custom:shortcut": "Button" };   // a plain name for the edit overlay when a card has no name of its own (never the raw type)
+    "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:yadash-light-slider": "Light", "custom:popup-card": "Pop-up", "custom:shortcut": "Button" };   // a plain name for the edit overlay when a card has no name of its own (never the raw type)
   const phKind = (c) => { const t = String((c && c.type) || "card"); return KIND_LABELS[t] || t.replace(/^custom:/, "").replace(/^mushroom-/, "").replace(/-card$/, "").replace(/-/g, " ").replace(/^./, (x) => x.toUpperCase()); };
   const phLit = (x) => {   // plain text, or the literal words before a template ("Woonkamer{{ ... }}" -> "Woonkamer")
     if (typeof x !== "string") return ""; const i = x.search(/\{\{|\{%|\[\[\[/); const t = (i < 0 ? x : x.slice(0, i)).trim();
@@ -186,7 +186,7 @@
     body.hd-dragging .hd-strip,body.hd-dragging .hd-resz{visibility:hidden}body.hd-dragging .hd-outline{opacity:.8;transition:opacity .12s}   /* the outlines stay (faded) while an item is dragged: the page does not look empty */
     body:has(.hd-busy[data-kind=enter]) .hd-bar{z-index:2147483049}   /* the bar stays tappable while the editor prepares (the sheet used to cover it for a few seconds) */
     .hd-ver{align-self:center;font:10px/1 sans-serif;color:#fff;opacity:.55;padding:0 6px 0 4px;white-space:nowrap;pointer-events:none;user-select:none;-webkit-user-select:none}.hd-bar.nover .hd-ver{display:none}
-    .hd-bar{transition:opacity .2s ease}.hd-bar.busy{opacity:0;pointer-events:none}.hd-bar.top{bottom:auto}
+    .hd-bar{transition:opacity .1s ease}.hd-bar.busy{opacity:0;pointer-events:none;transition-duration:.2s}.hd-bar.top{bottom:auto}
     @media (prefers-reduced-motion:reduce){.hd-bar{transition:none}}
     .hd-cog.away{opacity:0 !important;pointer-events:none !important;transition:opacity .2s ease}
     @media (prefers-reduced-motion:reduce){.hd-cog{transition:none}}
@@ -378,8 +378,22 @@
   if (window.visualViewport) visualViewport.addEventListener("resize", () => cogSoon(600, "visualViewport"));
   setTimeout(() => { if (dbgOn()) new MutationObserver((ms) => { for (const m of ms) if (m.target === document.body) { const c = document.body.classList; cogLog("body class typing=" + c.contains("hd-typing") + " kb=" + c.contains("hd-kb")); } else cogLog("cog " + m.attributeName + " changed: class='" + m.target.className + "' display='" + m.target.style.display + "'"); }).observe(document.body, { attributes: true, attributeFilter: ["class"] }) }, 0);
   let barT = 0;
-  const busyBar = () => { if (!S.edit) return; const b = document.querySelector(".hd-bar"); if (!b) return; b.classList.add("busy"); clearTimeout(barT); barT = setTimeout(() => { if (!G) b.classList.remove("busy"); else busyBar(); }, 250); };   // the bar steps aside while the page moves or an item is held, back after 1 s
-  for (const t of ["scroll", "wheel", "touchmove"]) window.addEventListener(t, () => busyBar(), { capture: true, passive: true });   // scroll does not cross shadow roots: the wheel and the touch show it too
+  const BAR_HIDE_PX = 30, BAR_SLOW = 0.08, BAR_BACK_MS = 120;   // hide after 30 px of real movement; back 120 ms after it stops, or at once when it slows under 0.08 px/ms (80 px/s: the tail of a fling, never while a finger is down)
+  const busyBar = (ms = 250) => { if (!S.edit) return; const b = document.querySelector(".hd-bar"); if (!b) return; b.classList.add("busy"); clearTimeout(barT); barT = setTimeout(() => { if (!G) b.classList.remove("busy"); else busyBar(); }, ms); };   // the bar steps aside while the page moves or an item is held
+  const barBack = () => { if (G) return; const b = document.querySelector(".hd-bar"); if (b && b.classList.contains("busy")) { clearTimeout(barT); b.classList.remove("busy"); } };
+  const barMv = {}, barPos = new WeakMap(); let barTouch = null;
+  const barMove = (kind, d) => {   // d: px moved by this event; each kind (scroll, wheel, touch) counts apart, so one gesture is not counted twice
+    if (!S.edit || G) return;
+    const now = performance.now(), m = barMv[kind] || (barMv[kind] = { acc: 0, t: 0 }), dt = now - m.t; m.t = now;
+    if (dt > BAR_BACK_MS) { m.acc = 0; if (!d) return; }   // a new movement starts from zero
+    else if (!barTouch && d / Math.max(dt, 8) < BAR_SLOW) { m.acc = 0; barBack(); return; }   // slow creep or a fling's tail: counts as stopped
+    m.acc += d; if (m.acc >= BAR_HIDE_PX) busyBar(BAR_BACK_MS);
+  };
+  window.addEventListener("scroll", (e) => { const t = e.target, n = t === document || t === window ? document.scrollingElement : t; if (!n) return; const x = n.scrollLeft, y = n.scrollTop, p = barPos.get(n); barPos.set(n, { x, y }); barMove("scroll", p ? Math.abs(x - p.x) + Math.abs(y - p.y) : 0); }, { capture: true, passive: true });
+  window.addEventListener("wheel", (e) => barMove("wheel", (Math.abs(e.deltaX) + Math.abs(e.deltaY)) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1)), { capture: true, passive: true });
+  window.addEventListener("touchstart", (e) => { const t = e.touches[0]; barTouch = t ? { x: t.clientX, y: t.clientY } : null; }, { capture: true, passive: true });
+  for (const t of ["touchend", "touchcancel"]) window.addEventListener(t, (e) => { if (!e.touches.length) barTouch = null; }, { capture: true, passive: true });
+  window.addEventListener("touchmove", (e) => { const t = e.touches[0]; if (!t) return; const p = barTouch; barTouch = { x: t.clientX, y: t.clientY }; barMove("touch", p ? Math.abs(t.clientX - p.x) + Math.abs(t.clientY - p.y) : 0); }, { capture: true, passive: true });   // scroll does not cross shadow roots: the wheel and the touch show it too
   // The cog steps aside while typing (a text field has focus: the on-screen keyboard is up), also inside shadow DOM; visualViewport as a fallback
   const typing = (n) => !!n && n.nodeType === 1 && (n.isContentEditable || n.localName === "textarea" || (n.localName === "input" && !/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test(n.type || "")));
   document.addEventListener("focusin", (e) => { if (typing(e.composedPath()[0])) document.body.classList.add("hd-typing"); }, true);
@@ -398,7 +412,7 @@
   }
 
   // ---------- what is editable ----------
-  const CONTAINERS = new Set(["custom:popup-card", "custom:bubble-card", "custom:media-carousel", "conditional", "vertical-stack", "horizontal-stack", "grid",
+  const CONTAINERS = new Set(["custom:popup-card", "custom:media-carousel", "conditional", "vertical-stack", "horizontal-stack", "grid",
     "sections", "masonry", "panel", "sidebar"]);   // views and sections hold cards; they are not cards themselves
   const SECTION = new WeakMap();
   function inRoomsSection(n) {   // a chips row in the section with the room tiles = a floor heading
@@ -442,7 +456,7 @@
       return null;
     }
     if (c && c.type === "custom:media-carousel") return { kind: "carousel", key: "m" + (room ? room.area_id : ""), area: room ? room.area_id : null, node: n };
-    if (!c || typeof c !== "object" || !c.type || (CONTAINERS.has(c.type) && !(c.type === "custom:bubble-card" && c.card_type && c.card_type !== "pop-up")) || c.views || c.sections) return null;
+    if (!c || typeof c !== "object" || !c.type || CONTAINERS.has(c.type) || c.views || c.sections) return null;
     const pmap = S.info.player_map || Object.fromEntries((S.info.players || []).map((e) => [e, e]));
     if (!room) { const i = homeCards().findIndex((a) => same(a, c)); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // a card added to the Home column (also a group heading)
     if (room) {
@@ -508,8 +522,8 @@
     return box;
   }
 
-  const holdsPopup = (c) => !!c && typeof c === "object" && (c.type === "custom:popup-card" || (c.type === "custom:bubble-card" && c.card_type === "pop-up") || holdsPopup(c.card) || (Array.isArray(c.cards) && c.cards.some(holdsPopup)));   // a pop-up, also inside a conditional card or a stack
-  const popHash = (n) => { const c = cfgOf(n); return c && (c.type === "custom:popup-card" || c.type === "custom:bubble-card") && typeof c.hash === "string" ? c.hash : null; };
+  const holdsPopup = (c) => !!c && typeof c === "object" && (c.type === "custom:popup-card" || holdsPopup(c.card) || (Array.isArray(c.cards) && c.cards.some(holdsPopup)));   // a pop-up, also inside a conditional card or a stack
+  const popHash = (n) => { const c = cfgOf(n); return c && c.type === "custom:popup-card" && typeof c.hash === "string" ? c.hash : null; };
   function foreignPop() {   // a pop-up we do not edit is open (climate, locks, personal ones...): nothing behind or inside it is outlined
     const h = location.hash || ""; if (!h || h === "#" || !S.info || openRoom() || openPop() || lightsRoom()) return false;
     let found = false; walk(document.body, (n) => { if (popHash(n) === h) { found = true; return false; } });
@@ -532,7 +546,7 @@
       if (n === root) return;
       const c = cfgOf(n);
       if (c && c.type && n.localName === "hui-card" && !holdsPopup(c)) inertOn(n);   // not a pop-up's own host: its handle (swipe down to close), X and backdrop keep working; the cards inside it are inert themselves
-      if (c && ((c.type === "custom:bubble-card" && (c.card_type === "pop-up" || !c.entity)) || (c.type === "custom:popup-card" && c.hash !== location.hash))) return false;   // other pop-ups (a bubble button / slider is a card)
+      if (c && c.type === "custom:popup-card" && c.hash !== location.hash) return false;   // other pop-ups
       const t = lr ? (c && c.type === "custom:mushroom-light-card" && c.entity ? { kind: "card", key: "e" + c.entity, area: lr.area_id, entity: c.entity, node: n, fixed: true } : null) : classify(n, room);
       if (!t) return;
       if (keys.has(t.key) && t.kind === "room" && !room) { const b = n.getBoundingClientRect().width < 1 ? sizedBox(n) : null; const r = (b || n).getBoundingClientRect(); if (r.width >= 30 && r.height >= 20) (dupRooms[t.key] = dupRooms[t.key] || []).push({ ...t, box: b, rect: r }); return false; }   // the same room opened from elsewhere (a top tile): kept aside, the group's own tile is chosen below
@@ -567,7 +581,7 @@
     const visit = (n) => {
       const kids = n.shadowRoot ? [n.shadowRoot, ...(n.children || [])] : [...(n.children || [])];
       for (const k of kids) {
-        if (k.nodeType === 1) { const c = cfgOf(k); if (c && c.type && !(c.type === "custom:bubble-card" && c.card_type === "pop-up") && c.type !== "custom:popup-card") { res.push(k); continue; } }   // a bubble button / slider is a card
+        if (k.nodeType === 1) { const c = cfgOf(k); if (c && c.type && c.type !== "custom:popup-card") { res.push(k); continue; } }
         visit(k);
       }
     };
@@ -635,7 +649,7 @@
       if (!(n instanceof Element)) continue;
       const c = cfgOf(n);
       if (!c || !c.type) continue;
-      if (c.type === "custom:popup-card" || c.type === "custom:bubble-card") break;
+      if (c.type === "custom:popup-card") break;
       if (c.type === "custom:media-carousel") return { target: classify(n, room), card: true };
     }
     for (const n of ev.composedPath()) {
@@ -643,7 +657,7 @@
       if (n.classList && (n.classList.contains("hd-bar") || n.classList.contains("hd-dbg") || n.classList.contains("hd-modal") || n.classList.contains("hd-cog") || n.classList.contains("hd-cogb") || n.classList.contains("hd-gripb") || n.classList.contains("hd-resz") || n.classList.contains("hd-x"))) return { ui: true };
       const c = cfgOf(n);
       if (!c || !c.type) continue;
-      if (c.type === "custom:popup-card" || c.type === "custom:bubble-card") break;   // pop-up chrome (handle, close) keeps working
+      if (c.type === "custom:popup-card") break;   // pop-up chrome (handle, close) keeps working
       card = true;
       const t = classify(n, room);
       if (t) return { target: t, card };
@@ -2393,7 +2407,7 @@
   const phDone = new WeakSet();   // configs that are placeholder copies already
   const phHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + s.length.toString(36); };
   const phRealType = (c) => !!c && typeof c === "object" && typeof c.type === "string" && c.type !== PH && !c.views && !c.sections;
-  const phHolds = (c) => PH_KEEP.has(c.type) || (c.type === "custom:bubble-card" && c.card_type === "pop-up");
+  const phHolds = (c) => PH_KEEP.has(c.type);
   function phCache() {   // measured sizes by config (hash of its JSON), kept for the next edit session; they hold for one screen width
     if (!S.phSizes) { try { S.phSizes = JSON.parse(localStorage.getItem("yadash_ph_sizes") || "null"); } catch (e) { S.phSizes = null; } }
     if (!S.phSizes || !S.phSizes.m || Math.abs((S.phSizes.w || 0) - innerWidth) > 2) S.phSizes = { w: innerWidth, m: {} };
@@ -2453,7 +2467,7 @@
     if (t === "heading") return 32;
     if (t === "custom:mushroom-chips-card") return 36;
     if (t === "entities" || t === "glance") return 56 + 40 * Math.max(1, (c.entities || []).length);
-    if (/^(tile|button|entity)$|^custom:(mushroom-[a-z-]+-card|bubble-card|yadash-room-tile)$/.test(t)) return 56 + 48 * ((c.features || []).length);
+    if (/^(tile|button|entity)$|^custom:(mushroom-[a-z-]+-card|yadash-light-slider|yadash-room-tile)$/.test(t)) return 56 + 48 * ((c.features || []).length);
     if (t === "vertical-stack") return (c.cards || []).reduce((s, x) => s + (x && typeof x === "object" ? phGuess(x) + 8 : 0), 0) || 120;
     return 120;
   }
@@ -2461,7 +2475,6 @@
     if (!phRealType(c) || Array.isArray(c)) return c;
     if (S.phPending && S.phPending.length && !phHolds(c) && S.phPending.some((x) => same(x, c))) return c;   // just added / edited: real until measured (phPend)
     if (phHolds(c)) {
-      if (c.type === "custom:bubble-card") return c;
       const o = { ...c }; if (Array.isArray(c.cards)) o.cards = c.cards.map((x) => phCard(x, c.type === "horizontal-stack")); if (c.card && typeof c.card === "object" && !Array.isArray(c.card)) o.card = phCard(c.card, row);
       return o;
     }

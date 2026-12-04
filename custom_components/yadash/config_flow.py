@@ -307,7 +307,7 @@ def room_apply(snap, rid, r, u) -> dict:
 
 
 SECTIONS = [("header", "Room header"), ("tts", "Announce field"), ("scenes", "Scenes"), ("media", "Media player"), ("light", "Lights"), ("other", "Devices"),
-            ("motion", "Motion"), ("curtains", "Shutters"), ("openings", "Doors and windows"), ("sensors", "Sensors"), ("switches", "Switches")]
+            ("cameras", "Cameras"), ("motion", "Motion"), ("curtains", "Shutters"), ("openings", "Doors and windows"), ("sensors", "Sensors"), ("switches", "Switches")]
 
 
 def room_details_fields(r) -> dict:
@@ -328,7 +328,7 @@ def room_layout_fields(r, width_default: str | None = None) -> dict:
     Width and Columns show what is used when nothing is stored: the general pop-up width, and Automatic."""
     R = {**ROOM, **r}
     return {
-        _opt("headers", ["none"] if R["headers"] == [] else R["headers"]): choice([("none", "No headings"), ("light", "Lights"), ("motion", "Motion"), ("curtains", "Shutters"), ("other", "Devices")], multiple=True),
+        _opt("headers", ["none"] if R["headers"] == [] else R["headers"]): choice([("none", "No headings"), ("light", "Lights"), ("motion", "Motion"), ("curtains", "Shutters"), ("other", "Devices"), ("cameras", "Cameras")], multiple=True),
         vol.Optional("graphs", default=R["graphs"]): BOOL,
         _opt("popup_width", R["popup_width"] or width_default): choice([(w, w) for w in ("1 column", "1.5 columns", "2 columns")], custom=True),
         _opt("popup_columns", R["popup_columns"] or COLUMNS_AUTO): choice([(COLUMNS_AUTO, "Automatic (3, fewer on phones)")] + [(str(n), str(n)) for n in (1, 2, 3, 4)]),
@@ -399,6 +399,7 @@ def section_default(r) -> list[str]:
 def section_order_view(r) -> list[dict]:
     """The parts of the room pop-up in the order they are shown now."""
     names = {**dict(SECTIONS), **dict(group_keys(r.get("extra_cards")))}; cur = [k for k in (r.get("section_order") or []) if k in names]
+    if cur and "cameras" not in cur: cur.insert(cur.index("other") + 1 if "other" in cur else len(cur), "cameras")   # an order stored before the Cameras part: after the devices (as the generator does)
     return [{"key": k, "label": names[k]} for k in cur + [k for k in section_default(r) if k not in cur]]
 
 

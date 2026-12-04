@@ -4,10 +4,8 @@
      - moves up/down first -> it is a scroll: the slider never sees it, the page scrolls normally
      - lifts without moving -> a tap: handed to the slider as usual (tap: false = taps on a slider do nothing); held still longer than
        tap_max ms -> not a tap (that is a long-press, e.g. a hold_action), the slider never sees it
-     - a press on a Bubble slider's own icon: slides like the rest of the slider (Bubble itself ignores drags that start there); a tap/hold
-       stays the icon's
      - lands within after_scroll ms of the page scrolling (e.g. the touch that stops a flick) -> ignored completely
-   Works for Bubble Card sliders, mushroom sliders and HA's own control sliders (tile features, more-info); vertical sliders are left alone.
+   Works for YADASH light sliders, mushroom sliders and HA's own control sliders (tile features, more-info); vertical sliders are left alone.
    Loaded by yadash-behaviour.js when the Slider guard switch is on.
    Options via window.SLIDER_GUARD = { enabled: true, slop: 8, ratio: 1.3, after_scroll: 400, tap: true, tap_max: 450, selectors: [] }
      slop: px of travel before deciding, ratio: how much more sideways than vertical a slide must be,
@@ -15,15 +13,13 @@
 let offs = [];
 export function start(api) {
   const O = () => window.SLIDER_GUARD || {};
-  const BUTTONS = ".bubble-sub-button, button, ha-icon-button, mwc-icon-button";
-  const ICON = ".bubble-main-icon-container";   // Bubble's icon inside its slider: a slide from here is handed to the slider element itself
+  const BUTTONS = "button, ha-icon-button, mwc-icon-button";
   const vertical = n => (n.classList && (n.classList.contains("fill-orientation-top") || n.classList.contains("fill-orientation-bottom")))
     || n.vertical === true || (n.hasAttribute && n.hasAttribute("vertical"));
   const isSlider = n => {
     if (!n || n.nodeType !== 1) return false;
     if (n.localName === "mushroom-slider" || n.localName === "ha-control-slider") return true;
-    if (n.classList.contains("bubble-range-slider") || n.classList.contains("slider-container")) return true;
-    if (n.classList.contains("bubble-container") && [...n.children].some(c => c.classList && c.classList.contains("bubble-range-slider"))) return true;   // Bubble slider button: its container holds the range (sibling of the icon/name wrapper) and listens for the drag
+    if (n.classList.contains("slider-container") || n.classList.contains("yd-slider")) return true;   // yd-slider: the YADASH light slider pill (also its icon)
     const extra = O().selectors;
     return Array.isArray(extra) && extra.some(s => { try { return n.matches(s); } catch (e) { return false; } });
   };
@@ -33,12 +29,11 @@ export function start(api) {
     for (const n of path) {
       if (!n || n.nodeType !== 1) continue;
       if (n.matches && n.matches(BUTTONS)) return null;
-      if (n.matches && n.matches(ICON)) icon = true;
       if (isSlider(n)) {
-        const v = path.slice(path.indexOf(n)).find(x => x && x.nodeType === 1 && (isSlider(x) || x.localName === "bubble-card") && vertical(x));
+        const v = path.slice(path.indexOf(n)).find(x => x && x.nodeType === 1 && isSlider(x) && vertical(x));
         return v ? null : { el: n, icon };
       }
-      if (n.localName === "bubble-card" || n.localName === "hui-card") break;
+      if (n.localName === "hui-card") break;
     }
     return null;
   };

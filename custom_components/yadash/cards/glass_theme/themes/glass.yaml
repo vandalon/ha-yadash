@@ -7,7 +7,7 @@
 # Buttons/sliders inside cards: glass-control-bg/-fill/-rim/-flat-rim/-hover, glass-slider-fill-opacity.
 # Pop-ups (custom:popup-card): popup-card-background, -blur, -card-background. Top bar: app-header-background-color.
 # Others used by our cards: glass-media-opacity/-fallback, glass-player-idle-bg, glass-menu-bg/-shadow, sonos-ph-*, map-card-*, glass-go-bg,
-# Bubble Card: bubble-main-background-color, -button-border-radius, -box-shadow.
+# YADASH light slider: yadash-slider-background, -radius, -shadow.
 # card-background-color stays solid on purpose: menus, sheets and pickers use it and must stay opaque. Apply per view (views[].theme: glass)
 # or as your profile theme.
 glass:
@@ -37,9 +37,9 @@ glass:
       sonos-ph-base: "rgba(250, 250, 252, 0.7)"
       sonos-ph-rim: "inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgba(0, 0, 0, 0.05)"
       sonos-ph-fg: "rgba(0, 0, 0, 0.35)"
-      bubble-main-background-color: "rgba(250, 250, 252, 0.7)"
-      bubble-button-border-radius: "18px"
-      bubble-box-shadow: "inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 4px 14px rgba(0, 0, 0, 0.06)"
+      yadash-slider-background: "rgba(250, 250, 252, 0.7)"
+      yadash-slider-radius: "18px"
+      yadash-slider-shadow: "inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 4px 14px rgba(0, 0, 0, 0.06)"
       map-card-secondary-color: "rgba(0, 0, 0, 0.05)"
       map-card-zoomer-background: "transparent"
       map-card-tertiary-color: "rgba(0, 0, 0, 0.05)"
@@ -76,9 +76,9 @@ glass:
       sonos-ph-base: "rgba(46, 51, 60, 0.6)"
       sonos-ph-rim: "inset 0 1px 0 rgba(255, 255, 255, 0.14)"
       sonos-ph-fg: "rgba(255, 255, 255, 0.6)"
-      bubble-main-background-color: "rgba(46, 51, 60, 0.6)"
-      bubble-button-border-radius: "18px"
-      bubble-box-shadow: "inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(255, 255, 255, 0.1), 0 6px 18px rgba(0, 0, 0, 0.35)"
+      yadash-slider-background: "rgba(46, 51, 60, 0.6)"
+      yadash-slider-radius: "18px"
+      yadash-slider-shadow: "inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(255, 255, 255, 0.1), 0 6px 18px rgba(0, 0, 0, 0.35)"
       map-card-secondary-color: "rgba(255, 255, 255, 0.08)"
       map-card-zoomer-background: "transparent"
       map-card-tertiary-color: "rgba(255, 255, 255, 0.09)"

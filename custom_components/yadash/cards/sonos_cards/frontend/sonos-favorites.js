@@ -65,7 +65,7 @@ const sfPlayed = add => {
   if (ch) { h.sort((a, b) => b.t - a.t); h = h.slice(0, 30); window.__sfStore.set("played", h); }
   return h;
 };
-window.__sfPop = window.__sfPop || (el => { for (let n = el; n; n = n.parentNode || n.host) if (n.localName === "bubble-card" || n.localName === "popup-card") return n; return null; });   // the pop-up an element lives in (shared by sonos-favorites, sonos-loading, tts-pill)
+window.__sfPop = window.__sfPop || (el => { for (let n = el; n; n = n.parentNode || n.host) if (n.localName === "popup-card") return n; return null; });   // the pop-up an element lives in (shared by sonos-favorites, sonos-loading, tts-pill)
 window.__sfca = window.__sfca || (it => {   // cover for an item without one: the iTunes lookups already cached in localStorage, so a re-render shows it at once instead of placeholder -> cover flashes
   if (it.thumbnail || (it.kind !== "album" && it.kind !== "track")) return it.thumbnail;
   const C = SonosFavorites._art || (SonosFavorites._art = JSON.parse(localStorage.getItem("sf_art3") || "{}")), n = x => String(x || "").toLowerCase().replace(/æ/g, "ae").replace(/\(.*?\)|\[.*?\]|[^a-z0-9]/g, ""), a = n(String(it.sub || "").split(" · ")[0]), w = n(it.title);
@@ -1051,7 +1051,7 @@ class SonosFavoritesEditor extends HTMLElement {
 }
 if (!customElements.get("sonos-favorites-editor")) customElements.define("sonos-favorites-editor", SonosFavoritesEditor);
 // closing the pop-up with the search open: the next time it opens it shows the default view (the search state is only kept while the pop-up stays open)
-const sfShown = el => { for (let n = el; n; n = n.parentNode || n.host) { if (n.localName === "popup-card") return !!n._open; if (n.classList && n.classList.contains("bubble-pop-up")) return n.classList.contains("is-popup-opened"); } return el.isConnected; };
+const sfShown = el => { for (let n = el; n; n = n.parentNode || n.host) { if (n.localName === "popup-card") return !!n._open; } return el.isConnected; };
 ["hashchange", "location-changed", "popstate"].forEach(ev => window.addEventListener(ev, () => setTimeout(() => {   // location-changed too: pop-up swaps use replaceState, which fires no hashchange
   const all = [...(SonosFavorites._all || [])]; if (all.some(sfShown)) return;
   SonosFavorites._mem = null;

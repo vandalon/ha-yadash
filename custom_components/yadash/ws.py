@@ -360,7 +360,7 @@ def _popup_cards(snap, mgr, h: str) -> tuple[str, list[dict]]:
     while stack and pop is None:
         x = stack.pop()
         if isinstance(x, dict):
-            if x.get("type") in ("custom:popup-card", "custom:bubble-card") and x.get("hash") == h: pop = x; break
+            if x.get("type") == "custom:popup-card" and x.get("hash") == h: pop = x; break
             stack += list(x.values())
         elif isinstance(x, list): stack += x
     if pop is None: return h, []

@@ -31,7 +31,7 @@ export function start(api) {
     const walk = root => {
       for (const el of root.querySelectorAll("*")) {
         const t = el.localName;
-        if ((t === "bubble-card" || t === "popup-card") && location.hash && (el._config || el.config || {}).hash === location.hash) pops.push(el);
+        if (t === "popup-card" && location.hash && (el._config || el.config || {}).hash === location.hash) pops.push(el);
         if (CARDS.includes(t)) {
           const r = el.getBoundingClientRect();
           if (r.width > 40 && r.height > 40 && r.bottom > 0 && r.top < innerHeight) {

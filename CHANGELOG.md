@@ -2,8 +2,12 @@
 
 ## Unreleased
 
+- CHORE: YADASH no longer needs Bubble Card. The light sliders in room pop-ups are now a YADASH card (`custom:yadash-light-slider`): you drag anywhere on the pill to set the brightness, down to off. The palette and power buttons, the icon tap and the long press work as before.
+- BUG: rooms showed "Configuration error" instead of the light sliders when Bubble Card was not installed.
 - BUG: the power on a room tile also counts power sensors that are hidden in Home Assistant, including a plug's own use.
 - BUG: in edit mode the page or room pop-up no longer jumps to the top after you remove or change something.
+- BUG: if you touch or move the page a little in edit mode, the menu bar now stays. It hides only after about 30 px of real movement, and it comes back about 0.1 s after the movement stops. After you lift your finger, the slow end of a fling counts as stopped.
+- FEATURE: the cameras in a room pop-up are now their own part, "Cameras", with a heading. A camera card of your own goes there too. In edit mode you move or hide that part like Motion or Doors and windows. Before, a camera sat under Devices but on a row of its own, and a drop next to another device did not work.
 
 ## 0.3.12
 
