@@ -1869,8 +1869,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         warnings.append("No rooms: " + why)
     secs.append({"type": "grid", "cards": rc})
     view = {"type": "sections", "title": G["text_home"], "path": "home", "icon": "mdi:home", "max_columns": G["max_columns"], "sections": secs}
-    if G.get("background"): view["background"] = G["background"]
-    if G.get("theme"): view["theme"] = G["theme"]
+    if G.get("background") and G["background"] != "none": view["background"] = G["background"]
+    if G.get("theme") and G["theme"] != "none": view["theme"] = G["theme"]   # default glass; "none" = each user's own theme
     strip_short_tile_features(secs)
     styles_pass(secs)
     from .domain_tabs import domain_views

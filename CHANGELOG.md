@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.14
+
+- FEATURE: the YADASH dashboard uses the glass theme and the Ocean background by default. It applies only to the YADASH dashboard, so your other dashboards keep their own theme. A theme or background that you chose in Settings stays. To turn them off, pick "None" in Settings > Style.
+- CHORE: README: new screenshots (desktop, phone dark and light), and the "Not in this version" part is removed.
+
 ## 0.3.13
 
 - BUG: edit mode starts and saves faster on systems with many entities. Finding the Music Assistant twin of each speaker no longer reads all entities again for every card.

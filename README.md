@@ -5,8 +5,9 @@
 YADASH is a Home Assistant integration. It reads your areas, devices, entities and floors and builds a complete dashboard: a room tile and a pop-up for each area, a media carousel, and a Home column with people, status, power, alerts, climate, vacuum, cameras and an Assist chip. You change the result in the dashboard itself (edit mode) or in the integration options. One install gives you the dashboard and all its own cards.
 
 <p>
-  <a href="docs/screenshots/desktop.png"><img src="docs/screenshots/desktop.png" alt="YADASH on a desktop screen" height="240"></a>
-  <a href="docs/screenshots/phone.webp"><img src="docs/screenshots/phone.webp" alt="YADASH on a phone" height="240"></a>
+  <a href="docs/screenshots/desktop.webp"><img src="docs/screenshots/desktop.webp" alt="YADASH on a desktop screen" height="240"></a>
+  <a href="docs/screenshots/phone.webp"><img src="docs/screenshots/phone.webp" alt="YADASH on a phone, dark" height="240"></a>
+  <a href="docs/screenshots/phone-light.webp"><img src="docs/screenshots/phone-light.webp" alt="YADASH on a phone, light" height="240"></a>
 </p>
 
 Select a screenshot to see it at full size.
@@ -112,7 +113,7 @@ action.
   sensors that are hidden in Home Assistant and the own use of a plug.
 - A sensor in the room list: **Show as graph** (off by default). Sensors of the same kind, for example temperature,
   share one graph. The room setting **One graph per kind of sensor** works only for sensors that have this switch on.
-- A media player: kind, name, room, idle picture, TV, move to the front while playing, input button, talk field, and for a music player the rooms of the viewing device in which the main screen shows it (needs device location, see "Not in this version");
+- A media player: kind, name, room, idle picture, TV, move to the front while playing, input button, talk field, and for a music player the rooms of the viewing device in which the main screen shows it (needs device location);
   move it earlier or later in the list of players, or take it off the dashboard. These settings are per player,
   shared by every carousel that shows it.
 - A carousel (on the Home screen or in a room pop-up): that carousel's **Media players** dialog: which players and
@@ -196,13 +197,6 @@ YADASH shows washing machines, dryers, dishwashers, ovens and microwaves that ru
 with "Detect appliances" in Settings > General. To find an appliance, YADASH reads the English names in the Home Assistant
 registry first. It also knows the names of appliances in 31 languages, because a person can name a device in any
 language. To add a language, see "Add a language" above.
-
-## Not in this version
-
-Kept when they are already in the stored options (for example from an import), but not offered in the setup or
-options: your own custom chips, device location (the option `device_location` with the entity
-`sensor.this_device_area`, which the Home Assistant app provides; a music player then shows in the room of the viewing
-device), the BLE room map, the 3D printer section, the Xiaomi map layout of one house, custom pop-ups and card overrides.
 
 ## Managed dashboard
 

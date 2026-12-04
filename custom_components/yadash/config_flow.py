@@ -31,7 +31,7 @@ from .engine.options import CHIP_KINDS, CHIP_MAX, INPUT_ICONS, input_source, nor
 from .engine.options import (BEHAVIOUR, GENERAL, group_keys, ROOM, apply_devices, apply_groups, device_ticked, floors_view, found_players, guess_type, home_carousel,
                              migrate_options, resolve, room_carousel)
 
-BACKGROUNDS = [("", "None (theme default)")] + [(k, v[0]) for k, v in PRESETS.items()]
+BACKGROUNDS = [("none", "None (theme default)")] + [(k, v[0]) for k, v in PRESETS.items()]
 BG_CSS = {k: v[1] for k, v in PRESETS.items()}
 
 
@@ -757,10 +757,10 @@ def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-m
             vol.Optional("haptics", default=bool(G["haptics"])): BOOL,   # one switch, shown here (it is still a behaviour key read by frontend/yadash-behaviour.js, stored in general.haptics)
         }
     if sec == "style":
-        preset = next((k for k, v in BG_CSS.items() if v == G.get("background")), "custom" if G.get("background") else "")
+        preset = next((k for k, v in BG_CSS.items() if v == G.get("background")), "custom" if G.get("background") not in ("", "none") else "none")
         bgs = BACKGROUNDS + ([("custom", "Custom")] if preset == "custom" else [])
         return {
-            _opt("theme", G["theme"]): choice([(t, t) for t in themes], custom=True),
+            _opt("theme", G["theme"]): choice([("none", "None (each user's own theme)")] + [(t, t) for t in themes], custom=True),
             vol.Optional("background_preset", default=preset): choice(bgs),
             vol.Optional("autohide_header", default=G["autohide_header"]): BOOL,
             vol.Optional("max_columns", default=G["max_columns"]): num(1, 4), vol.Optional("tile_columns", default=G["tile_columns"]): num(3, 12, 3),   # Home-level; the pop-up width is per room
@@ -784,7 +784,7 @@ def settings_apply(o, sec, u, themes=()) -> dict:
     u = {k: u.get(k) for k in keys if k in u}
     if "background_preset" in u:
         bg = u.pop("background_preset")
-        u["background"] = G.get("background") if bg == "custom" else BG_CSS.get(bg or "", "")
+        u["background"] = G.get("background") if bg == "custom" else BG_CSS.get(bg or "", "none")   # "none" is stored: an empty value would bring back the default (Ocean)
     chips = normalize_chips([c for c in (u.pop("chips", None) or [])] + [c for c in (g.get("chips") or []) if isinstance(c, dict)]) if "chips" in u else None   # at most 6, known kinds; custom (dict) chips stay
     g = _store(g, u, GENERAL)
     if chips is not None: g["chips"] = chips

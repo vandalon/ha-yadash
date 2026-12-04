@@ -106,7 +106,7 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
                          if power(e) else {"type": "tile", "entity": e}), **({"styles": HIDDEN_STYLE} if e in hidden else {})} for e in groups[g]]
             secs.append({"type": "grid", "cards": [head, *tiles]})
         view = {"type": "sections", "title": title, "path": "d-" + dom.replace("_", "-"), "icon": icon, "max_columns": G["max_columns"], "sections": secs}
-        if G.get("background"): view["background"] = G["background"]
-        if G.get("theme"): view["theme"] = G["theme"]
+        if G.get("background") and G["background"] != "none": view["background"] = G["background"]
+        if G.get("theme") and G["theme"] != "none": view["theme"] = G["theme"]
         views.append(view)
     return views
