@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- BUG: the power on a room tile also counts power sensors that are hidden in Home Assistant, including a plug's own use.
+- BUG: in edit mode the page or room pop-up no longer jumps to the top after you remove or change something.
+
 ## 0.3.12
 
 - CHORE: YADASH now needs Home Assistant 2026.9 or newer, and no longer reads devices (child devices too) in a way that 2027.9 removes.

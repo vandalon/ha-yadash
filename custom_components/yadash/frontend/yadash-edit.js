@@ -2497,7 +2497,7 @@
     if (Object.prototype.hasOwnProperty.call(panel, "lovelace")) return false;
     let d = null; for (let p = Object.getPrototypeOf(panel); p && !d; p = Object.getPrototypeOf(p)) d = Object.getOwnPropertyDescriptor(p, "lovelace") || null;
     if (!d || !d.get || !d.set) return false;
-    Object.defineProperty(panel, "lovelace", { configurable: true, enumerable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, phWrap(v)); } });
+    Object.defineProperty(panel, "lovelace", { configurable: true, enumerable: true, get() { return d.get.call(this); }, set(v) { const k = S.edit && panel.isConnected ? phScroll() : null; d.set.call(this, phWrap(v)); if (k && (k.y || k.py)) phRestoreScroll(k); } });   // every new config in edit mode rebuilds the view or pop-up: stay where the user was
     panel.__yadashPh = true; return true;
   }
   function phUnhook(panel) { if (panel && panel.__yadashPh) { delete panel.lovelace; delete panel.__yadashPh; } }

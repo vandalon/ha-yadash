@@ -236,6 +236,25 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             L += [g for g in Gs if g != master and not any(m in L for m in leafs(g))]
         return L
 
+    def hidden_power(rid, shown):
+        """Power sensors hidden in Home Assistant that still count in the room total: the plug's own use, and the load of a device that shows
+        no load sensor. Hidden in the room settings = left out. The sensor needs a device (groups without one would count twice)."""
+        off = set(R[rid].get("hidden") or []); off_dev = set(R[rid].get("hidden_devices") or [])
+        dev = {d["id"]: d for d in snap.get("devices", [])}
+        reg = registry_map_cached(snap)
+        metered = {reg.get(e, {}).get("device_id") for e in shown if not e.endswith("_device_power")}
+        own: list[str] = []; load: dict[str, list[str]] = {}
+        for x in snap.get("entities", []):
+            e, d = x["entity_id"], x.get("device_id")
+            if not (d and x.get("hidden_by") and not x.get("disabled_by") and not x.get("entity_category") and e.startswith("sensor.")): continue
+            if e in off or d in off_dev or st.get(e, {}).get("attributes", {}).get("device_class") != "power": continue
+            if (x.get("area_id") or dev.get(d, {}).get("area_id")) != rid: continue
+            if e.endswith("_device_power"): own.append(e)
+            elif d not in metered: load.setdefault(d, []).append(e)
+        for es in load.values():   # Z-Wave gives the same reading twice
+            own += [e for e in es if not e.endswith("_electric_consumption_w")] or es
+        return sorted(e for e in own if e not in shown)
+
     def has(rid):
         r = rooms[rid]
         return R[rid].get("always") or R[rid].get("extra_cards") or any(r[k] for k in ("light", "light_group", "motion", "cover", "media_player", "climate", "camera", "lock", "fan", "vacuum"))   # something to show: entities or cards of your own (a stored `always` is honoured)
@@ -384,6 +403,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                           "playing": "{% set P = " + lst(Pl) + " %}" + MEDIA_KIND, "alert": room_alert_tpl(rid) + "{{ al.a }}" if RO.get("tile_alert", True) else "0"}
         if name_icons(rid): ROOM_SENS[rid].update(appliance_attrs(rid))
         PW_ = [e for e in r["sensor"] if e in st and st[e]["attributes"].get("device_class") == "power"]   # the room's power sensors as shown in its pop-up (hidden ones are out)
+        PW_ += hidden_power(rid, PW_)
         if PW_: ROOM_SENS[rid]["power"] = ("{% set w = 0 %}{% set ns = namespace(w=0) %}{% for e in " + lst(PW_) + " %}{% if states(e)|is_number %}"
                                            "{% set ns.w = ns.w + states(e)|float * (1000 if state_attr(e,'unit_of_measurement') == 'kW' else 1) %}{% endif %}{% endfor %}"
                                            "{{ '' if ns.w < 1 else ((ns.w/1000)|round(1) ~ ' kW' if ns.w >= 1000 else (ns.w|round(0)|int) ~ ' W') }}")

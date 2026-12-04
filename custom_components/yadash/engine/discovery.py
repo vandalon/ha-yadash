@@ -213,6 +213,14 @@ def link_how(snap, a: str, b: str) -> str:
 
 
 def ma_twin(snap: dict[str, Any], entity: str, hint: str | None = None) -> str | None:
+    """The Music Assistant player of a speaker, kept on the snapshot (as _regmap): each lookup scans every entity, and a generation asks
+    the same speakers many times (seconds on a home with thousands of entities)."""
+    m = snap.setdefault("_matwins", {}); k = (entity, hint)
+    if k not in m: m[k] = _ma_twin(snap, entity, hint)
+    return m[k]
+
+
+def _ma_twin(snap: dict[str, Any], entity: str, hint: str | None = None) -> str | None:
     """The Music Assistant player of a speaker: the override `hint`, the entity itself when it is one, media_player.ma_<name>, else None."""
     plat = {e["entity_id"]: e.get("platform") for e in snap.get("entities") or []}
     st = snap.get("states") or {}
