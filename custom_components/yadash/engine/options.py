@@ -23,7 +23,7 @@ TEXTS = {   # every visible string of the generated dashboard (English defaults;
     "text_outside_temperature": "Outside temperature", "text_outside_humidity": "Outside humidity",
     "text_idle": "Nothing playing", "text_say": "Say something…", "text_say_in": "Say something in the {room}…", "text_say_to": "Say something to {name}…",
     "text_door_lock": "Door lock", "text_open_door": "Open door", "text_light": "Light", "text_lock_confirm": "Change this lock? Please confirm.",
-    "text_tap_to_show": "tap to show", "text_openings": "Doors and windows", "text_all_closed": "All doors and windows are closed",
+    "text_tap_to_show": "tap to show", "text_rooms": "Rooms", "text_openings": "Doors and windows", "text_all_closed": "All doors and windows are closed",
 }
 
 COLOR_PRESETS = [
@@ -259,7 +259,7 @@ def expand_groups(snap, groups: list[dict]) -> list[dict]:
     out = [{"name": g["name"], "icon": g.get("icon"), "areas": m, **({"hidden": True} if g.get("hidden") else {})} for g, m in zip(groups, mem)]
     if rest:
         other = next((g for g in out if g["name"] == "Other"), None)
-        if other is None: other = {"name": "Other", "icon": "mdi:dots-grid", "areas": []}; out.append(other)
+        if other is None: other = {"name": "Other", "icon": "mdi:dots-grid", "areas": [], "rest": True}; out.append(other)   # rest: the catch-all group (no rules)
         other["areas"] = other["areas"] + rest
     return [g for g in out if g["areas"]]
 

@@ -19,5 +19,101 @@
     "vacuum": [
       "dulkių siurblys"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "pirtis",
+      "sauna"
+    ],
+    "laundry": [
+      "skalbykl"
+    ],
+    "bathroom": [
+      "vonios",
+      "vonia"
+    ],
+    "toilet": [
+      "tualet",
+      "wc"
+    ],
+    "child": [
+      "vaikų",
+      "vaiko kambar",
+      "žaidimų"
+    ],
+    "cinema": [
+      "kino salė",
+      "namų kino",
+      "kino"
+    ],
+    "gym": [
+      "sporto salė",
+      "treniruoklių"
+    ],
+    "dining": [
+      "valgomas",
+      "valgomoj"
+    ],
+    "living": [
+      "svetain"
+    ],
+    "kitchen": [
+      "virtuv"
+    ],
+    "bedroom": [
+      "miegam",
+      "svečių"
+    ],
+    "office": [
+      "kabinet",
+      "darbo kambar",
+      "biuras"
+    ],
+    "hobby": [
+      "hobių",
+      "hobio",
+      "rankdarbių"
+    ],
+    "workshop": [
+      "dirbtuv"
+    ],
+    "garage": [
+      "garaž",
+      "garaz"
+    ],
+    "shed": [
+      "sandėl",
+      "malkin",
+      "daržin"
+    ],
+    "balcony": [
+      "balkon",
+      "lodžij"
+    ],
+    "garden": [
+      "sodas",
+      "sodo",
+      "terasa",
+      "kiem"
+    ],
+    "attic": [
+      "palėp",
+      "mansard"
+    ],
+    "basement": [
+      "rūsys",
+      "rūsy",
+      "rūsio"
+    ],
+    "stairs": [
+      "laiptin",
+      "laiptai"
+    ],
+    "hall": [
+      "koridori",
+      "prieškambar",
+      "fojė",
+      "holas"
+    ]
   }
 }

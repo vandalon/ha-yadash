@@ -89,6 +89,9 @@ async def main():
                 print("resource apexcharts:", (await c.call("lovelace/resources/create", res_type="module", url="/local/community/apexcharts-card/apexcharts-card.js"))["success"])
             if not any("mushroom" in r["url"] for r in res):
                 print("resource:", (await c.call("lovelace/resources/create", res_type="module", url="/local/community/mushroom/mushroom.js"))["success"])
+            for d in sorted(os.listdir("/config/www/community")) if os.path.isdir("/config/www/community") else []:   # every card cards.sh put there
+                if os.path.exists(f"/config/www/community/{d}/{d}.js") and not any(f"/{d}/" in r["url"] for r in res):
+                    print("resource", d, (await c.call("lovelace/resources/create", res_type="module", url=f"/local/community/{d}/{d}.js"))["success"])
         for d in ENTRIES + ["yadash"]:
             if d in have: continue
             steps = [{"next_step_id":"quick"},{"next_step_id":"wiz_finish"}] if d=="yadash" else []

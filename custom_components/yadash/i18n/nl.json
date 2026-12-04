@@ -26,5 +26,109 @@
     "vacuum": [
       "stofzuiger"
     ]
+  },
+  "rooms": {
+    "laundry": [
+      "washok",
+      "wasruimte",
+      "washruimte",
+      "bijkeuken"
+    ],
+    "child": [
+      "kinderkamer",
+      "kinder",
+      "babykamer",
+      "speelkamer",
+      "kidskamer"
+    ],
+    "bathroom": [
+      "badkamer",
+      "douche"
+    ],
+    "toilet": [
+      "toilet",
+      "wc"
+    ],
+    "dining": [
+      "eetkamer",
+      "eethoek"
+    ],
+    "kitchen": [
+      "keuken"
+    ],
+    "living": [
+      "woonkamer",
+      "huiskamer",
+      "zitkamer",
+      "woonruimte"
+    ],
+    "bedroom": [
+      "slaapkamer",
+      "logeerkamer",
+      "gastenkamer"
+    ],
+    "office": [
+      "kantoor",
+      "werkkamer",
+      "studeerkamer",
+      "thuiskantoor"
+    ],
+    "hobby": [
+      "hobbykamer",
+      "knutselkamer"
+    ],
+    "workshop": [
+      "werkplaats"
+    ],
+    "gym": [
+      "sportkamer",
+      "sportruimte"
+    ],
+    "cinema": [
+      "bioscoop",
+      "thuisbioscoop"
+    ],
+    "garage": [
+      "garage"
+    ],
+    "shed": [
+      "schuur",
+      "berging",
+      "tuinhuis",
+      "schuurtje",
+      "opslag"
+    ],
+    "balcony": [
+      "balkon",
+      "dakterras"
+    ],
+    "garden": [
+      "tuin",
+      "achtertuin",
+      "voortuin",
+      "terras",
+      "buiten",
+      "veranda",
+      "serre"
+    ],
+    "attic": [
+      "zolder",
+      "vliering"
+    ],
+    "basement": [
+      "kelder"
+    ],
+    "stairs": [
+      "trap",
+      "trappenhuis",
+      "overloop"
+    ],
+    "hall": [
+      "hal",
+      "gang",
+      "entree",
+      "halletje",
+      "portaal"
+    ]
   }
 }

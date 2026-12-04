@@ -20,5 +20,73 @@
       "pölynimuri",
       "imuri"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "sauna",
+      "löyly"
+    ],
+    "laundry": [
+      "kodinhoitohuone",
+      "pesuhuone"
+    ],
+    "child": [
+      "lastenhuone",
+      "leikkihuone"
+    ],
+    "bathroom": [
+      "kylpyhuone"
+    ],
+    "toilet": [
+      "vessa",
+      "wc"
+    ],
+    "dining": [
+      "ruokailutila",
+      "ruokasali"
+    ],
+    "kitchen": [
+      "keittiö"
+    ],
+    "living": [
+      "olohuone"
+    ],
+    "bedroom": [
+      "makuuhuone",
+      "vierashuone"
+    ],
+    "office": [
+      "työhuone",
+      "toimisto"
+    ],
+    "garage": [
+      "autotalli"
+    ],
+    "shed": [
+      "vaja",
+      "varasto"
+    ],
+    "balcony": [
+      "parveke"
+    ],
+    "garden": [
+      "puutarha",
+      "piha",
+      "terassi"
+    ],
+    "attic": [
+      "ullakko"
+    ],
+    "basement": [
+      "kellari"
+    ],
+    "stairs": [
+      "portaat",
+      "porraskäytävä"
+    ],
+    "hall": [
+      "eteinen",
+      "käytävä"
+    ]
   }
 }

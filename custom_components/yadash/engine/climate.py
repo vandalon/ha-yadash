@@ -35,12 +35,13 @@ def default_acs(snap: dict[str, Any], main: str | None, every: list[str] | None 
     return [e for e in every if e != main and is_ac(snap, e)]
 
 
-def resolve(snap: dict[str, Any], C: dict[str, Any]) -> tuple[str | None, list[dict[str, Any]]]:
-    """(main entity, the other devices as dicts {entity, name?, card?...}) from the stored options `home.climate` (nothing stored = found)."""
-    every = found(snap)
-    main = C["main"] if C.get("main") else default_main(snap, every)
+def resolve(snap: dict[str, Any], C: dict[str, Any], skip: Any = ()) -> tuple[str | None, list[dict[str, Any]]]:
+    """(main entity, the other devices as dicts {entity, name?, card?...}) from the stored options `home.climate` (nothing stored = found).
+    `skip`: the climate entities of cars (they are in the car pop-up, never on Home)."""
+    skip = set(skip); every = [e for e in found(snap) if e not in skip]
+    main = C["main"] if C.get("main") and C["main"] not in skip else default_main(snap, every)
     acs = C["acs"] if C.get("acs") is not None else [{"entity": e} for e in default_acs(snap, main, every)]
-    return main, [a for a in acs if a.get("entity") != main]
+    return main, [a for a in acs if a.get("entity") != main and a.get("entity") not in skip]
 
 
 # the entities the MHI AC card reads, next to the climate entity on the same device (object id = <prefix>_<suffix>)

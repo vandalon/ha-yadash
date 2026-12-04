@@ -79,7 +79,8 @@ How to fix it:
 
 1. In Home Assistant open **Settings > Areas, labels & zones** and add each room as an area (for example Kitchen,
    Living room, Bedroom). Add floors too if you like: each floor becomes a group of rooms on the dashboard, rooms
-   without a floor go in a group called Other.
+   without a floor go in a group called Other. An area without an icon gets an icon from its name (for example a bed
+   for "Bedroom", "Slaapkamer" or "Schlafzimmer"). An icon that you set on the area, or in YADASH, always wins.
 2. Give every device its area: open the device (Settings > Devices & services, then the device) and choose its area.
    A single entity can also get its own area in its settings.
 3. That is all: the dashboard is rebuilt by itself a few seconds after an area, floor or device changes.
@@ -116,6 +117,12 @@ action.
 - A media player: kind, name, room, idle picture, TV, move to the front while playing, input button, talk field, and for a music player the rooms of the viewing device in which the main screen shows it (needs device location);
   move it earlier or later in the list of players, or take it off the dashboard. These settings are per player,
   shared by every carousel that shows it.
+  **Volume control** (every player) picks the player whose volume the volume chip and the two-finger dial change.
+  Automatic: a Music Assistant player uses its Sonos. A TV uses the receiver or soundbar of its room while that one is on
+  with the TV as its source (TV, ARC, eARC). Without a clear match, the player uses its own volume. Self: always the player
+  itself. You can also pick a media player.
+  If that player has no volume level, the volume chip shows minus, mute and plus buttons (only the ones it supports)
+  and the two-finger dial is off for it. TV and Apple TV cards have this volume chip too.
 - A carousel (on the Home screen or in a room pop-up): that carousel's **Media players** dialog: which players and
   their order (players from other rooms too), the main player, and which player it shows: what is playing, a select
   helper (the same slide on every screen) or always the main player. A room carousel can be turned off (a card per
@@ -154,14 +161,13 @@ same install flow) appears when a needed card is missing. Nothing is installed w
 | Card | Used for | Needed |
 |---|---|---|
 | [Mushroom](https://github.com/piitaya/lovelace-mushroom) | chips, room tiles, lights, entities, people, climate, fans, locks, vacuum | required |
-| [ApexCharts Card](https://github.com/RomRider/apexcharts-card) | sensor graphs in room pop-ups, energy price graph | required for graphs (turn graphs off per room otherwise) |
 | [Power Flow Card Plus](https://github.com/flixlix/power-flow-card-plus) | energy flow in the Energy pop-up | needed for the Energy part (the Energy pop-up) |
 | [hass-hue-icons](https://github.com/arallsopp/hass-hue-icons) | `hue:` area icons | optional: without it they become mdi icons |
 
 ## Bundled cards
 
 The own cards come with this integration: pop-up, media carousel, media player and favourites, talk field (with the
-intercom endpoint), weather, alerts, price bars, blinds, front door tools, card styles, camera tools (snapshot tile
+intercom endpoint), weather, alerts, price bars, sensor graphs (the room and energy graphs), blinds, front door tools, card styles, camera tools (snapshot tile
 with its picture cache), the chat assistant card, the glass theme, the vacuum room picker, the person trail map, the air conditioner card and the TV remotes with a touchpad for LG webOS and Apple TV (loaded only when Home Assistant has
 such a TV; the plain TV remote card works with any TV), the light slider card (`custom:yadash-light-slider`) and the
 master switch card (`custom:yadash-master-card`). Bubble Card is no longer needed.
@@ -238,9 +244,17 @@ lock. A device with only a battery (a phone) is not a car. Chargers are devices 
 or plug state (or a name that says charger / wallbox), and are shown in the pop-up of a car in the same area or listed by you.
 
 Each car gets a Home tile (battery, range, charging) and a pop-up: the **Electric car** card (battery ring, range, plug and
-charging state, time to full, charge limit marker), tiles (charging, plug, lock, climate, linked charger), a charge limit
-slider and a map. Every block only shows when its entity exists; **Add card** works as in the other pop-ups. Tap the tile in
-edit mode for **Electric cars**: the cars and chargers are chips with the found ones as the default, plus a name per car.
+charging state, time to full, charge limit marker), tiles (charging, plug, lock, linked charger), the car's climate control
+(on or off and the target temperature), a charge limit slider and a map. Every block only shows when its entity exists;
+**Add card** works as in the other pop-ups.
+A car's climate control is in its pop-up and not in the Home climate list. YADASH finds it on the same device as the car's
+battery, range, charging or location entity. Else it takes a climate entity of a car integration (for example Tesla, Audi,
+Volkswagen, BMW, Kia, Hyundai or Renault). In **Settings per car**, **Climate control** adds one to the pop-up by hand. A climate picked
+by hand also stays on Home. "None" stops the automatic pick. A climate entity that matches no car stays on Home.
+With two or more cars, Home shows one car tile and one **Cars** pop-up. A row of car names at the top of the pop-up selects
+the car to show. The first car shows when the pop-up opens. The tile is green if any car charges. Else its color and battery
+badge show the car with the lowest battery (red below 20%, orange below 40%, else blue). Tap the tile in
+edit mode for **Electric cars**: the cars and chargers are chips with the found ones as the default, plus a name, location and climate control per car.
 The card can also be used on its own: `type: custom:yadash-ev-card`, `battery: sensor.xxx`; the other entities are found on
 the same device (visual editor included). A personal car tile (`home.car`) keeps its own tile and pop-up.
 

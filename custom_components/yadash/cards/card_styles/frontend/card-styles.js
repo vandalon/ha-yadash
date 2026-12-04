@@ -72,13 +72,36 @@
   };
   // full-row marker: a style containing "data-full-row" gets that attribute on the card element while the card spans (nearly) its whole row, so
   // `:host(:not([data-full-row])) x { display: none }` hides x on half-width cards whatever the device. Follows resizing (grid_options edits, rotation).
+  // The row is the nearest grid above the card (a section, a grid card, a pop-up grid): stacks in between are as wide as the card, so they do not count.
+  const rowOf = hc => { for (let p = hc, i = 0; i < 12; i++) { p = p.parentElement || (p.parentNode && p.parentNode.host); if (!p) break;
+    const d = getComputedStyle(p).display; if (d === "grid" || d === "inline-grid") return p; } return hc.parentElement; };
+  // fit-name marker: a style containing "--fit-name" (e.g. `:host { --fit-name: 1 }`) makes the name of a tile / Mushroom card smaller, down to 80%,
+  // while it does not fit on its one line (a long name on a half-width card). Still too long: the usual ellipsis. A name that fits is not touched.
+  // Measured when the card or its row resizes (same observer as the full-row marker), nothing else.
+  const nameOf = r => { if (!r) return null; const t = r.querySelector("ha-tile-info > [slot=primary]"); if (t) return [t, t.parentElement];
+    const m = r.querySelector("mushroom-state-info"), p = m && m.shadowRoot && m.shadowRoot.querySelector(".primary"); return p ? [p, p] : null; };
+  const fitName = el => {   // false = the name is not drawn yet
+    const n = nameOf(el.shadowRoot); if (!n) return false;
+    const [t, box] = n, avail = box.clientWidth;
+    if (!avail) return true;   // hidden (a closed pop-up): measured when it opens
+    const cur = parseFloat(getComputedStyle(t).fontSize); if (!t.style.fontSize) t.__fitBase = cur;
+    const base = t.__fitBase || cur, rg = document.createRange(); rg.selectNodeContents(t);
+    const w = rg.getBoundingClientRect().width * base / cur;   // the name's width at the normal size
+    if (w <= avail) t.style.removeProperty("font-size");
+    else t.style.fontSize = Math.max(base * 0.8, Math.floor(base * avail / w * 10) / 10 - 0.1) + "px";
+    return true;
+  };
   const trackRow = (hc, el, st) => {
-    if (!el || hc.__cardStylesRow === el || !/data-full-row/.test(typeof st === "string" ? st : JSON.stringify(st)) || typeof ResizeObserver === "undefined") return;
+    const s = typeof st === "string" ? st : JSON.stringify(st), row = /data-full-row/.test(s), fit = /--fit-name/.test(s);
+    if (!el || hc.__cardStylesRow === el || !(row || fit) || typeof ResizeObserver === "undefined") return;
     if (hc.__cardStylesRO) hc.__cardStylesRO.disconnect();
     hc.__cardStylesRow = el;
-    const ro = hc.__cardStylesRO = new ResizeObserver(() => { const p = hc.parentElement, w = hc.offsetWidth, pw = p ? p.clientWidth : 0;
-      el.toggleAttribute("data-full-row", pw > 0 && w >= pw * 0.9); });
-    ro.observe(hc); if (hc.parentElement) ro.observe(hc.parentElement);
+    let rowEl = null;
+    const ro = hc.__cardStylesRO = new ResizeObserver(() => { const p = rowOf(hc); if (p && p !== rowEl) { if (rowEl) ro.unobserve(rowEl); ro.observe(rowEl = p); }
+      const w = hc.offsetWidth, pw = p ? p.clientWidth : 0, full = pw > 0 && w >= pw * 0.9;
+      if (row) el.toggleAttribute("data-full-row", full);
+      if (fit && !fitName(el) && el.updateComplete) el.updateComplete.then(() => requestAnimationFrame(() => fitName(el))); });
+    ro.observe(hc);
   };
   // 1) hui-card: after it has built / updated its card, style the card element
   const patchHuiCard = C => {

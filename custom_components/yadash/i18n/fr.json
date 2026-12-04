@@ -29,5 +29,89 @@
     "vacuum": [
       "aspirateur"
     ]
+  },
+  "rooms": {
+    "laundry": [
+      "buanderie",
+      "lingerie"
+    ],
+    "child": [
+      "chambre d'enfant",
+      "chambre enfant",
+      "chambre des enfants",
+      "chambre bébé",
+      "salle de jeux"
+    ],
+    "bathroom": [
+      "salle de bain",
+      "salle de bains",
+      "salle d'eau",
+      "douche"
+    ],
+    "toilet": [
+      "toilettes",
+      "wc"
+    ],
+    "dining": [
+      "salle à manger"
+    ],
+    "kitchen": [
+      "cuisine"
+    ],
+    "living": [
+      "salon",
+      "séjour",
+      "salle de séjour"
+    ],
+    "bedroom": [
+      "chambre",
+      "chambre d'amis"
+    ],
+    "office": [
+      "bureau"
+    ],
+    "hobby": [
+      "atelier"
+    ],
+    "cinema": [
+      "cinéma",
+      "home cinéma"
+    ],
+    "garage": [
+      "garage"
+    ],
+    "shed": [
+      "abri de jardin",
+      "remise",
+      "cabanon",
+      "débarras"
+    ],
+    "balcony": [
+      "balcon"
+    ],
+    "garden": [
+      "jardin",
+      "terrasse",
+      "cour",
+      "extérieur"
+    ],
+    "attic": [
+      "grenier",
+      "combles"
+    ],
+    "basement": [
+      "cave",
+      "sous-sol"
+    ],
+    "stairs": [
+      "escalier",
+      "palier"
+    ],
+    "hall": [
+      "entrée",
+      "couloir",
+      "vestibule",
+      "hall"
+    ]
   }
 }

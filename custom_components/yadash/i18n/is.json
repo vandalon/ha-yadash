@@ -18,5 +18,99 @@
     "vacuum": [
       "ryksuga"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "sauna",
+      "gufubað"
+    ],
+    "laundry": [
+      "þvottahús",
+      "þvottaherbergi"
+    ],
+    "bathroom": [
+      "baðherbergi"
+    ],
+    "toilet": [
+      "salerni",
+      "wc",
+      "klósett"
+    ],
+    "child": [
+      "barnaherbergi",
+      "leikherbergi"
+    ],
+    "cinema": [
+      "heimabíó",
+      "bíósalur"
+    ],
+    "gym": [
+      "líkamsrækt",
+      "æfingaherbergi"
+    ],
+    "dining": [
+      "borðstofa",
+      "matsalur"
+    ],
+    "living": [
+      "=stofa",
+      "=stofan",
+      "setustofa"
+    ],
+    "kitchen": [
+      "eldhús"
+    ],
+    "bedroom": [
+      "svefnherbergi",
+      "gestaherbergi"
+    ],
+    "office": [
+      "skrifstofa",
+      "vinnuherbergi"
+    ],
+    "hobby": [
+      "föndurherbergi",
+      "hobbýherbergi"
+    ],
+    "workshop": [
+      "verkstæði",
+      "vinnustofa"
+    ],
+    "garage": [
+      "bílskúr"
+    ],
+    "shed": [
+      "geymsla",
+      "skúr",
+      "garðskúr",
+      "skemma"
+    ],
+    "balcony": [
+      "svalir"
+    ],
+    "garden": [
+      "garður",
+      "verönd",
+      "pallur"
+    ],
+    "attic": [
+      "háaloft",
+      "þakhæð",
+      "risherbergi"
+    ],
+    "basement": [
+      "kjallari"
+    ],
+    "stairs": [
+      "stigagangur",
+      "stigahús",
+      "tröppur",
+      "stigi"
+    ],
+    "hall": [
+      "forstofa",
+      "anddyri",
+      "gangur"
+    ]
   }
 }

@@ -22,5 +22,112 @@
       "süpürge",
       "supurge"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "sauna"
+    ],
+    "laundry": [
+      "çamaşır odası",
+      "çamaşırhane",
+      "camasir odasi",
+      "camasirhane"
+    ],
+    "bathroom": [
+      "banyo"
+    ],
+    "toilet": [
+      "tuvalet",
+      "wc"
+    ],
+    "child": [
+      "çocuk odası",
+      "cocuk odasi",
+      "bebek odası",
+      "oyun odası"
+    ],
+    "cinema": [
+      "sinema",
+      "ev sineması"
+    ],
+    "gym": [
+      "spor salonu",
+      "spor odası",
+      "fitness"
+    ],
+    "dining": [
+      "yemek odası",
+      "yemek odasi",
+      "yemek salonu"
+    ],
+    "living": [
+      "oturma odası",
+      "oturma odasi",
+      "salon"
+    ],
+    "kitchen": [
+      "mutfak"
+    ],
+    "bedroom": [
+      "yatak odası",
+      "yatak odasi",
+      "misafir odası",
+      "ebeveyn"
+    ],
+    "office": [
+      "çalışma odası",
+      "calisma odasi",
+      "ofis",
+      "büro"
+    ],
+    "hobby": [
+      "hobi odası",
+      "hobi odasi",
+      "hobi"
+    ],
+    "workshop": [
+      "atölye",
+      "atolye"
+    ],
+    "garage": [
+      "garaj",
+      "otopark"
+    ],
+    "shed": [
+      "depo",
+      "kiler",
+      "baraka",
+      "bahçe evi",
+      "kömürlük"
+    ],
+    "balcony": [
+      "balkon"
+    ],
+    "garden": [
+      "bahçe",
+      "bahce",
+      "avlu",
+      "veranda",
+      "teras"
+    ],
+    "attic": [
+      "çatı katı",
+      "cati kati",
+      "tavan arası",
+      "tavan arasi"
+    ],
+    "basement": [
+      "bodrum"
+    ],
+    "stairs": [
+      "merdiven",
+      "sahanlık"
+    ],
+    "hall": [
+      "koridor",
+      "antre",
+      "hol",
+      "giriş holü"
+    ]
   }
 }

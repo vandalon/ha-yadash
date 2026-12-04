@@ -63,7 +63,7 @@
   // Its config is { type: PH, config: <the real card>, ph: { h, w, grid, player } }; cfgOf() hands the real config to the editor, so a
   // placeholder is the same edit item as its card. A carousel's placeholder shows its visible player (_slides / _cur as media-carousel has).
   const KIND_LABELS = { "custom:tts-pill": "Announce field", "picture-entity": "Camera", "picture-glance": "Camera", "picture-elements": "Picture", "entities": "List", "entity": "Entity", "glance": "Overview", "history-graph": "Graph", "statistics-graph": "Graph", "weather-forecast": "Weather", "media-control": "Media player", "todo-list": "To-do list", "markdown": "Text", "vertical-stack": "Group of cards", "horizontal-stack": "Group of cards", "grid": "Group of cards",
-    "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:yadash-light-slider": "Light", "custom:popup-card": "Pop-up", "custom:shortcut": "Button" };   // a plain name for the edit overlay when a card has no name of its own (never the raw type)
+    "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:yadash-graph-card": "Graph", "custom:yadash-light-slider": "Light", "custom:popup-card": "Pop-up", "custom:shortcut": "Button" };   // a plain name for the edit overlay when a card has no name of its own (never the raw type)
   const phKind = (c) => { const t = String((c && c.type) || "card"); return KIND_LABELS[t] || t.replace(/^custom:/, "").replace(/^mushroom-/, "").replace(/-card$/, "").replace(/-/g, " ").replace(/^./, (x) => x.toUpperCase()); };
   const phLit = (x) => {   // plain text, or the literal words before a template ("Living room{{ ... }}" -> "Living room")
     if (typeof x !== "string") return ""; const i = x.search(/\{\{|\{%|\[\[\[/); const t = (i < 0 ? x : x.slice(0, i)).trim();
@@ -105,8 +105,9 @@
       const st = ent && hs && hs.states ? hs.states[ent] : null;
       const name = car ? (st && st.attributes && st.attributes.friendly_name) || ent || "Media" : phName(c, hs);
       const kind = car ? "media carousel" : phKind(c);
+      const hw = /:host[^{]*\{[^}]*[;{\s]width\s*:\s*(\d+(?:\.\d+)?)%/.exec(JSON.stringify([c.styles || "", c.card_mod || ""]));   // a room pop-up card with a stored size (generator: ":host { width: N% }"): that width, not the whole row
       const h = p.h > 0 ? p.h : 56, w = p.w || 0, iconOnly = (w > 0 && w < 90) || (h < 28 && w > 0 && w < 200), small = !iconOnly && h < 70;
-      this.style.cssText = `display:block;box-sizing:border-box;height:${Math.round(h)}px;min-height:100%;width:100%;min-width:0;overflow:hidden;border-radius:var(--ha-card-border-radius,12px);background:linear-gradient(var(--ha-card-background,var(--card-background-color,#1c1e24)),var(--ha-card-background,var(--card-background-color,#1c1e24))),var(--primary-background-color,#111);color:var(--primary-text-color,#fff)`
+      this.style.cssText = `display:block;box-sizing:border-box;height:${Math.round(h)}px;min-height:100%;width:${hw ? hw[1] + "%" : "100%"};min-width:0;overflow:hidden;border-radius:var(--ha-card-border-radius,12px);background:linear-gradient(var(--ha-card-background,var(--card-background-color,#1c1e24)),var(--ha-card-background,var(--card-background-color,#1c1e24))),var(--primary-background-color,#111);color:var(--primary-text-color,#fff)`
         + (p.fit && w ? `;width:${w}px;margin-left:${p.x || 0}px` : "")   // a chips card: only as big as its chips were, where they were (a card next to it may reach into its cell)
         + (p.fit && w && p.ch ? `;height:${p.ch}px;margin-top:${p.y}px;margin-bottom:${Math.max(0, Math.round(h - p.y - p.ch))}px;border-radius:${Math.round(p.ch / 2)}px` : "");
       this.title = name + " (" + kind + ")"; this.setAttribute("aria-label", name);
@@ -461,7 +462,7 @@
     const pmap = S.info.player_map || Object.fromEntries((S.info.players || []).map((e) => [e, e]));
     if (!room) { const i = homeCards().findIndex((a) => same(a, c)); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // a card added to the Home column (also a group heading)
     if (room) {
-      if (c.type === "custom:apexcharts-card" && c.series && c.series[0] && c.series[0].entity) return { kind: "card", key: "g" + c.series.map((x) => x.entity).join(), area: room.area_id, entity: c.series[0].entity, node: n };   // a sensor graph is its own item (its sensor can have a card elsewhere in the pop-up)
+      if ((c.type === "custom:yadash-graph-card" || c.type === "custom:apexcharts-card") && c.series && c.series[0] && c.series[0].entity) return { kind: "card", key: "g" + c.series.map((x) => x.entity).join(), area: room.area_id, entity: c.series[0].entity, node: n };   // a sensor graph is its own item (its sensor can have a card elsewhere in the pop-up)
       if (c.type === "custom:tts-pill" && (c.players || [])[0]) return { kind: "talk", key: "t" + room.area_id, entity: pmap[c.players[0]] || c.players[0], area: room.area_id, node: n };   // a room's talk field: its own dialog (show, text, speakers, presets)
       if (typeof c.entity === "string" && pmap[c.entity]) return { kind: "player", key: "p" + pmap[c.entity], entity: pmap[c.entity], area: room.area_id, node: n };
       const rc = S.roomCards[room.area_id] || []; let i = rc.findIndex((a) => same(a, c));
@@ -478,7 +479,7 @@
     const nav = (c.tap_action && c.tap_action.navigation_path) || "", p = nav;
     if (p && p.startsWith("#room-") && S.info.rooms[p.slice(1)]) return { kind: "room", key: p, area: S.info.rooms[p.slice(1)].area_id, slug: p.slice(1), node: n };
     if (typeof c.entity === "string" && pmap[c.entity]) return { kind: "player", key: "p" + pmap[c.entity], entity: pmap[c.entity], node: n };
-    const head = c.type === "heading" ? c.heading : c.type === "custom:mushroom-chips-card" && inRoomsSection(n) ? ((c.chips || [])[0] || {}).content : undefined;
+    const head = c.type === "heading" ? c.heading : c.type === "custom:mushroom-chips-card" && inRoomsSection(n) ? (((c.chips || [])[0] || {}).tap_action || {}).yadash_group || ((c.chips || [])[0] || {}).content : undefined;   // yadash_group: the group name when the heading shows another text (Other shown as Rooms)
     if (c.type === "heading" || (c.type === "custom:mushroom-chips-card" && inRoomsSection(n))) {   // a Home group heading (a room group or the Outside group); a group a Home section makes opens that section
       const secs = (((S.info.home_units || {}).sections || {}).items) || {}; const section = Object.keys(secs).find((k) => (secs[k] || []).includes("group:" + head));
       return { kind: "floors", key: "h" + keyOf(c), floor: head || null, ...(section ? { section } : {}), node: n };
@@ -502,7 +503,7 @@
     if (c.type === "custom:tts-pill") return "talk";
     if (j.includes('"#assistant"') || c.type === "custom:chat-assistant") return "assist";
     if (j.includes('"#alerts"') || c.type === "custom:alert-glance" || /alerts_(errors|warnings)/.test(j)) return "alerts";
-    if (c.type === "custom:power-flow-card-plus" || c.type === "custom:apexcharts-card" || c.type === "custom:price-bars") return "power";
+    if (c.type === "custom:power-flow-card-plus" || c.type === "custom:apexcharts-card" || c.type === "custom:yadash-graph-card" || c.type === "custom:price-bars") return "power";
     return null;
   }
 
@@ -555,6 +556,7 @@
         if (t.kind === "floors" || (t.kind === "home" && t.section === "outside")) t.box = headBox(n);
         else if ((cfgOf(n) || {}).type === "custom:tts-pill") t.box = pillBox(n) || (n.getBoundingClientRect().width < 1 ? sizedBox(n) : null);   // the talk field: its painted bar (its host carries margins)
         else if (n.getBoundingClientRect().width < 1) t.box = sizedBox(n);   // a hui-card wrapper is display: contents (0 x 0): outline its first real element
+        else if (n.localName === "hui-card" && n.firstElementChild && n.firstElementChild.localName === "yadash-placeholder" && n.firstElementChild.getBoundingClientRect().width >= 1 && n.firstElementChild.getBoundingClientRect().width < n.getBoundingClientRect().width - 4) t.box = n.firstElementChild;   // a stand-in narrower than its row (a stored size): outline the stand-in, so the grip sits on its edge
         const r = (t.box || n).getBoundingClientRect();
         if (r.width >= 30 && r.height >= 20 && !invisible(t.box || n)) { keys.add(t.key); t.rect = r; out.push(t); }   // also off screen: positions follow every frame
       }
@@ -1308,7 +1310,8 @@
         const box = (pos) => { const R2 = kids.map((c, n) => ({ c, x: pos[n][0], y: pos[n][1] })).filter((q) => A.includes(q.c) && q.c.offsetHeight); if (!R2.length) return null;
           const l = Math.min(...R2.map((q) => q.x)), tp = Math.min(...R2.map((q) => q.y)); return [l, tp, Math.max(...R2.map((q) => q.x + q.c.offsetWidth)) - l, Math.max(...R2.map((q) => q.y + q.c.offsetHeight)) - tp]; };
         const b0 = box(was); next.forEach((c, n) => { c.style.order = n; }); const b1 = box(now); kids.forEach((c, n) => { c.style.order = keep[n]; });   // a unit of several cards: all of them together, in the old and the new order
-        if (b0 && b1) out = { moves, mine, delta: [b1[0] - b0[0], b1[1] - b0[1]], grow: [b1[2] - b0[2], b1[3] - b0[3]] };
+        const bot = (pos) => Math.max(0, ...kids.map((c, n) => pos[n][1] + c.offsetHeight));   // the grid's content height, old and new order: it grows when a tall card gets a row of its own
+        if (b0 && b1) out = { moves, mine, par, dh: bot(now) - bot(was), delta: [b1[0] - b0[0], b1[1] - b0[1]], grow: [b1[2] - b0[2], b1[3] - b0[3]] };
       }
       flows.set(key, out); return out;
     };
@@ -1331,7 +1334,14 @@
       } });
       return any ? best : null;
     };
-    const unflow = () => { for (const [c, v] of flowed) { c.style.transform = v[0]; c.style.transition = v[1]; } flowed.clear(); };
+    let grown = null;   // [grid, its own padding-bottom, margin-bottom]: the grid takes the preview's height, so its group frame and the groups below follow
+    const regrow = (par, dh) => {
+      if (grown && (grown[0] !== par || !dh)) { grown[0].style.paddingBottom = grown[1]; grown[0].style.marginBottom = grown[2]; grown = null; }
+      if (!par || !dh) return;
+      if (!grown) { grown = [par, par.style.paddingBottom, par.style.marginBottom]; grown.push(parseFloat(getComputedStyle(par).paddingBottom) || 0, parseFloat(getComputedStyle(par).marginBottom) || 0); }
+      par.style.paddingBottom = grown[3] + Math.max(0, dh) + "px"; par.style.marginBottom = grown[4] + Math.min(0, dh) + "px"; wake();
+    };
+    const unflow = () => { for (const [c, v] of flowed) { c.style.transform = v[0]; c.style.transition = v[1]; } flowed.clear(); regrow(null, 0); };
     const xMove = t.kind === "room" && !room0() && !foreignPop() && !!((S.info && S.info.group_names) || []).length;   // a Home room tile may also move into another group
     const A0 = (k) => ((S.info.rooms || {})[String(k).replace(/^#/, "")] || {}).area_id, areaOf = A0;
     const grpIdx = (i) => i.kind === "floors" ? S.info.group_names.indexOf(i.floor) : S.info.group_rooms.findIndex((l) => l.includes(String(i.key).replace(/^#/, "")));
@@ -1472,6 +1482,7 @@
         if (!flowed.has(c)) { flowed.set(c, [c.style.transform, c.style.transition]); c.style.transition = "transform .18s ease"; void c.offsetWidth; }
         const v = dx || dy ? `translate(${dx}px,${dy}px)` : flowed.get(c)[0]; if (c.style.transform !== v) { c.style.transform = v; wake(); }
       }
+      if (fl) regrow(fl.par, fl.dh);
       if (over) { const q = flowSlot ? flowSlot : swap ? R(to) : !vertical ? { left: R(to).left, top: R(to).top, width: rects0[from].width, height: rects0[from].height } : (() => { const sl = plan(to).slot; return { left: sl.left, top: sl.top - off(), width: sl.width, height: sl.height }; })();   // the slot = where the item lands (a column: its own height at its new top)
         Object.assign(drop.style, { display: "", left: q.left + 3 + "px", top: q.top + 3 + "px", width: q.width - 6 + "px", height: q.height - 6 + "px" }); }
       else if (xt && gapOn && gcellR) { Object.assign(drop.style, { display: "", left: gcellR.left + 3 + "px", top: gcellR.top + 3 + "px", width: gcellR.width - 6 + "px", height: gcellR.height - 6 + "px" }); }   // the white slot shows the landing cell, as inside a group
@@ -1627,10 +1638,12 @@
     try {
       let undo = null, upd = null; await watchUpdates();
       let giveUndo; const undoP = new Promise((r) => { giveUndo = r; }); undoToast(undoP, done || (swap ? "Swapped." : "Moved."));   // the Undo toast is there at once; its button waits for the save
+      const tSave = Date.now(); let early = 0, shown = false; const show = () => { clearInterval(early); if (!shown && onShown) { shown = true; onShown(); } };
+      if (onShown) early = setInterval(() => { if (Date.now() - tSave > 15000) clearInterval(early); else if ((S.updAt || 0) >= tSave && (S.lvSetAt || 0) > S.updAt) { clearInterval(early); setTimeout(show, 80); } }, 40);   // HA's panel set the new config: the drag leftovers go now, not after the quiet wait for more updates
       dbgMark("ws send"); let changed = false; for (const c of calls) { upd = nextUpdate(); const res = await hass().callWS(draft ? { ...c, __draft: true } : c); dbgMark("ws reply"); if (!res || res.changed !== false) changed = true; if (res && res.undo && !undo) { undo = res.undo; giveUndo(undo); } }   // the update of the last save is the one to wait for
       giveUndo(undo); if (!undo) dropUndo();
-      if (!changed) { wait.remove(); dropUndo(); return; }   // the saved order equals the shown one: no regeneration, nothing to wait for
-      await refreshSoon(upd); dbgMark("refreshed"); if (onShown) onShown(); wait.remove(); S.roomCards = {}; S.pops = {}; await loadRoomCards(); dbgMark("all done");
+      if (!changed) { clearInterval(early); wait.remove(); dropUndo(); return; }   // the saved order equals the shown one: no regeneration, nothing to wait for
+      try { await refreshSoon(upd); } finally { clearInterval(early); } dbgMark("refreshed"); show(); wait.remove(); S.roomCards = {}; S.pops = {}; await loadRoomCards(); dbgMark("all done");
     } catch (e) { dropUndo(); wait.remove(); fail(e && e.code === "not_movable" && e.message ? e.message : "Could not move it. Try again.", e); refetch().then(() => S.edit && !G && draw()).catch(() => {}); if (ref && ref.xg) throw e; }
   }
 
@@ -1647,7 +1660,12 @@
     if (room && t.kind !== "custom") {   // a generated card of a room pop-up (entity), the carousel, a media player: width only, rooms.<r>.sizes[key] (columns of 12, steps of 4 = a third; the pop-up grid has 3 columns). On a phone the drawn share counts, not the stored one (the stored size is a wide-screen size: a stored 12 on a half-width tile made the drag to 12 look like no change and it snapped back)
       const k = sizeKey(t); if (!k) return null;
       const st = (room.sizes || {})[k]; let c = st && typeof st === "object" ? st.columns : st;
-      if (!(c >= 1) || innerWidth <= 600) { const pp = findPopup((location.hash || "").slice(1)); const root = pp ? pp.getBoundingClientRect().width : 0; const w = (t.box || t.node).getBoundingClientRect().width; c = root > 0 ? Math.round(w / root * 12) : 12; }
+      if (!(c >= 1) || innerWidth <= 600) {
+        const n0 = t.box || t.node, w = n0.getBoundingClientRect().width; let root = 0;   // the share of its row: the first box around it that is wider (the pop-up element itself can measure 0 px)
+        for (let e = n0.parentElement || (n0.getRootNode() || {}).host; e && e !== document.body; e = e.parentElement || (e.getRootNode() || {}).host) { const ew = e.getBoundingClientRect().width; if (ew > w + 2) { root = ew; break; } }
+        if (!root) { const pp = findPopup((location.hash || "").slice(1)); root = pp ? pp.getBoundingClientRect().width : 0; }
+        c = root > 0 ? Math.round(w / root * 12) : 12;
+      }
       const gc = gridCols(t), st4 = gc >= 2 && gc <= 4 ? 12 / gc : 4;   // 12 / tracks of its grid (3 -> 4, 2 -> 6, 4 -> 3); a full-width card: thirds
       const hh = /^(picture-entity|picture-glance|custom:[a-z-]*camera[a-z-]*)$/.test((cfgOf(t.node) || {}).type || "");   // a card whose height can change: a camera card
       return { cur: Math.max(st4, Math.min(12, Math.round(c / st4) * st4)), min: st4, max: 12, step: st4, rows: hh, curRows: hh && st && typeof st === "object" && typeof st.rows === "number" ? st.rows : null };
@@ -1772,6 +1790,10 @@
     const none = () => {};
     try {
       if (cols === null || cols === undefined) return none;
+      if (t.box && t.box.localName === "yadash-placeholder" && /%$/.test(t.box.style.width)) {   // a stand-in with a stored width (a full-row room card): it follows the new share of its row
+        const ph = t.box, ow = ph.style.width; ph.style.width = Math.round(cols * 1000 / 12) / 10 + "%";
+        const undo = () => { ph.style.width = ow; }; undo.applied = true; return undo;
+      }
       const n = t.box || t.node; let c = gridCell(n), gc = 0;
       for (let i = 0; c && i < 6; i++) { const cs = getComputedStyle(c.parentElement || c); gc = cs.display === "grid" ? (cs.gridTemplateColumns || "").split(" ").length : 0; if (gc > 1) break; c = c.parentElement ? gridCell(c.parentElement) : null; }
       if (c && gc > 1) {
@@ -2390,7 +2412,7 @@
     if (t.kind === "card" && t.hash) return popCardDialog(t);
     if (t.kind === "custom" && t.home) return editCard("home", "Main screen", homeCards(), t.index, homeCards()[t.index]);
     if (t.kind === "custom" && t.hash) { const P = S.pops[t.hash]; return editCard(t.hash, P.name, P.added || [], t.index, P.added[t.index]); }
-    if (t.kind === "card") { const c = cfgOf(t.node); const series = c && c.type === "custom:apexcharts-card" && (c.series || []).map((x) => x.entity); return series && series.length ? graphDialog({ ...t, series }) : entityDialog(t); }
+    if (t.kind === "card") { const c = cfgOf(t.node); const series = c && (c.type === "custom:yadash-graph-card" || c.type === "custom:apexcharts-card") && (c.series || []).map((x) => x.entity); return series && series.length ? graphDialog({ ...t, series }) : entityDialog(t); }
     if (t.kind === "player") return playerDialog(t);
     if (t.kind === "talk") return talkDialog(t);
     if (t.kind === "carousel") return carouselDialog(t.area);
@@ -2516,7 +2538,7 @@
     if (Object.prototype.hasOwnProperty.call(panel, "lovelace")) return false;
     let d = null; for (let p = Object.getPrototypeOf(panel); p && !d; p = Object.getPrototypeOf(p)) d = Object.getOwnPropertyDescriptor(p, "lovelace") || null;
     if (!d || !d.get || !d.set) return false;
-    Object.defineProperty(panel, "lovelace", { configurable: true, enumerable: true, get() { return d.get.call(this); }, set(v) { const k = S.edit && panel.isConnected ? phScroll() : null; d.set.call(this, phWrap(v)); if (k && (k.y || k.py)) phRestoreScroll(k); } });   // every new config in edit mode rebuilds the view or pop-up: stay where the user was
+    Object.defineProperty(panel, "lovelace", { configurable: true, enumerable: true, get() { return d.get.call(this); }, set(v) { const k = S.edit && panel.isConnected ? phScroll() : null; S.lvSetAt = Date.now(); d.set.call(this, phWrap(v)); if (k && (k.y || k.py)) phRestoreScroll(k); } });   // every new config in edit mode rebuilds the view or pop-up: stay where the user was
     panel.__yadashPh = true; return true;
   }
   function phUnhook(panel) { if (panel && panel.__yadashPh) { delete panel.lovelace; delete panel.__yadashPh; } }
@@ -2695,6 +2717,7 @@
     const h = hass(); if (S.unsub || S.subbing || !h) return S.subbing || Promise.resolve();
     S.subbing = h.connection.subscribeEvents((ev) => {
       if (ev && ev.data && S.info && ev.data.url_path && ev.data.url_path !== S.info.url_path) return;
+      S.updAt = Date.now();
       const w = S.waiters || []; S.waiters = []; for (const f of w) f(true);
     }, "lovelace_updated").then((u) => { S.unsub = u; }).catch(() => {}).finally(() => { S.subbing = null; });
     return S.subbing;
@@ -2715,7 +2738,7 @@
   function refreshSoon(pending) {   // pending: a nextUpdate() taken before the save call (an event that comes before the call returns still counts)
     watchUpdates();
     const p = (pending || nextUpdate()).then(async (got) => { if (got === true) for (let k = 0; k < 4; k++) { if (!(await nextUpdate(500))) break; } return got; });   // a coalesced older regeneration may come first: refetch only once the updates stop
-    return p.then((got) => got === "same" ? false : new Promise((r) => setTimeout(r, 120)).then(refetch).then(() => { if (!room0()) info(true).then(() => S.edit && !G && draw()); return got; }));   // the Home screen: new units (added cards) need the new info   // resolves once the new config is fetched and set
+    return p.then((got) => got === "same" ? false : new Promise((r) => setTimeout(r, 120)).then(() => (S.lvSetAt || 0) > (S.updAt || 0) ? null : refetch()).then(() => { if (!room0()) info(true).then(() => S.edit && !G && draw()); return got; }));   // the Home screen: new units (added cards) need the new info   // resolves once the new config is fetched and set   // HA's own panel fetched the new config after the last update already (lovelace set after it): a second fetch would rebuild the view and pop-up again (flicker)
   }
 
   // ---------- page watcher ----------

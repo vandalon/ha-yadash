@@ -18,5 +18,95 @@
     "vacuum": [
       "tolmuimeja"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "saun"
+    ],
+    "laundry": [
+      "pesuruum",
+      "pesuköök"
+    ],
+    "bathroom": [
+      "vannituba",
+      "vannitoa"
+    ],
+    "toilet": [
+      "tualett",
+      "wc"
+    ],
+    "child": [
+      "lastetuba",
+      "mänguruum",
+      "mängutuba"
+    ],
+    "cinema": [
+      "kodukino",
+      "kinosaal"
+    ],
+    "gym": [
+      "jõusaal",
+      "treeningruum"
+    ],
+    "dining": [
+      "söögituba",
+      "söögitoa"
+    ],
+    "living": [
+      "elutuba",
+      "elutoa"
+    ],
+    "kitchen": [
+      "köök"
+    ],
+    "bedroom": [
+      "magamistuba",
+      "magamistoa",
+      "külalistetuba"
+    ],
+    "office": [
+      "kabinet",
+      "töötuba",
+      "kontor"
+    ],
+    "hobby": [
+      "hobituba",
+      "käsitöö"
+    ],
+    "workshop": [
+      "töökoda"
+    ],
+    "garage": [
+      "garaaž"
+    ],
+    "shed": [
+      "kuur",
+      "panipaik",
+      "aiamaja",
+      "ladu"
+    ],
+    "balcony": [
+      "rõdu"
+    ],
+    "garden": [
+      "aed",
+      "terrass",
+      "hoov"
+    ],
+    "attic": [
+      "pööning"
+    ],
+    "basement": [
+      "kelder"
+    ],
+    "stairs": [
+      "trepp",
+      "trepikoda"
+    ],
+    "hall": [
+      "esik",
+      "koridor",
+      "fuajee"
+    ]
   }
 }

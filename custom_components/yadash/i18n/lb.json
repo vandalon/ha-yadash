@@ -9,5 +9,96 @@
     "oven": [
       "uewen"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "sauna"
+    ],
+    "laundry": [
+      "wäschkummer",
+      "wäschzëmmer"
+    ],
+    "bathroom": [
+      "buedzëmmer",
+      "badzëmmer"
+    ],
+    "toilet": [
+      "toilette",
+      "wc"
+    ],
+    "child": [
+      "kannerzëmmer",
+      "spillzëmmer"
+    ],
+    "cinema": [
+      "heemkino",
+      "kinosall"
+    ],
+    "gym": [
+      "fitness",
+      "fitnessraum"
+    ],
+    "dining": [
+      "iesszëmmer",
+      "iessplaz"
+    ],
+    "living": [
+      "wunnzëmmer",
+      "salon"
+    ],
+    "kitchen": [
+      "kichen"
+    ],
+    "bedroom": [
+      "schlofzëmmer",
+      "gästezëmmer"
+    ],
+    "office": [
+      "büro",
+      "bureau",
+      "aarbechtszëmmer"
+    ],
+    "hobby": [
+      "hobbyzëmmer"
+    ],
+    "workshop": [
+      "werkstatt"
+    ],
+    "garage": [
+      "garage"
+    ],
+    "shed": [
+      "schapp",
+      "gaardenhaischen",
+      "späicher"
+    ],
+    "balcony": [
+      "balkon"
+    ],
+    "garden": [
+      "gaart",
+      "terrass",
+      "terrasse"
+    ],
+    "attic": [
+      "dachbuedem",
+      "dachstuff",
+      "mansarde"
+    ],
+    "basement": [
+      "keller",
+      "kellergeschoss"
+    ],
+    "stairs": [
+      "trapenhaus",
+      "trap",
+      "trapen"
+    ],
+    "hall": [
+      "gang",
+      "entrée",
+      "diele",
+      "hall"
+    ]
   }
 }

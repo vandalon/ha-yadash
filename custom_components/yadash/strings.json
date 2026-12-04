@@ -95,7 +95,7 @@
       "install": "Installing {cards}. This can take a minute."
     },
     "create_entry": {
-      "created": "Dashboard created with {rooms} room(s). Find it in the sidebar. To change it, open it and tap the gear at the bottom right.{hint}"
+      "created": "Dashboard created with {rooms} room(s). Find it in the sidebar. To change it, open it and tap the gear at the bottom right.{hint}\n\nSome cards load only after a full page reload. {open_link} to load them all. Or reload this page yourself. On a computer, press Ctrl+Shift+R (Mac: Cmd+Shift+R). In the Home Assistant app, pull down on the page, or close and open the app again."
     }
   },
   "options": {
@@ -153,7 +153,7 @@
           "snapshot_fit": "Camera tile: picture fit",
           "ev_cars": "Cars (battery sensors)",
           "ev_chargers": "Chargers (power sensors)",
-          "ev_names": "Car names, location and control"
+          "ev_names": "Settings per car"
         },
         "data_description": {
           "climate_main": "The thermostat on the main screen. Empty: the first thermostat found.",
@@ -235,7 +235,7 @@
       },
       "wiz_summary": {
         "title": "Summary",
-        "description": "These settings are used to create the dashboard.\n\n{summary}"
+        "description": "These settings are used to create the dashboard.\n\n{summary}\n\nAfter you submit, some cards load only after a full page reload. On a computer, press Ctrl+Shift+R (Mac: Cmd+Shift+R). In the Home Assistant app, pull down on the page, or close and open the app again."
       },
       "room": {
         "title": "Room: {room}",
@@ -291,7 +291,7 @@
           "live_tv": "Remote: Live TV button",
           "tv_controls": "Remote: Live TV controls",
           "pointer_speed": "Remote: pointer speed",
-          "volume_entity": "Remote: change the volume of",
+          "volume_entity": "Volume control",
           "mute_entity": "Remote: the mute button switches",
           "mute_button": "Remote: mute button",
           "volume_row": "Remote: volume row",
@@ -320,7 +320,7 @@
           "live_tv": "Shows a Live TV button on the remote.",
           "tv_controls": "Channel up and down, previous channel, guide and keypad of the remote.",
           "pointer_speed": "Speed of the touch pointer. 1 is normal, lower is slower and more precise, higher is faster.",
-          "volume_entity": "The player whose volume and mute the remote changes, for example the soundbar or receiver. An Apple TV reports no volume itself, and neither does a TV that sends its sound out over ARC. Empty: the Apple TV's or TV's own volume.",
+          "volume_entity": "The player whose volume the volume chip and the two-finger dial change. Automatic: a Music Assistant player uses its Sonos. A TV uses the receiver or soundbar of its room while that one is on and its source is TV, ARC, eARC or the TV name. If YADASH finds no clear match, the player uses its own volume. Self: always the player itself. A picked player: always that player. The TV and Apple TV remotes use a picked player only.",
           "mute_entity": "What the mute button switches: a player, remote, button, script or switch. Empty: the Apple TV itself.",
           "mute_button": "Shows the mute button on the remote.",
           "volume_row": "Where the volume buttons sit on the remote.",

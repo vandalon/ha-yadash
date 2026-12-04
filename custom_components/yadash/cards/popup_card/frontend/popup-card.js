@@ -52,6 +52,7 @@
   if (customElements.get("popup-card")) return;
   const SHEET = "(max-width: 600px), (max-height: 500px)", POS_KEY = "popupCardPos", EASE = "cubic-bezier(.22,.7,.2,1)";
   const all = new Set();
+  const gone = new Map();   // hash -> when an open pop-up left the page (the view is rebuilt: a new config, an edit save): its new copy opens without the animation
   let cur = location.hash, swapDir = 0;
   const norm = h => (h ? (String(h).startsWith("#") ? String(h) : "#" + h) : "");
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -252,13 +253,13 @@
       all.add(this); this._editor = inEditor(this); this._item = null;
       requestAnimationFrame(() => this._layoutHost());
       if (this._editor) { this._build(); this._kids.forEach(k => { k.hass = this._hass; }); }
-      else if (this._c && location.hash === this._c.hash && !this._open && !openInst()) this._show({}, false);   // opened directly (link / reload) or the view was rebuilt
+      else if (this._c && location.hash === this._c.hash && !this._open && !openInst()) this._show({ instant: performance.now() - (gone.get(this._c.hash) || -1e9) < 3000 }, false);   // opened directly (link / reload) or the view was rebuilt
       else if (this._c && this._c.preload) this._build();
       this._mode();
     }
     disconnectedCallback() {
       all.delete(this);
-      if (this._open) { this._open = false; this._bd.hidden = this._panel.hidden = true; fire("popup-card-closed", this._c.hash); }
+      if (this._open) { gone.set(this._c.hash, performance.now()); this._open = false; this._bd.hidden = this._panel.hidden = true; fire("popup-card-closed", this._c.hash); }
       lockPage();
       if (this._item && this._item !== this) this._unstyle(this._item);
       this._item = null;
@@ -431,7 +432,8 @@
       const sheet = this._panel.classList.contains("sheet"), W = innerWidth + 40;
       this._panel.style.transform = ""; this._panel.style.opacity = "";
       if (!sheet) this._applyPos();
-      if (kind.swap) { run(this._bd, { opacity: "1" }, 0); run(this._panel, { transform: "none", opacity: "1" }, 380, EASE, { transform: `translateX(${kind.swap * W}px)`, opacity: "1" }); }
+      if (kind.instant) { run(this._bd, { opacity: "1" }, 0); run(this._panel, { transform: "none", opacity: "1" }, 0); }   // the same pop-up again after a rebuild: just there, no fade or slide
+      else if (kind.swap) { run(this._bd, { opacity: "1" }, 0); run(this._panel, { transform: "none", opacity: "1" }, 380, EASE, { transform: `translateX(${kind.swap * W}px)`, opacity: "1" }); }
       else {
         if (kind.stack) run(this._bd, { opacity: "1" }, 0); else run(this._bd, { opacity: "1" }, 250, "ease-out", { opacity: "0" });
         if (sheet) run(this._panel, { transform: "none", opacity: "1" }, 340, EASE, { transform: "translateY(100%)", opacity: "1" });

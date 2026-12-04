@@ -3,6 +3,7 @@
              before?: hours shown before now, after?: hours shown after now (omit both = today 00-24 h),
              style?: css for the card element (e.g. position:absolute to lay it over a tile),
              labels?: true = hour labels under the bars, the lowest / highest price on the left and a tooltip (hover / touch) per hour,
+             power_hours?: N = no prices: the hourly average of the power sensor in entity over the last N hours, the last bar is the power now,
              title?: text = draw as a normal card (ha-card) with this title and the current price, height?: px of the bar area (default 96 with title) }
    Colours: cheapest third green, middle amber, most expensive third red (of the hours shown). Past hours are dimmed.
    Draws its own DOM (no HA internals). Auto-loaded by custom_components/price_bars (no dashboard resource). */
@@ -76,6 +77,7 @@ class PriceBars extends HTMLElement {
     if (!h || !c || !w) return;
     const st = h.states[c.entity]; if (!st) return;
     if (c.history_days) return this._drawDays(h, c, st, w, force);
+    if (c.power_hours) return this._drawPower(h, c, st, w, force);
     const now = Date.now(), H = 3600000;
     const gas = c.gas_entity && h.states[c.gas_entity], gp = gas ? parseFloat(gas.state) : NaN;   // today's gas price: one value a day, a line of its own (not on the electricity scale)
     const key = st.last_updated + "|" + Math.floor(now / 60000) + "|" + gp;
@@ -131,6 +133,39 @@ class PriceBars extends HTMLElement {
     const lab = R.querySelector(".lab");
     if (lab) lab.innerHTML = d.map((p, i) => ((d.length - 1 - i) % 7 === 0 ? `<span style="left:${((i + 0.5) / d.length * 100).toFixed(2)}%">${pbDay(h, p[0])}</span>` : "")).join("");
     const y = R.querySelector(".y"); if (y) y.innerHTML = `<span>${f(v[v.length - 1])}</span><span>${f(v[0])}</span>`;
+  }
+  _drawPower(h, c, st, w, force) {   // power_hours: N: the hourly average of a power sensor over the last N hours (no price sensor), in amber; the last bar is the power now
+    const now = Date.now(), H = 3600000;
+    if (!this._hist || now - this._histAt > 600000) {
+      this._histAt = now; this._hist = this._hist || [];
+      const start = new Date(Math.floor(now / H) * H - (c.power_hours - 1) * H), mean = (r) => (r || []).map((p) => [new Date(p.start).getTime(), +p.mean]).filter((p) => !isNaN(p[1]));
+      const retry = () => { this._histAt = now - 540000; };   // retry in a minute
+      h.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), statistic_ids: [c.entity], period: "hour", types: ["mean"] }).then((r) => {
+        const d = mean(r[c.entity]);
+        if (d.length) { this._hist = d; this._draw(true); return; }
+        // no long-term statistics (no state_class): the averages from the history
+        return h.callWS({ type: "history/history_during_period", start_time: start.toISOString(), entity_ids: [c.entity], minimal_response: true, no_attributes: true }).then((r2) => {
+          const pts = ((r2 && r2[c.entity]) || []).map((p) => [(p.lu || p.lc || 0) * 1000, parseFloat(p.s)]).filter((p) => p[0] && !isNaN(p[1])), out = [];
+          let j = 0, last = null;   // per hour: the average of its changes, else the value it kept from before (a steady sensor changes rarely)
+          for (let k = start.getTime(); k < Math.floor(now / H) * H; k += H) {
+            const v = []; while (j < pts.length && pts[j][0] < k + H) { if (pts[j][0] >= k) v.push(pts[j][1]); last = pts[j][1]; j++; }
+            if (v.length) out.push([k, v.reduce((x, y) => x + y, 0) / v.length]); else if (last != null) out.push([k, last]);
+          }
+          this._hist = out; this._draw(true);
+        });
+      }).catch(retry);
+    }
+    const cur = parseFloat(st.state), key = st.last_updated + "|" + this._hist.length + "|" + Math.floor(now / 60000);
+    if (!force && key === this._key) return; this._key = key;
+    const h0 = Math.floor(now / H) * H, by = {};   // always one slot per hour (an hour without data stays a faint stub), so a few hours never stretch into one block
+    this._hist.forEach((p) => { by[p[0]] = p[1]; }); if (!isNaN(cur)) by[h0] = cur;
+    const d = []; for (let k = h0 - (c.power_hours - 1) * H; k <= h0; k += H) d.push([k, by[k] == null ? NaN : by[k]]);
+    this._d = d;
+    const v = d.map((p) => p[1]).filter((x) => !isNaN(x)).sort((x, y) => x - y);
+    if (!v.length) { w.innerHTML = ""; return; }
+    const lo = v[Math.floor(v.length * 0.33)], hi = v[Math.floor(v.length * 0.66)], min = Math.min(0, v[0]), max = Math.max(v[v.length - 1], 0);
+    w.innerHTML = d.map((p, i) => isNaN(p[1]) ? `<div class="b" style="height:3px;background:var(--secondary-text-color,#888);opacity:.25"></div>`
+      : `<div class="b" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 85))}%;background:${v.length < 3 || (p[1] > lo && p[1] < hi) ? "#fbbf24" : p[1] <= lo ? "#fde68a" : "#f59e0b"}${i < d.length - 1 ? ";opacity:.6" : ""}"></div>`).join("");
   }
   getCardSize() { return 1; }
   getGridOptions() { return { columns: 6, rows: 1 }; }

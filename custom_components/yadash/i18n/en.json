@@ -27,5 +27,132 @@
       "vacuum",
       "hoover"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "sauna"
+    ],
+    "laundry": [
+      "laundry",
+      "utility room"
+    ],
+    "child": [
+      "kids room",
+      "kid's room",
+      "kids",
+      "nursery",
+      "children's room",
+      "playroom",
+      "baby"
+    ],
+    "bathroom": [
+      "bathroom",
+      "bath",
+      "shower",
+      "en suite",
+      "ensuite"
+    ],
+    "toilet": [
+      "toilet",
+      "wc",
+      "restroom",
+      "powder room",
+      "lavatory",
+      "loo"
+    ],
+    "dining": [
+      "dining"
+    ],
+    "kitchen": [
+      "kitchen",
+      "kitchenette",
+      "pantry"
+    ],
+    "living": [
+      "living",
+      "lounge",
+      "family room",
+      "sitting room",
+      "den"
+    ],
+    "bedroom": [
+      "bedroom",
+      "guest room",
+      "master",
+      "bed"
+    ],
+    "office": [
+      "office",
+      "study"
+    ],
+    "hobby": [
+      "hobby",
+      "craft",
+      "atelier"
+    ],
+    "workshop": [
+      "workshop"
+    ],
+    "gym": [
+      "gym",
+      "fitness"
+    ],
+    "cinema": [
+      "cinema",
+      "home theater",
+      "home theatre",
+      "media room"
+    ],
+    "garage": [
+      "garage",
+      "carport"
+    ],
+    "shed": [
+      "shed",
+      "storage",
+      "storeroom",
+      "garden house",
+      "summer house"
+    ],
+    "balcony": [
+      "balcony"
+    ],
+    "garden": [
+      "garden",
+      "yard",
+      "backyard",
+      "patio",
+      "terrace",
+      "porch",
+      "deck",
+      "outdoor",
+      "outside"
+    ],
+    "attic": [
+      "attic",
+      "loft"
+    ],
+    "basement": [
+      "basement",
+      "cellar"
+    ],
+    "stairs": [
+      "stairs",
+      "stairway",
+      "staircase",
+      "landing",
+      "upstairs"
+    ],
+    "hall": [
+      "hall",
+      "hallway",
+      "entrance",
+      "entry",
+      "entryway",
+      "foyer",
+      "corridor",
+      "lobby",
+      "mudroom"
+    ]
   }
 }

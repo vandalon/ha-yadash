@@ -14,6 +14,7 @@ input_boolean:
   vacuum_charger_plug: {initial: true}
   plug_3: {initial: true}
   washer_running: {initial: true}
+  demo_airco_zolder_online: {name: Airco Zolder online}   # off: climate.airco_zolder is unavailable (yadash_demo_extras)
 media_player:
   - platform: universal
     name: Living room soundbar

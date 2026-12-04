@@ -18,5 +18,109 @@
     "vacuum": [
       "putekļsūcējs"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "pirts",
+      "pirtī",
+      "sauna"
+    ],
+    "laundry": [
+      "veļas telpa",
+      "veļas mazgātava",
+      "saimniecības telpa"
+    ],
+    "bathroom": [
+      "vannas istaba",
+      "vannasistaba",
+      "vannas"
+    ],
+    "toilet": [
+      "tualet",
+      "wc"
+    ],
+    "child": [
+      "bērnistaba",
+      "bērnu istaba",
+      "rotaļu istaba"
+    ],
+    "cinema": [
+      "kinozāle",
+      "mājas kino",
+      "kino"
+    ],
+    "gym": [
+      "sporta zāle",
+      "trenažieru zāle",
+      "fitness"
+    ],
+    "dining": [
+      "ēdamistaba",
+      "ēdamzāle"
+    ],
+    "living": [
+      "viesistaba",
+      "dzīvojamā",
+      "atpūtas istaba"
+    ],
+    "kitchen": [
+      "virtuve",
+      "virtuv"
+    ],
+    "bedroom": [
+      "guļamistab",
+      "viesu istaba"
+    ],
+    "office": [
+      "kabinets",
+      "darbistaba",
+      "birojs"
+    ],
+    "hobby": [
+      "hobiju",
+      "rokdarbu"
+    ],
+    "workshop": [
+      "darbnīc"
+    ],
+    "garage": [
+      "garāž"
+    ],
+    "shed": [
+      "šķūn",
+      "pieliekam",
+      "noliktav",
+      "dārza māja"
+    ],
+    "balcony": [
+      "balkon",
+      "lodžij"
+    ],
+    "garden": [
+      "dārzs",
+      "dārzā",
+      "pagalms",
+      "terase"
+    ],
+    "attic": [
+      "bēniņ",
+      "mansard"
+    ],
+    "basement": [
+      "pagrab",
+      "cokolstāv"
+    ],
+    "stairs": [
+      "kāpnes",
+      "kāpņu telpa",
+      "kāpņutelpa"
+    ],
+    "hall": [
+      "priekštelp",
+      "gaiten",
+      "koridor",
+      "halle",
+      "vestibil"
+    ]
   }
 }

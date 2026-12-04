@@ -25,7 +25,7 @@ from .cards_install import CardsFlowMixin
 from .const import DOMAIN
 from .engine.backgrounds import PRESETS
 from .engine.climate import found as climate_found, resolve as climate_resolve, default_card as climate_default_card, default_main as climate_default_main, default_acs as climate_default_acs
-from .engine.ev import charge_setups, detect_cars, detect_chargers
+from .engine.ev import charge_setups, detect_cars, detect_chargers, home_car_climates
 from .engine.discovery import HIDDEN_NOTE, area_warning, candidates, link_how, ma_in_use, ma_twin, sonos_link, speaker_link, default_hidden, device_groups, registry_map_cached, room_entities
 from .engine.options import CHIP_KINDS, CHIP_MAX, INPUT_ICONS, input_source, normalize_chips, default_players as _default_players, player_area, assist_available, assistant_card_available, default_tts_players, default_weather, effective_home, weather_entities
 from .engine.options import (BEHAVIOUR, GENERAL, group_keys, ROOM, apply_devices, apply_groups, device_ticked, floors_view, found_players, guess_type, home_carousel,
@@ -881,25 +881,26 @@ def lock_apply(snap, h, u) -> dict:
 
 
 EV_KEYS = ("ev_cars", "ev_chargers", "ev_names")
-def ev_names_selector(setups):
-    """A row per car: its name, its device tracker, and (with more than one way to control charging) which one to use."""
+def ev_names_selector(setups, climates=()):
+    """A row per car: its name, its device tracker, its climate control, and (with more than one way to control charging) which one to use."""
     fields = {"battery": {"label": "Car (its battery sensor)", "required": True, "selector": {"entity": {"domain": "sensor", "device_class": "battery"}}},
               "name": {"label": "Name", "selector": {"text": {}}},
-              "tracker": {"label": "Location (device tracker, empty: automatic)", "selector": {"entity": {"domain": "device_tracker"}}}}
+              "tracker": {"label": "Location (device tracker, empty: automatic)", "selector": {"entity": {"domain": "device_tracker"}}},
+              "climate": {"label": "Climate control (empty: automatic)", "selector": {"select": {"mode": "dropdown", "options": [{"value": e, "label": n} for e, n in climates] + [{"value": "none", "label": "None"}]}}}}
     if len(setups) > 1:
         fields["control"] = {"label": "Charging control (empty: automatic)", "selector": {"select": {"mode": "dropdown", "options": [{"value": s["id"], "label": s["label"]} for s in setups] + [{"value": "none", "label": "None"}]}}}
     return sel.ObjectSelector(sel.ObjectSelectorConfig(multiple=True, label_field="battery", fields=fields))
 
 
 def ev_fields(snap, h) -> dict:
-    """Electric cars: the cars found (by device) and the chargers are shown as chips; name, device tracker and charging control can be set per car."""
+    """Electric cars: the cars found (by device) and the chargers are shown as chips; name, device tracker, climate control and charging control can be set per car."""
     E = h.get("ev") or {}
     cars = E["cars"] if E.get("cars") is not None else [c["battery"] for c in detect_cars(snap)]
     chs = E["chargers"] if E.get("chargers") is not None else [c["power"] for c in detect_chargers(snap) if c.get("power")]
-    stored = {"name": E.get("names") or {}, "tracker": E.get("trackers") or {}, "control": E.get("control") or {}}
+    stored = {"name": E.get("names") or {}, "tracker": E.get("trackers") or {}, "control": E.get("control") or {}, "climate": E.get("climates") or {}}
     rows = [{"battery": b, **{f: v[b] for f, v in stored.items() if b in v}} for b in {b: None for v in stored.values() for b in v}]
     return {_opt("ev_cars", cars): ent("sensor", multiple=True, device_class="battery"), _opt("ev_chargers", chs): ent("sensor", multiple=True, device_class="power"),
-            _opt("ev_names", rows): ev_names_selector(charge_setups(snap))}
+            _opt("ev_names", rows): ev_names_selector(charge_setups(snap), [(e, (snap["states"][e].get("attributes") or {}).get("friendly_name") or e) for e in climate_found(snap)])}
 
 
 def ev_apply(snap, h, u) -> dict:
@@ -912,7 +913,7 @@ def ev_apply(snap, h, u) -> dict:
         else: E[k] = v   # anything else, also an empty list (none)
     if "ev_names" in u:
         rows = [r for r in (u["ev_names"] or []) if isinstance(r, dict) and r.get("battery")]
-        for field, k in (("name", "names"), ("tracker", "trackers"), ("control", "control")):
+        for field, k in (("name", "names"), ("tracker", "trackers"), ("control", "control"), ("climate", "climates")):
             if field == "control" and len(charge_setups(snap)) < 2: continue   # the field is not shown: a stored choice stays
             v = {r["battery"]: r[field] for r in rows if r.get(field)}
             if v: E[k] = v
@@ -937,7 +938,7 @@ CLIMATE_ROWS = sel.ObjectSelector(sel.ObjectSelectorConfig(multiple=True, label_
 def climate_fields(snap, h) -> dict:
     """Climate: the main thermostat, the other devices (air conditioners...) as chips (found = shown, nothing stored), a name and pop-up card per device."""
     C = h.get("climate") or {}
-    main, acs = climate_resolve(snap, C)
+    main, acs = climate_resolve(snap, C, home_car_climates(snap, h))   # a car's climate is in its car pop-up, not here
     dc = lambda e: climate_default_card(snap, e)   # the detected choice (MHI unit + card available) is shown as the default
     rows = ([{"entity": main, **{k: v for k, v in (("name", C.get("main_name")), ("card", C.get("main_card") or (dc(main) if dc(main) != "thermostat" else None))) if v}}] if main and (C.get("main_name") or C.get("main_card") or dc(main) != "thermostat") else []) + [
         {k: v for k, v in {**a, "card": a.get("card") or (dc(a["entity"]) if dc(a["entity"]) != "thermostat" else None)}.items() if k in ("entity", "name", "card") and v} for a in acs if any(k in a for k in ("name", "card")) or dc(a["entity"]) != "thermostat"]
@@ -948,8 +949,8 @@ def climate_apply(snap, h, u) -> dict:
     """Submitted climate keys -> home.climate (the found main / other devices = automatic = nothing stored; names and cards per device)."""
     if not u: return h
     h = copy.deepcopy(h); C = dict(h.get("climate") or {})
-    every = climate_found(snap)
-    old_main, old_acs = climate_resolve(snap, C)
+    cars = home_car_climates(snap, h); every = [e for e in climate_found(snap) if e not in cars]
+    old_main, old_acs = climate_resolve(snap, C, cars)
     main = u["climate_main"] if "climate_main" in u else old_main
     if "climate_main" in u:
         if not main or main == climate_default_main(snap, every): C.pop("main", None)
@@ -1141,6 +1142,8 @@ def player_fields(snap, o, entity) -> dict:
     f[vol.Optional("idle_art", default=cur.get("idle_art") or "auto")] = choice([("auto", "Automatic (from the speaker model)"), ("soundbar", "Soundbar"), ("amp", "Amplifier"), ("one", "Sonos One / Play:1"), ("era100", "Sonos Era 100"), ("era300", "Sonos Era 300"), ("five", "Sonos Five / Play:5"), ("move", "Sonos Move"), ("roam", "Sonos Roam"), ("homepod", "HomePod"), ("homepodmini", "HomePod mini"), ("echodot", "Echo Dot"), ("echo", "Echo"), ("echoshow", "Echo Show"), ("echostudio", "Echo Studio"), ("nestmini", "Nest Mini"), ("nestaudio", "Nest Audio"), ("nesthub", "Nest Hub"), ("symshelf", "Symfonisk shelf"), ("symlamp", "Symfonisk lamp"), ("symframe", "Symfonisk frame"), ("receiver", "AV receiver"), ("streamer", "Streamer box"), ("sony", "Sony speaker"), ("generic", "Speaker"), ("none", "None")])
     f[vol.Optional("shown", default=not cur.get("hidden", False))] = BOOL
     f[vol.Optional("tv", default=cur.get("tv", False))] = BOOL
+    mps = sorted((e for e in snap["states"] if e.startswith("media_player.") and e != entity), key=lambda e: str(snap["states"][e].get("attributes", {}).get("friendly_name") or e).lower())
+    f[vol.Optional("volume_entity", default=cur.get("volume_entity") or "auto")] = choice([("auto", "Automatic"), ("self", "Self (this player)")] + [(e, str(snap["states"][e].get("attributes", {}).get("friendly_name") or e)) for e in mps], custom=True)   # Volume control: what the volume chip, the dial and the remote change (auto: stored as nothing)
     if cur.get("type", "music") == "music":   # the rooms of the viewing device in which Home shows this player
         f[_opt("location_areas", cur.get("location_areas"))] = sel.AreaSelector(sel.AreaSelectorConfig(multiple=True))
     webos = next((x.get("platform") for x in snap["entities"] if x["entity_id"] == entity), None) == "webostv"
@@ -1153,9 +1156,7 @@ def player_fields(snap, o, entity) -> dict:
         f[vol.Optional("live_tv", default=cur.get("live_tv", False))] = BOOL
         f[vol.Optional("tv_controls", default=cur.get("tv_controls", "never"))] = choice([("never", "Never"), ("auto", "Only while the TV is on Live TV"), ("always", "Always")])
         f[vol.Optional("pointer_speed", default=cur.get("pointer_speed", 1))] = num(0.2, 4, 0.1)
-        f[_opt("volume_entity", cur.get("volume_entity"))] = ent("media_player")   # the soundbar / receiver the TV sends its sound to (ARC): volume, mute and the slider act on it
     if cur.get("type") == "apple_tv":
-        f[_opt("volume_entity", cur.get("volume_entity"))] = ent("media_player")
         if cur.get("mute_entity"):   # the mute button follows the volume player; only a remote that already has its own mute device keeps the field
             f[_opt("mute_entity", cur.get("mute_entity"))] = ent(["media_player", "remote", "button", "input_button", "script", "scene", "switch", "input_boolean"])
         f[vol.Optional("mute_button", default=cur.get("mute_button", True))] = BOOL
@@ -1221,6 +1222,7 @@ def player_apply(snap, o, entity, u, move: int = 0) -> dict:
             if k in u and not u[k] and cur.get(k) != "none" and found() not in (None, entity): u[k] = "none"
         if "card_art" in u: u["card_noart"] = True if u.pop("card_art") is False else None
         if u.get("idle_art") == "auto": u["idle_art"] = None
+        if u.get("volume_entity") == "auto": u["volume_entity"] = None
         if "shown" in u: u["hidden"] = True if u.pop("shown") is False else None   # stored as the inverse; a shown player stores nothing
         if u.get("fav_ma_entity") == ma_twin(snap, entity): u["fav_ma_entity"] = None   # the detected one is not stored (stays automatic)
         if u.get("fav_sonos_entity") == sonos_link(snap, entity): u["fav_sonos_entity"] = None
@@ -1268,7 +1270,7 @@ class _Base(CardsFlowMixin):
             self.to_summary = False
             return self.async_show_menu(step_id="wiz_failed", menu_options=["wiz_basics", "wiz_force"], description_placeholders={"reason": why})
         hint = "\n\n" + area_warning(self._snap()) if not n else ""   # no rooms: say why and what to do (else the page only says "0 rooms")
-        return done({"description": "created", "description_placeholders": {"rooms": str(n), "hint": hint}} if not getattr(self, "force", False) else {})
+        return done({"description": "created", "description_placeholders": {"rooms": str(n), "hint": hint, "open_link": f'<a href="/{self._sec("general").get("url_path") or GENERAL["url_path"]}" target="_blank">Open the dashboard in a new tab</a>'}} if not getattr(self, "force", False) else {})
 
     make_default: bool | None = None
     default_then_summary = False

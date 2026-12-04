@@ -95,11 +95,19 @@ def _price_at(item: dict, hour: float, prices: dict[str, dict[float, float]], no
     return None
 
 
+JUMP = 100.0   # kWh (or m³ of gas) in one 5-minute step: no home uses that. Such a change is a statistics glitch (an imported or restarted sum), never real use.
+
+
+def _sane(rows: list | None) -> list:
+    return [(t, c) for t, c in rows or [] if c is None or abs(c) <= JUMP]
+
+
 def compute(p: dict[str, list[dict]], start: float, end: float | None, energy: dict[str, list], cost: dict[str, list], prices: dict[str, dict[float, float]] | None = None,
             now_price: dict[str, float] | None = None, cost_sensors: dict | None = None, units: dict[str, str] | None = None) -> dict[str, Any]:
     """Today's values. energy / cost: {statistic id: [(hour start ts, change)]}; prices: {price entity: {hour start: price}} (hourly_prices);
     now_price: the current price per entity (an hour without history). Returns kWh, costs, compensation and the net cost (None when no cost is known)."""
     prices = prices or {}; now_price = now_price or {}; units = units or {}
+    energy = {k: _sane(v) for k, v in (energy or {}).items()}   # a lifetime total that shows up as one change (e.g. -11831 kWh) would wreck today's kWh and cost
     res: dict[str, Any] = {}
     for kind, key in (("import", "import"), ("export", "export"), ("gas", "gas")):
         kwh = None; money = None

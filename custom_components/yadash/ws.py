@@ -324,7 +324,9 @@ def _group_names(hass, snap=None, o=None) -> list[str | None]:
 
 def _climate_ents(hass, snap=None, o=None) -> list[str]:
     from .engine.climate import resolve
-    mgr = _mgr(hass); main, acs = resolve(snap or _bs(hass), ((_opts(mgr) if o is None else o).get("home") or {}).get("climate") or {})
+    from .engine.ev import home_car_climates
+    mgr = _mgr(hass); snap = snap or _bs(hass); H = (_opts(mgr) if o is None else o).get("home") or {}
+    main, acs = resolve(snap, H.get("climate") or {}, home_car_climates(snap, H))
     return ([main] if main else []) + [a["entity"] for a in acs]
 
 

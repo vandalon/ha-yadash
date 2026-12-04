@@ -18,5 +18,82 @@
     "vacuum": [
       "folúsghlantóir"
     ]
+  },
+  "rooms": {
+    "sauna": [
+      "sauna"
+    ],
+    "laundry": [
+      "seomra níocháin"
+    ],
+    "bathroom": [
+      "seomra folctha"
+    ],
+    "toilet": [
+      "leithreas"
+    ],
+    "child": [
+      "seomra linbh",
+      "seomra súgartha"
+    ],
+    "cinema": [
+      "pictiúrlann"
+    ],
+    "gym": [
+      "giomnáisiam",
+      "seomra aclaíochta"
+    ],
+    "dining": [
+      "seomra bia"
+    ],
+    "living": [
+      "seomra suí"
+    ],
+    "kitchen": [
+      "cistin"
+    ],
+    "bedroom": [
+      "seomra leapa",
+      "seomra codlata",
+      "seomra aoi"
+    ],
+    "office": [
+      "oifig",
+      "seomra staidéir"
+    ],
+    "hobby": [
+      "caitheamh aimsire"
+    ],
+    "workshop": [
+      "ceardlann"
+    ],
+    "garage": [
+      "garáiste"
+    ],
+    "shed": [
+      "bothán",
+      "stóras"
+    ],
+    "balcony": [
+      "balcóin"
+    ],
+    "garden": [
+      "gairdín",
+      "clós"
+    ],
+    "attic": [
+      "áiléar"
+    ],
+    "basement": [
+      "íoslach",
+      "siléar"
+    ],
+    "stairs": [
+      "staighre"
+    ],
+    "hall": [
+      "halla",
+      "dorchla"
+    ]
   }
 }

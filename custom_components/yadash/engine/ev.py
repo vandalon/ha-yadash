@@ -1,4 +1,4 @@
-"""Electric cars and chargers, found by device (no brand or entity id is hardcoded).
+"""Electric cars and chargers, found by device (no brand or entity id is hardcoded; only a car's climate also knows the car integrations).
 
 A car is a device with a battery sensor (device class battery, %) and a range (distance), plus at least one of: charging state or
 plug (binary sensors), a charge limit (number in %), a device tracker, a climate or a lock; a device that also reports power and energy without a tracker, climate or lock is an energy manager, not a car. A charger is a device with power
@@ -149,3 +149,55 @@ def car_setups(setups: list[dict], battery: str, cars: int) -> dict[str, dict]:
         hit = next((s for s in mine if s.get("battery") == battery), None) or (next((s for s in mine if not s.get("battery")), None) if cars == 1 else None)
         if hit: out[system] = hit
     return out
+
+
+# car integrations (Home Assistant domains, core and HACS): a climate entity of one of these is a car's air conditioning, not a home one
+CAR_PLATFORMS = frozenset({
+    "audiconnect", "audi_connect", "tesla", "tesla_custom", "tesla_fleet", "teslemetry", "tessie", "volkswagen_we_connect_id", "volkswagencarnet",
+    "bmw_connected_drive", "kia_uvo", "hyundai_kia_connect", "renault", "mercedes_me", "mbapi2020", "polestar_api", "skodaconnect", "myskoda",
+    "smartcar", "nissan_leaf", "toyota", "volvo", "volvooncall", "fordpass", "subaru", "stellantis_vehicles", "jlrincontrol", "porscheconnect"})
+
+
+def cars_of(snap: dict[str, Any], E: dict[str, Any]) -> list[dict[str, Any]]:
+    """The cars of the options `home.ev` (the chosen ones, else the ones found)."""
+    cars = [car_for_battery(snap, b) for b in E["cars"]] if E.get("cars") is not None else detect_cars(snap)
+    return [c for c in cars if c]
+
+
+def car_climates(snap: dict[str, Any], E: dict[str, Any]) -> dict[str, str]:
+    """{battery: climate entity} per car: the one chosen in the options (`home.ev.climates`, "none" = no climate), else a climate entity on the
+    device of an entity YADASH uses for the car (battery, range, charging, location), else one of a car integration (with one car, or the car of
+    the same integration). A climate entity that matches no car stays a home device."""
+    cars = cars_of(snap, E); pick = E.get("climates") or {}
+    rows = {r["entity_id"]: r for r in snap.get("entities", [])}
+    every = sorted(e for e in snap.get("states", {}) if e.startswith("climate.") and not (rows.get(e) or {}).get("disabled_by"))
+    taken = {v for v in pick.values() if v and v != "none"}
+    out: dict[str, str] = {}
+    for c in cars:   # 1. chosen, 2. same device
+        b = c["battery"]; ch = pick.get(b)
+        if ch == "none": continue
+        if ch: out[b] = ch; continue
+        tr = (E.get("trackers") or {}).get(b)
+        devs = {c.get("device_id")} | {(rows.get(x) or {}).get("device_id") for x in (b, c.get("range"), c.get("charging"), tr or c.get("tracker"))}
+        devs.discard(None)
+        e = next((x for x in every if (rows.get(x) or {}).get("device_id") in devs and x not in taken), None)
+        if e: out[b] = e; taken.add(e)
+    free = [x for x in every if x not in taken and (rows.get(x) or {}).get("platform") in CAR_PLATFORMS]
+    for c in cars:   # 3. a car integration
+        b = c["battery"]
+        if b in out or pick.get(b) == "none" or not free: continue
+        same = [x for x in free if (rows.get(x) or {}).get("platform") == (rows.get(b) or {}).get("platform")]
+        nm = c.get("name", "").lower()
+        named = [x for x in same if nm and nm in ((snap["states"].get(x) or {}).get("attributes", {}).get("friendly_name") or "").lower()]
+        e = named[0] if named else same[0] if len(same) == 1 or (same and len(cars) == 1) else free[0] if len(cars) == 1 else None
+        if e: out[b] = e; free.remove(e)
+    return out
+
+
+def home_car_climates(snap: dict[str, Any], H: dict[str, Any]) -> set[str]:
+    """The climate entities found for a car (options `home`): they leave the Home climate list. A climate picked by hand is only added
+    to the car pop-up and stays on Home. None while the cars are off."""
+    E = H.get("ev") or {}
+    if "ev" in (H.get("hidden") or []) or (H.get("car") and not E.get("cars")): return set()
+    hand = {b for b, v in (E.get("climates") or {}).items() if v and v != "none"}
+    return {v for b, v in car_climates(snap, E).items() if b not in hand}
