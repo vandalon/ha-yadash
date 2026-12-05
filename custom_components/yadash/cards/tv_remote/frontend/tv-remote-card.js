@@ -65,6 +65,7 @@ class TvRemoteCard extends HTMLElement {
     if (io !== undefined) this._gearIo = io;
     let on = !!this._gearIo && this.isConnected && getComputedStyle(this).visibility !== "hidden";
     for (let n = this; on && n; n = n.parentNode || n.host) if (n.nodeType === 1 && getComputedStyle(n).opacity === "0") on = false;
+    if (on) { let pop = false; for (let n = this; n; n = n.parentNode || n.host) if (n.nodeType === 1 && n.localName === "popup-card") { pop = true; break; } on = pop; }   // only in a pop-up (where a remote fills the screen): on the main screen the gear stays (it moves off the remote's buttons itself)
     const s = window.__hdRemotes = window.__hdRemotes || new Set();
     if (on) s.add(this); else s.delete(this);
     if (document.body) document.body.classList.toggle("hd-remote", s.size > 0);

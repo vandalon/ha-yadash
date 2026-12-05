@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.18
+
+- BUG: a YADASH remote card (TV, Apple TV or LG) on the main screen no longer hides the edit button (the gear). Before, the gear was gone the whole time that such a card showed. Now only a remote in a pop-up hides the gear.
+
 ## 0.3.17
 
 - BUG: the edit button (the gear) is always there now. Before, a card of your own with a button under the gear (for example a TV remote or a calendar) made the gear disappear, so you could not open edit mode. The gear now moves up, or to the left edge, to a free spot.
