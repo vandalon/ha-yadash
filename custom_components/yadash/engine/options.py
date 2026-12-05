@@ -48,9 +48,9 @@ BEHAVIOUR = ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "e
 
 ROOM = {"include": None, "name": "", "icon": "", "hidden": None, "extra": [], "order": [], "temperature": None, "humidity": None,
         "appliances": None, "motion": None, "tile_motion": [], "popup_motion": [], "pet": [], "light_group": None, "featured_lights": [], "light_subgroups": [],
-        "hidden_devices": [], "hidden_parts": [], "color_popup": True, "motion_group": None, "section_order": None, "headers": None, "blinds": None, "entry": None,
+        "hidden_devices": [], "hidden_parts": [], "heading_names": None, "color_popup": True, "motion_group": None, "section_order": None, "headers": None, "blinds": None, "entry": None,
         "camera_card": None, "extra_cards": [], "popup_padding": None, "popup_width": None, "popup_columns": None, "sizes": None, "graphs": True, "graph_sensors": [], "always": False,
-        "show_hidden": [], "tile_doors": None, "tile_windows": None, "tile_lights": None, "tile_players": None, "badge_first": "motion", "tile_alert": True, "alert_players": False, "alert_exclude": [], "tile_columns": None,
+        "show_hidden": [], "tile_doors": None, "tile_windows": None, "tile_lights": None, "tile_players": None, "badge_first": "motion", "tile_alert": True, "alert_players": False, "alert_exclude": None, "tile_columns": None,
         "show_tts": True, "tts_hint": "", "tts_players": [], "dial": True, "dial_player": None}
 
 
@@ -451,6 +451,30 @@ def hide_group(snap, o, name, hidden=True) -> tuple[dict, str | None]:
     i, g = next(((k, x) for k, x in enumerate(view) if x["name"] == name), (None, None))
     if g is None or not g["rule"]: return o, "The Other group cannot be hidden."
     return apply_groups(snap, o, {i: {"name": g["name"], "icon": g.get("icon"), "floors": list(g["floors"]), "extra": list(g["extra"]), "areas": list(g["areas"]), "hidden": bool(hidden)}})
+
+
+def hidden_items(snap, o, part_names: dict | None = None) -> list[dict]:
+    """Settings > Hidden items: everything hidden with an x in edit mode, each with the call that shows it again (a ready websocket message).
+    Groups, rooms, and per room: devices, cards (entities) and pop-up parts. Entities hidden in Home Assistant's own registry are not listed (not hidden by YADASH)."""
+    from .discovery import default_hidden
+    rooms = o.get("rooms") or {}; names = {a["area_id"]: a.get("name") or a["area_id"] for a in snap.get("areas") or []}
+    states = snap.get("states") or {}; devs = {d["id"]: d.get("name") or d["id"] for d in snap.get("devices") or []}
+    rname = lambda a: (rooms.get(a) if isinstance(rooms.get(a), dict) else {}).get("name") or names.get(a, a)
+    out = [{"kind": "group", "name": g["name"], "call": {"type": "yadash/edit/group_hide", "name": g["name"], "hidden": False}} for g in floors_view(snap, o) if g["hidden"] and g["rule"]]
+    for a in names:
+        r = rooms.get(a) if isinstance(rooms.get(a), dict) else {}
+        if r.get("include") is False: out.append({"kind": "room", "name": rname(a), "call": {"type": "yadash/edit/room_hide", "area_id": a, "hidden": False}})
+        for d in _list_or_none(r.get("hidden_devices")) or []:
+            out.append({"kind": "device", "name": devs.get(d, d), "room": rname(a), "call": {"type": "yadash/edit/device_hide", "area_id": a, "device_id": d, "hidden": False}})
+        if _list_or_none(r.get("hidden")):
+            cand = set(candidates(snap, a))
+            for e in _list_or_none(r["hidden"]):
+                if e in cand and not default_hidden(snap, e):
+                    out.append({"kind": "card", "name": (states.get(e) or {}).get("attributes", {}).get("friendly_name") or e, "entity_id": e, "room": rname(a),
+                                "call": {"type": "yadash/edit/card/set", "area_id": a, "entity_id": e, "shown": True}})
+        for k in _list_or_none(r.get("hidden_parts")) or []:
+            out.append({"kind": "part", "name": (r.get("heading_names") or {}).get(k) or (part_names or {}).get(k, k), "room": rname(a), "call": {"type": "yadash/edit/part_hide", "area_id": a, "key": k, "hidden": False}})
+    return out
 
 
 def hide_room(o, area, hidden=True) -> dict:

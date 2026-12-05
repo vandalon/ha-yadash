@@ -26,7 +26,7 @@ from homeassistant.helpers import config_validation as cv
 from .const import DOMAIN
 from .engine.generator import slug
 from .engine.discovery import room_entities
-from .engine.options import card_shown, groups_overview, hide_group, hide_room, migrate_options, move_room, set_card_order_to, set_card_shown, set_room_cards
+from .engine.options import card_shown, groups_overview, hidden_items, hide_group, hide_room, migrate_options, move_room, set_card_order_to, set_card_shown, set_room_cards
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -472,15 +472,15 @@ async def ws_room_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
     from .config_flow import room_auto
     if msg.get("options"):   # the full option lists of one form's big pickers (the lazy room dialog fetches them after it opened)
         fm = msg["options"]
-        if fm == "room": spec = _form(room_fields(snap, rid, r))
+        if fm == "room": spec = _form(room_fields(snap, rid, r, _opts(mgr)))
         elif fm == "tile": spec = _form(tile_fields(r, tile_defaults(snap, rid, r), rid))
         else: spec = _form(room_details_fields(r))
         connection.send_result(msg["id"], {"form": fm, "options": {s["name"]: _sel(s)[1]["options"] for s in _big_pickers(spec, every=True)}}); return
-    A = room_auto(snap, rid); TD = tile_defaults(snap, rid, r)
+    A = room_auto(snap, rid, _opts(mgr)); TD = tile_defaults(snap, rid, r)
     r0 = copy.deepcopy(r)   # the forms below may fill in defaults on r; the groups and lists use the room as stored
     from .config_flow import CTX
     CTX["lazy"] = bool(msg.get("lazy"))   # lazy: the chip pickers are built without their long lists (not built and then trimmed)
-    try: forms = {"room": _form(room_fields(snap, rid, r), {k: (v or None) for k, v in A.items()}), "details": _form(room_details_fields(r)), "tile": _form(tile_fields(r, TD, rid), TD)}
+    try: forms = {"room": _form(room_fields(snap, rid, r, _opts(mgr)), {k: (v or None) for k, v in A.items()}), "details": _form(room_details_fields(r)), "tile": _form(tile_fields(r, TD, rid), TD)}
     finally: CTX["lazy"] = False
     lazy = {k: _trim(v, snap) for k, v in forms.items()} if msg.get("lazy") else {}
     connection.send_result(msg["id"], {"name": area_name(snap, rid), **forms, **({"lazy": {k: v for k, v in lazy.items() if v}} if msg.get("lazy") else {}),
@@ -570,8 +570,8 @@ async def ws_room_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         r = reset_room(r, bool(msg.get("remove_cards")))   # legacy / personal keys stay; own cards stay unless asked
     else:
         if "room" in msg:
-            keys = [k.schema for k in room_fields(snap, rid, r)]
-            r = room_apply(snap, rid, r, {k: msg["room"].get(k) for k in keys})
+            keys = [k.schema for k in room_fields(snap, rid, r, _opts(mgr))]
+            r = room_apply(snap, rid, r, {k: msg["room"].get(k) for k in keys}, _opts(mgr))
         if "details" in msg:
             keys = [k.schema for k in room_details_fields(r)]
             r = room_details_apply(r, {k: msg["details"].get(k) for k in keys})
@@ -629,6 +629,8 @@ def _entity_apply(snap, rid, r, e, data: dict) -> dict:
         cur = list(r.get(k) if r.get(k) is not None else (TD.get(k) or []) if t["scope"] == "tile" else r.get(k) or [])
         new = [x for x in cur if x != e] + ([e] if on else [])
         r = tile_apply(r, {k: new}, TD) if t["scope"] == "tile" else room_details_apply(r, {k: new})
+    if data.get("graph") is True and "shown" not in data and not card_shown(snap, rid, r, e):   # "Show as graph" on a sensor hidden in this room (e.g. from the Sensors tab): show it, else the graph leaves it out and it seems gone
+        r = set_card_shown(snap, rid, r, e, True)
     return r
 
 
@@ -822,6 +824,17 @@ async def ws_part_hide(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/part_name", vol.Required("area_id"): str, vol.Required("key"): str, vol.Optional("name", default=""): str})
+@websocket_api.async_response
+async def ws_part_name(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """A tap on a heading of a room pop-up (edit mode): its own name in this room (room heading_names); empty = the standard name."""
+    mgr = _mgr(hass); rid = msg["area_id"]; _snap(hass, rid); r = _room(mgr, rid); undo = copy.deepcopy(_opts(mgr))
+    hn = {k: v for k, v in (r.get("heading_names") or {}).items() if k != msg["key"]}
+    if msg["name"].strip(): hn[msg["key"]] = msg["name"].strip()[:60]
+    await _write(hass, mgr, rid, {**r, "heading_names": hn or None})
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/room_move", vol.Required("area_id"): str, vol.Required("group"): str, vol.Optional("ref"): vol.Any(None, str), vol.Optional("after", default=False): bool})
 @websocket_api.async_response
 async def ws_room_move(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -849,6 +862,43 @@ async def ws_room_hide(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
 async def ws_groups_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """Settings > Room groups: every group and room, hidden ones included, with their on / off state."""
     connection.send_result(msg["id"], {"groups": groups_overview(_bs(hass), _opts(_mgr(hass)))})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/hidden_get"})
+@websocket_api.async_response
+async def ws_hidden_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Settings > Hidden items: every hidden group, room, device, card and pop-up part, each with the call that shows it again."""
+    from .config_flow import SECTIONS, resolve
+    from .engine.options import excluded_player, player_area
+    snap = _bs(hass); o = _opts(_mgr(hass)); items = hidden_items(snap, o, dict(SECTIONS))
+    names = {a["area_id"]: a.get("name") or a["area_id"] for a in snap.get("areas") or []}
+    for e in resolve(snap, o)["media"].get("hidden_players") or []:   # the x on a media player (room or Home carousel): hidden in every carousel; players left out automatically are not listed
+        if e not in snap["states"] or excluded_player(snap, e): continue
+        a = player_area(snap, e)
+        items.append({"kind": "player", "name": snap["states"][e].get("attributes", {}).get("friendly_name") or e, "entity_id": e, **({"room": names[a]} if a in names else {}),
+                      "call": {"type": "yadash/edit/player_show", "entity_id": e}})
+    connection.send_result(msg["id"], {"items": items})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/player_show", vol.Required("entity_id"): cv.entity_id})
+@websocket_api.async_response
+async def ws_player_show(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Settings > Hidden items: show a hidden media player again (out of the hidden players, as removing it in the Media players dialog)."""
+    from .config_flow import carousel_apply, resolve
+    mgr = _mgr(hass); snap = _bs(hass); o = _opts(mgr); undo = copy.deepcopy(o)
+    hid = [x for x in resolve(snap, o)["media"].get("hidden_players") or [] if x != msg["entity_id"]]
+    _write_all(hass, mgr, carousel_apply(snap, o, None, {"hidden_players": hid}))
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/device_hide", vol.Required("area_id"): str, vol.Required("device_id"): str, vol.Optional("hidden", default=True): bool})
+@websocket_api.async_response
+async def ws_device_hide(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """A device hidden in a room (room hidden_devices, set by the setup questions): hide it or show it again (hidden false)."""
+    mgr = _mgr(hass); rid = msg["area_id"]; _snap(hass, rid); r = _room(mgr, rid); undo = copy.deepcopy(_opts(mgr))
+    hd = [d for d in (r.get("hidden_devices") or []) if d != msg["device_id"]] + ([msg["device_id"]] if msg["hidden"] else [])
+    await _write(hass, mgr, rid, {**r, "hidden_devices": hd})
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/group_hide", vol.Required("name"): str, vol.Optional("hidden", default=True): bool})
@@ -1370,7 +1420,7 @@ def async_register(hass: HomeAssistant) -> None:
         for k, c in list(_SNAP_CACHE.items()): _SNAP_CACHE[k] = (0.0, c[1], c[2])
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
-    for h in (ws_batch, ws_room_hide, ws_group_hide, ws_groups_get, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
+    for h in (ws_batch, ws_room_hide, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
               ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_popup_get, ws_popup_set):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))
     websocket_api.async_register_command(hass, ws_ev_control)

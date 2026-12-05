@@ -69,7 +69,7 @@ class AlertList extends HTMLElement {
   }
   set hass(h) { const first = !this._hass; this._hass = h; if (this._c && this._c.entities) this._fromEntities(); else if (first) this._sub(); }
   _fromEntities() {   // entity mode: concatenate the items attribute of the given sensors
-    const s = this._hass.states; this._n = [].concat(...this._c.entities.map(e => (s[e] && s[e].attributes.items) || [])); this._draw();
+    const s = this._hass.states; this._n = [].concat(...this._c.entities.map(e => (s[e] && s[e].attributes.items) || [])); if (this._c.area) this._n = this._n.filter(x => x.a === this._c.area); this._draw();   // area: only the items of that room (a room pop-up)
   }
   connectedCallback() { if (this._c && this._c.entities) { if (this._hass) this._fromEntities(); } else this._sub(); }
   disconnectedCallback() { if (this._unsub) { this._unsub.then(u => u()).catch(() => {}); this._unsub = null; } }
@@ -100,6 +100,7 @@ class AlertList extends HTMLElement {
       if (r.dataset.d) { sessionStorage.setItem("alertBack", location.pathname); history.pushState(null, "", "/config/devices/device/" + r.dataset.d); window.dispatchEvent(new CustomEvent("location-changed")); }
       else if (r.dataset.e) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: r.dataset.e }, bubbles: true, composed: true }));
     };
+    if (this._c.quiet) { this.style.display = html ? "" : "none"; if (!html) { el.innerHTML = ""; return; } }   // quiet (a room pop-up): nothing at all while all is fine
     el.innerHTML = html || `<div class="ok"><ha-icon icon="mdi:check-circle"></ha-icon>All OK</div>`;
   }
   getCardSize() { return 3; }

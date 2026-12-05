@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.16
+
+- FEATURE: the settings of a room show a new part, "Hidden in this room", under the devices. It lists what you hid in that room with an x, for example one sensor of a device. Each item has a Show button. A room with nothing hidden does not show this part.
+- FEATURE: Settings in edit mode has a new part, "Hidden items". It lists everything that you hid with an x: groups, rooms, devices, cards such as a sensor in a room, parts of a room pop-up, and media players. Each item has a Show button.
+- BUG: if you turn on "Show as graph" for a sensor that is hidden in its room (for example from the Sensors tab), YADASH now also shows that sensor again. Before, the graph left the sensor out, and the sensor seemed to be gone.
+- BUG: in edit mode, hide the last shown room of a group with its x, and the group heading now goes away too. Before, an empty heading stayed until you pressed Done. The saved dashboard already left such a group out. If you show a room of the group again, the group comes back. YADASH keeps the group and its settings.
+- BUG: the Groups button in edit mode now lists your hidden rooms, each with a Show button. Before, it only listed hidden groups. A room that you hid with the x on its tile was only in Settings > Room groups and rooms.
+- CHORE: in the settings of a room, the tile settings are now in one part, "Tile settings". "Badge" has the motion sensors and the alert badge. "Status" has the temperature, the humidity, the doors, the windows, the lights and the players of the tile. The settings work and save as before.
+- CHORE: the help text under "Devices shown" in the settings of a room now matches the list. It says that you add or remove devices there, and that a device you hid in Home Assistant is left out until you add it.
+- FEATURE: a room pop-up now starts with the warnings of that room, also for devices that the room does not show. It is not there when the room has no warnings.
+- CHORE: the alert sign on a room tile is always on. The "Alert badge" switch is removed.
+- CHORE: "Alert when a player is unavailable" is replaced by the list "No alerts for". It starts with the media players of the room. Remove a player from the list, and it alerts again when it is unavailable.
+- CHORE: "Main light" and "Volume control entity" now show the device that YADASH found, not an empty field.
+- CHORE: the settings of a room have shorter names and fewer help texts.
+- FEATURE: in edit mode, tap a heading in a room pop-up (for example "Lights") to give it a name of your own for that room. Leave the name empty to get the standard name back. "Headings" in the room settings is now one switch, "Show headings".
+- CHORE: "Pop-up width" is gone from the room settings. The width now follows "Pop-up columns": 1 or 2 columns gives 1 column wide, 3 or automatic gives the general width, and 4 gives 2 columns wide. A width you set before stays. If the window is too narrow, the pop-up shows fewer columns.
+- CHORE: the "Show the color button" switch is gone. Hold a light group to open its colors in every room. "Layout of this room" is now "Pop-up layout", and switches in the settings sit closer together.
+- FEATURE: "Add card" now offers every Home Assistant card: conditional, stacks, grid, alarm panel, entity, entity filter, statistic, logbook, webpage, pictures, plant status and the energy cards.
+- BUG: a conditional card, stack or grid that you add, in a room or on the main screen, can now be tapped, moved and removed in edit mode. In edit mode, a card of your own that shows nothing now gets a small box.
+- BUG: the card list inside a conditional card or stack was empty, and some editor labels (for example Sunrise and Sunset) were missing. Both show now.
+- CHORE: "Custom cards" is gone from the room settings. Add cards with "Add card" in the pop-up, and tap a card to change it. Media players show as chips, above the parts that open and close.
+
 ## 0.3.15
 
 - BUG: the three rows in the color pop-up of a room no longer all show the room icon. They now show a brightness, a thermometer and a palette icon.

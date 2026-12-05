@@ -85,7 +85,7 @@ def test_entry_tiles_are_items_and_follow_columns_and_order():
     assert "repeat(3, minmax(0, 1fr))" in g["styles"]
     assert out["room_lists"]["living"]["entry"] == ["lock.front", "button.opener", "light.living"]
     _, pop = _entry_gen({"popup_columns": 2})
-    assert "repeat(2, minmax(0, 1fr))" in _entry_grid(pop)["styles"] and "repeat(3," not in _entry_grid(pop)["styles"]
+    assert "/ 2)), 1fr))" in _entry_grid(pop)["styles"] and "repeat(3," not in _entry_grid(pop)["styles"]
     _, pop = _entry_gen({"entry_order": ["light.living", "lock.front"]})
     assert [x["entity"] for x in _entry_grid(pop)["cards"]] == ["light.living", "lock.front", "button.opener"]
     _, pop = _entry_gen({"sizes": {"lock.front": 6}})

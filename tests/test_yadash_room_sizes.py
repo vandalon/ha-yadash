@@ -38,7 +38,7 @@ def test_full_width_card_gets_a_width():
 
 def test_full_width_of_a_grid_cell_is_the_whole_row():   # it dropped back to half on a phone
     st = grid_with(pop({"sizes": {"switch.living_plug": 12}}), "switch.living_plug")["styles"]
-    assert "span 2" in st.split("@media (max-width: 600px)")[-1]
+    assert "grid-column: 1 / -1;" in st.split("@media (max-width: 600px)")[-1]
 
 
 def test_full_width_is_the_default_of_a_full_width_card():
@@ -50,7 +50,7 @@ def test_saved_size_also_drawn_on_a_phone():
     ph = st.split("@media (max-width: 600px) {")[-1]
     assert "#root > :nth-child(1) { grid-column: span 1; }" in ph and "span 2" in st.split("@media (min-width: 601px) {")[1].split("}\n@media")[0]
     st2 = grid_with(pop({"popup_columns": 4, "sizes": {"switch.living_plug": 6}}), "switch.living_plug")["styles"]
-    assert "span 2;" in st2.split("@media (max-width: 600px) {")[-1]   # the stored columns also count on a phone
+    assert "span 1;" in st2.split("@media (max-width: 600px) {")[-1]   # half of the row on a phone too (a phone shows at most 2 columns)
 
 
 def test_found_camera_keeps_its_height():   # it sits in a grid, where the stored height was dropped

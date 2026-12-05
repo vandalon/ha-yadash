@@ -17,7 +17,13 @@ window.__yadashDialogs = function (X) {
     f.auto = spec.auto || {};
     f.hass = hass(); f.data = { ...spec.data }; f.schema = spec.schema;
     f.addEventListener("value-changed", (e) => { f.data = e.detail.value; });
-    return f;
+    tightSwitches(f); return f;
+  }
+  function tightSwitches(f) {   // a switch row is lower than a field: ha-form's 24px under it looks like an empty line between switches
+    const go = () => f.updateComplete.then(() => { const r = f.shadowRoot && f.shadowRoot.querySelector(".root"); if (!r) return;
+      [...r.children].forEach((c) => { if (c.schema && c.schema.selector && "boolean" in c.schema.selector && c.nextElementSibling) c.style.marginBottom = "4px"; }); });
+    f.addEventListener("value-changed", () => setTimeout(go, 0)); setTimeout(go, 0);
+    customElements.whenDefined("ha-form").then(() => requestAnimationFrame(go));
   }
 
   const sameVal = (a, b) => { const n = (v) => Array.isArray(v) ? JSON.stringify(v.slice().sort()) : JSON.stringify(v == null ? "" : v); return n(a) === n(b); };
@@ -25,12 +31,25 @@ window.__yadashDialogs = function (X) {
   function autoRow(f) {   // "Back to automatic" for every field that differs from what is used automatically
     const row = el("div", { class: "hd-auto", style: "display:flex;flex-direction:column;gap:2px;margin:0 0 6px" });
     const draw = () => {
-      row.replaceChildren(...Object.keys(f.auto || {}).filter((k) => f.auto[k] != null && f.data && k in f.data && !sameVal(f.data[k], f.auto[k])).map((k) =>
-        el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { f.data = { ...f.data, [k]: f.auto[k] }; draw(); } }, "Reset to automatic: " + (f.computeLabel({ name: k }) || k))));
+      row.replaceChildren(...Object.keys(f.auto || {}).filter((k) => f.auto[k] != null && f.data && k in f.data && (f.schema || []).some((x) => x.name === k) && !sameVal(f.data[k], f.auto[k])).map((k) =>
+        el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { f.data = { ...f.data, [k]: f.auto[k] }; f.dispatchEvent(new CustomEvent("value-changed", { detail: { value: f.data } })); draw(); } }, "Reset to automatic: " + (f.computeLabel({ name: k }) || k))));
     };
     f.addEventListener("value-changed", () => setTimeout(draw, 0)); draw();
     return row;
   }   // true / false
+  function part(owner, names) {   // a second ha-form with some fields of form `owner`, shown in another place: its changes go into owner.data (saved as before)
+    const p = document.createElement("ha-form");
+    p.computeLabel = owner.computeLabel; p.computeHelper = owner.computeHelper; p.hass = owner.hass;
+    p.auto = Object.fromEntries(Object.entries(owner.auto || {}).filter(([k]) => names.includes(k)));
+    p.schema = owner.schema.filter((x) => names.includes(x.name)); p.data = owner.data; tightSwitches(p);
+    p.addEventListener("value-changed", (e) => {
+      p.data = e.detail.value; const o = { ...owner.data };
+      for (const k of names) { if (k in p.data) o[k] = p.data[k]; else delete o[k]; }
+      owner.data = o;
+    });
+    (owner.__parts ||= []).push(p);
+    return p;
+  }
   function armed(armedLabel, run) {   // a button that asks "tap again" inside the open dialog (a second dialog would replace it); the label goes back after 4 s
     let t = 0, orig = "";
     return (ev) => { const b = ev.currentTarget; if (t) { clearTimeout(t); t = 0; b.textContent = orig; run(); return; } orig = b.textContent; b.textContent = armedLabel; t = setTimeout(() => { t = 0; b.textContent = orig; }, 4000); };
@@ -131,8 +150,7 @@ window.__yadashDialogs = function (X) {
     }
     function draw() {
       box.replaceChildren(
-        el("div", { class: "hd-sub" }, (d.detect ? "Tap an appliance to show it or hide it. Shown: highlighted, with a check mark. Hidden: dashed and dimmed. The gear opens its settings." : "Detect appliances is off (Settings > General): only the appliances set here show, on the tile.")
-          + " Shown ones get a compact row in the pop-up" + (d.detect ? "" : " when detection is on") + "."),
+        !d.detect ? el("div", { class: "hd-sub" }, "Appliance detection is off (Settings > General).") : list.length ? el("div", { class: "hd-sub" }, "Tap to show or hide.") : "",
         el("div", { class: "hd-chips" }, list.length ? list.map((a, i) => el("span", { class: "hd-chip" + (a.shown ? " on" : "") }, [
           el("button", { title: a.shown ? "Shown: tap to hide" : "Hidden: tap to show", "aria-pressed": a.shown ? "true" : "false", onclick: () => { a.shown = !a.shown; back = false; draw(); } }, [el("ha-icon", { icon: a.shown ? (a.icon || det(a.entity).icon || "mdi:washing-machine") : "mdi:eye-off-outline" }), a.name || fname(a.entity), a.shown ? el("ha-icon", { icon: "mdi:check", class: "hd-tick" }) : null]),
           el("button", { title: "Settings of this appliance", "aria-label": "Settings", onclick: () => { open = open === i ? -1 : i; draw(); } }, el("ha-icon", { icon: "mdi:cog-outline" }))])) : [el("span", { class: "hd-sub" }, "None found in this room.")]),
@@ -154,7 +172,8 @@ window.__yadashDialogs = function (X) {
     const wait = holder ? el("div", { class: "hd-sub" }, "Loading the lists…") : null; if (wait) holder.append(wait);
     hass().callWS({ type: "yadash/edit/room/get", area_id: area, options: name }).then((r) => {
       const o = (r && r.options) || {};
-      f.schema = f.schema.map((s) => (o[s.name] ? { ...s, selector: { ...s.selector, select: { ...s.selector.select, options: o[s.name] } } } : s));
+      const fill = (sc) => sc.map((s) => (o[s.name] ? { ...s, selector: { ...s.selector, select: { ...s.selector.select, options: o[s.name] } } } : s));
+      f.schema = fill(f.schema); for (const p of f.__parts || []) p.schema = fill(p.schema);   // the parts shown elsewhere (part())
     }).catch((e) => { f.__filled = false; console.warn("YADASH edit: room lists", e); }).finally(() => wait && wait.remove());
   }
   async function roomDialog(area) {
@@ -166,18 +185,44 @@ window.__yadashDialogs = function (X) {
     const fLay = d.layout ? await form("room_layout", d.layout) : null;
     const state = () => JSON.stringify([fRoom.data, fDet.data, fTile && fTile.data, fLay && fLay.data]);   // the appliances compare themselves (app.state / app.start)
     const start = state();
-    const cards = el("div", { class: "hd-cards" }, [el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:4px" }, [el("span", { style: "font-weight:500;flex:1" }, "Custom cards"),
-        el("button", { class: "hd-btn", onclick: () => run(() => cardDialog(area, d.name, null)) }, [el("ha-icon", { icon: "mdi:plus" }), "Add card"])]),
-      ...(d.cards.length ? d.cards.map((c, i) => el("div", { class: "row" }, [el("span", {}, cardName(c)),
-        el("button", { class: "hd-btn", title: "Edit", onclick: () => run(() => cardDialog(area, d.name, i, d.cards)) }, "Edit")])) : [el("div", { class: "hd-sub" }, "No custom cards added yet.")])]);
+    const ROOM_STATUS = ["temperature", "humidity"];   // shown under Tile settings > Status, saved with the room form as before
+    const rStatus = part(fRoom, ROOM_STATUS); fRoom.schema = fRoom.schema.filter((x) => !ROOM_STATUS.includes(x.name));
+    for (const ev of ["pointerdown", "focusin"]) rStatus.addEventListener(ev, () => lazyOptions(area, d, "room", fRoom, null), { once: true });
+    const tBadge = fTile ? part(fTile, ["motion", "alert_exclude"]) : null;
+    const tStatus = fTile ? part(fTile, fTile.schema.map((x) => x.name).filter((k) => !tBadge.schema.some((x) => x.name === k))) : null;   // every other tile field
+    const subHead = (t, hint) => [el("div", { style: "font-weight:500;margin:12px 0 2px" }, t), ...(hint ? [el("div", { class: "hd-sub", style: "margin:0 0 6px" }, hint)] : [])];
+    const tileSec = (() => {
+      const x = el("details", {}, [el("summary", {}, "Tile settings"),
+        ...(tBadge ? [tBadge, autoRow(tBadge)] : []),
+        ...subHead("Room status"), rStatus, autoRow(rStatus), ...(tStatus ? [tStatus, autoRow(tStatus)] : [])]);
+      x.addEventListener("toggle", () => { if (!x.open) return; if (fTile) lazyOptions(area, d, "tile", fTile, x); lazyOptions(area, d, "room", fRoom, null); });
+      return x;
+    })();
     const mediaSlot = el("div", {});
     const mediaBox = (car) => car ? el("div", { class: "hd-cards" }, [el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:4px" }, [el("span", { style: "font-weight:500;flex:1" }, "Media players"),
         el("button", { class: "hd-btn", onclick: () => run(() => carouselDialog(area)) }, "Edit")]),
-      el("div", { class: "hd-sub" }, (car.players.length ? car.players.map((p) => p.name || p.entity).join(", ") : "None") + ". Two or more players show a carousel, one shows just its card.")]) : null;
+      car.players.length ? el("div", { class: "hd-chips" }, car.players.map((p) => el("span", { class: "hd-chip on", style: "opacity:1;border-style:solid" }, [el("button", { onclick: () => run(() => carouselDialog(area)) }, [el("ha-icon", { icon: "mdi:speaker" }), p.name || p.entity])]))) : el("div", { class: "hd-sub" }, "None")]) : null;
     carP.then((car) => { const m = mediaBox(car); if (m) mediaSlot.replaceWith(m); else mediaSlot.remove(); });
     appP.then((a) => { app = a; if (a) appSlot.replaceWith(a.node); else appSlot.remove(); }, () => appSlot.remove());   // every room, also with 0 or 1 player: the same list as its carousel dialog
-    const panel = modal(d.name, openRoom() ? "What the tile and the pop-up of this room show. A device you turn off here keeps working." : "What the tile and pop-up of this room show. To change single cards, choose Open room and tap a card.",
-      el("div", {}, [fRoom, autoRow(fRoom), fTile ? (() => { const x = el("details", {}, [el("summary", {}, "Tile: badge and status"), fTile, autoRow(fTile)]); x.addEventListener("toggle", () => x.open && lazyOptions(area, d, "tile", fTile, x)); return x; })() : null, appSlot, fLay ? el("details", {}, [el("summary", {}, "Layout of this room"), fLay]) : null, (() => { const x = el("details", {}, [el("summary", {}, "More settings for this room"), fDet]); x.addEventListener("toggle", () => x.open && lazyOptions(area, d, "details", fDet, x)); return x; })(), mediaSlot, cards].filter(Boolean)),
+    const hidSlot = el("div", { style: "margin-bottom:24px" });   // right under "Devices shown": what is hidden in this room (one entity of a shown device, a device, a pop-up part), each with a show button; only when something is hidden
+    const dIx = fRoom.schema.findIndex((x) => x.name === "devices");
+    const fRest = dIx >= 0 && dIx < fRoom.schema.length - 1 ? part(fRoom, fRoom.schema.slice(dIx + 1).map((x) => x.name)) : el("div", {});
+    if (dIx >= 0) fRoom.schema = fRoom.schema.slice(0, dIx + 1);
+    hass().callWS({ type: "yadash/edit/hidden_get" }).then((res) => {
+      const its = (res.items || []).filter((it) => it.call && it.call.area_id === area && it.kind !== "room"); if (!its.length) { hidSlot.remove(); return; }
+      const KIND = { device: "device", card: "card", part: "pop-up part" };
+      const box = el("div", { class: "hd-chips" });
+      for (const it of its) {
+        const b = el("button", { title: "Show again", style: "background:none;border:0;color:inherit;cursor:pointer;padding:4px;display:flex", onclick: async () => {
+          b.disabled = true;
+          try { await watchUpdates(); const upd = nextUpdate(); const rp = hass().callWS(it.call); rp.catch(() => {}); undoToast(rp.then((r) => r && r.undo, () => null), "Shown."); await rp; chip.remove(); if (!box.children.length) hidSlot.remove(); refreshSoon(upd); S.roomCards = {}; S.pops = {}; loadRoomCards().catch(() => {}); }
+          catch (e) { b.disabled = false; fail("Could not save.", e); } } }, [el("ha-icon", { icon: "mdi:eye" })]);
+        const chip = el("span", { class: "hd-chip", style: "opacity:1;border-style:solid" }, [it.name + " (" + (KIND[it.kind] || it.kind) + ")", b]); box.append(chip);
+      }
+      hidSlot.append(el("div", { style: "font-weight:500;margin:28px 0 6px" }, "Devices hidden in this room"), box);
+    }, () => hidSlot.remove());
+    const panel = modal(d.name, openRoom() ? "" : "To change single cards, choose Open room and tap a card.",
+      el("div", {}, [fRoom, hidSlot, fRest, autoRow(fRoom), mediaSlot, tileSec, appSlot, fLay ? el("details", {}, [el("summary", {}, "Pop-up layout"), fLay]) : null, (fDet.schema || []).length && (() => { const x = el("details", {}, [el("summary", {}, "More settings for this room"), fDet]); x.addEventListener("toggle", () => x.open && lazyOptions(area, d, "details", fDet, x)); return x; })()].filter(Boolean)),
       [d.customised ? el("button", { class: "hd-btn warn", onclick: async () => {
           const r = await confirmDialog("Reset " + d.name + "?", "This room goes back to automatic: devices, names, tile and layout. Custom cards are kept.", null, d.cards.length ? "Also remove the " + d.cards.length + " custom card" + (d.cards.length === 1 ? "" : "s") : null);
           if (r) save({ type: "yadash/edit/room/set", area_id: area, reset: true, remove_cards: r.check }, panel); } }, "Reset this room") : null,
@@ -266,6 +311,15 @@ window.__yadashDialogs = function (X) {
   const roomCardsOf = (area) => area === "home" ? info(true).then((i) => (i && i.home_cards) || []) : roomGetLite(area).then((r) => r.cards || []);   // "home": the Home column
   const cardsCall = (area, cards) => area === "home" ? { type: "yadash/edit/home_cards/set", cards } : { type: "yadash/edit/room_cards/set", area_id: area, cards };
 
+  function headingDialog(area, key, cur) {   // a tap on a heading of a room pop-up: its name in this room (empty = the standard name)
+    const name = el("input", { class: "hd-search", value: cur || "", placeholder: "Heading", maxlength: 60 });
+    const ok = () => save({ type: "yadash/edit/part_name", area_id: area, key, name: name.value.trim() }, panel);
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") ok(); });
+    const panel = modal("Heading", "", el("div", {}, [name]),
+      [el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"), el("button", { class: "hd-btn primary", onclick: ok }, "Save")]);
+    setTimeout(() => { name.focus(); name.select(); }, 50);
+  }
+
   async function groupDialog(area) {   // Add group: a heading that starts a group of its own in the room pop-up (cards added after it belong to it)
     const cards = await roomCardsOf(area);
     const name = el("input", { class: "hd-search", placeholder: "Group name", maxlength: 60 });
@@ -273,18 +327,24 @@ window.__yadashDialogs = function (X) {
     name.addEventListener("keydown", (e) => { if (e.key === "Enter") ok(); });
     const hid = el("div", { class: "hd-cards" });   // Home: the hidden room groups, each with a button to bring it back (the same save and Undo as the switch in Settings)
     if (area === "home") (async () => {
-      let gs; try { gs = applyDraftHides((await hass().callWS({ type: "yadash/edit/groups_get" })).groups || []).filter((g) => g.hidden && g.rule); } catch (e) { return; }
-      hid.append(el("div", { class: "hd-sub", style: "margin:12px 0 4px;font-weight:500" }, "Hidden groups"));
-      if (!gs.length) { hid.append(el("div", { class: "hd-sub" }, "None. Hide a group with the x on its heading.")); return; }
-      for (const g of gs) {
+      let all; try { all = applyDraftHides((await hass().callWS({ type: "yadash/edit/groups_get" })).groups || []); } catch (e) { return; }
+      const gs = all.filter((g) => g.hidden && g.rule);   // a hidden room (the x on a room tile) is listed too: before, only Settings showed it
+      const rs = all.flatMap((g) => (g.rooms || []).filter((r) => !r.shown).map((r) => ({ ...r, grp: g.name })));
+      hid.append(el("div", { class: "hd-sub", style: "margin:12px 0 4px;font-weight:500" }, "Hidden groups and rooms"));
+      if (!gs.length && !rs.length) { hid.append(el("div", { class: "hd-sub" }, "None. Hide a group or a room with the x on it.")); return; }
+      const item = (label, call, grp, nm) => {
         const btn = el("button", { class: "hd-btn", onclick: async () => {
           btn.disabled = true;
-          if (cancelDraftHide({ type: "yadash/edit/group_hide", name: g.name })) { row.remove(); if (!hid.querySelector(".row")) hid.replaceChildren(); return; }   // hidden in this draft only: just drop the queued hide
-          try { await watchUpdates(); const upd = nextUpdate(); const rp = hass().callWS({ type: "yadash/edit/group_hide", name: g.name, hidden: false }); rp.catch(() => {}); row.remove(); if (!hid.querySelector(".row")) hid.replaceChildren(); undoToast(rp.then((r) => r && r.undo, () => null), "Shown."); await rp; refreshSoon(upd); S.roomCards = {}; S.pops = {}; loadRoomCards().catch(() => {}); }
-          catch (e) { btn.disabled = false; fail("Could not save.", e); }
+          const gone = () => { row.remove(); if (!hid.querySelector(".row")) hid.replaceChildren(); };
+          if (cancelDraftHide(call)) { gone(); return; }   // hidden in this draft only: just drop the queued hide
+          const undoView = grp ? showSoon(grp, nm) : () => {};
+          try { await watchUpdates(); const upd = nextUpdate(); const rp = hass().callWS({ ...call, hidden: false }); rp.catch(() => {}); gone(); undoToast(rp.then((r) => r && r.undo, () => null), "Shown."); await rp; refreshSoon(upd).then(() => undoView()); S.roomCards = {}; S.pops = {}; loadRoomCards().catch(() => {}); }
+          catch (e) { undoView(); btn.disabled = false; fail("Could not save.", e); }
         } }, "Show");
-        const row = el("div", { class: "row" }, [el("span", { class: "hd-grow" }, g.name), btn]); hid.append(row);
-      }
+        const row = el("div", { class: "row" }, [el("span", { class: "hd-grow" }, label), btn]); hid.append(row);
+      };
+      for (const g of gs) item(g.name, { type: "yadash/edit/group_hide", name: g.name });
+      for (const r of rs) item(r.name + " (" + r.grp + ")", { type: "yadash/edit/room_hide", area_id: r.area_id }, r.grp, r.name);
     })();
     const rg = area === "home" ? el("div", { style: "margin-top:12px" }, [el("button", { class: "hd-btn", title: "Add, change or reset the room groups", onclick: () => run(() => formDialog("floors")) }, [el("ha-icon", { icon: "mdi:floor-plan" }), "Room groups…"])]) : null;   // what the removed Rooms button opened
     const panel = modal(area === "home" ? "Sections" : "Add a section", "A heading that starts a new section. Add cards under it with Add card. Hold the heading to move the section.", el("div", {}, [name, hid, rg]),
@@ -325,13 +385,14 @@ window.__yadashDialogs = function (X) {
     const preview = el("div", { class: "hd-preview" });
     const showPreview = () => { const c = helpers.createCardElement(cfg); c.hass = hass(); preview.replaceChildren(c); };
     // the card's own visual editor and a YAML editor, with a switch between them (not every card offers all its settings in the UI)
+    { const h = hass(); if (h && h.loadFragmentTranslation) await Promise.all(["lovelace", "config"].map((f) => h.loadFragmentTranslation(f).catch(() => {}))); }   // the editors' texts (conditions, options) live in these parts: HA loads them only in its own dashboard editor
     if (!customElements.get("ha-yaml-editor")) { try { helpers.createCardElement({ type: "button" }); await customElements.get("hui-button-card").getConfigElement(); } catch (e) { /* HA's editor parts stay unloaded: UI only */ } }
     let ed = null, valid = true, yaml = false, saveBtn = null;
     const slot = el("div", {}), err = el("div", { class: "hd-error" });
     const check = (ok, text) => { valid = ok; err.textContent = ok ? "" : text; if (saveBtn) saveBtn.disabled = !ok; };
     const showUi = async () => {
       const e1 = await cls.getConfigElement();
-      const lp = lovelacePanel(); e1.lovelace = (lp && (S.phReal || lp.lovelace)) || undefined;   // like HA's own card editor: hass + lovelace, then setConfig
+      const lp = lovelacePanel(), lo = lp && (S.phReal || lp.lovelace); e1.lovelace = (lo && lo.config) || undefined;   // like HA's own card editor: hass + the dashboard CONFIG (the card picker of a stack / conditional needs it), then setConfig
       e1.hass = hass(); e1.setConfig(cfg);   // throws on settings the visual editor cannot show
       e1.addEventListener("config-changed", (e) => { e.stopPropagation(); cfg = e.detail.config; showPreview(); });
       ed = e1; yaml = false; slot.replaceChildren(e1); check(true);
@@ -424,6 +485,10 @@ window.__yadashDialogs = function (X) {
     if (t.kind === "floors") { const h = gridCell(t.node); if (h) cells.push(h); for (const b of groupTiles(t)) { const c = gridCell(b); if (c && !cells.includes(c)) cells.push(c); } }
     else if (t.kind === "part") { for (const m of t.members) { const c = gridCell(m); if (c && !cells.includes(c)) cells.push(c); } }
     else { const c = gridCell(t.node); if (c) cells.push(c); }
+    if (t.kind === "room" && cells[0]) {   // the last shown room of its group: the heading goes too (no empty heading; the saved dashboard leaves such a group out)
+      const fl = (S.items || []).map((z) => z.t).find((z) => z.kind === "floors" && z.node && z.node.isConnected && groupTiles(z).some((b) => gridCell(b) === cells[0]));
+      if (fl) { const rest = groupTiles(fl).map(gridCell).filter((c) => c && c !== cells[0] && getComputedStyle(c).display !== "none"); const h = gridCell(fl.node); if (!rest.length && h) cells.push(h); }
+    }
     const old = cells.map((c) => c.style.display); cells.forEach((c) => c.style.setProperty("display", "none", "important"));
     return () => cells.forEach((c, i) => { c.style.removeProperty("display"); if (old[i]) c.style.display = old[i]; });
   }
@@ -668,6 +733,27 @@ window.__yadashDialogs = function (X) {
     drawGroups();
     body.append(el("details", {}, [el("summary", { style: "font-weight:500;padding:8px 0" }, "Room groups and rooms"),
       el("div", { class: "hd-sub", style: "margin:0 0 8px" }, "Tap a group or a room to switch it on or off. An x on the dashboard hides it too; it stays in this list so you can switch it back on."), gBox]));
+    const hBox = el("div", { class: "hd-cards" }), hSum = el("summary", { style: "font-weight:500;padding:8px 0" }, "Hidden items");   // everything hidden with an x: groups, rooms, devices, cards, pop-up parts; one Show button each
+    const KIND = { group: "Group", room: "Room", device: "Device", card: "Card", part: "Pop-up part", player: "Media player" };
+    const drawHidden = async () => {
+      let items; try { items = (await hass().callWS({ type: "yadash/edit/hidden_get" })).items || []; } catch (e) { hBox.replaceChildren(el("div", { class: "hd-sub" }, "Not available. Update YADASH, then restart Home Assistant.")); return; }
+      hSum.textContent = "Hidden items" + (items.length ? " (" + items.length + ")" : "");
+      if (!items.length) { hBox.replaceChildren(el("div", { class: "hd-sub" }, "Nothing is hidden.")); return; }
+      const row = (it) => {
+        const btn = el("button", { class: "hd-btn", onclick: async () => {
+          btn.disabled = true;
+          try { await watchUpdates(); const upd = nextUpdate(); const rp = hass().callWS(it.call); rp.catch(() => {}); undoToast(rp.then((r) => r && r.undo, () => null), "Shown."); await rp; r.remove(); refreshSoon(upd); S.roomCards = {}; S.pops = {}; loadRoomCards().catch(() => {}); drawGroups(); drawHidden(); }
+          catch (e) { btn.disabled = false; fail("Could not save.", e); }
+        } }, "Show");
+        const r = el("div", { class: "row" }, [el("span", { class: "hd-grow" }, [it.name, el("div", { class: "hd-sub" }, KIND[it.kind] + (it.room ? " in " + it.room : ""))]), btn]); return r;
+      };
+      const rooms = [...new Set(items.filter((it) => it.room).map((it) => it.room))];
+      const top = items.filter((it) => !it.room);
+      hBox.replaceChildren(...(top.length ? [el("div", { class: "hd-sub", style: "font-weight:500;margin:8px 0 4px" }, "Groups, rooms and players"), ...top.map(row)] : []),
+        ...rooms.flatMap((rm) => [el("div", { class: "hd-sub", style: "font-weight:500;margin:8px 0 4px" }, rm), ...items.filter((it) => it.room === rm).map(row)]));
+    };
+    drawHidden();
+    body.append(el("details", {}, [hSum, el("div", { class: "hd-sub", style: "margin:0 0 8px" }, "Everything you hid with an x in edit mode. Tap Show to bring it back."), hBox]));
     const panel = modal("Settings", "Settings for the whole dashboard. Rooms, main screen sections and pop-ups have their own: tap them.", body, [
       el("button", { class: "hd-btn warn", title: "Reset everything", onclick: async () => {
         const pv = await hass().callWS({ type: "yadash/edit/reset_all", preview: true });
@@ -819,5 +905,5 @@ window.__yadashDialogs = function (X) {
       [el("button", { class: "hd-btn primary", onclick: () => closeDialog() }, "Close")]);
     return panel;
   }
-  return { graphDialog, playerDialog, hideCard, helpDialog, pickType, popupDialog, homeSectionDialog, cardDialog, groupDialog, roomDialog, settingsDialog, popCardDialog, editCard, entityDialog, talkDialog, carouselDialog, presetsDialog, formDialog };
+  return { headingDialog, graphDialog, playerDialog, hideCard, helpDialog, pickType, popupDialog, homeSectionDialog, cardDialog, groupDialog, roomDialog, settingsDialog, popCardDialog, editCard, entityDialog, talkDialog, carouselDialog, presetsDialog, formDialog };
 };

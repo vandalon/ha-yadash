@@ -17,7 +17,7 @@
     const sc = [...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)); if (sc && q(sc.src)) return q(sc.src);
     const pe = performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)); return (pe && q(pe.name)) || "?";
   })();
-  const BUILD = "2026-11-28-307";   // bumped on every push of this file: Settings > General shows it
+  const BUILD = "2026-12-05-324";   // bumped on every push of this file: Settings > General shows it
   let RUNNING = VERSION;   // the hash of the file actually served now (the URL's ?v= is fixed at Home Assistant's start; the file is revalidated on every load)
   (async () => {
     try {
@@ -36,7 +36,15 @@
     ["picture-entity", "Picture"], ["gauge", "Gauge"], ["sensor", "Sensor"], ["history-graph", "History graph"],
     ["statistics-graph", "Statistics graph"], ["thermostat", "Thermostat"], ["light", "Light"], ["media-control", "Media control"],
     ["weather-forecast", "Weather forecast"], ["humidifier", "Humidifier"], ["area", "Area"], ["map", "Map"], ["todo-list", "To-do list"],
-    ["calendar", "Calendar"], ["picture-glance", "Picture glance"],
+    ["calendar", "Calendar"], ["picture-glance", "Picture glance"], ["conditional", "Conditional (shows a card only when a condition is true)"],
+    ["vertical-stack", "Vertical stack"], ["horizontal-stack", "Horizontal stack"], ["grid", "Grid"], ["alarm-panel", "Alarm panel"], ["entity", "Entity"],
+    ["entity-filter", "Entity filter"], ["statistic", "Statistic"], ["logbook", "Logbook"], ["iframe", "Webpage"], ["picture", "Picture (plain)"],
+    ["picture-elements", "Picture elements"], ["plant-status", "Plant status"],
+    ["energy-date-selection", "Energy: date picker"], ["energy-usage-graph", "Energy: usage graph"], ["energy-solar-graph", "Energy: solar graph"],
+    ["energy-gas-graph", "Energy: gas graph"], ["energy-water-graph", "Energy: water graph"], ["energy-distribution", "Energy: distribution"],
+    ["energy-sources-table", "Energy: sources table"], ["energy-devices-graph", "Energy: devices graph"], ["energy-devices-detail-graph", "Energy: devices detail graph"],
+    ["energy-grid-neutrality-gauge", "Energy: grid neutrality gauge"], ["energy-solar-consumed-gauge", "Energy: solar consumed gauge"],
+    ["energy-carbon-consumed-gauge", "Energy: carbon consumed gauge"], ["energy-self-sufficiency-gauge", "Energy: self-sufficiency gauge"],
   ];
 
   const ha = () => document.querySelector("home-assistant");
@@ -57,6 +65,11 @@
   const sortKeys = (x) => Array.isArray(x) ? x.map(sortKeys) : (x && typeof x === "object")
     ? Object.fromEntries(Object.keys(x).filter((k) => k !== "grid_options").sort().map((k) => [k, sortKeys(x[k])])) : x;
   const same = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
+  const pickSame = (list, c, pre) => {   // the index of card c in a list of your own cards; identical cards: in page order (each draw claims one), else the first
+    const hits = (list || []).map((a, i) => (same(a, c) ? i : -1)).filter((i) => i >= 0); if (!hits.length) return -1;
+    const cl = S.claimed || (S.claimed = new Set()); const i = hits.find((j) => !cl.has(pre + j)); if (i === undefined) return hits[0]; cl.add(pre + i); return i;
+  };
+  const unPh = (c) => !c || typeof c !== "object" || Array.isArray(c) ? c : c.type === PH && c.config ? c.config : { ...c, ...(Array.isArray(c.cards) ? { cards: c.cards.map(unPh) } : {}), ...(c.card && typeof c.card === "object" ? { card: unPh(c.card) } : {}) };   // a container shown in edit mode holds placeholders: its real config
 
   // ---------- placeholder cards: edit mode without the real cards (speed on older devices) ----------
   // A flat box as big as the real card was, with its icon, name and kind: no state updates, no timers, no animations, no service calls.
@@ -458,14 +471,17 @@
       return null;
     }
     if (c && c.type === "custom:media-carousel") return { kind: "carousel", key: "m" + (room ? room.area_id : ""), area: room ? room.area_id : null, node: n };
+    if (room && c && CONTAINERS.has(c.type) && c.type !== "custom:popup-card") { const i = pickSame(S.roomCards[room.area_id], unPh(c), "c" + room.area_id + ":"); if (i >= 0) return { kind: "custom", key: "c" + i, area: room.area_id, index: i, node: n }; }
+    if (!room && c && CONTAINERS.has(c.type) && c.type !== "custom:popup-card") { const i = pickSame(homeCards(), unPh(c), "hc"); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // the same on the main screen   // a stack, grid or conditional card you added: one card of your own (the generated ones stay containers)
     if (!c || typeof c !== "object" || !c.type || CONTAINERS.has(c.type) || c.views || c.sections) return null;
     const pmap = S.info.player_map || Object.fromEntries((S.info.players || []).map((e) => [e, e]));
-    if (!room) { const i = homeCards().findIndex((a) => same(a, c)); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // a card added to the Home column (also a group heading)
+    if (!room) { const i = pickSame(homeCards(), c, "hc"); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // a card added to the Home column (also a group heading)
+    if (room && c.type === "custom:alert-list" && c.area) return null;   // the room's warnings at the top of its pop-up: not a card you edit (it stays real, hidden while all is fine)
     if (room) {
       if ((c.type === "custom:yadash-graph-card" || c.type === "custom:apexcharts-card") && c.series && c.series[0] && c.series[0].entity) return { kind: "card", key: "g" + c.series.map((x) => x.entity).join(), area: room.area_id, entity: c.series[0].entity, node: n };   // a sensor graph is its own item (its sensor can have a card elsewhere in the pop-up)
       if (c.type === "custom:tts-pill" && (c.players || [])[0]) return { kind: "talk", key: "t" + room.area_id, entity: pmap[c.players[0]] || c.players[0], area: room.area_id, node: n };   // a room's talk field: its own dialog (show, text, speakers, presets)
       if (typeof c.entity === "string" && pmap[c.entity]) return { kind: "player", key: "p" + pmap[c.entity], entity: pmap[c.entity], area: room.area_id, node: n };
-      const rc = S.roomCards[room.area_id] || []; let i = rc.findIndex((a) => same(a, c));
+      const rc = S.roomCards[room.area_id] || []; let i = pickSame(rc, c, "c" + room.area_id + ":");
       if (i < 0) { const ty = rc.map((a, j) => (a.type === c.type ? j : -1)).filter((j) => j >= 0); if (ty.length === 1 && !(typeof c.entity === "string" && pmap[c.entity])) i = ty[0]; }   // the only own card of this type: the generator may have rewritten a key (styles, card_mod...) so the configs differ
       if (i >= 0) return { kind: "custom", key: "c" + i, area: room.area_id, index: i, node: n };
       if (typeof c.entity === "string" && /^[a-z_]+\.[a-z0-9_]+$/.test(c.entity)) return { kind: "card", key: "e" + c.entity, area: room.area_id, entity: c.entity, node: n };
@@ -540,6 +556,7 @@
   };
   function targets() {
     if (!S.info || foreignPop()) return { list: [], room: null };   // nothing is known before the dashboard info arrived
+    S.claimed = new Set();   // identical cards of your own: each one is claimed once per draw (pickSame)
     const out = []; const keys = new Set(); const dupRooms = {}; const room = openRoom(); const pop = !room && openPop();
     const lr = !room && !pop && lightsRoom();
     let root = room || pop || lr ? findPopup((location.hash || "").slice(1)) : document.body;
@@ -557,7 +574,11 @@
         else if ((cfgOf(n) || {}).type === "custom:tts-pill") t.box = pillBox(n) || (n.getBoundingClientRect().width < 1 ? sizedBox(n) : null);   // the talk field: its painted bar (its host carries margins)
         else if (n.getBoundingClientRect().width < 1) t.box = sizedBox(n);   // a hui-card wrapper is display: contents (0 x 0): outline its first real element
         else if (n.localName === "hui-card" && n.firstElementChild && n.firstElementChild.localName === "yadash-placeholder" && n.firstElementChild.getBoundingClientRect().width >= 1 && n.firstElementChild.getBoundingClientRect().width < n.getBoundingClientRect().width - 4) t.box = n.firstElementChild;   // a stand-in narrower than its row (a stored size): outline the stand-in, so the grip sits on its edge
-        const r = (t.box || n).getBoundingClientRect();
+        let r = (t.box || n).getBoundingClientRect();
+        if (t.kind === "custom" && (r.width < 30 || r.height < 20)) {   // a card of your own that shows nothing now (a conditional card that is off): a small box in edit mode, so it can be tapped, moved or removed
+          for (const x of new Set([gridCell(n), n].filter(Boolean))) { if (x.dataset.hdMin) continue; x.dataset.hdMin = "1"; x.style.setProperty("display", "block", "important"); x.style.setProperty("min-height", "56px"); x.style.setProperty("min-width", "120px"); (S.minCards = S.minCards || []).push(x); }
+          t.box = null; r = n.getBoundingClientRect();
+        }
         if (r.width >= 30 && r.height >= 20 && !invisible(t.box || n)) { keys.add(t.key); t.rect = r; out.push(t); }   // also off screen: positions follow every frame
       }
       return false;
@@ -927,8 +948,8 @@
           if (!(edit && pr && pr.then)) return pr;
           S.saving = (S.saving || 0) + 1;   // an edit call: when its only answer says nothing changed (changed: false) no regeneration and no lovelace_updated follow, so nobody waits for one
           return pr.then((res) => { S.saving--; if (res && res.revision) S.rev = res.revision;
-            if (res && res.changed !== false && !/(^|\/)(get|info)$|^groups_get$|^batch$|^restore$/.test(nm) && !S.dirty) { S.dirty = true; draftLabel(); } if (res && res.changed === false && !S.saving) { const w = S.waiters || []; S.waiters = []; for (const f of w) f("same"); } return res; }, (e) => { S.saving--; throw e; }); };
-        return edit && dr().length && !m.preview && !/(^|\/)(get|info)$|^groups_get$|^batch$|^restore$/.test(nm) ? flushDraft().then(send) : send(); };
+            if (res && res.changed !== false && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$/.test(nm) && !S.dirty) { S.dirty = true; draftLabel(); } if (res && res.changed === false && !S.saving) { const w = S.waiters || []; S.waiters = []; for (const f of w) f("same"); } return res; }, (e) => { S.saving--; throw e; }); };
+        return edit && dr().length && !m.preview && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$/.test(nm) ? flushDraft().then(send) : send(); };
     } else if (!on && c && c.__yadashGuard) { c.sendMessage = c.__yadashGuard.sendMessage; c.sendMessagePromise = c.__yadashGuard.sendMessagePromise; delete c.__yadashGuard; }
   }
   for (const t of ["hass-more-info", "hass-action", "ll-custom"]) window.addEventListener(t, (e) => {   // card actions that do not go through the websocket
@@ -2211,6 +2232,7 @@
     if (!on && G && G.state === "drag" && G.drag) { try { G.drag.cancel(); } catch (e) { /* the drag is gone anyway */ } }   // before S.items goes: a running drag never reads a dead page
     if (!on) { (S.clips || []).forEach(([n, v]) => { n.style.removeProperty("-webkit-clip-path"); if (v) n.style.setProperty("clip-path", v); else n.style.removeProperty("clip-path"); }); S.clips = []; }
     if (!on) { (S.partGaps || []).forEach((c) => c.style.removeProperty("margin-top")); S.partGaps = []; }
+    if (!on) { (S.minCards || []).forEach((x) => { delete x.dataset.hdMin; for (const k of ["display", "min-height", "min-width"]) x.style.removeProperty(k); }); S.minCards = []; }   // the small boxes of empty cards of your own
     S.edit = on; bindGestures(on); guardActions(on); document.documentElement.toggleAttribute("data-yadash-edit", on);
     if (on) { try { reserveCog(); } catch (e) { /* nothing to release */ } guardSelfTest(); }
     if (on) setTimeout(() => { if (S.edit) dlg(); }, 400);   // the dialogs load while the editor settles, so the first tap does not wait for the network
@@ -2408,6 +2430,7 @@
 
   function open(t) { return run(() => openNow(t)); }
   function openNow(t) {
+    if (t.kind === "part" && !t.strip) { const h = cfgOf(t.node) || {}; return dlg().then((d) => d["headingDialog"](t.area, t.part, h.heading || t.label)); }   // a tap on a heading: rename it
     if (t.kind === "room" || t.kind === "part" || t.kind === "blinds") return roomDialog(t.area);
     if (t.kind === "card" && t.hash) return popCardDialog(t);
     if (t.kind === "custom" && t.home) return editCard("home", "Main screen", homeCards(), t.index, homeCards()[t.index]);

@@ -246,7 +246,7 @@ def test_tile_indicators():
                               "appliances": [{"entity": "binary_sensor.living_door", "icon": "mdi:stove", "color": "#ff0000"}]}}}
     out = gen(o, s); r = rs(out)
     assert "binary_sensor.front_door" in r["app_art"] and "mdi:stove" not in r["app_art"] and "ff0000" in r["app_art"].lower().replace("%23", "#")
-    assert "['light.living']" in r["state"] and r["alert"] == "0" and "alert" in base and base["alert"] != "0"
+    assert "['light.living']" in r["state"] and r["alert"] != "0" and "alert" in base and base["alert"] != "0"
     tile = next(x for x in _walk(cards(out)) if (x.get("tap_action") or {}).get("navigation_path") == "#room-living" and x.get("type") == "custom:yadash-room-tile")
     assert tile["pet"] is True and tile["badge_first"] == "pet" and tile["room"] == "living"   # static tile card; the values come over the yadash/rooms subscription
 
@@ -670,7 +670,7 @@ def test_room_alert_exclusions():
     a, h = al({})
     assert "'media_player.living_speaker'" in a.split("is_state(e,'unavailable') and e not in")[1].split("%}")[0]   # an unavailable speaker is no alert by default
     assert "media_player|remote" in h   # nor offline in the Home alerts
-    a, h = al({"rooms": {"living": {"alert_players": True, "alert_exclude": ["binary_sensor.living_motion"]}}})
+    a, h = al({"rooms": {"living": {"alert_exclude": ["binary_sensor.living_motion"]}}})
     assert "'media_player.living_speaker'" not in a.split("is_state(e,'unavailable') and e not in")[1].split("%}")[0]
     assert "reject('in', ['binary_sensor.living_motion'])" in a and "media_player.living_speaker" in h
 

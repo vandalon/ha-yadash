@@ -227,9 +227,9 @@ AUTO_FIELDS = {   # a computed default, shown IN the field (value or chips); an 
     "name": "the name in Home Assistant", "icon": "the icon of the area", "popup_width": "the room pop-up width of the general settings", "popup_columns": "automatic: 3, fewer on phones", "temperature": "the temperature sensor found in the area", "humidity": "the humidity sensor found in the area",
     "motion": "the motion sensors found in the area", "tile_doors": "the door sensors found in the area", "tile_windows": "the window sensors found in the area", "openings": "every door, window and garage door sensor that is not hidden",
     "tile_players": "the media players found in the area", "people": "every person", "climate_main": "the first heating thermostat that is not hidden", "climate_acs": "the air conditioners that are not hidden", "lock_entities": "every lock that is not hidden", "alarm_entity": "the first alarm panel that is not hidden", "ev_cars": "the cars found by device", "ev_chargers": "the chargers found by device", "weather": "the weather source with the most detailed forecast", "players": "the players found", "main": "the main player (carousel)",
-    "devices": "the devices shown by default", "light_group": "the main light group the generator picks", "tile_lights": "the lights the room tile counts", "doors_entity": "the first door or window sensor", "safety_classes": "smoke, water leak, gas and carbon monoxide", "home_power": "calculated from the grid, solar and battery power of the Energy dashboard", **{k: "the Energy dashboard sensor" for k in ("grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price")}}
+    "devices": "the devices shown by default", "dial_player": "the main player of the room's carousel", "light_group": "the main light group the generator picks", "tile_lights": "the lights the room tile counts", "doors_entity": "the first door or window sensor", "safety_classes": "smoke, water leak, gas and carbon monoxide", "home_power": "calculated from the grid, solar and battery power of the Energy dashboard", **{k: "the Energy dashboard sensor" for k in ("grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price")}}
 NOT_SHOWN: dict[str, str] = {   # automatic, but only the generator can compute it
-    "dial_player": "the main player of the room's (or the main screen) carousel",
+    "dial_player": "the main player of the main screen carousel",
     }
 NO_DEFAULT = {   # nothing is used when empty: the field shows empty
     "extra", "featured_lights", "appliances", "cameras", "snapshot_camera", "vacuum", "climate_details", "outdoor_temperature", "outdoor_humidity", "tts_players", "tts_hint", "tts_engine", "tts_language", "tts_voice", "tts_script",
@@ -256,18 +256,20 @@ def picks(snap) -> dict:
     return v
 
 
-def room_auto(snap, rid) -> dict:
+def room_auto(snap, rid, o=None) -> dict:
     """What a room uses when nothing is stored: shown in the fields themselves (name, icon, temperature and humidity sensor)."""
     a = next((x for x in snap.get("areas", []) if x["area_id"] == rid), {})
     P = (resolve(snap, {}).get("rooms") or {}).get(rid) or {}
     pk = picks(snap)["rooms"].get(rid) or {}
-    return {"name": a.get("name") or rid, "icon": a.get("icon") or "", "temperature": P.get("temperature") or "", "humidity": P.get("humidity") or "", "light_group": pk.get("light_group") or ""}
+    try: dp = (carousel_view(snap, o or {}, rid) or {}).get("main") or ""   # the player the two-finger volume control uses: the main player of the room's carousel
+    except Exception: dp = ""
+    return {"name": a.get("name") or rid, "icon": a.get("icon") or "", "temperature": P.get("temperature") or "", "humidity": P.get("humidity") or "", "light_group": pk.get("light_group") or "", "dial_player": dp}
 
 
-def room_fields(snap, rid, r) -> dict:
+def room_fields(snap, rid, r, o=None) -> dict:
     groups = sorted(device_groups(snap, rid), key=lambda g: (g[1].endswith(HIDDEN_NOTE), g[1].lower()))   # hidden in Home Assistant last
     cand, shown = _room_state(snap, rid, r)
-    R = {**ROOM, **r}; A = room_auto(snap, rid)
+    R = {**ROOM, **r}; A = room_auto(snap, rid, o)
     cur = lambda k: R[k] if R[k] not in (None, "") else (A[k] if R[k] is None else None)   # stored, else the automatic one; "" = none on purpose
     return {
         _opt("name", R["name"] or A["name"]): TEXT, _opt("icon", R["icon"] or A["icon"]): ICON,
@@ -276,11 +278,11 @@ def room_fields(snap, rid, r) -> dict:
         _opt("temperature", cur("temperature")): ent("sensor", device_class="temperature"), _opt("humidity", cur("humidity")): ent("sensor", device_class="humidity"),
         _opt("light_group", R["light_group"] or A["light_group"] or None): ent("light"),
         _opt("featured_lights", R["featured_lights"]): ent("light", multiple=True),
-        vol.Optional("dial", default=R["dial"] is not False): BOOL, _opt("dial_player", R["dial_player"]): ent("media_player"),   # the two-finger volume dial in this room's pop-up
+        vol.Optional("dial", default=R["dial"] is not False): BOOL, _opt("dial_player", R["dial_player"] or A["dial_player"] or None): ent("media_player"),   # the two-finger volume dial in this room's pop-up
     }
 
 
-def room_apply(snap, rid, r, u) -> dict:
+def room_apply(snap, rid, r, u, o=None) -> dict:
     """Submitted room form (every field, cleared = None) -> new room options."""
     u = dict(u); r = dict(r or {})
     cand, shown0 = _room_state(snap, rid, r)
@@ -295,8 +297,8 @@ def room_apply(snap, rid, r, u) -> dict:
         else: r["hidden"] = hidden
         if shown != [e for e in cand if e in shown] or r.get("order"): r["order"] = shown + [e for e in u.get("extra") or [] if e not in shown]
     r = apply_devices(snap, rid, r, u.pop("devices", None) or [], before=ticked0)
-    A = room_auto(snap, rid)
-    for k in ("name", "icon", "light_group"):   # the shown automatic value stored nothing; the same value again = automatic
+    A = room_auto(snap, rid, o)
+    for k in ("name", "icon", "light_group", "dial_player"):   # the shown automatic value stored nothing; the same value again = automatic
         if u.get(k) == A[k]: u[k] = None
     for k in ("temperature", "humidity"):   # the found sensor = automatic; cleared when one was found = none on purpose ("")
         if A[k] and u.get(k) == A[k]: u[k] = None; r.pop(k, None)
@@ -315,7 +317,6 @@ SECTIONS = [("header", "Room header"), ("tts", "Announce field"), ("scenes", "Sc
 def room_details_fields(r) -> dict:
     R = {**ROOM, **r}
     return {
-        vol.Optional("color_popup", default=R["color_popup"]): BOOL,
     }
 
 
@@ -330,9 +331,8 @@ def room_layout_fields(r, width_default: str | None = None) -> dict:
     Width and Columns show what is used when nothing is stored: the general pop-up width, and Automatic."""
     R = {**ROOM, **r}
     return {
-        _opt("headers", ["none"] if R["headers"] == [] else R["headers"]): choice([("none", "No headings"), ("light", "Lights"), ("motion", "Motion"), ("curtains", "Shutters"), ("other", "Devices"), ("cameras", "Cameras")], multiple=True),
+        vol.Optional("headers", default=R["headers"] != []): BOOL,   # show headings: on = the stored choice (all by default), off = none ([])
         vol.Optional("graphs", default=R["graphs"]): BOOL,
-        _opt("popup_width", R["popup_width"] or width_default): choice([(w, w) for w in ("1 column", "1.5 columns", "2 columns")], custom=True),
         _opt("popup_columns", R["popup_columns"] or COLUMNS_AUTO): choice([(COLUMNS_AUTO, "Automatic (3, fewer on phones)")] + [(str(n), str(n)) for n in (1, 2, 3, 4)]),
     }
 
@@ -402,7 +402,8 @@ def section_order_view(r) -> list[dict]:
     """The parts of the room pop-up in the order they are shown now."""
     names = {**dict(SECTIONS), **dict(group_keys(r.get("extra_cards")))}; cur = [k for k in (r.get("section_order") or []) if k in names]
     if cur and "cameras" not in cur: cur.insert(cur.index("other") + 1 if "other" in cur else len(cur), "cameras")   # an order stored before the Cameras part: after the devices (as the generator does)
-    return [{"key": k, "label": names[k]} for k in cur + [k for k in section_default(r) if k not in cur]]
+    own = r.get("heading_names") or {}   # a heading renamed in edit mode: its own name
+    return [{"key": k, "label": own.get(k) or names[k]} for k in cur + [k for k in section_default(r) if k not in cur]]
 
 
 APPLIANCES = sel.ObjectSelector(sel.ObjectSelectorConfig(multiple=True, label_field="entity", fields={
@@ -421,6 +422,7 @@ def tile_defaults(snap, rid, r) -> dict:
     found = room_entities(snap, rid, {**ROOM, **r})
     out = {k: list(found.get(cat) or []) for k, cat in TILE_DEFAULTS.items()}
     out["tile_lights"] = list((picks(snap)["rooms"].get(rid) or {}).get("tile_lights") or [])
+    out["alert_exclude"] = list(found.get("media_player") or [])   # no alerts for: by default the room's players (a TV switched off is no alert)
     r = r or {}   # the motion sensors: found in the area; a legacy tile / pop-up split shows as one list (its union)
     out["motion"] = list(found.get("motion") or []) + [m for m in (r.get("tile_motion") or []) if m not in (found.get("motion") or [])]
     return out
@@ -440,8 +442,7 @@ def tile_fields(r, defaults: dict | None = None, rid: str | None = None) -> dict
 def _tile_fields(R, cur) -> dict:
     return {
         _opt("motion", cur("motion")): ent("binary_sensor", multiple=True, device_class=MOTION_CLASSES),
-        vol.Optional("tile_alert", default=R["tile_alert"]): BOOL,
-        vol.Optional("alert_players", default=R["alert_players"]): BOOL, _opt("alert_exclude", cur("alert_exclude")): ent(multiple=True),
+        _opt("alert_exclude", cur("alert_exclude")): ent(multiple=True),
         _opt("tile_doors", cur("tile_doors")): ent("binary_sensor", multiple=True), _opt("tile_windows", cur("tile_windows")): ent("binary_sensor", multiple=True),
         _opt("appliances", [{k: v for k, v in a.items() if v} for a in R["appliances"] or []]): APPLIANCES,
         _opt("tile_lights", cur("tile_lights")): ent("light", multiple=True), _opt("tile_players", cur("tile_players")): ent("media_player", multiple=True),
@@ -458,10 +459,16 @@ def tile_apply(r, u, defaults: dict | None = None) -> dict:
         if not auto: explicit = m
         elif r.get("motion") is not None: r.pop("motion")   # back to the found sensors
         if explicit is not None: r.pop("tile_motion", None); r.pop("popup_motion", None)   # the one list replaces the legacy split
+    xa = None
+    if "alert_exclude" in u:   # no alerts for: the room's players = automatic, anything else = explicit (also an empty list = every device alerts)
+        x = list(u.pop("alert_exclude") or []); r.pop("alert_players", None)   # the legacy player switch: the list replaces it
+        if sorted(x) != sorted(d.get("alert_exclude") or []): xa = x
+        else: r.pop("alert_exclude", None)
     for k in ("tile_doors", "tile_windows", "tile_lights", "tile_players"):
         if k in u and (not u[k] or (r.get(k) is None and sorted(u[k]) == sorted(d.get(k) or []))): u[k] = None   # empty or the shown default = found in the room, not stored
     out = _clean(_store(r, u, ROOM))
     if explicit is not None: out["motion"] = explicit   # kept even when empty: none is not automatic
+    if xa is not None: out["alert_exclude"] = xa
     elif r.get("motion") is not None: out["motion"] = r["motion"]
     return out
 
@@ -469,8 +476,9 @@ def tile_apply(r, u, defaults: dict | None = None) -> dict:
 def room_details_apply(r, u) -> dict:
     u = dict(u); r = dict(r or {})   # a stored legacy `entry` (entrance layout) is kept as it is: it has no settings any more
     if "headers" in u:
-        hdr = u.get("headers") or []
-        u["headers"] = None if not hdr else [h for h in hdr if h != "none"]   # "none" = no headers at all ([])
+        hdr = u.get("headers")
+        if isinstance(hdr, bool): u["headers"] = (r.get("headers") or None) if hdr else []   # the switch: on keeps a stored subset (legacy), off = none
+        else: u["headers"] = None if not hdr else [h for h in hdr if h != "none"]   # the legacy list: "none" = no headers at all ([])
     if "section_order" in u:
         dflt = section_default(r); so = [k for k in u.get("section_order") or [] if k in dflt]
         u["section_order"] = None if not so or so == dflt else so   # the standard order is not stored

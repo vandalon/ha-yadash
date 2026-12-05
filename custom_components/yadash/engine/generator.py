@@ -182,10 +182,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     rooms = {rid: {**v, "media_player": [e for e in v["media_player"] if e not in HID]} for rid, v in ((rid, MP_ALL.setdefault(rid, room_entities(snap, rid, R[rid]))) for rid in R)}
     MP_ALL = {rid: v["media_player"] for rid, v in MP_ALL.items()}
     AREA_MP = {rid: [e for e in v if e.startswith("media_player.")] for rid, v in area_entities_cached(snap).items()}   # every media player of an area (also those not shown)
-    # Alert exclusions: an unavailable TV, box or speaker (often just switched off) is no alert unless its room says so (alert_players); a room's
-    # alert_exclude entities (and their devices) never are, on the tile or in the Home alerts.
+    # Alert exclusions: a room's alert_exclude entities (and their devices) never alert, on the tile or in the Home alerts. Not set = the room's
+    # players (a TV, box or speaker that is unavailable is often just switched off); a player left out of a set list does alert (after 10 minutes).
+    # The legacy switch alert_players (on) still makes every player of its room alert.
     EDEV = {e["entity_id"]: e.get("device_id") for e in snap.get("entities", [])}
-    LOUD = {e for rid, v in AREA_MP.items() if (R.get(rid) or {}).get("alert_players") for e in v}
+    LOUD = {e for rid, v in AREA_MP.items() for e in v if (R.get(rid) or {}).get("alert_players") or ((R.get(rid) or {}).get("alert_exclude") is not None and e not in (R.get(rid) or {})["alert_exclude"])}
     LOUD_DEV = {EDEV.get(e) for e in LOUD} - {None}
     X_ENT = {rid: list((R.get(rid) or {}).get("alert_exclude") or []) for rid in R}
     X_DEV = {rid: sorted({EDEV.get(e) for e in v} - {None}) for rid, v in X_ENT.items()}
@@ -408,7 +409,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                + "{{ ns.p | join(' · ') if ns.p else " + jstr(G["text_lights_off"]) + " }}")
         ROOM_SENS[rid] = {"name": "Room " + rid, "icon": icon(rid), "state": tpl, "color": color_tpl(L, "hex"), "bg": color_tpl(L, "bg"),
                           "motion": "{% set M = " + lst(Mo) + " %}{{ (M | select('is_state','on') | list | count) > 0 }}",
-                          "playing": "{% set P = " + lst(Pl) + " %}" + MEDIA_KIND, "alert": room_alert_tpl(rid) + "{{ al.a }}" if RO.get("tile_alert", True) else "0"}
+                          "playing": "{% set P = " + lst(Pl) + " %}" + MEDIA_KIND, "alert": room_alert_tpl(rid) + "{{ al.a }}"}
         if name_icons(rid): ROOM_SENS[rid].update(appliance_attrs(rid))
         PW_ = [e for e in r["sensor"] if e in st and st[e]["attributes"].get("device_class") == "power"]   # the room's power sensors as shown in its pop-up (hidden ones are out)
         PW_ += hidden_power(rid, PW_)
@@ -1086,9 +1087,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             mc.append({"type": "custom:mushroom-template-card", "entity": master, "icon": "{{ 'mdi:lightbulb-on' if is_state(entity,'on') else 'mdi:lightbulb-off-outline' }}", "icon_color": "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", "layout": "vertical", "fill_container": True, "tap_action": {"action": "toggle"}, "grid_options": {"columns": 2, "rows": 1}})
             sl = {"type": "custom:mushroom-light-card", "entity": master, "primary_info": "none", "secondary_info": "none", "show_brightness_control": True, "use_light_color": True, "collapsible_controls": False, "layout": "horizontal", "fill_container": True,
                   "tap_action": {"action": "navigate", "navigation_path": f"#{rid}-lights"} if Gs else {"action": "more-info"}, "icon_tap_action": {"action": "toggle"}, "grid_options": {"columns": 10, "rows": 1}}   # the icon shows the members: the lights pop-up (made only when the room has light groups), else HA's more-info (a group lists its members there)
-            if RO.get("color_popup", True): sl["hold_action"] = {"action": "navigate", "navigation_path": f"#{rid}-color"}
+            sl["hold_action"] = {"action": "navigate", "navigation_path": f"#{rid}-color"}
             mc.append(sl)
-            if RO.get("color_popup", True): mc.append(color_popup(rid, master))
+            mc.append(color_popup(rid, master))
             ROOM_LISTS.setdefault(rid, {})["sliders"] = SO + [x for x in [master] + FEAT if x not in SO]
             if SO:
                 blocks = {master: mc, **{l: feat_cards(l) for l in FEAT}}
@@ -1305,7 +1306,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if k != prev and k in HDR and (show is None or k in show) and (k != "other" or prev in HDR):
                     t = HDR[k]
                     if k == "light" and c.get("type") == "grid" and any(x.get("type") == "custom:mushroom-fan-card" for x in c.get("cards", [])): t = G["text_lights_fan"]
+                    t = ((RO.get("heading_names") or {}).get(k) or t)   # a name of your own (edit mode: tap the heading)
                     hd_ = {"type": "heading", "heading": t, "heading_style": "subtitle"}; out.append(hd_); seq.append((k, hd_))
+                if c.get("type") == "heading" and (RO.get("heading_names") or {}).get(k): c = dict(c, heading=RO["heading_names"][k])   # a group or section heading with a name of your own (the key stays: order and hiding keep working)
                 prev = k; out.append(c); seq.append((k, c))
             def leaves(c):   # the single-entity cards of the Devices section, also inside its grids and stacks
                 if c.get("card_type") == "pop-up": return []
@@ -1339,12 +1342,14 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             n = max(1, len(tiles))
             gm = "#root {\n  grid-template-columns: repeat(%d, minmax(0, 1fr)) !important;\n}\n@media (max-width: 600px) {\n  #root { grid-template-columns: repeat(%d, minmax(0, 1fr)) !important; }\n}\n" % (n, min(n, 2))
             out = cam + [{"type": "grid", "columns": n, "square": False, "cards": tiles, "grid_options": {"columns": 12}, "card_mod": {"style": gm}}] + mo + ow
+        AL = [x for x in (G.get("alert_sensors") or []) if x in st][:2]   # the room's warnings at the top of its pop-up (offline, alarms, low battery), also of devices hidden in the room; nothing when all is fine
+        if AL: out.insert(0, {"type": "custom:alert-list", "entities": AL, "area": areas.get(rid, {}).get("name", rid), "quiet": True, "grid_options": {"columns": 12}})
         try: pc = int(RO.get("popup_columns") or 0)
         except (TypeError, ValueError): pc = 0
         if 1 <= pc <= 4:   # rooms.<r>.popup_columns: the tile grids of this pop-up get that many columns (media players, cameras and other full-width cards are not grids)
             for c in out:
                 if c.get("type") == "grid" and "grid-template-columns" in str((c.get("card_mod") or {}).get("style")):
-                    c["card_mod"]["style"] = re.sub(r"repeat\((?:\d+|auto-fit), minmax\([^)]*\)\)", "repeat(%d, minmax(0, 1fr))" % pc, c["card_mod"]["style"])
+                    c["card_mod"]["style"] = re.sub(r"repeat\((?:\d+|auto-fit), minmax\([^)]*\)\)", "repeat(auto-fill, minmax(max(150px, calc((100%% - %d * 8px) / %d)), 1fr))" % (pc - 1, pc), c["card_mod"]["style"])   # at most pc columns; fewer when the pop-up is too narrow (the window caps its width)
         SZ = RO.get("sizes") or {}   # rooms.<r>.sizes[entity | "carousel"] = columns of 12 (the editor's grip): a grid cell spans that share of the grid, a full-width card gets that width
         if SZ:
             gcols = pc if 1 <= pc <= 4 else 3
@@ -1360,8 +1365,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 return c.get("entity") or c.get("climate") or _szkey(c.get("card")) or next((k for k in (_szkey(x) for x in c.get("cards") or []) if k), None)
             for c in out:
                 if c.get("type") == "grid" and "grid-template-columns" in str((c.get("card_mod") or {}).get("style")):
-                    spans = lambda gc: "".join("  #root > :nth-child(%d) { grid-column: span %d; }\n" % (j, max(1, min(gc, round(n * gc / 12)))) for j, x in enumerate(c.get("cards") or [], 1) for n in [_szn(_szkey(x))] if n)
-                    css, pcss = spans(gcols), spans(pc if 1 <= pc <= 4 else 2)   # a phone (max-width 600px) has 2 columns (or popup_columns): the saved size is drawn there too, else it jumps back after Done
+                    spans = lambda gc: "".join("  #root > :nth-child(%d) { grid-column: %s; }\n" % (j, "1 / -1" if round(n * gc / 12) >= gc else "span %d" % max(1, round(n * gc / 12))) for j, x in enumerate(c.get("cards") or [], 1) for n in [_szn(_szkey(x))] if n)   # a whole row = 1 / -1 (fits whatever columns the grid shows)
+                    css, pcss = spans(gcols), spans(min(pc, 2) if 1 <= pc <= 4 else 2)   # a phone: at most 2 columns wide (its grid shows 2 at 150px a tile), so no tile sticks out   # a phone (max-width 600px) has 2 columns (or popup_columns): the saved size is drawn there too, else it jumps back after Done
                     if css: c["card_mod"]["style"] += "@media (min-width: 601px) {\n" + css + "}\n@media (max-width: 600px) {\n" + pcss + "}\n"
                 elif c.get("type") not in ("heading", "grid") and (_szn(_szkey(c)) or 12) < 12:
                     cm = c.setdefault("card_mod", {}); cm["style"] = (cm.get("style") or "") + "\n:host { display: block; width: %d%%; }" % round(_szn(_szkey(c)) * 100 / 12)
@@ -1394,7 +1399,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         pop = {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#" + slug(rid), "name": rname(rid), "icon": icon(rid), "full_width_on_mobile": True, "cards": out, "grid_options": {"columns": 12}}
         if ent: pop["entity"] = ent
         if RO.get("popup_padding"): pop["_padding"] = RO["popup_padding"]
-        if RO.get("popup_width"): pop["_width"] = RO["popup_width"]
+        if RO.get("popup_width"): pop["_width"] = RO["popup_width"]   # a width stored before it followed the columns: kept
+        elif str(RO.get("popup_columns") or "") in ("1", "2", "4"): pop["_width"] = "2 columns" if str(RO["popup_columns"]) == "4" else "1 column"   # the width follows the columns (3 / automatic: the general width)
         return [pop] + nested
 
     def printer_layout(PR, out):   # 3D printer (Bambu Lab cards) left, the rest of the room right; folds in the browser (card_styles style_vars)

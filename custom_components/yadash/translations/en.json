@@ -244,22 +244,17 @@
           "name": "Name",
           "icon": "Icon",
           "devices": "Devices shown",
-          "extra": "Also show from other rooms",
+          "extra": "Other devices",
           "temperature": "Temperature on the tile",
           "humidity": "Humidity on the tile",
           "light_group": "Main light",
-          "featured_lights": "Lights with their own slider",
-          "dial": "Two-finger dial in this room",
-          "dial_player": "Dial player in this room",
+          "featured_lights": "Extra lights",
+          "dial": "Two-finger volume control",
+          "dial_player": "Volume control entity",
           "reset": "Reset this room"
         },
         "data_description": {
-          "name": "Empty: the name in Home Assistant.",
-          "light_group": "Gets the big slider. Empty: found automatically.",
-          "dial": "Only when the two-finger volume dial is turned on in the integration settings or in edit mode. Off: two fingers keep their normal zoom and scroll in this room's pop-up.",
-          "dial_player": "Used when no player card is in the pop-up. Empty: the main player of this room.",
-          "reset": "Forget all changes for this room.",
-          "devices": "Devices hidden in Home Assistant start off (marked \"hidden in HA\"). Turn one on to show it. Drag the cards in the room pop-up to change their order."
+          "reset": "Forget all changes for this room."
         }
       },
       "player": {
@@ -331,32 +326,21 @@
       "room_tile": {
         "title": "Tile: {room}",
         "data": {
-          "tile_alert": "Alert badge",
-          "alert_players": "Alert when a player is unavailable",
-          "alert_exclude": "Never alert for",
+          "alert_exclude": "No alerts for",
           "tile_doors": "Door sensors",
           "tile_windows": "Window sensors",
           "appliances": "Appliances running",
           "tile_lights": "Lights counted on the tile",
-          "tile_players": "Players shown as playing",
-          "motion": "Motion sensors"
+          "tile_players": "Media players",
+          "motion": "Motion sensors for this room"
         },
         "data_description": {
-          "alert_players": "Off: a TV or speaker of this room that is unavailable is no alert, here or in the main screen alerts. On: it is, after 10 minutes.",
-          "alert_exclude": "Devices or sensors of this room that never raise an alert: not on this tile and not in the main screen alerts (offline, leak, smoke, low battery).",
-          "tile_doors": "Pre-filled with the door sensors found in this room. Change it to choose your own.",
-          "tile_windows": "Pre-filled with the window sensors found in this room. Change it to choose your own.",
-          "appliances": "The appliances this room shows. Add the sensor that is on while the appliance runs. Icon, color and finish time are optional.",
-          "tile_lights": "Empty: the lights of the room.",
-          "tile_players": "Pre-filled with the media players found in this room. Change it to choose your own.",
-          "motion": "The motion sensors of this room. Add or remove sensors. They set the badge on the tile."
+          "alert_exclude": "Devices or sensors of this room that never raise an alert"
         }
       },
       "room_details": {
         "title": "Details: {room}",
-        "data": {
-          "color_popup": "Show the color button"
-        },
+        "data": {},
         "data_description": {}
       },
       "cards_pick": {
@@ -377,17 +361,11 @@
       "room_layout": {
         "title": "Layout: {room}",
         "data": {
-          "headers": "Headings",
-          "graphs": "One graph per kind of sensor",
-          "popup_width": "Pop-up width",
+          "headers": "Show headings",
+          "graphs": "Combine graphs of the same kind",
           "popup_columns": "Pop-up columns"
         },
-        "data_description": {
-          "headers": "The small subtitles that split the room into Lights, Motion, Shutters and Devices. No headings: none of them.",
-          "graphs": "For sensors shown as graph: one graph per kind (for example temperature), instead of one per sensor.",
-          "popup_width": "How wide this room pop-up is on wide screens. Empty: automatic (1.5 columns).",
-          "popup_columns": "How many columns the tiles in this room pop-up use (1-4). Empty: automatic."
-        }
+        "data_description": {}
       },
       "settings": {
         "title": "Settings",

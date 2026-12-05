@@ -45,7 +45,7 @@ def test_ws_room_card_and_added_cards():
     assert c.results[-1]["rooms"]["room-living"]["area_id"] == "living" and c.results[-1]["url_path"] == "home-b"
     asyncio.run(ws.ws_room_get(hass, c, {"id": 2, "area_id": "living"}))
     got = c.results[-1]
-    assert {f["name"] for f in got["room"]["schema"]} >= {"name", "devices"} and "entities" not in {f["name"] for f in got["room"]["schema"]} and {"headers", "graphs", "popup_width", "popup_columns"} == {f["name"] for f in got["layout"]["schema"]} and [o["key"] for o in got["order"]][0] == "header"
+    assert {f["name"] for f in got["room"]["schema"]} >= {"name", "devices"} and "entities" not in {f["name"] for f in got["room"]["schema"]} and {"headers", "graphs", "popup_columns"} == {f["name"] for f in got["layout"]["schema"]} and [o["key"] for o in got["order"]][0] == "header"
     assert "name" not in got["room"]["auto"] and "icon" not in got["room"]["auto"] and "temperature" in got["room"]["auto"] and "meta" in got["room"]   # Back to automatic only for auto-detected entities, never plain values   
     asyncio.run(ws.ws_room_set(hass, c, {"id": 3, "area_id": "living", "room": {**got["room"]["data"], "name": "Lounge"}, "reset": False}))
     assert entry.options["rooms"]["living"]["name"] == "Lounge" and entry.options["general"] == {"title": "T"}   # same keys as the options flow
@@ -218,7 +218,7 @@ def test_room_tile_form():
     c = Conn()
     asyncio.run(ws.ws_room_get(hass, c, {"id": 1, "area_id": "living"}))
     t = c.results[-1]["tile"]
-    assert {"motion", "tile_alert", "alert_players", "alert_exclude", "tile_doors", "tile_windows", "appliances", "tile_lights", "tile_players"} == {f["name"] for f in t["schema"]}
+    assert {"motion", "alert_exclude", "tile_doors", "tile_windows", "appliances", "tile_lights", "tile_players"} == {f["name"] for f in t["schema"]}
     assert "pet" not in {f["name"] for f in c.results[-1]["details"]["schema"]}   # one place per option
     assert t["data"]["tile_players"] == ["media_player.living_speaker"]   # the default (found in the room) is shown in the field, and not stored when left alone
     asyncio.run(ws.ws_room_get(hass, c, {"id": 9, "area_id": "bedroom"}))
@@ -229,8 +229,8 @@ def test_room_tile_form():
     asyncio.run(ws.ws_room_get(hass, c, {"id": 10, "area_id": "living"}))
     asyncio.run(ws.ws_room_set(hass, c, {"id": 2, "area_id": "living", "tile": t["data"]}))
     assert entry.options["rooms"]["living"] == {"pet": ["binary_sensor.living_motion"]}   # untouched: unchanged
-    asyncio.run(ws.ws_room_set(hass, c, {"id": 3, "area_id": "living", "tile": {**t["data"], "tile_alert": False, "appliances": [{"entity": "binary_sensor.x", "icon": "", "color": "#f00"}]}}))
-    assert entry.options["rooms"]["living"]["tile_alert"] is False and entry.options["rooms"]["living"]["appliances"] == [{"entity": "binary_sensor.x", "color": "#f00"}]
+    asyncio.run(ws.ws_room_set(hass, c, {"id": 3, "area_id": "living", "tile": {**t["data"], "appliances": [{"entity": "binary_sensor.x", "icon": "", "color": "#f00"}]}}))
+    assert entry.options["rooms"]["living"]["appliances"] == [{"entity": "binary_sensor.x", "color": "#f00"}]
 
 
 def test_serializer_matches_home_assistant_format():
