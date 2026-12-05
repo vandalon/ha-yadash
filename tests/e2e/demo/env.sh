@@ -4,10 +4,13 @@ export YADASH_BASE="${YADASH_DEMO_HOME:-$HOME/yadash-demo}"                   # 
 # YADASH_INSTANCE=N: an extra worker demo (own folder, container, port 8124+N, own IP, no Music Assistant) for parallel runs
 export DEMO_DIR="$YADASH_BASE"; HA_IP=172.30.0.2
 if [ -n "${YADASH_INSTANCE:-}" ]; then DEMO_DIR="$YADASH_BASE/inst-$YADASH_INSTANCE"; HA_IP=172.30.0.$((20 + YADASH_INSTANCE)); export NO_MA=1; export HA_URL="http://localhost:$((8124 + YADASH_INSTANCE))"; fi
+# YADASH_RELEASE=1: the release demo (container yadash-demo-release, port 8140, folder $YADASH_BASE/release): a copy of the main demo that runs a release tag (release.sh)
+if [ "${YADASH_RELEASE:-0}" = 1 ]; then DEMO_DIR="$YADASH_BASE/release"; HA_IP=172.30.0.5; export NO_MA=1; export HA_URL="http://localhost:8140"; fi
 mkdir -p "$DEMO_DIR"
 export HA_IMAGE="ghcr.io/home-assistant/home-assistant:2026.11.3"   # pinned; also in IMAGE.txt
 export NAME=yadash-demo PORT=8124
 [ -n "${YADASH_INSTANCE:-}" ] && { export NAME=yadash-demo-$YADASH_INSTANCE PORT=$((8124 + YADASH_INSTANCE)); }
+[ "${YADASH_RELEASE:-0}" = 1 ] && { export NAME=yadash-demo-release PORT=8140; }
 export REPO="${YADASH_REPO:-$(cd "$SRC_DIR/../../.." && pwd)}"
 export COMPONENTS="yadash popup_card media_carousel card_styles glass_theme sonos_cards tts_pill tv_remote apple_tv_remote vacuum_tools weather_cards alert_glance chat_assistant"
 export NODE_PATH="${NODE_PATH:-${YADASH_NODE_MODULES:-$HOME/yadash-pw/node_modules}}"

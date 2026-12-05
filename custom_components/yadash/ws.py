@@ -848,6 +848,24 @@ async def ws_room_move(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "yadash/alerts/ignore", vol.Exclusive("entity_id", "item"): cv.entity_id, vol.Exclusive("device_id", "item"): str,
+                                  vol.Optional("ignored", default=True): bool})
+@websocket_api.async_response
+async def ws_alert_ignore(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The Ignore button of an alert: the entity (home.alerts.exclude) or offline device (home.alerts.ignore_devices) never alerts again; ignored false = alert again."""
+    key, item = ("exclude", msg["entity_id"]) if msg.get("entity_id") else ("ignore_devices", msg.get("device_id"))
+    if not item: raise vol.Invalid("entity_id or device_id is required")
+    mgr = _mgr(hass); o = _opts(mgr); undo = copy.deepcopy(o)
+    al = o.setdefault("home", {}).setdefault("alerts", {})
+    cur = [x for x in al.get(key) or [] if x != item] + ([item] if msg["ignored"] else [])
+    if cur: al[key] = cur
+    else: al.pop(key, None)
+    if not al: o["home"].pop("alerts")
+    if not o["home"]: o.pop("home")
+    _write_all(hass, mgr, o)
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/room_hide", vol.Required("area_id"): str, vol.Optional("hidden", default=True): bool})
 @websocket_api.async_response
 async def ws_room_hide(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -1420,7 +1438,7 @@ def async_register(hass: HomeAssistant) -> None:
         for k, c in list(_SNAP_CACHE.items()): _SNAP_CACHE[k] = (0.0, c[1], c[2])
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
-    for h in (ws_batch, ws_room_hide, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
+    for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
               ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_popup_get, ws_popup_set):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))
     websocket_api.async_register_command(hass, ws_ev_control)

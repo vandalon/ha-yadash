@@ -130,6 +130,7 @@ window.__yadashDialogs = function (X) {
     const box = el("div", {});
     const addF = document.createElement("ha-form");
     addF.hass = hass(); addF.computeLabel = () => "Add an appliance";
+    addF.style.cssText = "display:block;margin-top:24px";   // the usual gap under the chips (their 6px margin collapses into it)
     addF.schema = [{ name: "add", selector: { entity: { domain: ["binary_sensor", "sensor"] } } }]; addF.data = { add: "" };
     addF.addEventListener("value-changed", (e) => { const v = e.detail.value.add; if (v && !list.some((a) => a.entity === v)) { list.push({ entity: v, name: fname(v), shown: true }); back = false; } addF.data = { add: "" }; draw(); });
     function settings(i) {   // one appliance: name, entities, icon, card type; empty fields use the detected value (shown as the default)
@@ -194,7 +195,7 @@ window.__yadashDialogs = function (X) {
     const tileSec = (() => {
       const x = el("details", {}, [el("summary", {}, "Tile settings"),
         ...(tBadge ? [tBadge, autoRow(tBadge)] : []),
-        ...subHead("Room status"), rStatus, autoRow(rStatus), ...(tStatus ? [tStatus, autoRow(tStatus)] : [])]);
+        ...subHead("Room status"), rStatus, autoRow(rStatus), ...(tStatus ? [Object.assign(tStatus, { style: "display:block;margin-top:24px" }), autoRow(tStatus)] : [])]);   // two forms: the gap between them as inside one
       x.addEventListener("toggle", () => { if (!x.open) return; if (fTile) lazyOptions(area, d, "tile", fTile, x); lazyOptions(area, d, "room", fRoom, null); });
       return x;
     })();
@@ -204,10 +205,11 @@ window.__yadashDialogs = function (X) {
       car.players.length ? el("div", { class: "hd-chips" }, car.players.map((p) => el("span", { class: "hd-chip on", style: "opacity:1;border-style:solid" }, [el("button", { onclick: () => run(() => carouselDialog(area)) }, [el("ha-icon", { icon: "mdi:speaker" }), p.name || p.entity])]))) : el("div", { class: "hd-sub" }, "None")]) : null;
     carP.then((car) => { const m = mediaBox(car); if (m) mediaSlot.replaceWith(m); else mediaSlot.remove(); });
     appP.then((a) => { app = a; if (a) appSlot.replaceWith(a.node); else appSlot.remove(); }, () => appSlot.remove());   // every room, also with 0 or 1 player: the same list as its carousel dialog
-    const hidSlot = el("div", { style: "margin-bottom:24px" });   // right under "Devices shown": what is hidden in this room (one entity of a shown device, a device, a pop-up part), each with a show button; only when something is hidden
+    const hidSlot = el("div", {});   // right under "Devices shown": what is hidden in this room (one entity of a shown device, a device, a pop-up part), each with a show button; only when something is hidden
     const dIx = fRoom.schema.findIndex((x) => x.name === "devices");
     const fRest = dIx >= 0 && dIx < fRoom.schema.length - 1 ? part(fRoom, fRoom.schema.slice(dIx + 1).map((x) => x.name)) : el("div", {});
     if (dIx >= 0) fRoom.schema = fRoom.schema.slice(0, dIx + 1);
+    if (fRest.localName === "ha-form") fRest.style.cssText = "display:block;margin-top:24px";   // ha-form's own 24px gap stops at its last field: the same gap after "Devices shown" (with or without the hidden list)
     hass().callWS({ type: "yadash/edit/hidden_get" }).then((res) => {
       const its = (res.items || []).filter((it) => it.call && it.call.area_id === area && it.kind !== "room"); if (!its.length) { hidSlot.remove(); return; }
       const KIND = { device: "device", card: "card", part: "pop-up part" };

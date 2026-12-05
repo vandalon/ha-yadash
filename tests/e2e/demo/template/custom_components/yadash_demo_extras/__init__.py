@@ -23,6 +23,7 @@ DEVICES = {
     "airco_zolder": ("Airco Zolder", "Zolder"),
     "meter": ("Energy meter", None),
     "solar": ("Solar inverter", None),
+    "battery": ("Home battery", None),
     "fridge": ("Fridge plug", "Kitchen"),
     "dishwasher": ("Dishwasher plug", "Kitchen"),
     "tv": ("TV plug", "Living Room"),

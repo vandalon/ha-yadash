@@ -49,7 +49,9 @@ async def main():
                     "number_energy_price": None, "stat_compensation": None, "entity_energy_price_export": None, "number_energy_price_export": None,
                     "stat_rate": POWER, "cost_adjustment_day": 0}
             solar = {"type": "solar", "stat_energy_from": SOLAR_E, "stat_rate": SOLAR_P, "config_entry_solar_forecast": None}
-            r = await call("energy/save_prefs", energy_sources=src + [grid, solar])
+            src = [x for x in src if x.get("type") != "battery"]   # a home battery with only its kWh meters (no power sensor), as on some real homes
+            battery = {"type": "battery", "stat_energy_from": "sensor.home_battery_energy_discharged", "stat_energy_to": "sensor.home_battery_energy_charged"}
+            r = await call("energy/save_prefs", energy_sources=src + [grid, solar, battery])
             print("energy prefs (price %s):" % ("on" if price_on else "off"), r.get("success"), r.get("error", ""))
         async with s.post(B + "/api/services/yadash/regenerate", json={}, headers=h) as r: print("regenerate:", r.status)
 asyncio.run(main())

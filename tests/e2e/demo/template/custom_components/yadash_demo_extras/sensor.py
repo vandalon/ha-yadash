@@ -56,6 +56,10 @@ LIVE = [
     ("meter", "price", "Energy price", "EUR/kWh", None, M, model.price, None),
     ("solar", "power", "Power", "W", P, M, model.solar, None),
     ("solar", "energy", "Energy", "kWh", E, TI, lambda t: model.energy("solar", t), None),
+    ("battery", "power", "Battery power", "W", P, M, model.battery, None),   # not in the Energy dashboard (only the kWh below): as on some real homes
+    ("battery", "discharged", "Energy discharged", "kWh", E, TI, lambda t: model.energy("bat_out", t), None),
+    ("battery", "charged", "Energy charged", "kWh", E, TI, lambda t: model.energy("bat_in", t), None),
+    ("battery", "soc", "Charge", "%", SensorDeviceClass.BATTERY, M, model.battery_soc, None),
     ("fridge", "power", "Power", "W", P, M, model.fridge, "fridge"),
     ("dishwasher", "power", "Power", "W", P, M, model.dishwasher, "dishwasher"),
     ("tv", "power", "Power", "W", P, M, model.tv, "tv"),

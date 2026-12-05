@@ -221,19 +221,19 @@ def _room_state(snap, rid, r):
 
 
 AUTO_BUTTON = {"openings", "climate_main", "climate_acs", "temperature", "humidity", "light_group", "motion", "tile_doors", "tile_windows", "tile_players", "tile_lights", "people", "weather", "doors_entity", "players",
-               "home_power", "grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price"}   # Back to automatic only for auto-detected entities and lists, never for plain values (theme, columns, names, booleans ...)
+               "home_power", "grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price", "battery_power", "battery_soc"}   # Back to automatic only for auto-detected entities and lists, never for plain values (theme, columns, names, booleans ...)
 # Every selector field and what it shows when nothing is stored (tests/test_yadash_flow.py walks all forms and fails on a field that is in none of these):
 AUTO_FIELDS = {   # a computed default, shown IN the field (value or chips); an untouched default stores nothing
     "name": "the name in Home Assistant", "icon": "the icon of the area", "popup_width": "the room pop-up width of the general settings", "popup_columns": "automatic: 3, fewer on phones", "temperature": "the temperature sensor found in the area", "humidity": "the humidity sensor found in the area",
     "motion": "the motion sensors found in the area", "tile_doors": "the door sensors found in the area", "tile_windows": "the window sensors found in the area", "openings": "every door, window and garage door sensor that is not hidden",
     "tile_players": "the media players found in the area", "people": "every person", "climate_main": "the first heating thermostat that is not hidden", "climate_acs": "the air conditioners that are not hidden", "lock_entities": "every lock that is not hidden", "alarm_entity": "the first alarm panel that is not hidden", "ev_cars": "the cars found by device", "ev_chargers": "the chargers found by device", "weather": "the weather source with the most detailed forecast", "players": "the players found", "main": "the main player (carousel)",
-    "devices": "the devices shown by default", "dial_player": "the main player of the room's carousel", "light_group": "the main light group the generator picks", "tile_lights": "the lights the room tile counts", "doors_entity": "the first door or window sensor", "safety_classes": "smoke, water leak, gas and carbon monoxide", "home_power": "calculated from the grid, solar and battery power of the Energy dashboard", **{k: "the Energy dashboard sensor" for k in ("grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price")}}
+    "devices": "the devices shown by default", "dial_player": "the main player of the room's carousel", "light_group": "the main light group the generator picks", "tile_lights": "the lights the room tile counts", "doors_entity": "the first door or window sensor", "safety_classes": "smoke, water leak, gas and carbon monoxide", "home_power": "calculated from the grid, solar and battery power of the Energy dashboard", **{k: "the Energy dashboard sensor" for k in ("grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price", "battery_power", "battery_soc")}}
 NOT_SHOWN: dict[str, str] = {   # automatic, but only the generator can compute it
     "dial_player": "the main player of the main screen carousel",
     }
 NO_DEFAULT = {   # nothing is used when empty: the field shows empty
     "extra", "featured_lights", "appliances", "cameras", "snapshot_camera", "vacuum", "climate_details", "outdoor_temperature", "outdoor_humidity", "tts_players", "tts_hint", "tts_engine", "tts_language", "tts_voice", "tts_script",
-    "outside_doors", "exclude", "alert_exclude", "assist_pipeline", "cost_entities", "cost_name", "price_title", "group_ignore", "music_assistant_entry",
+    "outside_doors", "exclude", "ignore_devices", "ignore_patterns", "alert_exclude", "assist_pipeline", "cost_entities", "cost_name", "price_title", "group_ignore", "music_assistant_entry",
     "select_entity", "hidden_players", "theme", "room_lights_script", "currency", "title", "url_path", "icon_", "headers", "idle_art", "input_icon", "input_source", "twin", "watermark",
     "presets", "rooms", "floors", "room", "group_ignore", "ev_names", "card_control", "card_hide", "fav_sonos_entity", "card_extra", "fav_ma_entity", "location_areas"}
 
@@ -840,7 +840,7 @@ def reset_all(o: dict, remove_cards: bool = False) -> dict:
     return out
 
 
-POWER_KEYS = ("home_power", "grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price")
+POWER_KEYS = ("home_power", "grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price", "battery_power", "battery_soc")
 
 
 POWER_DEFAULTS = {"price_hours": 24, "graph_hours": 24}
@@ -932,7 +932,7 @@ def ev_apply(snap, h, u) -> dict:
 
 
 ALERT_DEFAULTS = {"enabled": True, "doors_tile": True, "battery_threshold": 20}
-ALERT_KEYS = ("doors_tile", "openings", "outside_doors", "doors_entity", "exclude", "battery_threshold", "safety_classes")
+ALERT_KEYS = ("doors_tile", "openings", "outside_doors", "doors_entity", "exclude", "ignore_devices", "ignore_patterns", "battery_threshold", "safety_classes")
 
 
 CLIMATE_KEYS = ("climate_main", "climate_acs", "climate_details")
@@ -997,7 +997,7 @@ HOME_SECTIONS = {
 }
 SECTION_STORED = {   # what Reset to defaults removes per section (home.<key> or home.<key>.<sub>)
     "people": ("people", "person_popups"), "weather": ("weather",), "cameras": ("cameras_popup.cameras", "snapshot_camera", "snapshot_interval", "snapshot_fit"),
-    "vacuum": ("vacuum.entity",), "ev": ("ev",), "locks": ("locks", "lock"), "alarm": ("alarm",), "alerts": ("alerts.enabled", "alerts.doors_tile", "alerts.openings", "alerts.outside_doors", "alerts.doors_entity", "alerts.exclude", "alerts.battery_threshold", "alerts.safety_classes"), "assist": ("assistant.enabled", "assistant.pipeline"), "talk": ("tts.players", "tts.hint", "tts.engine", "tts.language", "tts.voice", "tts.script", "tts.intercom", "tts.intercom_max", "tts.intercom_auto_send", "tts.intercom_wait"),
+    "vacuum": ("vacuum.entity",), "ev": ("ev",), "locks": ("locks", "lock"), "alarm": ("alarm",), "alerts": ("alerts.enabled", "alerts.doors_tile", "alerts.openings", "alerts.outside_doors", "alerts.doors_entity", "alerts.exclude", "alerts.ignore_devices", "alerts.ignore_patterns", "alerts.battery_threshold", "alerts.safety_classes"), "assist": ("assistant.enabled", "assistant.pipeline"), "talk": ("tts.players", "tts.hint", "tts.engine", "tts.language", "tts.voice", "tts.script", "tts.intercom", "tts.intercom_max", "tts.intercom_auto_send", "tts.intercom_wait"),
     "climate": ("climate.main", "climate.main_name", "climate.main_card", "climate.acs"), "outside": ("outdoor_temperature", "outdoor_humidity"), "power": ("power",)}
 
 
@@ -1049,6 +1049,8 @@ def alerts_fields(h, auto: dict | None = None) -> dict:
         _opt("outside_doors", al.get("outside_doors")): ent("binary_sensor", multiple=True),
         _opt("doors_entity", al.get("doors_entity") or auto.get("doors_entity")): ent("binary_sensor"),
         _opt("exclude", al.get("exclude")): ent(multiple=True),
+        _opt("ignore_devices", al.get("ignore_devices")): sel.DeviceSelector({"multiple": True}),   # offline devices you tapped Ignore on
+        _opt("ignore_patterns", al.get("ignore_patterns")): sel.TextSelector(sel.TextSelectorConfig(multiple=True)),   # globs on entity_id / names, e.g. *pool*
         vol.Optional("battery_threshold", default=al.get("battery_threshold", 20)): num(1, 100),
         _opt("safety_classes", al.get("safety_classes") or auto.get("safety_classes")): choice([("smoke", "Smoke"), ("moisture", "Water leak"), ("gas", "Gas"), ("carbon_monoxide", "Carbon monoxide"), ("safety", "Safety"), ("problem", "Problem")], multiple=True),
     }

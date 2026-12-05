@@ -17,7 +17,7 @@
     const sc = [...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)); if (sc && q(sc.src)) return q(sc.src);
     const pe = performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)); return (pe && q(pe.name)) || "?";
   })();
-  const BUILD = "2026-12-05-327";   // bumped on every push of this file: Settings > General shows it
+  const BUILD = "2026-12-05-331";   // bumped on every push of this file: Settings > General shows it
   let RUNNING = VERSION;   // the hash of the file actually served now (the URL's ?v= is fixed at Home Assistant's start; the file is revalidated on every load)
   (async () => {
     try {
@@ -258,6 +258,7 @@
     .hd-ghost.no{--k:#f44336}
     body.hd-dragging .hd-outline.lifted{visibility:hidden!important}
     .hd-drop.hd-slot{border:3px dashed #fff;background:rgba(79,195,247,.38);box-shadow:0 0 0 2px rgba(0,0,0,.55),0 0 14px rgba(79,195,247,.8)}
+    .hd-grphl.hd-hg{border:3px dashed var(--hd-acc,#4fc3f7);background:rgba(79,195,247,.18)}
     .hd-grphl{position:fixed;z-index:2147483004;pointer-events:none;box-sizing:border-box;border:2px solid var(--hd-acc,#4fc3f7);border-radius:12px;background:rgba(79,195,247,.10)}
     .hd-ghost.landed{transform:none !important;box-shadow:none;opacity:.55;border-style:dashed;transition:all .15s ease}
     .hd-drop{position:fixed;z-index:2147483005;pointer-events:none;box-sizing:border-box;border:2px dashed #fff;border-radius:12px;background:rgba(255,255,255,.12)}
@@ -819,7 +820,7 @@
     G.x = ev.clientX; G.y = ev.clientY;
     const d = Math.hypot(ev.clientX - G.x0, ev.clientY - G.y0);
     if (G.state === "drag") { G.drag.move(ev.clientX, ev.clientY); return; }
-    const drag = () => { const mv = movable(G.t); const dr = mv ? startDrag(mv, G) : null; if (dr) { G.state = "drag"; G.drag = dr; document.body.classList.add("hd-lifted"); if (G.timer) clearTimeout(G.timer); return true; } return false; };
+    const drag = () => { const hf = hgFor(G.t), inG = !!hf && !!hgOfIdx(hf.idx); const mv = inG ? null : movable(G.t); const dr = inG ? hgDrag(G.t, hf, G) : mv ? startDrag(mv, G) : null; if (dr) { G.state = "drag"; G.drag = dr; document.body.classList.add("hd-lifted"); if (G.timer) clearTimeout(G.timer); return true; } return false; };
     if (G.state === "down") {
       if (G.mouse && (ev.buttons & 1) && d > 6) { if (!drag()) { endGesture(); S.tappedAt = Date.now() + 1500; } }
       else if (!G.mouse && d > 10) { endGesture(); S.tappedAt = Date.now() + 1500; }   // the finger moved before the hold: a scroll
@@ -1267,6 +1268,87 @@
     return { dy, slot: { left: f.left, top: pt > pf ? rBot - f.height : rTop, width: f.width, height: f.height } };
   }
   // </colPlan>
+  // ---------- Home groups of your own (a heading in home.extra_cards starts one): a Home card moves into a group, inside it, or out of it ----------
+  const HREF = "custom:yadash-unit";   // the home.extra_cards entry for a generated Home unit moved into a group (engine/generator.py puts the unit there)
+  const hgList = () => { const L = homeCards(), out = []; L.forEach((c, i) => { if (c && c.type === "heading") out.push({ h: i, name: String(c.heading || "").trim() || "Group" }); }); out.forEach((g, k) => { g.end = k + 1 < out.length ? out[k + 1].h : L.length; }); return out; };
+  const hgOfIdx = (i) => (i >= 0 ? hgList().find((g) => i > g.h && i < g.end) || null : null);
+  function hgFor(t) {   // a Home card that can go into a group: { idx } (its place in home.extra_cards) or { idx: -1, unit } (a generated unit in no group), or null
+    if (!t || !t.node || room0() || foreignPop() || !S.info || !hgList().length) return null;
+    const L = homeCards();
+    if (t.home) return L[t.index] && L[t.index].type !== "heading" ? { idx: t.index } : null;
+    if (!["home", "card", "player"].includes(t.kind)) return null;
+    const id = uidOf(cfgOf(t.node)); if (!id || /\|$/.test(id)) return null;
+    const j = L.findIndex((c) => c && c.type === HREF && String(c.unit || "").replace(/#\d+$/, "") === id); if (j >= 0) return { idx: j };
+    const hu = homeUnit(t); if (!hu || hu.kind !== "items" || hu.id.replace(/#\d+$/, "") !== id) return null;   // a card that is a unit of its own (not the media players, not a top tile)
+    const e = firstEntity(cfgOf(t.node)), H = hass() || {}, ent = e && (H.entities || {})[e], dev = ent && ent.device_id && (H.devices || {})[ent.device_id];
+    if (ent && (ent.area_id || (dev && dev.area_id))) return null;   // a card of a room's device or entity stays where YADASH puts it: only cards with no area join a group
+    return { idx: -1, unit: hu.id };
+  }
+  function hgRects(skipKey) {   // each group: the box of its heading and its cards together, and each card's box (plain numbers, measured now)
+    const its = (S.items || []).map((x) => x.t).filter((x) => x.node.isConnected);
+    const box = (x) => { const q = (x.box || x.node).getBoundingClientRect(); return { left: q.left, top: q.top, width: q.width, height: q.height }; };
+    return hgList().map((g) => {
+      const head = its.find((x) => x.home && x.index === g.h); if (!head) return null;
+      const mem = its.filter((x) => x.key !== skipKey).map((x) => ({ x, f: hgFor(x) })).filter((m) => m.f && m.f.idx > g.h && m.f.idx < g.end).map((m) => ({ idx: m.f.idx, r: box(m.x) })).filter((m) => m.r.width >= 1);
+      const hr = box(head); let l = hr.left, tp = hr.top, r = hr.left + hr.width, b = hr.top + hr.height + (mem.length ? 0 : 56);   // an empty group: its heading and room for a card under it
+      for (const m of mem) { l = Math.min(l, m.r.left); tp = Math.min(tp, m.r.top); r = Math.max(r, m.r.left + m.r.width); b = Math.max(b, m.r.top + m.r.height); }
+      return { ...g, mem, rect: { left: l, top: tp, width: r - l, height: b - tp } };
+    }).filter(Boolean);
+  }
+  function hgHit(gs, x, y, dy) {   // the group under the pointer (boxes measured at the lift, dy: scrolled since): the group, and the card it lands beside (at, after), or null
+    const sh = (q) => ({ left: q.left, top: q.top - dy, width: q.width, height: q.height });
+    for (const g of gs) {
+      const R = sh(g.rect); if (x < R.left - 8 || x > R.left + R.width + 8 || y < R.top - 8 || y > R.top + R.height + 8) continue;
+      for (const m of g.mem) { const q = sh(m.r); if (x >= q.left && x <= q.left + q.width && y >= q.top && y <= q.top + q.height) { const wide = q.width > R.width * 0.75; return { ...g, R, q, at: m.idx, after: wide ? y > q.top + q.height / 2 : x > q.left + q.width / 2, wide }; } }
+      return { ...g, R };   // its heading or a free spot: at the end of the group
+    }
+    return null;
+  }
+  function hgCards(f, hit) {   // home.extra_cards after the move; hit null: out of its group (an added card goes before the first group, a generated one back to its own place)
+    const L = homeCards().slice(); let item;
+    if (f.idx >= 0) { item = L[f.idx]; L.splice(f.idx, 1); } else item = { type: HREF, unit: f.unit };
+    const fix = (i) => (f.idx >= 0 && i > f.idx ? i - 1 : i);
+    let to;
+    if (!hit) { if (item.type === HREF) return L; to = fix(hgList()[0].h); }
+    else to = hit.at !== undefined ? fix(hit.at) + (hit.after ? 1 : 0) : fix(hit.end);
+    L.splice(to, 0, item); return L;
+  }
+  function hgShow(hit, hl, drop) {   // the target: the whole group framed, a bar where the card lands
+    if (!hit) { hl.style.display = "none"; drop.style.display = "none"; return; }
+    Object.assign(hl.style, { display: "", left: hit.R.left - 6 + "px", top: hit.R.top - 6 + "px", width: hit.R.width + 12 + "px", height: hit.R.height + 12 + "px" });
+    if (!hit.q) { drop.style.display = "none"; return; }
+    const q = hit.q, bar = hit.wide ? { left: q.left, top: (hit.after ? q.top + q.height : q.top) - 4, width: q.width, height: 8 } : { left: (hit.after ? q.left + q.width : q.left) - 4, top: q.top, width: 8, height: q.height };
+    Object.assign(drop.style, { display: "", left: bar.left + "px", top: bar.top + "px", width: bar.width + "px", height: bar.height + "px" });
+  }
+  function hgDrag(t, f, g0) {   // a card in a group of your own: over a group it lands there (beside a card, or at the end), elsewhere it leaves the group
+    const src = t.box || t.node, q0 = src.getBoundingClientRect(); if (q0.width < 1) return null;
+    const k = KINDS[t.kind] || KINDS.custom, own = hgOfIdx(f.idx);
+    const w = Math.min(q0.width, innerWidth - 40), h = Math.min(q0.height, 160);
+    const ghost = el("div", { class: "hd-ghost", style: `--k:${k[1]};left:${q0.left}px;top:${q0.top}px;width:${w}px;height:${h}px` }, el("span", {}, nameOf(t)));
+    const drop = el("div", { class: "hd-drop hd-slot", style: "display:none" }), hl = el("div", { class: "hd-grphl hd-hg", style: "display:none" });
+    document.body.append(ghost, hl, drop); document.body.classList.add("hd-dragging"); S.dragging = true; S.dragT = t;
+    const op = src.style.opacity; src.style.opacity = "0.3";
+    const sc = scroller(t.node), sy = () => (sc ? sc.scrollTop : scrollY), y0s = sy();
+    const gs = hgRects(t.key); let x = g0.x0, y = g0.y0, hit = null, raf = 0, ended = false;
+    const update = () => {
+      ghost.style.left = Math.max(0, Math.min(q0.left + (x - g0.x0), innerWidth - w)) + "px"; ghost.style.top = q0.top + (y - g0.y0) + "px";
+      hit = hgHit(gs, x, y, sy() - y0s); hgShow(hit, hl, drop);
+      const gr = ghost.getBoundingClientRect();
+      showHint(hit ? (own && hit.h === own.h ? "Drop to place it here" : "Move to " + hit.name) : "Drop to take it out of " + (own ? own.name : "the group"), gr);
+    };
+    const loop = () => { if (ended) return; const e = 70; if (y < e || y > innerHeight - e) { const d = y < e ? -12 : 12; if (sc) sc.scrollTop += d; else scrollBy(0, d); } try { update(); } catch (er) { console.warn("YADASH edit: group drag", er); } raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    const finish = (commit) => {
+      if (ended) return; ended = true; cancelAnimationFrame(raf); hideHint();
+      src.style.opacity = op; ghost.remove(); hl.remove(); drop.remove(); document.body.classList.remove("hd-dragging", "hd-lifted", "no"); S.dragging = false; S.dragT = null;
+      if (!commit) { draw(); return; }
+      const cards = hgCards(f, hit);
+      if (JSON.stringify(cards) === JSON.stringify(homeCards())) { draw(); return; }
+      draw(); Promise.resolve(commitMove(t, { hg: { cards, name: hit ? hit.name : "" } }, false, false, undefined, false)).catch(() => {});
+    };
+    return { move(nx, ny) { x = nx; y = ny; }, up(nx, ny) { x = nx; y = ny; update(); finish(true); }, cancel() { finish(false); } };
+  }
+
   function startDrag(t, g0) {   // the lifted item: a ghost follows the pointer, the others shift out of the way, a dashed slot shows where it lands
     const grp0 = groupOf(t); if (!grp0) return null; const grp = { ...grp0, list: grp0.list.slice() };   // the drag sorts and swaps its own copy
     const uOf = (i) => { const hu = homeUnit(i); return hu && hu.kind === "items" && !i.home ? hu.id : null; };   // a Home unit that may have several cards (the media players around the carousel)
@@ -1329,6 +1411,7 @@
     const plan = (tt) => { const q = tt >= 0 && items[tt] ? R(tt) : null; return colPlan(rects0, from, tt, tilesHit ? false : q ? y > q.top + q.height / 2 : undefined, q ? x > q.left + q.width / 2 : undefined); };   // the pointer half decides before / after in the other page column
     for (const sv of saved) for (const [b] of sv) b.style.transition = "transform .18s ease";
     let x = g0.x0, y = g0.y0, ref = null, raf = 0, to = from, ord = null, xt = null;
+    let hg = null; const hgF = (() => { const f = hgFor(t); return f && !hgOfIdx(f.idx) ? f : null; })(), hgG = hgF ? hgRects(t.key) : null;   // a Home card in no group of your own: over a group it goes into it
     const flowed = new Map(), flows = new Map(); let flowSlot = null;   // flowed: grid cells moved aside by the preview -> their own transform and transition
     const cellsFor = (i) => [...new Set(boxesOf0(i).map(gridCell).filter(Boolean))];
     const flow = (j, after, swap) => {   // lifted and target in one CSS grid: the browser itself lays out the new order (never painted) and says where every cell lands, whatever its width and height
@@ -1465,6 +1548,7 @@
       const unT = (q, d) => q && { ...q, top: q.top - d };
       const dT = xt ? (() => { const f = cands.find((z) => z.kind === "floors" && z.group === xt.group); return (f && cy.get(f.item)) || 0; })() : 0;
       const had = cy.size, gapOn = setGap(cands, dT ? { ...xt, slot: unT(xt.slot, dT), rect: unT(xt.rect, dT) } : xt);
+      hg = hgG && !xt ? hgHit(hgG, x, y, off()) : null;
       if (xt && cy.size !== had) { const m2 = roomMoveTarget(cands.map((c) => (cy.has(c.item) ? shiftC(c, cy.get(c.item)) : c)), { x, y }); if (m2 && m2 !== "bad") xt = m2; }   // the groups moved: the target is read again where they are drawn   // the target group opens a gap at the landing cell
       let best = -1, br = 0;
       items.forEach((_, j) => { if (j === from) return; const r = ratioOf(j); if (r > br) { br = r; best = j; } });
@@ -1487,7 +1571,7 @@
         }
       }
       const noop = tilesHit && combId(t) === firstUnit(S.info.home_units) && !tilesAfter;   // already the first unit and the pointer on the left half: nothing changes
-      to = tilesHit && !bad ? noop || !firstUnit(S.info.home_units, combId(t)) ? from : from === 0 ? Math.min(1, items.length - 1) : 0 : target; const over = to !== from && !bad && !xt;
+      to = tilesHit && !bad ? noop || !firstUnit(S.info.home_units, combId(t)) ? from : from === 0 ? Math.min(1, items.length - 1) : 0 : target; const over = to !== from && !bad && !xt && !hg;
       const land = over && vertical ? rowTo(rects0, from, to) : to;   // a lifted item too wide to sit beside the row under it: before / after that whole row
       const swap = over && (pick ? pick.swap : land === to && !endZone && !holeQ && canSwap(from, to));   // the free space after the last tile: a plain move to the end, never a swap
       const pp = over && vertical && land === to ? plan(to) : null, pa = pp ? pp.after : undefined;   // the other page column: the side the slot shows, before the row's first / after its last
@@ -1495,9 +1579,10 @@
       if (over && tilesHit && ref) ref = { t: { forceId: firstUnit(S.info.home_units, combId(t)), kind: "home", key: "_first" }, after: tilesAfter, swap: false };   // over the top tiles: the first place of the Home sequence (the grid then flows it beside them)
       if (over && dbgOn() && pp && pp.beside !== undefined) dbgSet("homebeside", "from " + from + " to " + to + " beside " + pp.beside + " after " + pa + " rects " + rects0.map((q, j) => j + ":" + [q.left, q.top, q.width, q.height].map(Math.round).join(",")).join(" | "));   // Home cards: where a drop beside a card lands
       if (dbgOn() && !room0()) { const v = "from " + from + " to " + to + " best " + best + " ratio " + br.toFixed(2) + " bad " + bad + (badBy ? " by " + badBy : "") + " tilesHit " + tilesHit + (tilesHit ? " after " + tilesAfter : "") + " xt " + !!xt + " over " + over + " land " + land + " vertical " + vertical + " ref " + (ref ? items.indexOf(ref.t) + (ref.after ? " after" : " before") : "none") + (pp && pp.beside !== undefined ? " beside " + pp.beside : ""); if (v !== S.lastHover) { S.lastHover = v; dbgSet("homehover", v); } }   // every hover: why a drop does or does not change something
-      ghost.classList.toggle("no", !over && bad); document.body.classList.toggle("no", !over && bad);
+      ghost.classList.toggle("no", !over && bad && !hg); document.body.classList.toggle("no", !over && bad && !hg);
       { const gr = ghost.getBoundingClientRect();   // what a drop does right now
-        if (xt) showHint("Move to " + xt.group, gr);
+        if (hg) showHint("Move to " + hg.name, gr);
+        else if (xt) showHint("Move to " + xt.group, gr);
         else if (!over && bad) showHint("Cannot move it to another group", gr, true);
         else if (over) showHint(swap ? "Drop on another item to swap" : "Drop to place here", gr);
         else showHint(pick ? "It stays where it is" : "Move onto another item", gr); }
@@ -1531,6 +1616,7 @@
       if (holeQ && over) Object.assign(drop.style, { display: "", left: holeQ.left + 3 + "px", top: holeQ.top - off() + 3 + "px", width: holeQ.width - 6 + "px", height: holeQ.height - 6 + "px" });   // the white slot sits on the hole
       if (over && tilesHit && tilesQ) { const f = rects0[from], w = f.width, left = tilesAfter ? tilesQ.left + tilesQ.width + 8 : Math.max(0, tilesQ.left - w - 8); Object.assign(drop.style, { display: "", left: left + 3 + "px", top: tilesQ.top + 3 + "px", width: w - 6 + "px", height: f.height - 6 + "px" }); }   // beside the tile: left of it before, right of it after
       if (xt && xt.hl) Object.assign(hl.style, { display: "", left: xt.hl.left - 4 + "px", top: xt.hl.top - 4 + "px", width: xt.hl.width + 8 + "px", height: xt.hl.height + 8 + xgrow + "px" }); else hl.style.display = "none";   // the whole target group (heading + tiles)
+      hl.classList.toggle("hd-hg", !!hg); if (hg) hgShow(hg, hl, drop);
     };
     const loop = () => {   // auto-scroll near the top / bottom edge
       const edge = 70, top = Math.max(0, sc ? sc.getBoundingClientRect().top : 0), bot = Math.min(innerHeight, sc ? sc.getBoundingClientRect().bottom : innerHeight);   // the visible part of the scroller (a sheet can reach below the screen)
@@ -1551,6 +1637,10 @@
       if (ended) return; ended = true;
       cancelAnimationFrame(raf); removeEventListener("keydown", key, true); dbgMark("finish start");
       hideHint(); document.body.classList.remove("hd-dragging", "no");
+      if (commit && hg) {   // into a group of your own: one save of the Home cards
+        const cards = hgCards(hgF, hg); drop.style.display = "none"; hl.style.display = "none"; document.body.classList.remove("hd-lifted"); restore();
+        Promise.resolve(commitMove(t, { hg: { cards, name: hg.name } }, false, false, undefined, false)).catch(() => {}); return;
+      }
       if (commit && xt && !ref) {   // into another group: the tile moves in the DOM at once (next to its new neighbour), the editor state follows, the save runs in the background; only a failure reconciles
         const m = xt, a = String(t.key).replace(/^#/, ""), gr = S.info.group_rooms, snap = gr.map((l) => l.slice()), tg = S.info.group_names.indexOf(m.group);
         getSelection()?.removeAllRanges(); drop.style.display = "none"; hl.style.display = "none";
@@ -1651,7 +1741,8 @@
     const exch = (arr, a, b) => { const c = arr.slice(); [c[a], c[b]] = [c[b], c[a]]; return c; };
     const place = (len, from, refIdx) => { let to = refIdx + (after ? 1 : 0); if (from < to) to -= 1; return Math.max(0, Math.min(len - 1, to)); };
     let calls = [], done = null;
-    if (ref && ref.xg) { calls = [{ type: "yadash/edit/room_move", area_id: A(t.key), group: ref.xg.group, ...(ref.xg.ref ? { ref: ref.xg.ref, after: ref.xg.after } : {}) }]; done = "Moved to " + ref.xg.group + "."; }
+    if (ref && ref.hg) { calls = [{ type: "yadash/edit/home_cards/set", cards: ref.hg.cards, undo: true }]; done = ref.hg.name ? "Moved to " + ref.hg.name + "." : "Moved out of the group."; }   // a Home card into / inside / out of a group of your own
+    else if (ref && ref.xg) { calls = [{ type: "yadash/edit/room_move", area_id: A(t.key), group: ref.xg.group, ...(ref.xg.ref ? { ref: ref.xg.ref, after: ref.xg.after } : {}) }]; done = "Moved to " + ref.xg.group + "."; }
     else if (room && t.kind === "custom") { const l = S.roomCards[room.area_id] || []; calls = [{ type: "yadash/edit/room_cards/set", area_id: room.area_id, cards: swap ? exch(l, t.index, ref.index) : move(l, t.index, place(l.length, t.index, ref.index)), undo: true }]; }
     else if (pop && t.kind === "card") {
       const P = S.pops[pop]; const rank = new Map((P.order || []).map((k, i) => [k, i]));
@@ -1711,6 +1802,11 @@
     if (room || foreignPop()) return null;
     const hu = !pop && homeUnit(t);
     if (hu && /^custom:(mushroom-chips-card|tts-pill)$/.test((cfgOf(t.node) || {}).type || "")) return null;   // the assist button and the talk field: no resize handle (their width is not a setting)
+    if (!pop && t.home && t.index !== undefined && /^custom:camera-snapshot-card$/.test((homeCards()[t.index] || {}).type || "")) {   // a camera card added to Home: width and height, in its own grid_options
+      const g = (homeCards()[t.index] || {}).grid_options || {}, cw = homeGridW(t);
+      const c = g.columns !== undefined && g.columns !== "full" ? parseInt(g.columns, 10) || 6 : cw > 0 ? Math.round((t.box || t.node).getBoundingClientRect().width / cw * 12) : 6;
+      return { cur: Math.max(2, Math.min(12, c)), min: 2, max: 12, step: 1, rows: true, curRows: typeof g.rows === "number" ? g.rows : null };
+    }
     if (hu && !String(hu.id).startsWith("group:") && !(hu.kind === "tiles" && ((S.info.home_units || {}).tiles || []).length >= 5)) {   // a Home top tile or unit: home.sizes[uid], columns of 12 (3-12)
       const cw = homeGridW(t); if (!(cw > 0)) return null;
       return { cur: Math.max(3, Math.min(12, Math.round((t.box || t.node).getBoundingClientRect().width / cw * 12))), min: 3, max: 12, step: 1, rows: false, curRows: null };
@@ -1806,6 +1902,13 @@
       l[t.index] = c; call = { type: "yadash/edit/room_cards/set", area_id: rm.area_id, cards: l, undo: true };
     }
     else if (rm && sizeKey(t)) call = { type: "yadash/edit/resize", area_id: rm.area_id, key: sizeKey(t), columns: cols, ...(rows !== undefined ? { rows } : {}) };
+    else if (!pop && !rm && t.home && t.index !== undefined && rows !== undefined && homeCards()[t.index]) {   // a camera card added to Home: its size in its own grid_options
+      const l = homeCards().slice(), c = { ...l[t.index] }, g = { ...(c.grid_options || {}) };
+      if (cols === null) delete g.columns; else g.columns = cols;
+      if (rows === null) delete g.rows; else g.rows = rows;
+      if (Object.keys(g).length) c.grid_options = g; else delete c.grid_options;
+      l[t.index] = c; call = { type: "yadash/edit/home_cards/set", cards: l, undo: true };
+    }
     else if (!pop && !rm && homeUnit(t)) call = { type: "yadash/edit/resize", home_uid: homeUnit(t).id, columns: cols };
     else if (!pop && t.kind === "room") call = { type: "yadash/edit/resize", area_id: ((S.info.rooms || {})[String(t.key).replace(/^#/, "")] || {}).area_id, columns: cols };
     else if (pop && t.kind === "card") call = { type: "yadash/edit/resize", hash: pop, key: t.pkey, columns: cols, ...(rows !== undefined ? { rows } : {}) };

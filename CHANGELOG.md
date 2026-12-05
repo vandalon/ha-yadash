@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+- FEATURE: you can now ignore an alert. Each item in the alerts has an Ignore button. After you confirm, that item no longer shows in the alerts, in the alert counts or on a room tile. The settings of the alerts pop-up list the ignored items and devices, and you remove one there to see its alerts again. You can also add ignore patterns, for example `*swimmingpool*`. A pattern hides every item whose entity ID or name matches it, and upper and lower case are the same.
+- FEATURE: in edit mode, you can now drag a card on the main screen into a group that you made. This works for cards that you added and for cards that belong to no room. Drop it on a card of the group to place it beside that card. Drop it on the heading or on a free spot to put it at the end. While you drag, a frame shows the group. A card in a group also moves inside its group, and a drop outside every group takes it out.
 - FEATURE: every TV and Apple TV has its own remote now. Before, only the main TV and the main Apple TV had a remote, so a tap on a second TV (for example an LG TV in the bedroom) opened nothing. Now a tap on any TV or Apple TV opens the remote of that player, with the remote settings of that player.
 - BUG: in edit mode, you can now tap, move and remove an LG or Apple TV remote card that you added. This works on the main screen, in a room and in a pop-up. Before, the card showed as the TV player without an x. The cause: the remote saves its own settings into the card.
+- BUG: the power view in the Energy pop-up now shows your home battery when the Energy dashboard has only its kWh meters. YADASH then uses the power sensor of the same device. It also shows the charge level of the battery, and it reads a battery power sensor that is set the other way round. In the Energy settings you can also pick the battery power and charge sensors yourself.
+- BUG: in the power view, the battery arrows now point the right way. Before, a battery that gave power to the house showed as charging, and the other way round.
+- BUG: in the settings of a room, the space between the fields is now the same everywhere. Before, there was almost no space under "Devices shown", above "Door sensors" and above "Add an appliance".
+- BUG: the Camera snapshot card is now a normal picture size. A new card is full width with a 16:9 picture, and it gets taller when you make it taller in edit mode. A tap or hold now opens the live view of the camera when Tap action or Hold action is Default. Before, the card was a thin strip that you could not make bigger, and a tap did nothing.
 
 ## 0.3.18
 

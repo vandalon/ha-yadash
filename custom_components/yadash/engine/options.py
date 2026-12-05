@@ -296,8 +296,13 @@ def energy_power(energy: dict | None) -> dict:
             if pc.get("stat_rate_from") or pc.get("stat_rate_to"):   # two sensors: from = discharge, to = charge
                 if pc.get("stat_rate_from"): out.setdefault("battery_discharge_power", pc["stat_rate_from"])
                 if pc.get("stat_rate_to"): out.setdefault("battery_charge_power", pc["stat_rate_to"])
-            elif pc.get("stat_rate") or s.get("stat_rate"):   # one sensor: positive = discharge
+            elif pc.get("stat_rate") or (s.get("stat_rate") and not pc.get("stat_rate_inverted")):   # one sensor: positive = discharge
                 out.setdefault("battery_power", pc.get("stat_rate") or s["stat_rate"])
+            elif pc.get("stat_rate_inverted"):   # one sensor, the other way round: positive = charge
+                out.setdefault("battery_power_charge", pc["stat_rate_inverted"])
+            if s.get("stat_soc"): out.setdefault("battery_soc", s["stat_soc"])
+            for k in ("stat_energy_from", "stat_energy_to"):   # only kWh meters: daily_meters() looks for a power sensor of the same device
+                if s.get(k): out.setdefault("battery_" + k[5:], s[k])
         elif t == "solar" and s.get("stat_rate"):
             out.setdefault("solar_power", s["stat_rate"])
         elif t == "gas":
@@ -306,6 +311,26 @@ def energy_power(energy: dict | None) -> dict:
     hs = has_sources(energy)
     if hs["grid"] or hs["gas"]: out["energy_today"] = ENTITY; out["energy_today_has"] = [k for k, v in hs.items() if v]   # today's cost of ALL sources: the one sensor the integration keeps (sensor.py)
     return {k: v for k, v in out.items() if v}
+
+
+def battery_power(snap: dict, pw: dict) -> dict:
+    """A battery in the Energy dashboard with only kWh meters (no power sensor): the power sensor of the same device. Two sensors whose names say
+    charge / discharge are used as such; else one sensor, positive = discharge (the Energy dashboard's rule). Nothing found: nothing (no guess)."""
+    reg = registry_map_cached(snap); st = snap.get("states", {})
+    devs = {reg.get(pw.get(k), {}).get("device_id") for k in ("battery_energy_from", "battery_energy_to", "battery_soc")} - {None}
+    if not devs: return {}
+    of = lambda dc: sorted(e for e, x in reg.items() if x.get("device_id") in devs and e.startswith("sensor.") and not x.get("disabled_by")
+                           and st.get(e, {}).get("attributes", {}).get("device_class") == dc)
+    out: dict = {}
+    if not pw.get("battery_soc") and len(of("battery")) == 1: out["battery_soc"] = of("battery")[0]   # the charge level (%), when the device has one
+    if any(pw.get(k) for k in ("battery_power", "battery_power_charge", "battery_charge_power", "battery_discharge_power")): return out
+    pws = of("power")
+    word = lambda e: (e + " " + str(st.get(e, {}).get("attributes", {}).get("friendly_name") or "")).lower()
+    dis = [e for e in pws if "discharg" in word(e)]; ch = [e for e in pws if "charg" in word(e) and e not in dis]
+    if dis and ch: return {**out, "battery_discharge_power": dis[0], "battery_charge_power": ch[0]}
+    bat = [e for e in pws if "batter" in word(e)]
+    one = bat[0] if len(bat) == 1 else pws[0] if len(pws) == 1 else None
+    return {**out, "battery_power": one} if one else out
 
 
 def daily_meters(st: dict, pw: dict) -> dict:
@@ -363,6 +388,7 @@ def _resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | N
     if "people" not in H: H["people"] = sorted(e for e in st if e.startswith("person."))
     if "weather" not in H: H["weather"] = default_weather(st)
     pw = energy_power(energy); pw.update(daily_meters(st, pw)); pw.update({k: v for k, v in (H.get("power") or {}).items() if v not in (None, "")})
+    pw.update(battery_power(snap, pw))
     H["power"] = pw
     for sec in H.get("hidden") or []:   # Home sections switched off in edit mode (Show on the dashboard)
         for k, v in HOME_HIDE.get(sec, {}).items(): H[k] = copy.deepcopy(v)
