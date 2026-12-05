@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.17
+
+- BUG: the edit button (the gear) is always there now. Before, a card of your own with a button under the gear (for example a TV remote or a calendar) made the gear disappear, so you could not open edit mode. The gear now moves up, or to the left edge, to a free spot.
+
 ## 0.3.16
 
 - FEATURE: the settings of a room show a new part, "Hidden in this room", under the devices. It lists what you hid in that room with an x, for example one sensor of a device. Each item has a Show button. A room with nothing hidden does not show this part.
@@ -21,7 +25,6 @@
 - BUG: a conditional card, stack or grid that you add, in a room or on the main screen, can now be tapped, moved and removed in edit mode. In edit mode, a card of your own that shows nothing now gets a small box.
 - BUG: the card list inside a conditional card or stack was empty, and some editor labels (for example Sunrise and Sunset) were missing. Both show now.
 - CHORE: "Custom cards" is gone from the room settings. Add cards with "Add card" in the pop-up, and tap a card to change it. Media players show as chips, above the parts that open and close.
-- BUG: the edit button (the gear) is always there now. Before, a card of your own with a button under the gear (for example a TV remote or a calendar) made the gear disappear, so you could not open edit mode. The gear now moves up, or to the left edge, to a free spot.
 
 ## 0.3.15
 
