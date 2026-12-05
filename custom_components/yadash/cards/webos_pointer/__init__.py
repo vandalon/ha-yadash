@@ -31,6 +31,7 @@ from .channels import sort_by_number, zap_scan
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "webos_pointer"
 CONF_SIDE, CONF_PORT = "side_channel", "side_port"
+SIDE = {"port": 0}   # the port the side channel really listens on (0: not running); the cards ask for it before they connect
 CONFIG_SCHEMA = vol.Schema(
     {DOMAIN: vol.Any(None, vol.Schema({vol.Optional(CONF_SIDE, default=True): cv.boolean,
                                        vol.Optional(CONF_PORT, default=8124): cv.port}))},
@@ -139,6 +140,7 @@ def _start_side_server(hass: HomeAssistant, port: int) -> None:
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain(cert, key)
         await web.TCPSite(runner, "0.0.0.0", port, ssl_context=ctx).start()
+        SIDE["port"] = port
         await asyncio.Event().wait()
 
     def run():
@@ -217,6 +219,11 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         s_["dy"] += msg["dy"]
         if s_["task"] is None:
             s_["task"] = hass.async_create_background_task(pump(key, s_), "webos_pointer pump")
+
+    @websocket_api.websocket_command({vol.Required("type"): "webos_pointer/side"})
+    @callback
+    def ws_side(hass_, connection, msg):
+        connection.send_result(msg["id"], {"port": SIDE["port"]})
 
     @websocket_api.websocket_command({vol.Required("type"): "webos_pointer/click", **EID})
     @websocket_api.async_response
@@ -477,6 +484,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
     websocket_api.async_register_command(hass, ws_channels)
     websocket_api.async_register_command(hass, ws_set_channels)
     websocket_api.async_register_command(hass, ws_move)
+    websocket_api.async_register_command(hass, ws_side)
     websocket_api.async_register_command(hass, ws_click)
     hass.services.async_register(DOMAIN, "move", move, schema=XY)
     hass.services.async_register(DOMAIN, "click", click, schema=CLICK)

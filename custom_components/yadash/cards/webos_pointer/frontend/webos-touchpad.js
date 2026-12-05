@@ -259,6 +259,12 @@ function rowsEditor(host, layout, def, meta, onChange, st, buzz) {
 }
 // A mouse cannot swipe the paged tile strip like a finger: a sideways mouse drag of more than 8 px moves it, and on release it goes to the
 // previous / next page (a drag over 30 px) or back. The click that follows such a drag is swallowed (no app starts). skip(): another gesture owns the strip.
+// the port the side channel really runs on, asked once per page (0: switched off or not started, so no card connects; until the answer: none)
+let SIDE_Q = null, SIDE_PORT;
+function sidePort(hass) {
+  if (!SIDE_Q && hass && hass.connection) SIDE_Q = hass.connection.sendMessagePromise({ type: "webos_pointer/side" }).then(r => { SIDE_PORT = (r && r.port) || 0; }, () => { SIDE_PORT = 0; });
+  return SIDE_PORT;
+}
 function mousePages(strip, skip) {
   strip.addEventListener("pointerdown", e => {
     if (e.pointerType !== "mouse" || e.button || skip() || !strip.classList.contains("paged")) return;
@@ -405,17 +411,24 @@ class WebosTouchpad extends HTMLElement {
   _gearSeen(io) {
     if (io !== undefined) this._gearIo = io;
     let on = false;   // only in a pop-up that is open now: its hash is the page's hash (not its fade in / out, which lags behind)
-    if (this.isConnected) for (let n = this; n; n = n.parentNode || n.host) if (n.nodeType === 1 && n.localName === "popup-card") { const h = (n._config || n.config || {}).hash; on = typeof h === "string" && h === location.hash; break; }
+    if (this.isConnected) for (let n = this; n; n = n.parentNode || n.host) if (n.nodeType === 1 && n.localName === "popup-card") { const h = (n._config || n.config || {}).hash; on = typeof h === "string" && h === location.hash && this._gearUnder(n); break; }
     const s = window.__hdRemotes = window.__hdRemotes || new Set();
     if (on) s.add(this); else s.delete(this);
     if (document.body) document.body.classList.toggle("hd-remote", s.size > 0);
+  }
+  _gearUnder(pop) {   // does the open pop-up's panel cover the gear (bottom right)? A wide screen with the remote in the middle: no, the gear stays
+    const p = pop.shadowRoot && pop.shadowRoot.querySelector(".panel"); if (!p) return true;
+    const q = p.getBoundingClientRect(); if (!(q.width > 0)) return true;
+    const c = document.querySelector(".hd-cog"), cr = c && c.getBoundingClientRect(), m = 8;
+    const g = cr && cr.width ? cr : { left: innerWidth - 60, top: innerHeight - 60, right: innerWidth - 16, bottom: innerHeight - 16 };   // hidden now: its usual place (right 16, bottom 16, 44 px)
+    return q.left < g.right + m && q.right > g.left - m && q.top < g.bottom + m && q.bottom > g.top - m;
   }
   _gearWatch(on) {   // connected: watch the card (on screen + pop-up opened / closed); disconnected: stop and no longer count it
     if (this._gearOff) { this._gearOff(); this._gearOff = null; }
     if (!on || typeof IntersectionObserver !== "function") { this._gearSeen(false); return; }
     const io = new IntersectionObserver((es) => this._gearSeen(es[es.length - 1].isIntersecting)); io.observe(this);
     let t = 0; const ev = () => { this._gearSeen(); clearTimeout(t); t = setTimeout(() => this._gearSeen(), 450); };   // a pop-up fading in or out: once now, once after its animation
-    const evs = ["popup-card-opened", "popup-card-closed", "hashchange", "location-changed", "popstate"]; evs.forEach((k) => window.addEventListener(k, ev));
+    const evs = ["popup-card-opened", "popup-card-closed", "hashchange", "location-changed", "popstate", "resize"]; evs.forEach((k) => window.addEventListener(k, ev));
     this._gearOff = () => { io.disconnect(); clearTimeout(t); evs.forEach((k) => window.removeEventListener(k, ev)); };
   }
   connectedCallback() { this._poll(false); this._gearWatch(true);
@@ -429,7 +442,7 @@ class WebosTouchpad extends HTMLElement {
   // Opened only while the card is on screen (a remote pop-up that is open), closed when it leaves: no tries at all while no remote shows.
   // A dropped or failed connection is tried again soon (1.5 s), never minutes later.
   async _side() {
-    const port = this._c && this._c.side_port, auth = this._hass && this._hass.auth;
+    const port = this._raw && this._raw.side_port != null ? this._raw.side_port : sidePort(this._hass), auth = this._hass && this._hass.auth;   // a port set in the card wins; else the one the server reports
     if (!port || !auth || this._sideBusy || document.visibilityState === "hidden" || (this._sideWs && this._sideWs.readyState <= 1) || (this._sideFail && Date.now() - this._sideFail < 1500)) return;
     const r = this.getBoundingClientRect(); if (!this.isConnected || !r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight) return;   // not on screen (a closed pop-up): no socket
     this._sideBusy = true;

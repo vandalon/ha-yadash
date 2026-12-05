@@ -33,6 +33,7 @@ The demo-only integration `yadash_demo_extras` (in `template/custom_components`)
 - Two cars, `Car 1` and `Car 2`. Car 2 has a climate entity, `Car 2 Climatisation`. On Home, you see one car tile, and its pop-up has a car switcher.
 - An air conditioner with a long name, `Airco Slaapkamer Achterkant`, next to the other climate tiles on Home.
 - `Airco Zolder`, which is unavailable while `input_boolean.demo_airco_zolder_online` is off.
+- Two fake speakers, `Test speaker` (Office) and `Test speaker 2` (Hobbykamer). They have no real device, so you can press play, change the volume and group them. Their pop-ups are `#player-office-test-speaker` and `#player-hobbykamer-test-speaker-2`.
 - Rooms with Dutch names and no area icon: Tuin, Hal, Hobbykamer, Kinderkamer, Speelkamer, Slaapkamer Achter, Zolder and Kelder. Each room has one light.
 - Energy data in the Energy dashboard settings: grid power, grid import and export totals, solar power and energy, and an hourly energy price. The integration also adds a fridge plug, a dishwasher plug and a TV plug, each with a power sensor. Living Room, Bedroom, Kelder, Hobbykamer and Garage each get a temperature and a humidity sensor with a daily curve.
 

@@ -3,7 +3,8 @@
 Two cars (one with car air conditioning), an air conditioner with a long name, an air conditioner that is unavailable
 until input_boolean.demo_airco_zolder_online is on, a light in each extra room (Dutch room names without an area icon),
 grid, solar and plug power with energy totals and an hourly energy price (model.py), and 7 days of past
-history and statistics for them (backfill.py). Used only by tests/e2e/demo."""
+history and statistics for them (backfill.py), and two fake speakers for play, volume and group tests
+(media_player.py). Used only by tests/e2e/demo."""
 from __future__ import annotations
 
 import time
@@ -13,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 
 DOMAIN = "yadash_demo_extras"
-PLATFORMS = ["sensor", "binary_sensor", "climate", "light", "switch"]
+PLATFORMS = ["sensor", "binary_sensor", "climate", "light", "switch", "media_player"]
 
 # device key: (device name, suggested area or None)
 DEVICES = {
@@ -32,6 +33,8 @@ DEVICES = {
     "kelder": ("Kelder climate sensor", "Kelder"),
     "hobby": ("Hobbykamer climate sensor", "Hobbykamer"),
     "garage": ("Garage climate sensor", "Garage"),
+    "speaker_1": ("Test speaker", "Office"),
+    "speaker_2": ("Test speaker 2", "Hobbykamer"),
 }
 # light key: (name, area)
 LIGHTS = {"tuin": ("Tuinverlichting", "Tuin"), "hal": ("Hal lamp", "Hal"), "hobby": ("Hobbylamp", "Hobbykamer"),

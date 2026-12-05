@@ -354,26 +354,68 @@ window.__yadashDialogs = function (X) {
     setTimeout(() => name.focus(), 50);
   }
 
+  const HA_INTERNAL = new Set(["section", "empty-state", "error", "starting", "recovery-mode", "entity-button"]);   // HA's own parts and old names: never offered
+  function haCardTypes() {   // the card types this HA version can build, read from its own lazy card map (no labels there): [] when it cannot be found, then the fixed list alone is used
+    if (window.__yadashHaTypes) return window.__yadashHaTypes;
+    return (window.__yadashHaTypes = (async () => {
+      const urls = [...new Set([...performance.getEntriesByType("resource").map((x) => x.name), ...[...document.scripts].map((x) => x.src)].filter((u) => /\/frontend_(latest|es5)\/[^?#]*\.js(\?|#|$)/.test(u || "")))];
+      for (const u of urls) {
+        let t; try { t = await (await fetch(u, { cache: "force-cache" })).text(); } catch (e) { continue; }
+        const i = t.indexOf('"alarm-panel":()=>'); if (i < 0) continue;
+        const a = t.lastIndexOf("{", i), b = t.indexOf("}", i); if (a < 0 || b < 0 || b - a > 20000) continue;   // the map: keys and arrow functions, no braces inside
+        const keys = [...t.slice(a, b).matchAll(/(?:"([a-z][a-z0-9-]*)"|\b([a-z][a-z0-9]*)):\(\)=>/g)].map((m) => m[1] || m[2]);
+        const eager = (t.slice(Math.max(0, a - 3000), a).match(/new Set\(\[([^\]]*"entities"[^\]]*)\]\)/) || [])[1];   // the cards HA loads at once (tile, entities, ...)
+        const all = [...new Set([...keys, ...(eager ? [...eager.matchAll(/"([a-z][a-z0-9-]*)"/g)].map((m) => m[1]) : [])])];
+        if (!["markdown", "gauge", "conditional", "calendar"].every((k) => all.includes(k))) continue;   // not the card map: keep looking
+        return all.filter((k) => !HA_INTERNAL.has(k));
+      }
+      return [];
+    })().catch(() => []));
+  }
   function pickType(area, roomName, cards) {
     const POP = ["tile", "entities", "button", "markdown", "glance", "heading", "picture-entity", "gauge"];   // the simple, common ones first
     const words = (t) => String(t).replace(/^custom:/, "").replace(/[-_]+/g, " ").replace(/\bcard\b/i, "").trim().replace(/^./, (c) => c.toUpperCase()) || String(t);
-    const pop = POP.map((t) => BUILTIN.find((b) => b[0] === t)).filter(Boolean), rest = BUILTIN.filter((b) => !POP.includes(b[0])).sort((a, b) => a[1].localeCompare(b[1]));
+    const listed = new Set((window.customCards || []).map((c) => "custom:" + c.type)), ok = (b) => !/^custom:/.test(b[0]) || (!listed.has(b[0]) && !!customElements.get(b[0].slice(7)));   // a YADASH card of our own list: only when it is loaded here and not listed by itself already
+    const pop = POP.map((t) => BUILTIN.find((b) => b[0] === t)).filter(Boolean), rest = BUILTIN.filter((b) => !POP.includes(b[0]) && ok(b)).sort((a, b) => a[1].localeCompare(b[1]));
     const cust = (window.customCards || []).map((c) => ["custom:" + c.type, c.name && !/^custom:/.test(c.name) ? c.name : words(c.type)]).sort((a, b) => a[1].localeCompare(b[1]));
     const all = [...pop, ...rest, ...cust];
     const grid = el("div", { class: "hd-types" });
-    const btn = ([t, n]) => el("button", { class: "hd-btn", onclick: () => { addMark("picker click", true); run(async () => editCard(area, roomName, await cards, null, null, t)); } }, n);   // cards: an array or a promise of one
+    haCardTypes().then((ts) => {   // cards of this HA version that the fixed list does not know yet: added under More with a label from their name
+      const known = new Set(BUILTIN.map((b) => b[0])), more = ts.filter((k) => !known.has(k)).map((k) => [k, words(k)]);
+      if (!more.length) return; rest.push(...more); rest.sort((a, b) => a[1].localeCompare(b[1])); all.push(...more); if (grid.isConnected) fill(search.value || "");
+    }).catch(() => {});
+    const cover = () => { const e = Object.keys(hass().states).find((k) => k.startsWith("cover.")); return { type: "tile", ...(e ? { entity: e } : {}), features: [{ type: "cover-open-close" }, { type: "cover-position" }], features_position: "inline" }; };   // HA has no cover card of its own: a tile with the cover controls
+    const btn = ([t, n]) => el("button", { class: "hd-btn", "data-type": t, onclick: () => { addMark("picker click", true); run(async () => t === "tile:cover" ? editCard(area, roomName, await cards, null, cover(), "tile") : editCard(area, roomName, await cards, null, null, t)); } }, n);   // cards: an array or a promise of one
     const head = (txt) => el("div", { class: "hd-sub", style: "grid-column:1/-1;margin:6px 0 0;font-weight:500" }, txt);
     const fill = (q) => {
-      if (q) { grid.replaceChildren(...all.filter(([t, n]) => (t + " " + n).toLowerCase().includes(q.toLowerCase())).map(btn)); return; }
+      if (q) {
+        const hits = all.filter(([t, n]) => (t + " " + n).toLowerCase().includes(q.toLowerCase())), ty = q.trim();
+        const own = /^(custom:)?[a-z0-9][a-z0-9_-]*$/i.test(ty) && !all.some(([t]) => t === ty || t === "custom:" + ty) ? [el("button", { class: "hd-btn", onclick: () => { addMark("picker click", true); const t = !/^custom:/.test(ty) && customElements.get(ty) ? "custom:" + ty : ty; run(async () => editCard(area, roomName, await cards, null, null, t)); } }, "Use card type: " + ty)] : [];   // any card type typed in: HA's (or the card's own) editor opens for it
+        grid.replaceChildren(...hits.map(btn), ...own); return;
+      }
       grid.replaceChildren(head("Common"), ...pop.map(btn), head("More"), ...rest.map(btn), ...(cust.length ? [head("Custom cards"), ...cust.map(btn)] : []));
     };   // cards: an array or a promise of one
-    const search = el("input", { class: "hd-search", placeholder: "Search cards", oninput: (e) => fill(e.target.value) });
+    const search = el("input", { class: "hd-search", placeholder: "Search cards, or type a card type", oninput: (e) => fill(e.target.value) });
     fill("");
     modal("Add a card to " + roomName, "Pick the kind of card. You set it up in the next step.", el("div", {}, [search, grid]),
       [el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel")]);
     setTimeout(() => search.focus(), 50);
   }
 
+  function stubMore(type, c, ents) {   // a first setup for cards that bring none (or an empty one): the fields they need, from this home
+    const one = (d) => ents.find((e) => e.startsWith(d + ".")), st = hass().states;
+    const price = () => ents.find((e) => e.startsWith("sensor.") && /\/\s*kwh/i.test(String((st[e].attributes || {}).unit_of_measurement || ""))) || ents.find((e) => /^sensor\..*(price|prijs|tariff)/.test(e));
+    const F = {
+      "toggle-group": () => (c.entities && c.entities.length ? {} : { entities: ents.filter((e) => e.startsWith("light.")).slice(0, 3) }),
+      "custom:price-bars": () => (c.entity ? {} : { entity: price() || "" }),
+      "custom:vacuum-rooms": () => (c.entity ? {} : { entity: one("vacuum") || "" }),
+      "custom:weather-panel": () => (c.entity ? {} : { entity: one("weather") || "" }),
+      "custom:weather-icon": () => (c.entity ? {} : { entity: one("weather") || "" }),
+      "custom:weather-chart-card": () => (c.entity ? {} : { entity: one("weather") || "" }),
+      "custom:tts-pill": () => (c.players && c.players.length ? {} : { players: [one("media_player")].filter(Boolean) }),
+    };
+    return F[type] ? F[type]() : {};
+  }
   async function editCard(area, roomName, cards, index, config, type, replaces) {   // replaces: the pop-up's hidden list when this card takes the place of a generated one
     type = type || config.type;
     const { cls, helpers } = await editorFor(type);
@@ -381,7 +423,7 @@ window.__yadashDialogs = function (X) {
     if (!cfg) {
       const ents = Object.keys(hass().states);
       try { cfg = cls && cls.getStubConfig ? await cls.getStubConfig(hass(), ents, ents) : {}; } catch (e) { cfg = {}; }
-      cfg = { type, ...cfg, type };
+      cfg = { type, ...cfg, ...stubMore(type, cfg || {}, ents), type };
     }
     const body = el("div", {});
     const preview = el("div", { class: "hd-preview" });

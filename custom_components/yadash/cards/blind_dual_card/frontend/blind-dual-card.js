@@ -142,7 +142,42 @@ class BlindDualCard extends HTMLElement {
     this._over = null;
   }
   getCardSize() { return this._c && this._c.compact ? 3 : 4; }
+  static getConfigElement() { return document.createElement("blind-dual-card-editor"); }
+  static getStubConfig(h) { const cv = Object.keys((h && h.states) || {}).filter(e => e.startsWith("cover.")); return { name: "Blind", entity_top: cv[0] || "", entity_bottom: cv[1] || cv[0] || "" }; }
+}
+const BDC_LABELS = { name: "Name", entity_top: "Top rail cover", entity_bottom: "Bottom rail cover", compact: "Compact (small, read-only)", navigation_path: "Tap opens (compact)", color: "Color" };
+const BDC_HELP = { navigation_path: "e.g. #blind-left (a pop-up); empty = nothing", color: "Any CSS color, e.g. #ff9800; empty = the theme color" };
+const BDC_SCHEMA = [
+  { name: "name", selector: { text: {} } },
+  { name: "entity_top", required: true, selector: { entity: { domain: "cover" } } },
+  { name: "entity_bottom", required: true, selector: { entity: { domain: "cover" } } },
+  { name: "compact", selector: { boolean: {} } },
+  { name: "navigation_path", selector: { text: {} } },
+  { name: "color", selector: { text: {} } },
+];
+class BlindDualCardEditor extends HTMLElement {   // the simple setup: name, the two covers, compact and color (the other options stay in the code editor)
+  setConfig(c) { this._c = { ...c }; this._render(); }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; }
+  _render() {
+    if (!this._f) {
+      const f = (this._f = document.createElement("ha-form"));
+      f.schema = BDC_SCHEMA;
+      f.computeLabel = s => BDC_LABELS[s.name] || s.name;
+      f.computeHelper = s => BDC_HELP[s.name] || "";
+      f.addEventListener("value-changed", e => { e.stopPropagation(); this._changed(e.detail.value || {}); });
+      this.appendChild(f);
+    }
+    this._f.data = { ...this._c, compact: !!this._c.compact };
+    if (this._hass) this._f.hass = this._hass;
+  }
+  _changed(v) {
+    const out = { ...this._c, type: this._c.type || "custom:blind-dual-card" };
+    BDC_SCHEMA.forEach(({ name: k }) => { const x = v[k]; if (x === undefined || x === null || x === "" || (k === "compact" && !x)) delete out[k]; else out[k] = x; });
+    this._c = out;
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: out }, bubbles: true, composed: true }));
+  }
 }
 customElements.define("blind-dual-card", BlindDualCard);
+if (!customElements.get("blind-dual-card-editor")) customElements.define("blind-dual-card-editor", BlindDualCardEditor);
 window.customCards = window.customCards || [];
 window.customCards.push({ type: "blind-dual-card", name: "Dual blind card", description: "Top-down/bottom-up blind with two rails" });

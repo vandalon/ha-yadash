@@ -60,10 +60,12 @@ def test_ws_home_cards_set_and_reset():
     hass = types.SimpleNamespace(data={"yadash": {"x": mgr}}, config_entries=types.SimpleNamespace(async_update_entry=update))
     c = E.Conn()
     asyncio.run(ws.ws_home_cards_set(hass, c, {"id": 1, "cards": [HEAD, MD], "undo": True}))
-    assert entry.options["home"] == {"person_popups": False, "extra_cards": [HEAD, MD]} and "extra_cards" not in c.results[-1]["undo"]["home"]
+    xc = entry.options["home"]["extra_cards"]   # each card gets its own stable id
+    assert entry.options["home"]["person_popups"] is False and [{k: v for k, v in c.items() if k != "view_layout"} for c in xc] == [HEAD, MD] and "extra_cards" not in c.results[-1]["undo"]["home"]
+    assert len({x["view_layout"]["yadash_id"] for x in xc}) == 2
     ws.ws_info(hass, c, {"id": 2})
-    assert c.results[-1]["home_cards"] == [HEAD, MD]
-    assert cf.reset_all(copy.deepcopy(entry.options))["home"] == {"extra_cards": [HEAD, MD]}   # Reset keeps own cards
+    assert c.results[-1]["home_cards"] == xc
+    assert cf.reset_all(copy.deepcopy(entry.options))["home"] == {"extra_cards": xc}   # Reset keeps own cards
     assert "home" not in cf.reset_all(copy.deepcopy(entry.options), remove_cards=True)
     asyncio.run(ws.ws_reset_all(hass, c, {"id": 3, "preview": True, "remove_cards": False}))
     assert c.results[-1]["cards"] == 2

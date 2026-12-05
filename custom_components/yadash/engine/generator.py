@@ -1125,7 +1125,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for c in r["cover"]:
             if c in blind_covers: continue
             fn = fname(c)
-            cards.append({"type": "tile", "entity": c, "name": (rname(rid) + " " + G["text_blind"] if fn == "Position" else fn), "features": cover_features(c, rid), "grid_options": {"columns": 12}})
+            cards.append({"type": "tile", "entity": c, "name": (rname(rid) + " " + G["text_blind"] if fn == "Position" else fn), "features": cover_features(c, rid), "features_position": "inline", "grid_options": {"columns": 12}})
         for c in [x for x in r["climate"] if x not in HOME_CLIMATE]: cards.append({"type": "custom:mushroom-climate-card", "entity": c, "show_temperature_control": True, "collapsible_controls": True, "grid_options": {"columns": 12}})
         rank = {p["entity"]: i for i, p in enumerate(M["players"])}
         car = room_carousel(M, HOMEC, MP_ALL.get(rid, r["media_player"]), RO.get("carousel")); done = False

@@ -1138,10 +1138,12 @@ class SonosStation extends HTMLElement {
   setConfig(c) { if (!c.entity) throw new Error("entity required"); this._c = c; this._k = null;
     this.style.cssText = "position:absolute;left:var(--sonos-station-left,18px);top:11px;max-width:60%;padding:0;background:none;box-sizing:border-box;z-index:3;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:700 10.5px/1 system-ui,sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:rgba(255,255,255,.7);text-shadow:0 1px 2px rgba(0,0,0,.35);display:none"; }
   getCardSize() { return 0; }
+  follow(e) { if (e === (this._f || null)) return; this._f = e; this._k = null; if (this._h) this.hass = this._h; }   // set by an advanced-media-card in the same stack: the player it shows (the native Sonos), null = own entity
   set hass(h) {
-    const st = h.states[this._c.entity], a = (st && st.attributes) || {}, id = String(a.media_content_id || "");
+    this._h = h; const en = this._f || this._c.entity;
+    const st = h.states[en], a = (st && st.attributes) || {}, id = String(a.media_content_id || "");
     const radio = /^library:\/\/radio|\/radio\//.test(id), play = st && (st.state === "playing" || st.state === "paused");
-    const rm = this._c.room === false ? "" : this._c.room || String(a.friendly_name || "").replace(/^(MA|Music Assistant|Sonos)\s+/i, ""), k = play + "|" + id + "|" + rm + "|" + (a.media_album_name || "") + "|" + (a.media_title || ""); if (k === this._k) return; this._k = k;
+    const rm = this._c.room === false ? "" : this._c.room || String(a.friendly_name || "").replace(/^(MA|Music Assistant|Sonos)\s+/i, ""), k = en + "|" + play + "|" + id + "|" + rm + "|" + (a.media_album_name || "") + "|" + (a.media_title || ""); if (k === this._k) return; this._k = k;
     if (!play) { this.style.display = "none"; return; }
     RadioDB.load().then(() => {
       const s = RadioDB.match(id, (radio && a.media_album_name) || a.media_title || a.media_channel);

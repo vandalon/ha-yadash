@@ -12,6 +12,7 @@ import asyncio
 import copy
 import functools
 import hashlib
+import secrets
 import json
 import re
 import logging
@@ -24,7 +25,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
-from .engine.generator import slug
+from .engine.generator import slug, uid
 from .engine.discovery import room_entities
 from .engine.options import card_shown, groups_overview, hidden_items, hide_group, hide_room, migrate_options, move_room, set_card_order_to, set_card_shown, set_room_cards
 
@@ -396,7 +397,7 @@ async def ws_popup_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     home = o.setdefault("home", {}); pops = home.setdefault("popups", {})
     cfg = {} if msg.get("reset") else dict(pops.get(h) or {})
     for k in ("hidden", "order", "added"):
-        if k in msg: cfg["cards" if k == "added" else k] = msg[k]
+        if k in msg: cfg["cards" if k == "added" else k] = _with_ids(msg[k]) if k == "added" else msg[k]
     cfg = {k: v for k, v in cfg.items() if v}
     if cfg: pops[h] = cfg
     else: pops.pop(h, None)
@@ -663,7 +664,7 @@ async def ws_card_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
 @websocket_api.async_response
 async def ws_room_cards_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     mgr = _mgr(hass); rid = msg["area_id"]; _snap(hass, rid); undo = copy.deepcopy(_opts(mgr)) if msg.get("undo") else None
-    await _write(hass, mgr, rid, set_room_cards(_room(mgr, rid), msg["cards"]))
+    await _write(hass, mgr, rid, set_room_cards(_room(mgr, rid), _with_ids(msg["cards"])))
     connection.send_result(msg["id"], {"ok": True, **({"undo": undo} if undo is not None else {})})
 
 
@@ -674,7 +675,7 @@ async def ws_home_cards_set(hass: HomeAssistant, connection, msg: dict[str, Any]
     """The cards added to the Home column in edit mode (home.extra_cards, the same card configs as a room's extra_cards; a heading starts a group)."""
     mgr = _mgr(hass); o = _opts(mgr); undo = copy.deepcopy(o) if msg.get("undo") else None
     home = o.setdefault("home", {})
-    if msg["cards"]: home["extra_cards"] = msg["cards"]
+    if msg["cards"]: home["extra_cards"] = _with_ids(msg["cards"])
     else: home.pop("extra_cards", None)
     if not home: o.pop("home")
     _write_all(hass, mgr, o)
@@ -723,10 +724,36 @@ def _seq(mgr, o, kind):
     return _after_prev(order, ids)
 
 
+def _with_ids(cards):
+    """Every card you added gets a stable id (view_layout.yadash_id, a key every card must leave to the view): the edit mode finds the card
+    on the page by it, whatever the generator, HA or the card itself changes in its config. A card that has one keeps it."""
+    out = []
+    for c in cards or []:
+        if isinstance(c, dict) and c.get("type") != "custom:yadash-unit":
+            vl = c.get("view_layout")
+            if not (isinstance(vl, dict) and vl.get("yadash_id")):
+                c = {**c, "view_layout": {**(vl if isinstance(vl, dict) else {}), "yadash_id": secrets.token_hex(4)}}
+        out.append(c)
+    return out
+
+
+def _unit_out(o, item):
+    """True when item is a Home unit that the stored Home cards put back outside every group of yours: a generated unit no longer pulled into a group,
+    or a card you added that sits before the first group heading."""
+    cards = (o.get("home") or {}).get("extra_cards") or []
+    refs = {c.get("unit") for c in cards if isinstance(c, dict) and c.get("type") == "custom:yadash-unit"}
+    if not item.startswith("home:"): return item not in refs
+    for c in cards:
+        if not isinstance(c, dict) or c.get("type") == "heading": break
+        if "home:" + uid(c) == item: return True
+    return False
+
+
 def _seq_move(mgr, o, kind, item, ref, after):
     """-> (shown sequence now, shown sequence after the move, the order to store) or None when item / ref is unknown. Stored ids that are not
     shown now (a hidden or empty room group) keep their place in the stored order."""
     seq = _seq(mgr, o, kind)
+    if kind == "items" and item not in seq and ref in seq and item != ref and _unit_out(o, item): seq = seq + [item]   # a card that left a group of yours in the same draft: no unit of its own in the last build yet
     if item not in seq or ref not in seq or item == ref: return None
     cur = [u for u in seq if u != item]; cur.insert(cur.index(ref) + (1 if after else 0), item)
     stored = [u for u in dict.fromkeys(((o.get("home") or {}).get("top_order" if kind == "tiles" else "order")) or []) if isinstance(u, str)]
