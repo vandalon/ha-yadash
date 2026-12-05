@@ -17,7 +17,7 @@
     const sc = [...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)); if (sc && q(sc.src)) return q(sc.src);
     const pe = performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)); return (pe && q(pe.name)) || "?";
   })();
-  const BUILD = "2026-12-05-326";   // bumped on every push of this file: Settings > General shows it
+  const BUILD = "2026-12-05-327";   // bumped on every push of this file: Settings > General shows it
   let RUNNING = VERSION;   // the hash of the file actually served now (the URL's ?v= is fixed at Home Assistant's start; the file is revalidated on every load)
   (async () => {
     try {
@@ -68,6 +68,12 @@
   const pickSame = (list, c, pre) => {   // the index of card c in a list of your own cards; identical cards: in page order (each draw claims one), else the first
     const hits = (list || []).map((a, i) => (same(a, c) ? i : -1)).filter((i) => i >= 0); if (!hits.length) return -1;
     const cl = S.claimed || (S.claimed = new Set()); const i = hits.find((j) => !cl.has(pre + j)); if (i === undefined) return hits[0]; cl.add(pre + i); return i;
+  };
+  const REMOTES = new Set(["custom:webos-touchpad", "custom:atv-touchpad"]);   // remote cards save their own settings (button rows, slider...) into the dashboard: the drawn config holds more keys than the stored one
+  const pickOwn = (list, c, pre) => {   // pickSame, else (a remote card) the own card of the same type and entity
+    const i = pickSame(list, c, pre); if (i >= 0 || !c || !REMOTES.has(c.type) || typeof c.entity !== "string") return i;
+    const hits = (list || []).map((a, j) => (a && a.type === c.type && a.entity === c.entity ? j : -1)).filter((j) => j >= 0); if (!hits.length) return -1;
+    const cl = S.claimed || (S.claimed = new Set()); const k = hits.find((j) => !cl.has(pre + j)); if (k === undefined) return hits[0]; cl.add(pre + k); return k;
   };
   const unPh = (c) => !c || typeof c !== "object" || Array.isArray(c) ? c : c.type === PH && c.config ? c.config : { ...c, ...(Array.isArray(c.cards) ? { cards: c.cards.map(unPh) } : {}), ...(c.card && typeof c.card === "object" ? { card: unPh(c.card) } : {}) };   // a container shown in edit mode holds placeholders: its real config
 
@@ -473,7 +479,7 @@
     const pop = !room && openPop();
     if (pop) {   // in a Home pop-up: its own cards, and its generated cards (also stacks, e.g. the cost tiles row)
       const P = S.pops[pop]; if (!P || !c || !c.type) return null;
-      const i = (P.added || []).findIndex((a) => same(a, c));
+      const i = pickOwn(P.added, c, "a" + pop + ":");
       if (i >= 0) return { kind: "custom", key: "c" + i, hash: pop, index: i, node: n };
       const k = pkey(c);
       const keys = new Set((P.cards || []).map((x) => x.key));
@@ -486,13 +492,13 @@
     if (!room && c && CONTAINERS.has(c.type) && c.type !== "custom:popup-card") { const i = pickSame(homeCards(), unPh(c), "hc"); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // the same on the main screen   // a stack, grid or conditional card you added: one card of your own (the generated ones stay containers)
     if (!c || typeof c !== "object" || !c.type || CONTAINERS.has(c.type) || c.views || c.sections) return null;
     const pmap = S.info.player_map || Object.fromEntries((S.info.players || []).map((e) => [e, e]));
-    if (!room) { const i = pickSame(homeCards(), c, "hc"); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // a card added to the Home column (also a group heading)
+    if (!room) { const i = pickOwn(homeCards(), c, "hc"); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // a card added to the Home column (also a group heading)
     if (room && c.type === "custom:alert-list" && c.area) return null;   // the room's warnings at the top of its pop-up: not a card you edit (it stays real, hidden while all is fine)
     if (room) {
       if ((c.type === "custom:yadash-graph-card" || c.type === "custom:apexcharts-card") && c.series && c.series[0] && c.series[0].entity) return { kind: "card", key: "g" + c.series.map((x) => x.entity).join(), area: room.area_id, entity: c.series[0].entity, node: n };   // a sensor graph is its own item (its sensor can have a card elsewhere in the pop-up)
       if (c.type === "custom:tts-pill" && (c.players || [])[0]) return { kind: "talk", key: "t" + room.area_id, entity: pmap[c.players[0]] || c.players[0], area: room.area_id, node: n };   // a room's talk field: its own dialog (show, text, speakers, presets)
-      if (typeof c.entity === "string" && pmap[c.entity]) return { kind: "player", key: "p" + pmap[c.entity], entity: pmap[c.entity], area: room.area_id, node: n };
-      const rc = S.roomCards[room.area_id] || []; let i = pickSame(rc, c, "c" + room.area_id + ":");
+      const rc = S.roomCards[room.area_id] || []; let i = pickOwn(rc, c, "c" + room.area_id + ":");   // a card you added, before the player check: a remote card of your own names a player too
+      if (i < 0 && typeof c.entity === "string" && pmap[c.entity]) return { kind: "player", key: "p" + pmap[c.entity], entity: pmap[c.entity], area: room.area_id, node: n };
       if (i < 0) { const ty = rc.map((a, j) => (a.type === c.type ? j : -1)).filter((j) => j >= 0); if (ty.length === 1 && !(typeof c.entity === "string" && pmap[c.entity])) i = ty[0]; }   // the only own card of this type: the generator may have rewritten a key (styles, card_mod...) so the configs differ
       if (i >= 0) return { kind: "custom", key: "c" + i, area: room.area_id, index: i, node: n };
       if (typeof c.entity === "string" && /^[a-z_]+\.[a-z0-9_]+$/.test(c.entity)) return { kind: "card", key: "e" + c.entity, area: room.area_id, entity: c.entity, node: n };

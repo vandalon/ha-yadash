@@ -41,3 +41,8 @@ media_player:
     name: Office speaker
     unique_id: demo_office_speaker
     children: [media_player.search]
+  - platform: universal   # a second TV (not the main one), set up in seed.py as an LG webOS TV: its own remote pop-up
+    name: Bedroom TV
+    unique_id: demo_bedroom_tv
+    device_class: tv
+    children: [media_player.lounge_room]

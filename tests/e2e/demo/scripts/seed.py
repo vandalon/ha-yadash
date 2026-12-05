@@ -8,7 +8,7 @@ AREAS = {  # area: (floor, [entities])
  "Living Room": ("Ground floor", ["light.living_room_rgbww_lights","media_player.living_room_soundbar","media_player.living_room_tv","media_player.living_room_apple_tv","cover.living_room_window","fan.living_room_fan","climate.hvac","switch.decorative_lights","vacuum.robot_vacuum","switch.vacuum_charger_plug","sensor.vacuum_charger_plug_power","switch.plug_3","sensor.plug_3_power"]),
  "Kitchen": ("Ground floor", ["light.kitchen_lights","media_player.kitchen_speaker","cover.kitchen_window","lock.back_door","sensor.washing_machine_power"]),
  "Entrance": ("Ground floor", ["light.entrance_color_white_lights","lock.entrance_door","camera.entrance_camera","cover.hall_window"]),
- "Bedroom": ("First floor", ["light.bed_light","media_player.bedroom_speaker","climate.ecobee","fan.ceiling_fan"]),
+ "Bedroom": ("First floor", ["light.bed_light","media_player.bedroom_speaker","media_player.bedroom_tv","climate.ecobee","fan.ceiling_fan"]),
  "Office": ("First floor", ["light.office_rgbw_lights","media_player.office_speaker","climate.heatpump","light.ceiling_lights"]),
  "Garage": ("Basement", ["cover.garage_door","vacuum.demo_vacuum_0_ground_floor"]),
 }
@@ -99,9 +99,9 @@ async def main():
         async with s.ws_connect(B+"/api/websocket") as w:   # the demo has no Apple TV integration: its "Living room Apple TV" (universal) is a YADASH player of kind apple_tv, so the Apple TV remote is built
             await w.receive_json(); await w.send_json({"type":"auth","access_token":tok}); await w.receive_json()
             ws = WS(w); r = await ws.call("yadash/edit/player/set", entity_id="media_player.living_room_apple_tv", data={"type":"apple_tv"}); print("apple tv player:", r.get("success"))
-            # a universal player is left off the automatic list ("a combination of other players"): switch this one on so the remote is generated
+            r = await ws.call("yadash/edit/player/set", entity_id="media_player.bedroom_tv", data={"type":"tv","remote":"webos"}); print("second tv (LG webOS remote):", r.get("success"))
+            # a universal player is left off the automatic list ("a combination of other players"): switch these on so the remotes are generated
             o = (await ws.call("yadash/edit/options/get"))["result"]["options"]
-            for pl in (o.get("media") or {}).get("players") or []:
-                if pl["entity"] == "media_player.living_room_apple_tv" and pl.pop("hidden", None):
-                    print("apple tv remote on:", (await ws.call("yadash/edit/restore", options=o)).get("success"))
+            on = [pl.pop("hidden", None) for pl in (o.get("media") or {}).get("players") or [] if pl["entity"] in ("media_player.living_room_apple_tv", "media_player.bedroom_tv")]
+            if any(on): print("remotes on:", (await ws.call("yadash/edit/restore", options=o)).get("success"))
 asyncio.run(main())

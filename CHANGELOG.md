@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- FEATURE: every TV and Apple TV has its own remote now. Before, only the main TV and the main Apple TV had a remote, so a tap on a second TV (for example an LG TV in the bedroom) opened nothing. Now a tap on any TV or Apple TV opens the remote of that player, with the remote settings of that player.
+- BUG: in edit mode, you can now tap, move and remove an LG or Apple TV remote card that you added. This works on the main screen, in a room and in a pop-up. Before, the card showed as the TV player without an x. The cause: the remote saves its own settings into the card.
+
 ## 0.3.18
 
 - BUG: a YADASH remote card (TV, Apple TV or LG) on the main screen no longer hides the edit button (the gear). Before, the gear was gone the whole time that such a card showed. Now only a remote in a pop-up hides the gear.

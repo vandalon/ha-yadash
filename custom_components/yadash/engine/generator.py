@@ -628,7 +628,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if pl:
                 lst = "[%s] | select('is_state','playing') | list" % ",".join("'%s'" % e for e in pl)
                 chips.append({"type": "template", "icon": "{{ 'mdi:play-circle' if (%s | length) > 0 else '' }}" % lst, "icon_color": "blue", "content": "{%% set p = %s %%}{{ state_attr(p[0], 'media_title') if p else '' }}" % lst,
-                              "tap_action": nav(players[pl[0]]["hash"]) if players.get(pl[0], {}).get("hash") else {"action": "none"}})
+                              "tap_action": nav("#" + (remote_hash(players[pl[0]]) if players[pl[0]].get("type") in ("tv", "apple_tv") else players[pl[0]]["hash"])) if players.get(pl[0], {}).get("hash") else {"action": "none"}})
         elif kind == "alerts":
             se, sw = [x for x in (G.get("alert_sensors") or []) if x in st][:2], None
             if se: chips.append(cnt(" + ".join("(states('%s') | int(0))" % x for x in se), "mdi:bell-alert", "red", nav("#alerts")))
@@ -861,7 +861,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     # carousel: TV / Apple TV / main music player in one swipeable spot
     HOMEC = M["carousel"]   # the Home carousel (options.home_carousel): players, main, behaviour, select_entity
     MAIN = M.get("main_player")   # the Home carousel's main player
-    def remote_hash(p): return "remote-tv" if p["type"] == "tv" else "remote-atv"
+    def remote_hash(p):   # the main TV / Apple TV keep their old hashes; every other TV / Apple TV gets its own
+        main = TVP if p["type"] == "tv" else ATVP
+        if main and main["entity"] == p["entity"]: return "remote-tv" if p["type"] == "tv" else "remote-atv"
+        return "remote-" + p["hash"]
 
     def atv_art(p):   # the Apple TV card's picture when nothing plays: the Apple TV drawing, unless the player dialog picked another one or None
         art = p.get("idle_art")
@@ -946,11 +949,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         p = players.get(c, {})
         if p.get("type") == "music": return sonos_home(c, notap=notap, slide=slide, **sonos_kw(c, k))
         if p.get("type") == "homepod": return [homepod_card(c, popup=not notap, slide=slide, k=k)]
-        if p and p in (TVP, ATVP): return [{"type": "vertical-stack", "cards": [remote(p), vol_badge(c, "tr")], "grid_options": {"columns": 12}, "card_mod": {"style": NOGAP}}]   # the TV / Apple TV card with its volume chip (its Volume control)
+        if p.get("type") in ("tv", "apple_tv"): return [{"type": "vertical-stack", "cards": [remote(p), vol_badge(c, "tr")], "grid_options": {"columns": 12}, "card_mod": {"style": NOGAP}}]   # the TV / Apple TV card with its volume chip (its Volume control)
         return [media_card(c)]
 
-    def media_card(c):   # a player with no kind of its own: our advanced-media-card works on any media_player
-        return dict(sp_card(c, {"action": "none"}, {"action": "more-info"}), grid_options={"columns": 12})
+    def media_card(c):   # a player with no kind of its own: our advanced-media-card works on any media_player (a TV / Apple TV: tap opens its remote)
+        p = players.get(c, {})
+        tap = {"action": "navigate", "navigation_path": "#" + remote_hash(p) + "-home"} if p.get("type") in ("tv", "apple_tv") else {"action": "none"}
+        return dict(sp_card(c, tap, {"action": "more-info"}), grid_options={"columns": 12})
 
     def any_carousel(cfg, base=(), notap=False):   # any players: one slide each; a select helper (synced) or the carousel's own state
         ps = cfg["players"]
@@ -1038,7 +1043,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
 
     def remote_popups():
         out = []
-        for p in [x for x in (TVP, ATVP) if x]:
+        for p in [x for x in M["players"] if x["type"] in ("tv", "apple_tv")]:   # every TV / Apple TV: its own remote
             h = remote_hash(p); back_room = proom(p["entity"])
             for hh, back in ((h, {"back": "#" + slug(back_room)} if back_room in R else {}), (h + "-home", {})):
                 plat = registry_map_cached(snap).get(p["entity"], {}).get("platform")
@@ -1048,7 +1053,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                         {"type": "custom:tv-remote-card", "entity": p["entity"], "style": "transparent"} if p["type"] == "tv" else
                         {"type": "custom:atv-touchpad", "entity": p["entity"], "style": "transparent", **ATV_LOOK, **{k: p.get(k) or d for k, d in (("volume_row", "top"), ("power_position", "bottom"), ("nav_order", "home,back,play"))}, **{k: p[k] for k in ("volume_entity", "mute_entity") if p.get(k)}, **({"mute_button": False} if p.get("mute_button") is False else {})})   # the player dialog's layout (default: volume row on top with power at its end, home first)
                 card = {**card, **(p.get("remote_card") or {})}
-                out.append({"type": "custom:popup-card", "card_type": "pop-up", "hash": "#" + hh, "name": ("TV remote" if p["type"] == "tv" else "Apple TV remote"), "icon": "mdi:television-classic" if p["type"] == "tv" else "mdi:apple", "full_width_on_mobile": True, "margin_top_mobile": "-80px", **back, "cards": [card], "grid_options": {"columns": 12}})
+                out.append({"type": "custom:popup-card", "card_type": "pop-up", "hash": "#" + hh, "name": ("TV remote" if p["type"] == "tv" else "Apple TV remote") if h in ("remote-tv", "remote-atv") else (p.get("popup_name") or ((p.get("name") or fname(p["entity"]) or pname_(p["entity"])) + " remote")), "icon": "mdi:television-classic" if p["type"] == "tv" else "mdi:apple", "full_width_on_mobile": True, "margin_top_mobile": "-80px", **back, "cards": [card], "grid_options": {"columns": 12}})
         return out
 
     # ---------- room pop-ups ----------
