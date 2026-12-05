@@ -17,7 +17,7 @@
     const sc = [...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)); if (sc && q(sc.src)) return q(sc.src);
     const pe = performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)); return (pe && q(pe.name)) || "?";
   })();
-  const BUILD = "2026-12-05-324";   // bumped on every push of this file: Settings > General shows it
+  const BUILD = "2026-12-05-325";   // bumped on every push of this file: Settings > General shows it
   let RUNNING = VERSION;   // the hash of the file actually served now (the URL's ?v= is fixed at Home Assistant's start; the file is revalidated on every load)
   (async () => {
     try {
@@ -350,7 +350,7 @@
     for (const e of root.elementsFromPoint(x, y)) { if (seen.has(e)) continue; seen.add(e); out.push(e); if (e.shadowRoot) stackAt(e.shadowRoot, x, y, out, seen, depth + 1); }
     return out;
   }
-  let cogAway = false, cogMiss = 0, cogCT = [];   // the verdict lives here, not on the element: re-applied whenever the element is (re)made or its class is reset
+  let cogAway = false, cogMiss = 0, cogCT = [], cogOff = [0, 0];   // cogOff: the shift that keeps the cog off a control (it never hides any more: an added card under it hid the way into edit mode)   // the verdict lives here, not on the element: re-applied whenever the element is (re)made or its class is reset
   const T0 = performance.now();
   function cogLog(line) { try { if (!dbgOn()) return; const a = ((S.dbg = S.dbg || {}).cog = S.dbg.cog || []); a.unshift(Math.round(performance.now() - T0) + "ms " + line); if (a.length > 15) a.length = 15; dbgShow(); } catch (_) { /* debug never breaks the editor */ } }
   const cogApply = (cog, why) => { try { if (cog.classList.contains("away") !== cogAway) { cog.classList.toggle("away", cogAway); cogLog("APPLY " + why + ": .away " + cogAway + " (was " + !cogAway + ")"); } } catch (_) { /* the cog never breaks editing */ } };
@@ -358,28 +358,39 @@
     const cog = cogEl(); if (!cog) return; const r = cog.getBoundingClientRect(), rs = [r.left, r.top, r.width, r.height].map(Math.round).join(",");
     const skip = !r.width ? "display:none" : document.body.classList.contains("hd-typing") ? "hd-typing" : document.body.classList.contains("hd-kb") ? "hd-kb" : "";
     if (skip) { cogLog(why + " SKIP " + skip + " rect " + rs + " away=" + cogAway); return; }   // cog display:none (typing, keyboard up: the page may be shifted): keep the last verdict
+    const cover = (r) => {   // is a control of the dashboard under the cog at rect r?
     let away = false, hits = 0, top = null, bad = false, tested = 0;
-    try {
-      const xs = [r.left + r.width / 2, r.left + 3, r.right - 3], ys = [r.top + r.height / 2, r.top + 3, r.bottom - 3];   // the centre first: a control that covers over half of the cog always covers its centre
-      const area = (b) => b.width * b.height, ownUi = (e) => e === cog || e === document.documentElement || e === document.body || (e.closest && e.closest(".hd-cog,.hd-cog-zone,.hd-bar,.hd-modal,.hd-layer,.hd-dbg"));
-      for (const y of ys) for (const x of xs) { if (hits === 0 && tested === 1 || away) break; tested++; try {   // per sample point: the smallest real control (button, link, input, role) under it; a cursor:pointer wrapper only when there is none
-        let best = null, bestA = 1e12, wrap = null, be = null;
-        for (const e of stackAt(document, x, y, [])) {
-          if (ownUi(e)) continue;
-          let b = e.getBoundingClientRect(), a = area(b); if (!(a > 0)) continue;
-          if (clickableLike(e.localName, e.getAttribute("role"), "")) {
-            const q = e.shadowRoot && e.shadowRoot.querySelector("button,[role=button],a,input");   // a host (ha-icon-button...): the visible rect is its inner control
-            if (q) { const qb = q.getBoundingClientRect(); if (area(qb) > 0 && area(qb) < a) { b = qb; a = area(qb); } }
-            if (a < bestA) { best = b; bestA = a; be = e; }
-          } else if (!wrap && getComputedStyle(e).cursor === "pointer") { const p = e.parentElement || (e.getRootNode() && e.getRootNode().host); if (!p || getComputedStyle(p).cursor !== "pointer") { wrap = b; be = be || e; } }
-        }
-        const c = best || wrap; if (c) hits++;
-        const f = coverFrac(r, c || { width: 0, height: 0 });
-        if (c && (!top || f > top.f)) top = { f, e: be, b: c };
-        if (f > 0.5) away = true;
-      } catch (err) { bad = true; cogLog(why + " ERROR " + err); } }   // one bad point must not kill the check; stop at once when the centre has no control (clearly fine) or one hit is enough
-    } catch (err) { bad = true; cogLog(why + " ERROR " + err); }
-    if (away) { cogMiss = 0; cogAway = true; } else if (bad) { /* a crash never un-hides: keep the verdict, no miss counted */ } else if (++cogMiss >= 2) cogAway = false;
+      try {
+        const xs = [r.left + r.width / 2, r.left + 3, r.right - 3], ys = [r.top + r.height / 2, r.top + 3, r.bottom - 3];   // the centre first: a control that covers over half of the cog always covers its centre
+        const area = (b) => b.width * b.height, ownUi = (e) => e === cog || e === document.documentElement || e === document.body || (e.closest && e.closest(".hd-cog,.hd-cog-zone,.hd-bar,.hd-modal,.hd-layer,.hd-dbg"));
+        for (const y of ys) for (const x of xs) { if (hits === 0 && tested === 1 || away) break; tested++; try {   // per sample point: the smallest real control (button, link, input, role) under it; a cursor:pointer wrapper only when there is none
+          let best = null, bestA = 1e12, wrap = null, be = null;
+          for (const e of stackAt(document, x, y, [])) {
+            if (ownUi(e)) continue;
+            let b = e.getBoundingClientRect(), a = area(b); if (!(a > 0)) continue;
+            if (clickableLike(e.localName, e.getAttribute("role"), "")) {
+              const q = e.shadowRoot && e.shadowRoot.querySelector("button,[role=button],a,input");   // a host (ha-icon-button...): the visible rect is its inner control
+              if (q) { const qb = q.getBoundingClientRect(); if (area(qb) > 0 && area(qb) < a) { b = qb; a = area(qb); } }
+              if (a < bestA) { best = b; bestA = a; be = e; }
+            } else if (!wrap && getComputedStyle(e).cursor === "pointer") { const p = e.parentElement || (e.getRootNode() && e.getRootNode().host); if (!p || getComputedStyle(p).cursor !== "pointer") { wrap = b; be = be || e; } }
+          }
+          const c = best || wrap; if (c) hits++;
+          const f = coverFrac(r, c || { width: 0, height: 0 });
+          if (c && (!top || f > top.f)) top = { f, e: be, b: c };
+          if (f > 0.5) away = true;
+        } catch (err) { bad = true; cogLog(why + " ERROR " + err); } }   // one bad point must not kill the check; stop at once when the centre has no control (clearly fine) or one hit is enough
+      } catch (err) { bad = true; cogLog(why + " ERROR " + err); }
+      return { away, bad, hits, tested, top };
+    };
+    const off = cogOff, base = { left: r.left - off[0], right: r.right - off[0], top: r.top - off[1], bottom: r.bottom - off[1], width: r.width, height: r.height };   // where the cog sits without a shift
+    const at = (dx, dy) => ({ left: base.left + dx, right: base.right + dx, top: base.top + dy, bottom: base.bottom + dy, width: base.width, height: base.height });
+    // The cog always shows: a control under it moves it to the first free place (up the right edge, then up the left edge); none free = it stays, visible
+    const left = -(base.left - 16), cands = [[0, 0]]; for (let k = 1; k <= 8; k++) cands.push([0, -64 * k]); for (let k = 0; k <= 8; k++) cands.push([left, -64 * k]);
+    let pick = [0, 0], res = null;
+    for (const [dx, dy] of cands) { const c = at(dx, dy); if (c.top < 60 || c.left < 0) continue; res = cover(c); if (res.bad) { pick = off; break; } if (!res.away) { pick = [dx, dy]; break; } }
+    cogMiss = 0; cogAway = false;
+    if (pick[0] !== off[0] || pick[1] !== off[1]) { cogOff = pick; cog.style.translate = pick[0] || pick[1] ? pick[0] + "px " + pick[1] + "px" : ""; cogLog(why + " MOVED to " + pick.join(",")); }
+    const top = res && res.top, hits = res ? res.hits : 0, tested = res ? res.tested : 0;
     try { if (dbgOn()) cogLog(why + " rect " + rs + " hits " + hits + "/" + tested + " best " + (top ? top.e.localName + (top.e.id ? "#" + top.e.id : "") + (top.e.className && top.e.className.baseVal === undefined ? "." + String(top.e.className).trim().replace(/\s+/g, ".") : "") + " [" + [top.b.left, top.b.top, top.b.width, top.b.height].map(Math.round).join(",") + "] cover " + top.f.toFixed(2) : "-") + " " + (away ? "HIT" : "miss") + " miss#" + cogMiss + " -> away=" + cogAway); } catch (_) {}
     cogApply(cog, "check " + why);
   }

@@ -3,7 +3,8 @@
 const L = require("../lib");
 // visible text of an element, shadow DOM included, style and script left out
 const TXT = `window.__txt = (e) => { const o = []; const w = (r) => r.childNodes.forEach((n) => { if (n.nodeType === 3) o.push(n.textContent); else if (n.nodeType === 1 && !["STYLE", "SCRIPT"].includes(n.tagName)) { if (n.shadowRoot) w(n.shadowRoot); w(n); } }); if (e.shadowRoot) w(e.shadowRoot); w(e); return o.join(" ").replace(/\\s+/g, " ").trim(); };`;
-const center = (p, sel, filter = "") => p.evaluate(([s, f]) => { const e = window.__deep(s).filter((x) => x.getClientRects().length && (!f || new RegExp(f).test(window.__txt(x))))[0]; if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, [sel, filter]);
+// center: an element is scrolled into view first (a user's own cards can push a room tile below the screen)
+const center = (p, sel, filter = "") => p.evaluate(([s, f]) => { const e = window.__deep(s).filter((x) => x.getClientRects().length && (!f || new RegExp(f).test(window.__txt(x))))[0]; if (!e) return null; e.scrollIntoView({ block: "center", inline: "nearest" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, [sel, filter]);
 const count = (p, sel) => p.evaluate((s) => window.__deep(s).filter((x) => x.offsetParent !== null || x.getClientRects().length).length, sel);
 const getOpts = (p) => p.evaluate(() => document.querySelector("home-assistant").hass.callWS({ type: "yadash/edit/options/get" }));
 const close = async (p) => { await L.clearHash(p); await L.sleep(700); };
