@@ -63,9 +63,8 @@ class TvRemoteCard extends HTMLElement {
   // hd-remote, set while at least one remote card is visible (window.__hdRemotes is shared by the remote cards; a closed, hidden or faded-out pop-up does not count)
   _gearSeen(io) {
     if (io !== undefined) this._gearIo = io;
-    let on = !!this._gearIo && this.isConnected && getComputedStyle(this).visibility !== "hidden";
-    for (let n = this; on && n; n = n.parentNode || n.host) if (n.nodeType === 1 && getComputedStyle(n).opacity === "0") on = false;
-    if (on) { let pop = false; for (let n = this; n; n = n.parentNode || n.host) if (n.nodeType === 1 && n.localName === "popup-card") { pop = true; break; } on = pop; }   // only in a pop-up (where a remote fills the screen): on the main screen the gear stays (it moves off the remote's buttons itself)
+    let on = false;   // only in a pop-up that is open now: its hash is the page's hash (not its fade in / out, which lags behind)
+    if (this.isConnected) for (let n = this; n; n = n.parentNode || n.host) if (n.nodeType === 1 && n.localName === "popup-card") { const h = (n._config || n.config || {}).hash; on = typeof h === "string" && h === location.hash; break; }
     const s = window.__hdRemotes = window.__hdRemotes || new Set();
     if (on) s.add(this); else s.delete(this);
     if (document.body) document.body.classList.toggle("hd-remote", s.size > 0);
@@ -75,7 +74,7 @@ class TvRemoteCard extends HTMLElement {
     if (!on || typeof IntersectionObserver !== "function") { this._gearSeen(false); return; }
     const io = new IntersectionObserver((es) => this._gearSeen(es[es.length - 1].isIntersecting)); io.observe(this);
     let t = 0; const ev = () => { this._gearSeen(); clearTimeout(t); t = setTimeout(() => this._gearSeen(), 450); };   // a pop-up fading in or out: once now, once after its animation
-    const evs = ["popup-card-opened", "popup-card-closed", "hashchange"]; evs.forEach((k) => window.addEventListener(k, ev));
+    const evs = ["popup-card-opened", "popup-card-closed", "hashchange", "location-changed", "popstate"]; evs.forEach((k) => window.addEventListener(k, ev));
     this._gearOff = () => { io.disconnect(); clearTimeout(t); evs.forEach((k) => window.removeEventListener(k, ev)); };
   }
 

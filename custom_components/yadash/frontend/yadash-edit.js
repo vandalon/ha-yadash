@@ -17,7 +17,7 @@
     const sc = [...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)); if (sc && q(sc.src)) return q(sc.src);
     const pe = performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)); return (pe && q(pe.name)) || "?";
   })();
-  const BUILD = "2026-12-05-331";   // bumped on every push of this file: Settings > General shows it
+  const BUILD = "2026-12-05-335";   // bumped on every push of this file: Settings > General shows it
   let RUNNING = VERSION;   // the hash of the file actually served now (the URL's ?v= is fixed at Home Assistant's start; the file is revalidated on every load)
   (async () => {
     try {
@@ -63,7 +63,7 @@
   const PH = "custom:yadash-placeholder";
   const cfgOf = (n) => { const c = (n && (n.config || n._config)) || null; return c && c.type === PH && c.config ? c.config : c; };   // a placeholder stands for the real card it holds
   const sortKeys = (x) => Array.isArray(x) ? x.map(sortKeys) : (x && typeof x === "object")
-    ? Object.fromEntries(Object.keys(x).filter((k) => k !== "grid_options").sort().map((k) => [k, sortKeys(x[k])])) : x;
+    ? Object.fromEntries(Object.keys(x).filter((k) => k !== "grid_options" && k !== "yadash_fold" && !(x.yadash_fold_head && (k === "yadash_fold_head" || k === "tap_action" || k === "styles"))).sort().map((k) => [k, sortKeys(x[k])])) : x;   // the generator adds these to cards of a group of your own (collapse)
   const same = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
   const pickSame = (list, c, pre) => {   // the index of card c in a list of your own cards; identical cards: in page order (each draw claims one), else the first
     const hits = (list || []).map((a, i) => (same(a, c) ? i : -1)).filter((i) => i >= 0); if (!hits.length) return -1;
@@ -915,19 +915,26 @@
   }
   async function flushDraft(onReply) {   // onReply(res): called as soon as the batch is saved, before the page refresh (Done does not wait for that)
      // one batch with every queued op (one write, one regeneration); resolves with the reply, null when nothing was queued
-    if (S.flushing) return S.flushing;
+    if (S.flushing) { if (onReply && S.flushRep) S.flushRep.then(onReply); return S.flushing; }
     if (!dr().length) return null;
+    let rep, rj; S.flushRep = new Promise((r, j) => { rep = r; rj = j; }); S.flushRep.catch(() => {});   // the batch reply of the running flush (a second caller's onReply waits for it too)
     S.flushing = (async () => {
       const ops = dr().slice(); let base = S.rev || S.snapRev; await watchUpdates();
       if (!base) base = (await hass().callWS({ type: "yadash/edit/options/get" })).revision;
       const upd = nextUpdate(); doneMark("batch sent"); const res = await hass().callWS({ type: "yadash/edit/batch", base_revision: base, ops });
-      S.draft = dr().slice(ops.length); S.dBase = {}; draftSave(); if (res && res.revision) S.rev = res.revision; doneMark("batch reply"); if (onReply) onReply(res);
+      S.draft = dr().slice(ops.length); S.dBase = {}; draftSave(); if (res && res.revision) S.rev = res.revision; doneMark("batch reply"); rep(res); if (onReply) onReply(res);
       if (!res || res.changed !== false) await refreshSoon(upd);
       doneMark("refresh done"); S.flushing = null;   // loadRoomCards waits for a running flush: it must not wait for this one
       S.roomCards = {}; S.pops = {}; await loadRoomCards().catch(() => {});
       return res;
-    })().finally(() => { S.flushing = null; });
+    })().catch((e) => { rj(e); throw e; }).finally(() => { S.flushing = null; });
     return S.flushing;
+  }
+  async function flushFirst() {   // a call that needs the saved state: every queued op goes out first, in order; the call waits for the batch reply, not for the page refresh after it
+    while (dr().length) {
+      if (S.flushing) { await S.flushRep; if (dr().length) await S.flushing; continue; }   // ops queued after the running batch: its refresh ends first, then they go in a batch of their own
+      await new Promise((ok, no) => { flushDraft(ok).then(ok, no); });
+    }
   }
   // A pop-up opened or closed does NOT save the draft: it stays open until Done (Cancel drops it all). The draft only goes out early when a non-draft edit needs the saved state (sendMessagePromise below keeps the order).
   window.addEventListener("beforeunload", (e) => { if (S.edit && dr().length) { e.preventDefault(); e.returnValue = ""; } });   // a reload / leaving the page with unsaved edit-mode changes: the browser asks first (the draft lives in memory only)
@@ -966,8 +973,9 @@
           if (!(edit && pr && pr.then)) return pr;
           S.saving = (S.saving || 0) + 1;   // an edit call: when its only answer says nothing changed (changed: false) no regeneration and no lovelace_updated follow, so nobody waits for one
           return pr.then((res) => { S.saving--; if (res && res.revision) S.rev = res.revision;
+            if (res && res.changed === true) { S.wBusy = (S.wAt || 0) > (S.updAt || 0) && Date.now() - S.wAt < 15000; S.wAt = Date.now(); }   // wBusy: an earlier write had no lovelace_updated yet, so the next one may be the older one (refreshSoon)
             if (res && res.changed !== false && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$/.test(nm) && !S.dirty) { S.dirty = true; draftLabel(); } if (res && res.changed === false && !S.saving) { const w = S.waiters || []; S.waiters = []; for (const f of w) f("same"); } return res; }, (e) => { S.saving--; throw e; }); };
-        return edit && dr().length && !m.preview && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$/.test(nm) ? flushDraft().then(send) : send(); };
+        return edit && dr().length && !m.preview && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$/.test(nm) ? flushFirst().then(send) : send(); };   // the queued draft goes first; this call goes as soon as the batch is saved (the page refresh after it runs on)
     } else if (!on && c && c.__yadashGuard) { c.sendMessage = c.__yadashGuard.sendMessage; c.sendMessagePromise = c.__yadashGuard.sendMessagePromise; delete c.__yadashGuard; }
   }
   for (const t of ["hass-more-info", "hass-action", "ll-custom"]) window.addEventListener(t, (e) => {   // card actions that do not go through the websocket
@@ -1277,11 +1285,11 @@
     const L = homeCards();
     if (t.home) return L[t.index] && L[t.index].type !== "heading" ? { idx: t.index } : null;
     if (!["home", "card", "player"].includes(t.kind)) return null;
-    const id = uidOf(cfgOf(t.node)); if (!id || /\|$/.test(id)) return null;
-    const j = L.findIndex((c) => c && c.type === HREF && String(c.unit || "").replace(/#\d+$/, "") === id); if (j >= 0) return { idx: j };
-    const hu = homeUnit(t); if (!hu || hu.kind !== "items" || hu.id.replace(/#\d+$/, "") !== id) return null;   // a card that is a unit of its own (not the media players, not a top tile)
-    const e = firstEntity(cfgOf(t.node)), H = hass() || {}, ent = e && (H.entities || {})[e], dev = ent && ent.device_id && (H.devices || {})[ent.device_id];
-    if (ent && (ent.area_id || (dev && dev.area_id))) return null;   // a card of a room's device or entity stays where YADASH puts it: only cards with no area join a group
+    const ref = (u) => L.findIndex((c) => c && c.type === HREF && String(c.unit || "").replace(/#\d+$/, "") === u);   // already moved into a group: its entry there
+    const own = uidOf(cfgOf(t.node)) || "", mp = (S.info.home_units || {}).map || {}, ent = own.split("|")[1], j0 = [own, mp[own], ...(ent ? Object.keys(mp).filter((k) => k.split("|")[1] === ent && mp[k] === mp[own]) : [])].filter(Boolean).map((u) => ref(String(u).replace(/#\d+$/, ""))).find((i) => i >= 0); if (j0 !== undefined) return { idx: j0 };
+    const hu = homeUnit(t); if (!hu || hu.kind !== "items" || /^(media|home:|group:)/.test(hu.id)) return null;   // a generated Home unit (also a card in a stack, e.g. a climate card): not the media players, a top tile or a room group
+    const id = hu.id.replace(/#\d+$/, ""); if (!id || /\|$/.test(id)) return null;   // a unit with no entity (the alerts row): stays
+    const j = ref(id); if (j >= 0) return { idx: j };
     return { idx: -1, unit: hu.id };
   }
   function hgRects(skipKey) {   // each group: the box of its heading and its cards together, and each card's box (plain numbers, measured now)
@@ -2130,7 +2138,7 @@
     if (!S.edit || S.dragging || G) return;
     S.drawnAt = Date.now(); S.drawnHash = location.hash;   // not while a gesture or a drag runs: the item being held must stay in the page
     const lost = (S.addedPh || []).filter((a) => !a.wrap.isConnected);   // a drafted card's stand-in the page dropped (a refresh rebuilt the grid): put it back
-    if (lost.length) { S.addedPh = S.addedPh.filter((a) => a.wrap.isConnected); for (const a of lost) { let ok = null; try { ok = phAdded(a.area, a.cfg, true); } catch (e) { /* no grid yet */ } if (!ok) S.addedPh.push(a); } }   // no grid yet: kept, the next draw tries again
+    if (lost.length) { S.addedPh = S.addedPh.filter((a) => a.wrap.isConnected); for (const a of lost) { let ok = null; try { ok = phAdded(a.area, a.cfg, true); } catch (e) { /* no grid yet */ } if (!ok) { a.tries = (a.tries || 0) + 1; S.addedPh.push(a); if (a.tries < 40) setTimeout(() => { if (S.edit) draw(); }, 300); } } }   // no grid yet: kept, the next draw tries again
     const layer = ensureLayer();
     const { list, room } = targets();
     S.foreign = !list.length && foreignPop();
@@ -2140,7 +2148,7 @@
     S.items = list.map((t) => { try {
       const k = KINDS[t.kind] || KINDS.home;
       const strip = t.kind === "part" && t.strip;
-      const grouped = t.kind === "part" || (t.kind === "floors" && ((S.info && S.info.groups) || []).includes(t.floor));
+      const grouped = t.kind === "part" || (t.kind === "floors" && ((S.info && S.info.groups) || []).includes(t.floor)) || hgHead(t);   // also a group you made: one frame around its heading and cards
       const groupEl = grouped ? el("div", { class: "hd-group", style: `--k:${k[1]};display:none` }) : null;
       const outline = el("div", { class: strip ? "hd-strip" : "hd-outline" + (t.key === S.hover ? " hover" : "") + ((t.kind === "floors" || t.kind === "part") && grouped ? " hd-hdr" : ""), "data-kind": t.kind, ...(navOf(t) ? { "data-nav": "1" } : {}), style: `--k:${k[1]}`, tabindex: "0", role: "button", "aria-label": nameOf(t) + ": Enter opens the settings" + (dragInfo(t) ? ", arrow keys move it" : "") });
       if (strip) { outline.append(el("ha-icon", { icon: "mdi:drag" }), t.label); outline.__t = t; }
@@ -2261,7 +2269,12 @@
       for (const c of chips) { const q = c.getBoundingClientRect(); if (r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top) { b.style.top = 2 + Math.ceil(q.bottom - r.top) + 1 + "px"; break; } }
     }
   }
-  function groupBoxes(t) { return t.kind === "part" ? t.members.filter((m) => m.isConnected).map(memberBox) : [t.box && t.box.isConnected ? t.box : t.node].concat(groupTiles(t)); }   // heading + cards of a section / Home group
+  function hgHead(t) { return !!(t && t.home && !room0() && !foreignPop() && (homeCards()[t.index] || {}).type === "heading"); }   // the heading of a Home group you made
+  function hgMembers(t) {   // the boxes of the cards in a Home group you made (cards you added, generated cards moved into it)
+    const g = hgList().find((x) => x.h === t.index); if (!g) return [];
+    return (S.items || []).map((y) => y.t).filter((y) => y !== t && y.node.isConnected).filter((y) => { const f = hgFor(y); return f && f.idx > g.h && f.idx < g.end; }).map((y) => (y.box && y.box.isConnected ? y.box : solid(y.node)));
+  }
+  function groupBoxes(t) { if (hgHead(t)) return [t.box && t.box.isConnected ? t.box : t.node].concat(hgMembers(t)); return t.kind === "part" ? t.members.filter((m) => m.isConnected).map(memberBox) : [t.box && t.box.isConnected ? t.box : t.node].concat(groupTiles(t)); }   // heading + cards of a section / Home group
   function groupTiles(t) {   // the cards of a Home group heading (their boxes): its room tiles, and the page grid items after the heading up to the next group or Home unit (cards that are no edit item of their own move too)
     const gi = ((S.info && S.info.groups) || []).indexOf(t.floor); const sl = ((S.info && S.info.group_rooms) || [])[gi] || [];
     const top = (t.box && t.box.isConnected ? t.box : solid(t.node)).getBoundingClientRect().top - 4;
@@ -2798,7 +2811,10 @@
       const last = phItems(area).sort((a, b) => a.index - b.index).pop();
       const host = last ? last.node : null; const pe = pop && (pop._grid ? pop : pop._element || (pop.querySelector && pop.querySelector("popup-card")) || (pop.shadowRoot && pop.shadowRoot.querySelector("popup-card")) || pop);   // the card element may sit in a wrapper (hui-card)
       const homeGrid = () => { if (area !== "home" || host) return null; const hn = (S.items || []).map((x) => x.t).find((t) => t.node && t.node.isConnected && (t.kind === "carousel" || t.kind === "talk" || t.home)); const gc = hn && gridCell(hn.node); return gc ? gc.parentNode : null; };   // Home without a card of its own yet: the Home column is the grid of its top cards
-      const grid = host ? host.parentNode : homeGrid() || pe && ((pe._grid && pe._grid.isConnected && pe._grid) || (pe.shadowRoot && pe.shadowRoot.querySelector(".grid")) || pe._grid); if (!grid) { addMark("no grid: pop " + !!pop + " pe " + (pe && pe.localName) + " _grid " + !!(pe && pe._grid) + " last " + !!last + " area " + area); return null; }
+      const grid = host ? host.parentNode : homeGrid() || pe && ((pe._grid && pe._grid.isConnected && pe._grid) || (pe.shadowRoot && pe.shadowRoot.querySelector(".grid")) || pe._grid); if (!grid) { addMark("no grid: pop " + !!pop + " pe " + (pe && pe.localName) + " _grid " + !!(pe && pe._grid) + " last " + !!last + " area " + area);
+        if (again) return null;   // a dialog is still open over the page (its items are not drawn then): the next draw, once it is closed, puts the stand-in in
+        (S.addedPh = S.addedPh || []).push({ wrap: { isConnected: false, remove() {} }, area, cfg }); requestAnimationFrame(() => setTimeout(() => { if (S.edit) draw(); }, 60));
+        return () => { for (const x of (S.addedPh || []).filter((x) => x.cfg === cfg)) x.wrap.remove(); S.addedPh = (S.addedPh || []).filter((x) => x.cfg !== cfg); }; }
       const g = cfg.grid_options || {}; const cols = g.columns === undefined || g.columns === "full" ? 12 : Math.max(1, Math.min(12, parseInt(g.columns, 10) || 12));
       const ph = { h: cfg.type === "tile" ? 56 : phGuess(cfg), w: 0, note: "Adding…" };   // a stand-in until the saved card is measured in its real place
       const n = document.createElement("yadash-placeholder"); n.setConfig({ type: PH, config: cfg, ph }); n.hass = hass();
@@ -2878,9 +2894,9 @@
     }
     return Promise.resolve();
   }
-  function refreshSoon(pending) {   // pending: a nextUpdate() taken before the save call (an event that comes before the call returns still counts)
+  function refreshSoon(pending) {   // the 4 x 500 ms quiet wait is skipped when the update is the one of our last write (no earlier write pending, it came after that write's reply)   // pending: a nextUpdate() taken before the save call (an event that comes before the call returns still counts)
     watchUpdates();
-    const p = (pending || nextUpdate()).then(async (got) => { if (got === true) for (let k = 0; k < 4; k++) { if (!(await nextUpdate(500))) break; } return got; });   // a coalesced older regeneration may come first: refetch only once the updates stop
+    const p = (pending || nextUpdate()).then(async (got) => { if (got === true && (S.wBusy !== false || (S.updAt || 0) < (S.wAt || 0))) for (let k = 0; k < 4; k++) { if (!(await nextUpdate(500))) break; } return got; });   // a coalesced older regeneration may come first: refetch only once the updates stop
     return p.then((got) => got === "same" ? false : new Promise((r) => setTimeout(r, 120)).then(() => (S.lvSetAt || 0) > (S.updAt || 0) ? null : refetch()).then(() => { if (!room0()) info(true).then(() => S.edit && !G && draw()); return got; }));   // the Home screen: new units (added cards) need the new info   // resolves once the new config is fetched and set   // HA's own panel fetched the new config after the last update already (lovelace set after it): a second fetch would rebuild the view and pop-up again (flicker)
   }
 

@@ -61,7 +61,7 @@ class AlertList extends HTMLElement {
       .v{flex:none;text-align:right;font-size:13px;font-weight:700;color:color-mix(in srgb,var(--c) 70%,var(--primary-text-color))}
       .bar{width:46px;height:5px;border-radius:3px;background:rgba(127,127,127,.22);margin-top:5px;margin-left:auto;overflow:hidden}.bar i{display:block;height:100%;background:var(--c);border-radius:3px}
       .ok{display:flex;align-items:center;justify-content:center;gap:12px;padding:14px;border-radius:14px;background:rgba(52,211,153,.14);color:color-mix(in srgb,#34d399 65%,var(--primary-text-color));font-weight:600;--mdc-icon-size:26px}
-      .ig{flex:none;border:0;border-radius:10px;padding:5px 9px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;background:rgba(127,127,127,.16);color:var(--primary-text-color);opacity:.75}.ig:hover{opacity:1}
+      .ig{flex:none;border:0;border-radius:10px;padding:5px 9px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;background:rgba(127,127,127,.16);color:var(--primary-text-color);opacity:.75}.ig:hover{opacity:1}.ig.arm{background:var(--warning-color,#fb923c);color:#fff;opacity:1}
       .ld{display:flex;justify-content:center;padding:28px 0}.ld i{width:26px;height:26px;border-radius:50%;border:3px solid rgba(127,127,127,.25);border-top-color:var(--primary-color,#03a9f4);animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
     </style><div id="l"><div class="ld"><i></i></div></div>`;   // spinner until the template's first result arrives (or the cached last result)
     if (c.entities) { if (this._hass) this._fromEntities(); else this._n = []; return; }
@@ -84,7 +84,7 @@ class AlertList extends HTMLElement {
   _draw() {
     const el = this.shadowRoot && this.shadowRoot.querySelector("#l"); if (!el) return;
     const gone = this._gone || (this._gone = new Set()); for (const id of [...gone]) if (!(this._n || []).some(x => (x.e || x.d) === id)) gone.delete(id);   // the list caught up: forget it (so Un-ignore shows it again)
-    const n = (this._n || []).filter(x => !gone.has(x.e || x.d)), key = JSON.stringify(n);   // gone: ignored here just now (the new list follows after the dashboard is made again) if (key === this._key) return; this._key = key;
+    const n = (this._n || []).filter(x => !gone.has(x.e || x.d)), key = JSON.stringify(n); if (key === this._key) return; this._key = key;   // gone: ignored here just now (the new list follows after the dashboard is made again)
     const esc = t => String(t == null ? "" : t).replace(/[&<>]/g, x => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[x]));
     const G = [["offline", "Offline", "mdi:lan-disconnect", "#f87171"], ["danger", "Alarms", "mdi:smoke-detector-variant-alert", "#f87171"], ["battery", "Low battery", "mdi:battery-alert-variant-outline", "#fbbf24"]];
     let html = "";
@@ -94,24 +94,29 @@ class AlertList extends HTMLElement {
       html += `<div class="g"><h5><span>${t}</span><span>${rows.length}</span></h5>` + rows.map(r => {
         const pct = k === "battery" && r.v >= 0, c = pct && r.v < 10 ? "#fb923c" : col;
         const right = k === "offline" ? "Offline" : k === "danger" ? "Active" : pct ? `${Math.round(r.v)}%<div class="bar"><i style="width:${Math.max(4, r.v)}%"></i></div>` : "Low";
-        return `<div class="r" style="--c:${c}" data-d="${esc(r.d)}" data-e="${esc(r.e)}"><div class="ic"><ha-icon icon="${ic}"></ha-icon></div><div class="t"><b>${esc(r.n)}</b>${r.a ? `<small>${esc(r.a)}</small>` : ""}</div><div class="v">${right}</div>${this._c.ignore && (r.e || r.d) ? `<button class="ig" data-n="${esc(r.n)}">Ignore</button>` : ""}</div>`;
+        return `<div class="r" style="--c:${c}" data-d="${esc(r.d)}" data-e="${esc(r.e)}"><div class="ic"><ha-icon icon="${ic}"></ha-icon></div><div class="t"><b>${esc(r.n)}</b>${r.a ? `<small>${esc(r.a)}</small>` : ""}</div><div class="v">${right}</div>${this._c.ignore && (r.e || r.d) ? `<button class="ig">Ignore</button>` : ""}</div>`;
       }).join("") + `</div>`;
     }
     el.onclick = ev => {   // row -> its device page (entity more-info if it has no device)
       const r = ev.target.closest && ev.target.closest(".r"); if (!r) return;
-      const b = ev.target.closest(".ig"); if (b) { ev.stopPropagation(); this._ignore(r, b.dataset.n); return; }   // Ignore: ask, then never alert for it again
+      const b = ev.target.closest(".ig"); if (b) { ev.stopPropagation(); this._ignore(r, b); return; }   // Ignore: tap twice, then never alert for it again
       if (r.dataset.d) { sessionStorage.setItem("alertBack", location.pathname); history.pushState(null, "", "/config/devices/device/" + r.dataset.d); window.dispatchEvent(new CustomEvent("location-changed")); }
       else if (r.dataset.e) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: r.dataset.e }, bubbles: true, composed: true }));
     };
     if (this._c.quiet) { this.style.display = html ? "" : "none"; if (!html) { el.innerHTML = ""; return; } }   // quiet (a room pop-up): nothing at all while all is fine
     el.innerHTML = html || `<div class="ok"><ha-icon icon="mdi:check-circle"></ha-icon>All OK</div>`;
   }
-  _ignore(r, name) {
+  _ignore(r, b) {   // first tap: the button turns into "Click again" for 4 s; a second tap in that time ignores the item
     const id = r.dataset.e || r.dataset.d; if (!id || !this._hass) return;
-    if (!window.confirm(`Ignore ${name || id}? It will no longer show in alerts.`)) return;
+    if (!b.classList.contains("arm")) {
+      b.classList.add("arm"); b.textContent = "Click again";
+      clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove("arm"); b.textContent = "Ignore"; }, 4000);
+      return;
+    }
+    clearTimeout(b._t); b.disabled = true;
     this._hass.callWS(r.dataset.e ? { type: "yadash/alerts/ignore", entity_id: id } : { type: "yadash/alerts/ignore", device_id: id })
       .then(() => { this._gone.add(id); this._key = null; this._draw(); })
-      .catch(e => window.alert("Could not ignore: " + ((e && e.message) || e)));
+      .catch(e => { b.disabled = false; b.classList.remove("arm"); b.textContent = "Ignore"; window.alert("Could not ignore: " + ((e && e.message) || e)); });
   }
   getCardSize() { return 3; }
   getGridOptions() { return { columns: 12, rows: "auto" }; }

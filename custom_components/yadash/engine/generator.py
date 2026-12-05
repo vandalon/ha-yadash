@@ -21,6 +21,7 @@ from .ev import car_climates, car_setups, cars_of, charge_setups, detect_charger
 from .room_icons import guess as room_icon_guess
 from .options import BEHAVIOUR, INPUT_ICONS, group_keys, normalize_chips, mode_entity, input_source, room_carousel, tts_available, tts_players_of
 from .textwidth import text_px
+from .timing import Laps
 
 
 SHORT_FEATURES = ("climate-hvac-modes",)   # mode buttons: only on a tile that spans the whole row
@@ -91,7 +92,13 @@ def lst(x): return "[" + ",".join("'%s'" % i for i in x) + "]"
 # (live, so grid_options edits in the editor and any device width are followed); otherwise the buttons are hidden.
 AC_CONTROLS_CSS = ":host(:not([data-full-row])) hui-card-features { display: none; }\n"
 OFFLINE_RATE = 30   # s: the offline-devices part of the errors alert sensor renders at most this often
-FOLD_CSS = ":host { display: var(--yadash-fold-%s, block) !important; }\n"   # a collapsed group: yadash-fold.js sets the variable to none on the document
+FOLD_CSS = ":host { display: var(--yadash-fold-%s, block) !important; }\n"   # (the browser also hides the card's grid cell, yadash-fold.js)
+# a group heading that collapses: a chevron at the end of its line (up = open, down = collapsed), and while collapsed the number of cards in it
+FOLD_CHEV = ("ha-card::before { content: '' !important; display: block !important; order: 3; flex: none; position: static !important; inset: auto !important; width: 22px; height: 22px; margin: 0 2px 0 0;"
+             " opacity: .6; background: center / 22px no-repeat url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23999' d='M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z'/%3E%3C/svg%3E\") !important;"
+             " border: none !important; transition: transform .2s; transform: rotate(var(--yadash-rot-KEY, 0deg)); }\n")
+FOLD_COUNT = ("span::after { content: 'NUM'; display: var(--yadash-on-KEY, none); align-items: center; margin-left: 8px; padding: 0 8px; height: 18px; border-radius: 9px;"
+              " font-size: 12px; font-weight: 500; background: rgba(var(--rgb-primary-text-color, 255,255,255), .12); vertical-align: middle; }\n")   # a collapsed group: yadash-fold.js sets the variable to none on the document
 
 
 
@@ -170,6 +177,7 @@ def pkey(c):
 def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     """Returns {"config": lovelace config, "room_sensors": {area: {"state": tpl, attr: tpl}}, "alerts": {...} | None,
     "folds": [(key, name)], "warnings": [str]}."""
+    _T = Laps("dashboard parts")   # debug timing, off unless debug logging is on
     st = snap["states"]
     areas = {a["area_id"]: a for a in snap.get("areas", [])}
     ROOM_LISTS: dict[str, dict] = {}   # per room: the lists that mix kinds and move as one in edit mode (light sliders, doors and windows), in their shown order
@@ -642,12 +650,12 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             chips.append(cnt("states.update | selectattr('state','eq','on') | list | length", "mdi:package-up", "blue", nav("/config/updates")))
         return chips
 
-    def cat(t, ic, label=None):   # label: the text shown, when it is not the group name (t stays the key for folding and edit mode)
+    def cat(t, ic, label=None, n=None):   # label: the text shown, when it is not the group name (t stays the key for folding and edit mode); n: the count shown while it is collapsed
         if t == CATN["home"]: return chips_bar()
         c = CAT.get(t)
         if c is None:
             c = FLOORC[len(FLOOR_SEEN) % len(FLOORC)]; CAT[t] = c; FLOOR_SEEN.append(t)
-        card = {"type": "custom:mushroom-chips-card", "alignment": "start", "chips": [{"type": "template", "icon": ic, "icon_color": c, "content": label or t, "tap_action": {"action": "fire-dom-event", "yadash_fold": fkey(t), **({"yadash_group": t} if label else {})}}], "grid_options": {"columns": 12}, "card_mod": {"style": {".": ":host { display: block; margin-top: 12px; --mush-chip-height: 26px; --mush-chip-font-size: 15px; --mush-chip-font-weight: 600; --mush-chip-padding: 0 0 0 2px; --chip-padding: 0 0 0 2px; --mush-chip-icon-size: 16px; --mush-icon-size: 16px; }\nmushroom-template-chip { flex: 1; }\n", "mushroom-template-chip$": {"mushroom-chip$": "ha-card { background: none !important; border: none !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; display: flex !important; align-items: center !important; justify-content: flex-start !important; }\nha-card::before { display: none !important; }\nha-card::after { content: \"\"; flex: 1 1 auto; min-width: 0; height: 1px; margin: 0 4px 0 10px; background: linear-gradient(90deg, rgba(var(--rgb-primary-text-color), .22), transparent); }\n"}}}}
+        card = {"type": "custom:mushroom-chips-card", "alignment": "start", "chips": [{"type": "template", "icon": ic, "icon_color": c, "content": label or t, "tap_action": {"action": "fire-dom-event", "yadash_fold": fkey(t), **({"yadash_group": t} if label else {})}}], "grid_options": {"columns": 12}, "card_mod": {"style": {".": ":host { display: block; margin-top: 12px; --mush-chip-height: 26px; --mush-chip-font-size: 15px; --mush-chip-font-weight: 600; --mush-chip-padding: 0 0 0 2px; --chip-padding: 0 0 0 2px; --mush-chip-icon-size: 16px; --mush-icon-size: 16px; }\nmushroom-template-chip { flex: 1; }\n", "mushroom-template-chip$": {**({".": FOLD_COUNT.replace("KEY", fkey(t)).replace("NUM", str(n))} if n else {}), "mushroom-chip$": "ha-card { background: none !important; border: none !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; display: flex !important; align-items: center !important; justify-content: flex-start !important; }\nha-card::before { display: none !important; }\n" + FOLD_CHEV.replace("KEY", fkey(t)) + "ha-card::after { content: \"\"; flex: 1 1 auto; min-width: 0; height: 1px; margin: 0 4px 0 10px; background: linear-gradient(90deg, rgba(var(--rgb-primary-text-color), .22), transparent); }\n"}}}}
         return card
 
     def fold(t, cards, extra=None):
@@ -1711,8 +1719,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def sec(key, cards):
         for c in cards: SECS[id(c)] = key
         return cards
+    _T("prep")
     stat = status_cards()
     sf = safety_cards()
+    _T("status+safety")
     doors_tile = sec("alerts", [c for c in sf if c.get("type") == "custom:mushroom-template-card"])
     rest_sf = sec("alerts", [c for c in sf if c not in doors_tile])
     for k in ("lock", "alarm", "weather", "car"):
@@ -1819,6 +1829,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return tiles, pops
 
     EVT, EVP = ev_stuff()
+    _T("ev")
     # top row (2 columns each): camera + people always shown, weather too; doors, lock, car fold with the Home header
     _pc = person_cards()
     for c in _pc: sec("cameras" if c.get("type") == "custom:camera-snapshot-card" else "people", [c])
@@ -1842,7 +1853,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for kind, c in row:
             c["grid_options"] = dict(c.get("grid_options", {}), columns=_hsz(uid(c), w))   # home.sizes[uid]: a width set by dragging the edge in the edit mode
             top += [c] if kind == "plain" else fold(CATN["home"], [c])
+    _T("top tiles")
     _pw = sec("power", power_cards())
+    _T("power")
     if not _pw:   # no energy tile: the alerts tile takes the whole row, its counters with their names
         todo = list(rest_sf)
         while todo:
@@ -1855,8 +1868,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 todo.extend(x.values())
     top += fold(CATN["home"], _pw + rest_sf)
     vac, clim = climate_cards()
+    _T("climate")
     sec("vacuum", vac); sec("climate", clim)
     _pl = home_players()
+    _T("home players")
     for c in _pl: c["_grp"] = "media"
     top += _pl + vac + fold(CATN["climate"], clim)
     _pulled = {}   # a generated Home unit moved into a group of your own (edit mode): home.extra_cards holds {"type": "custom:yadash-unit", "unit": <unit id>} at its place
@@ -1875,18 +1890,32 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _xi = []   # per home.extra_cards entry: its card on the page (the unit of each, for the edit mode)
     _xc = []   # cards added to the Home column in edit mode (home.extra_cards): units after the generated ones; a heading starts a group (one unit: the heading + the cards after it)
     gks = iter(k for k, _ in group_keys(H.get("extra_cards"))); gk = None
+    _xheads = {}   # group key -> [its heading card, the number of cards in it]
+    def hfold(x, g):   # a card in a group of your own: hidden with it when its heading is tapped (yadash-fold.js reads yadash_fold)
+        if x.get("type") == "heading": _xheads[g] = [x, 0]; return
+        k = fkey("home " + g); x["yadash_fold"] = k
+        if isinstance(x.get("styles"), str) and re.fullmatch(r":host \{ display: var\(--yadash-fold-[a-z0-9-]+, block\) !important; \}\n", x["styles"]):
+            x["styles"] = FOLD_CSS % k   # a generated unit moved here (Climate, ...): it folds with this group, no longer with its old heading
+        if g in _xheads: _xheads[g][1] += 1
     for c in H.get("extra_cards") or []:
         if c.get("type") == "heading": gk = next(gks, None)
         if c.get("type") == "custom:yadash-unit":   # the generated unit it stands for, here in its group (a unit that is gone: nothing)
             cs = _pulled.get(c.get("unit"), []); _xi.append(cs[0] if cs else None)
             for x in cs:
-                if gk: x["_grp"] = "home:" + gk
+                if gk: x["_grp"] = "home:" + gk; hfold(x, gk)
                 _xc.append(x)
             continue
         x = dict(copy.deepcopy(c), grid_options=c.get("grid_options", {"columns": 12 if c.get("type") == "heading" else 6}))
-        if gk: x["_grp"] = "home:" + gk
+        if gk: x["_grp"] = "home:" + gk; hfold(x, gk)
         else: x["_uid"] = "home:" + uid(c)
         _xc.append(x); _xi.append(x)
+    for gk_, (h, n) in _xheads.items():   # the heading of a group of your own collapses it like a floor heading: tap = fold, chevron, count while collapsed (a heading with its own tap action or styles keeps them)
+        if h.get("tap_action") or h.get("styles") or h.get("card_mod"): continue
+        k = fkey("home " + gk_); h["yadash_fold_head"] = k
+        h["tap_action"] = {"action": "fire-dom-event", "yadash_fold": k}
+        h["styles"] = {".": "ha-card { cursor: pointer; }\n.container .content ha-icon-next { display: none !important; }\n.container .content { flex: 1 1 auto !important; }\n"
+                              ".container .content::after { content: ''; flex: none; width: 22px; height: 22px; margin-left: auto; opacity: .6; background: center / 22px no-repeat url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23999' d='M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z'/%3E%3C/svg%3E\"); transition: transform .2s; transform: rotate(var(--yadash-rot-" + k + ", 0deg)); }\n"
+                              + (FOLD_COUNT.replace("span::after", ".container .content h2::after").replace("KEY", k).replace("NUM", str(n)) if n else "")}
     top += _xc
     VIS_END = len(top)
     _body = lambda c: (c.get("card", c) if c.get("type") == "conditional" else c)
@@ -1909,6 +1938,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _uof = {id(c): u[0] for u in _units for c in u[1]}; XU = [_uof.get(id(c)) if c is not None else None for c in _xi]   # the unit of every added card (the edit mode drags it with its unit)
     for c in top:
         c.pop("_uid", None); c.pop("_grp", None)
+    _T("home order")
     OUTS = [cat(CATN["outside"], "mdi:weather-partly-cloudy")] + fold(CATN["outside"], outdoor_cards()) if outdoor_cards() else []
     if VC.get("entity"): top.append(vacuum_popup())   # the generic vacuum card, or the legacy map layout
     if (H.get("car") or {}).get("cards"): top.append(cars_popup())
@@ -1922,9 +1952,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     if PEOPLE and H.get("person_popups", True): top += person_popups()
     if WEATHER: top.append(weather_popup())
     top += climate_popups()
+    _T("home pop-ups")
     for _, _, ids in floors:
         for rid in ids:
             if has(rid): top += room_popups(rid)
+    _T("room pop-ups")
     if CAMS.get("cards") or CAMS.get("cameras"): top.append(cameras_popup())
     for c in ADV.get("custom_popups") or []: top.append(copy.deepcopy(c))
     for p in top:
@@ -1934,12 +1966,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if p.get("hash") in POPS and p["hash"] != "#power": p["cards"] = pop_cards(p["hash"], p["cards"])
             add_hold(p["cards"])
             nn = popup_card(p); p.clear(); p.update(nn)
+    _T("pop-up wrap")
     secs = [{"type": "grid", "cards": top}]
     grps = []   # the Home groups as units "group:<heading>": the room groups (heading + room tiles), then the Outside group (heading + outdoor cards); home.order places them
     for title, ic, ids in floors:
         shown = [rid for rid in ids if has(rid)]
         if not shown: continue
-        grps.append(("group:" + title, [cat(title, "mdi:floor-plan", G["text_rooms"]) if ONLY_REST else cat(title, ic)] + [room_cond(title, rid, tile(rid, R[rid].get("tile_columns") or G["tile_columns"])) for rid in shown]))
+        grps.append(("group:" + title, [cat(title, "mdi:floor-plan", G["text_rooms"], len(shown)) if ONLY_REST else cat(title, ic, n=len(shown))] + [room_cond(title, rid, tile(rid, R[rid].get("tile_columns") or G["tile_columns"])) for rid in shown]))
     OID = "group:" + CATN["outside"]
     if OUTS and OID in dict(grps): warnings.append(f"A room group has the same name as the Outside heading ({CATN['outside']}). Rename one of them to show the outdoor cards.")
     elif OUTS: grps.append((OID, OUTS))
@@ -1966,10 +1999,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     view = {"type": "sections", "title": G["text_home"], "path": "home", "icon": "mdi:home", "max_columns": G["max_columns"], "sections": secs}
     if G.get("background") and G["background"] != "none": view["background"] = G["background"]
     if G.get("theme") and G["theme"] != "none": view["theme"] = G["theme"]   # default glass; "none" = each user's own theme
+    _T("room tiles")
     strip_short_tile_features(secs)
     styles_pass(secs)
+    _T("passes")
     from .domain_tabs import domain_views
-    conf = {"views": [view, *domain_views(snap, P)], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}
+    _dv = domain_views(snap, P); _T("domain tabs")
+    conf = {"views": [view, *_dv], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}
     def xb_top(x):   # a card with the volume chip top right: shuffle and crossfade sit left of that chip (every kind of player)
         if isinstance(x, list):
             for v in x: xb_top(v)
@@ -1985,6 +2021,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     todo.extend(c.values())
         for v in x.values(): xb_top(v)
     xb_top(conf)
+    _T("xb_top")
     conf["yadash_behaviour"] = {k: bool(G.get(k, True)) for k in BEHAVIOUR}   # read by frontend/yadash-behaviour.js
     if G.get("two_finger_volume"):   # the dial's players: Home = the chosen one, else the Home carousel's main; a room = its own choice, else its carousel's main (off = false)
         drooms = {}
@@ -2007,6 +2044,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         u = _umap.get(uid(c))
         if u in ITEMS and u not in SEC_ITEMS.setdefault(SECS[id(c)], []): SEC_ITEMS[SECS[id(c)]].append(u)
     if OUTS and OID in ITEMS and dict(grps).get(OID) is OUTS: SEC_ITEMS["outside"] = [OID]   # the Outside group belongs to the Outside section
+    _T("end"); _T.note("rooms %d" % len(rooms)); _T.log()
     return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS}
 
 

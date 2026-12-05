@@ -416,7 +416,7 @@ window.__yadashDialogs = function (X) {
     else slot.append(el("div", { class: "hd-error" }, "This card has no visual editor, so it cannot be set up here."));
     body.append(slot, err);
     body.append(preview); showPreview();
-    const put = (list, quick, draft) => { if (replaces) return save({ type: "yadash/edit/popup/set", hash: area, added: list, hidden: replaces }, panel); const undo = quick ? quick() : null; if (draft) requestAnimationFrame(() => addMark("first paint after Add")); if (draft) addMark(undo ? "card shown (placeholder)" : "no placeholder (no grid found)"); if (draft && !undo) { const tn = el("div", { class: "hd-toast" }, "Card added. It shows when you press Done."); document.body.append(tn); setTimeout(() => tn.remove(), 3500); } const call = area.startsWith("#") ? { type: "yadash/edit/popup/set", hash: area, added: list } : cardsCall(area, list); if (draft) call.__draft = true; return save(call, panel, null, !!(undo && S.ph) || !!call.__draft).then((ok) => { if (!ok && undo) undo(); }); };   // quick: the optimistic placeholder change (undone when the save fails)
+    const put = (list, quick, draft) => { const undo = quick && !replaces ? quick() : null; if (draft) requestAnimationFrame(() => addMark("first paint after Add")); if (draft) addMark(undo ? "card shown (placeholder)" : "no placeholder (no grid found)"); if (draft && !undo && S.edit) { const tn = el("div", { class: "hd-toast" }, index == null && !replaces ? "Card added. It shows when you press Done." : "Card saved. It shows when you press Done."); document.body.append(tn); setTimeout(() => tn.remove(), 3500); } const call = replaces ? { type: "yadash/edit/popup/set", hash: area, added: list, hidden: replaces } : area.startsWith("#") ? { type: "yadash/edit/popup/set", hash: area, added: list } : cardsCall(area, list); if (draft) call.__draft = true; return save(call, panel, null, !!(undo && S.ph) || !!call.__draft).then((ok) => { if (!ok && undo) undo(); }); };   // quick: the optimistic placeholder change (undone when the save fails); replaces: the card takes the place of a generated one (both drafted like an add)
     const buttons = [];
     if (index != null) {
       buttons.push(el("button", { class: "hd-btn warn", onclick: armed("Tap again to remove", () => put(cards.filter((_, i) => i !== index), () => phRemoved(area, index))) }, "Remove"));
@@ -425,8 +425,8 @@ window.__yadashDialogs = function (X) {
     if (hasUi || hasYaml) buttons.push(saveBtn = el("button", { class: "hd-btn primary", onclick: () => {
       if (!valid) return;
       const l = cards.slice(); if (index == null) l.push(cfg); else l[index] = cfg;
-      addMark("Add click", true); const added = cfg; if (index != null) phPend(added);   // a drafted add has no real card until Done: nothing to look for (the look walks the whole page every 250 ms)
-      put(l, index == null ? () => phAdded(area, added) : null, index == null);
+      addMark("Add click", true); const added = cfg;   // an add and a changed card are drafted: no real card until Done, nothing to look for (phPend walks the whole page every 250 ms)
+      put(l, index == null ? () => phAdded(area, added) : null, true);
     } }, index == null && !replaces ? "Add" : "Save"));
     const panel = modal((index == null && !replaces ? "New card in " : "Card in ") + roomName, cardName(cfg), body, buttons.filter(Boolean));
   }

@@ -14,6 +14,7 @@ import sys
 import asyncio
 import json
 import logging
+import time
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ from .bundle import async_load_cards
 from . import native
 from .const import DOMAIN, EXTRA_CARDS, HACS_CARDS, missing_own_cards, HUE_ICONS_URL, SIGNAL_GENERATED
 from .engine.generator import generate
+from .engine.timing import Laps
 from .engine.remote_keep import merge_remote_cards
 from .engine.options import general_options, migrate_options, resolve
 from .engine.energy_today import ENTITY as ENERGY_TODAY
@@ -217,21 +219,33 @@ class Manager:
     def _profile(self, snap, energy):
         return resolve(snap, self.options, energy)
 
-    async def async_generate(self) -> dict[str, Any]:
+    async def async_generate(self, T: Laps | None = None) -> dict[str, Any]:
+        T = T or Laps("build", False)   # debug timing (engine/timing.py)
         self.gen_opts = copy.deepcopy(dict(self.options))   # what this generation is made of (setup checks it: an edit saved during a reload)
-        snap = await async_build_snapshot(self.hass); energy = await energy_prefs(self.hass)
+        parts = snapshot_parts(self.hass); T("snapshot refs (loop)")
+        snap = _publish(await self.hass.async_add_executor_job(snapshot_from_parts, parts)); T("snapshot copy (executor)")
+        T.note("states %d, entities %d, devices %d, areas %d" % (len(snap.get("states") or ()), len(snap.get("entities") or ()), len(snap.get("devices") or ()), len(snap.get("areas") or ())))
+        energy = await energy_prefs(self.hass); T("energy prefs")
         try:
             from .ws import cache_snapshot
             cache_snapshot(self.hass, snap)   # the edit calls start with this one (no build on their first call)
         except ImportError: pass
-        hue = any(w in u for u in await frontend_urls(self.hass) for w in HUE_ICONS_URL)
+        T("cache snapshot")
+        hue = any(w in u for u in await frontend_urls(self.hass) for w in HUE_ICONS_URL); T("frontend urls")
         trail = "ble_map" in self.hass.config.components or bool(self.hass.config_entries.async_entries("ble_map"))   # else: core map card
+        ts: list[float] = []
         def run():   # resolving the options (discovery over every entity) and the generator: both off the event loop (plain dicts only)
-            P = self._profile(snap, energy)
+            ts.append(time.perf_counter())
+            P = self._profile(snap, energy); ts.append(time.perf_counter())
             P["general"]["hue_icons"] = hue; P["general"]["trail_map"] = trail
             out = generate(snap, P); out["profile"] = P
+            ts.append(time.perf_counter())
             return out
+        t0 = time.perf_counter()
         res = await self.hass.async_add_executor_job(run); P = res["profile"]
+        T("resolve+build (executor)")
+        if T.on and len(ts) == 3:
+            T.note("executor: wait %.0f, resolve %.0f, build %.0f, back %.0f" % ((ts[0] - t0) * 1000, (ts[1] - ts[0]) * 1000, (ts[2] - ts[1]) * 1000, (time.perf_counter() - ts[2]) * 1000))
         res["profile"] = P
         return res
 
@@ -251,24 +265,27 @@ class Manager:
             await self._async_register(general_options(self.options))
 
     async def async_regenerate(self, *_: Any) -> None:
+        T = Laps("build")   # debug timing: one log line per build when custom_components.yadash is at debug
         async with self.lock:
+            T("lock wait")
             try:
-                res = await self.async_generate()
+                res = await self.async_generate(T)
             except Exception as e:  # noqa: BLE001 - the dashboard as it was stays (nothing written)
                 _LOGGER.exception("YADASH: generating the dashboard failed")
                 self.last = {"ok": False, "reason": (str(e) or type(e).__name__)[:300]}
                 return
             self.result = res; self.last = {"ok": True, "rooms": len(res.get("room_sensors") or {})}
-            async_dispatcher_send(self.hass, SIGNAL_GENERATED.format(self.entry.entry_id))
+            async_dispatcher_send(self.hass, SIGNAL_GENERATED.format(self.entry.entry_id)); T("dispatch")
             try:
-                await self._async_write(res)
+                await self._async_write(res, T)
                 ir.async_delete_issue(self.hass, DOMAIN, "dashboard_not_saved")
             except Exception:  # noqa: BLE001 - Home Assistant's dashboard storage changed: the dashboard as it was stays, and the user is told
                 _LOGGER.exception("YADASH: saving the dashboard failed")
                 ir.async_create_issue(self.hass, DOMAIN, "dashboard_not_saved", is_fixable=False, severity=ir.IssueSeverity.ERROR, translation_key="dashboard_not_saved")
-            self._check_cards()
+            self._check_cards(); T("check cards")
             from .cards_install import REPOS
             miss = [n for n in await missing_cards(self.hass, config=res["config"]) if REPOS.get(n, ("", True))[1]]   # optional ones: wizard summary only
+            T("missing cards"); T.log()
             if miss:
                 ir.async_create_issue(self.hass, DOMAIN, "missing_hacs_cards", is_fixable=True, severity=ir.IssueSeverity.WARNING,
                                       translation_key="missing_hacs_cards", translation_placeholders={"list": ", ".join(miss)}, data={"cards": miss})
@@ -372,18 +389,24 @@ class Manager:
         await native.async_resource(self.hass, getattr(data, "resources", None), True)
         return data.dashboards.get(url)
 
-    async def _async_write(self, res: dict[str, Any]) -> None:
-        existing = await self._async_register(res["profile"]["general"])
+    async def _async_write(self, res: dict[str, Any], T: Laps | None = None) -> None:
+        T = T or Laps("write", False)
+        existing = await self._async_register(res["profile"]["general"]); T("register")
         if existing is None: return
         url = self.url
         try:
             cur = await existing.async_load(False)
         except Exception:  # noqa: BLE001 - no config yet
             cur = None
-        merge_remote_cards(cur, res["config"])   # the settings the remote cards saved stay (see engine/remote_keep.py)
-        if await self.hass.async_add_executor_job(_differs, cur, res["config"]):   # saved (lovelace_updated) only when it changed
-            await existing.async_save(res["config"])
+        T("load saved")
+        merge_remote_cards(cur, res["config"]); T("merge remote (loop)")   # the settings the remote cards saved stay (see engine/remote_keep.py)
+        changed = await self.hass.async_add_executor_job(_differs, cur, res["config"]); T("compare (executor)")
+        if changed:   # saved (lovelace_updated) only when it changed
+            await existing.async_save(res["config"]); T("save")
             _LOGGER.info("YADASH: saved /%s", url)
+        if T.on:
+            t = time.perf_counter(); n = len(json.dumps(res["config"])); T.t += time.perf_counter() - t   # the size check is not counted
+            T.note("json %d kB, %s" % (n // 1024, "saved" if changed else "unchanged, not saved"))
 
     def _check_cards(self) -> None:
         """Own cards that the dashboard uses but nothing provides (not bundled and no standalone integration)."""

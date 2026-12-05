@@ -31,7 +31,12 @@ def test_added_cards_are_home_units():
     units = [x for x in u["items"] if not x.startswith("group:")]
     assert units[-2:] == ["home:markdown|", "home:grp:Garden"]   # after the generated units, before the room groups
     i = next(k for k, c in enumerate(col) if c.get("type") == "markdown")
-    assert col[i] == dict(MD, grid_options={"columns": 6}) and col[i + 1] == dict(HEAD, grid_options={"columns": 12})   # defaults: cards 6 of 12, a heading the full width
+    fold = ("yadash_fold", "yadash_fold_head", "tap_action", "styles")
+    head = {k: v for k, v in col[i + 1].items() if k not in fold}
+    assert col[i] == dict(MD, grid_options={"columns": 6}) and head == dict(HEAD, grid_options={"columns": 12})   # defaults: cards 6 of 12, a heading the full width
+    k = col[i + 1]["yadash_fold_head"]   # the group collapses: its heading taps fold its key, its cards carry that key, the heading shows the count (2) while collapsed
+    assert col[i + 1]["tap_action"] == {"action": "fire-dom-event", "yadash_fold": k} and "'2'" in col[i + 1]["styles"]["."]
+    assert col[i + 2]["yadash_fold"] == col[i + 3]["yadash_fold"] == k and "yadash_fold" not in col[i]
     assert not any("_grp" in json.dumps(c) or "_uid" in json.dumps(c) for c in col)
 
 
