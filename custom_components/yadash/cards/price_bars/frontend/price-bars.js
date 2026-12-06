@@ -34,6 +34,7 @@ class PriceBars extends HTMLElement {
       .lab{position:relative;height:14px;margin-top:3px;font-size:10px;color:var(--secondary-text-color)}
       .lab span{position:absolute;transform:translateX(-50%);white-space:nowrap}
       .lab span.cur{color:var(--primary-text-color);font-weight:600}
+      .lbl .y{padding-bottom:17px}
       .lbl .w{padding:6px 0 0 0;gap:2px}
       .c{position:relative}
       .lbl .w{touch-action:pan-y;cursor:crosshair;position:relative}
@@ -105,14 +106,22 @@ class PriceBars extends HTMLElement {
     if (full) {
       const R = this.shadowRoot, f = x => pbNum(h, x, 2);
       const step = d.length > 30 ? 6 : d.length > 20 ? 4 : d.length > 12 ? 3 : 2;
-      R.querySelector(".lab").innerHTML = d.map((p, i) => {
-        const dt = new Date(p[0]), cur = now >= p[0] && now < p[0] + H;
-        return dt.getHours() % step === 0 ? `<span class="${cur ? "cur" : ""}" style="left:${((i + 0.5) / d.length * 100).toFixed(2)}%">${pbHour(h, p[0])}</span>` : "";
-      }).join("");
+      this._lb = { n: d.length, base: step, items: d.map((p, i) => ({ i, hr: new Date(p[0]).getHours(), cur: now >= p[0] && now < p[0] + H, t: pbHour(h, p[0]) })) };
+      this._fitLabels();
       R.querySelector(".y").innerHTML = `<span>${f(v[v.length - 1])}</span><span>${f(v[0])}</span>`;
       const pe = R.querySelector(".p"), cp = d.find(p => now >= p[0] && now < p[0] + H);
       if (pe) pe.textContent = cp ? f(cp[1]) + " " + pbUnit(h, c.entity) : "";
     }
+  }
+  _fitLabels() {   // hour labels under the bars: as many as fit the measured width (no two touch), none past the left or right edge (clear of the price axis)
+    const lab = this.shadowRoot && this.shadowRoot.querySelector(".lab"), L = this._lb; if (!lab || !L) return;
+    if (window.ResizeObserver && this._roEl !== lab) { (this._ro = this._ro || new ResizeObserver(() => { if (this._lb && this._roEl && this._roEl.clientWidth !== this._lw) this._fitLabels(); })).disconnect(); this._ro.observe(lab); this._roEl = lab; }   // a pop-up that opens later: fit again once it has a width
+    const W = this._lw = lab.clientWidth, span = (x, it, s) => `<span class="${it.cur ? "cur" : ""}" style="left:${x}">${it.t}</span>`;
+    if (!W) { lab.innerHTML = L.items.filter((it) => it.hr % L.base === 0).map((it) => span(((it.i + 0.5) / L.n * 100).toFixed(2) + "%", it)).join(""); return; }   // not shown yet: the old rule
+    const long = L.items.reduce((a, it) => (it.t.length > a.length ? it.t : a), "");
+    lab.innerHTML = `<span class="cur" style="visibility:hidden">${long}</span>`; const mw = lab.firstChild.getBoundingClientRect().width;   // the widest label (bold, as the current hour)
+    const slot = W / L.n, step = [1, 2, 3, 4, 6, 8, 12, 24].find((s) => s >= L.base && s * slot >= mw + 8) || 24;
+    lab.innerHTML = L.items.filter((it) => { const x = (it.i + 0.5) * slot; return it.hr % step === 0 && x - mw / 2 >= 0 && x + mw / 2 <= W; }).map((it) => span(((it.i + 0.5) / L.n * 100).toFixed(2) + "%", it)).join("");
   }
   _drawDays(h, c, st, w, force) {   // one bar a day from the long-term statistics (a price that changes once a day, e.g. gas), in blue
     const now = Date.now();

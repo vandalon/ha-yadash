@@ -141,7 +141,8 @@ def test_home_sections_round_trip():
     assert c.results[-1]["data"]["shown"] is False and c.results[-1]["customised"] is True
     asyncio.run(ws.ws_form_get(hass, c, {"id": 6, "form": "home"}))
     assert {"key": "people", "title": "People", "shown": False, "kind": None} in c.results[-1]["sections"]
-    asyncio.run(ws.ws_home_section_set(hass, c, {"id": 7, "section": "alerts", "data": {"shown": True}}))
+    asyncio.run(ws.ws_home_section_get(hass, c, {"id": 70, "section": "alerts"}))   # the dialog sends the form as shown (an empty field = cleared = none)
+    asyncio.run(ws.ws_home_section_set(hass, c, {"id": 7, "section": "alerts", "data": {**c.results[-1]["data"], "shown": True}}))
     assert "alerts" not in entry.options["home"]   # back on = the default
     asyncio.run(ws.ws_home_section_set(hass, c, {"id": 8, "section": "cameras", "reset": True}))
     assert "snapshot_camera" not in entry.options["home"] and entry.options["home"]["hidden"] == ["people"]

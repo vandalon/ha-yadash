@@ -660,8 +660,8 @@ def test_no_areas_gives_a_hint_not_an_empty_rooms_column():
     for e in s["entities"]: e["area_id"] = None
     for d in s["devices"]: d["area_id"] = None
     out = gen(s=s); md = [c for c in cards(out)[-1]["cards"] if c.get("type") == "markdown"]
-    assert md and "Areas and floors are required" in md[0]["content"] and "Settings > Areas" in md[0]["content"]
-    assert not [c for c in cards(gen())[-1]["cards"] if c.get("type") == "markdown" and "Areas and floors" in c.get("content", "")]   # rooms found: no hint
+    assert md and "Areas are required" in md[0]["content"] and "Settings > Areas" in md[0]["content"]
+    assert not [c for c in cards(gen())[-1]["cards"] if c.get("type") == "markdown" and "Areas are required" in c.get("content", "")]   # rooms found: no hint
     assert "no area" in discovery.area_warning({**snap(), "entities": snap()["entities"] + [{"entity_id": "light.loose", "area_id": None, "device_id": None, "platform": "x"}], "states": {**snap()["states"], "light.loose": S("on")}})
 
 

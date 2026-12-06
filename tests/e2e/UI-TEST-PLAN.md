@@ -1,6 +1,15 @@
 # Plan for a full UI test of YADASH
 
-Written: 2026-12-05. Status: plan only. No test ran, and no code or demo setting changed.
+Written: 2026-12-05. The first round ran on the same day.
+
+The tools of the first round are in `tests/e2e/extended/`:
+
+- `uisweep.js`: the look-only sweep of part A, for one size, one theme and normal or edit mode.
+- `uiedit.js`: the edit mode test of part B. It saves one time and then puts the old options back.
+- `uiwizard.js`: the walk through the set-up wizard or the Configure dialogs of part C. Use it only on a worker copy.
+- `uisheets.js`: contact sheets from a folder of screenshots.
+
+Warning: do not run `run-e2e.sh` on the main demo with no `--only`. The test `11_default_panel.js` runs `reset.sh`, and the reset deletes all demo settings made after the snapshot.
 
 The goal is to find UI bugs before the next releases. The test looks at every screen, at three sizes, in the dark and the light theme.
 

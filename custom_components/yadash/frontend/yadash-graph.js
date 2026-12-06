@@ -115,7 +115,7 @@
       this._w = 0;
     }
     _color(i) { return this._c.series[i].color || PAL[i % PAL.length]; }
-    _name(i) { const s = this._c.series[i], st = this._hass && this._hass.states[s.entity]; return s.name || (st && st.attributes.friendly_name) || s.entity; }
+    _name(i) { if (this._c.total) return this._c.total; const s = this._c.series[i], st = this._hass && this._hass.states[s.entity]; return s.name || (st && st.attributes.friendly_name) || s.entity; }
     // power sensors in W and kW: one scale (W), shown in kW from 1000 W
     _scale(e) { const u = ((this._hass && this._hass.states[e]) || { attributes: {} }).attributes.unit_of_measurement; return u === "kW" ? 1000 : u === "MW" ? 1e6 : 1; }
     _isPower() { return !this._c.unit && this._c.series.every((s) => ["W", "kW", "MW"].includes(((this._hass.states[s.entity] || { attributes: {} }).attributes.unit_of_measurement))); }
@@ -127,7 +127,8 @@
     }
     _legend() {
       const lg = this.shadowRoot && this.shadowRoot.querySelector(".lg"); if (!lg || !this._hass) return;
-      const html = this._c.series.map((s, i) => {
+      const tot = this._c.total ? this._c.series.reduce((t, s) => { const st = this._hass.states[s.entity], v = st ? parseFloat(st.state) : NaN; return Number.isFinite(v) ? (t || 0) + v * (this._isPower() ? this._scale(s.entity) : 1) : t; }, null) : null;
+      const html = this._c.total ? `<span><i style="background:${this._color(0)}"></i><em>${esc(this._c.total)}${tot != null ? ` <b>${esc(this._fmt(tot))}</b>` : ""}</em></span>` : this._c.series.map((s, i) => {
         const st = this._hass.states[s.entity], v = st ? parseFloat(st.state) : NaN;
         const val = Number.isFinite(v) ? this._fmt(v * (this._isPower() ? this._scale(s.entity) : 1)) : st ? st.state : "";
         return `<span data-e="${esc(s.entity)}"><i style="background:${this._color(i)}"></i><em>${esc(this._name(i))}${val ? ` <b>${esc(val)}</b>` : ""}</em></span>`;
@@ -152,13 +153,15 @@
         return buckets(pts, start, n, step, now).map((v) => (v == null ? null : v * k));
       }));
       if (all.every((x) => x === null)) { this._at = 0; return; }   // failed: try again at the next update
-      this._data = { start, step, n, vals: all.map((x) => x || new Array(n).fill(null)) };
+      let vals = all.map((x) => x || new Array(n).fill(null));
+      if (c.total) vals = [Array.from({ length: n }, (_, i) => vals.reduce((t, x) => (x[i] == null ? t : (t || 0) + x[i]), null))];   // total: one line, the sum of the series
+      this._data = { start, step, n, vals };
       this._draw();
     }
     _draw() {
       const d = this._data, w = this._w; if (!d || !w) return;
       const c = this._c, H = this._box.clientHeight || c.height || 150, bar = c.chart === "bar", stack = bar && c.stacked;
-      const L = 34, R = 4, T = this._isPower() ? 16 : 6, B = 18, pw = w - L - R, ph = H - T - B;
+      const ax = c.axes !== false, L = ax ? 34 : 0, R = ax ? 4 : 0, T = !ax ? 3 : this._isPower() ? 16 : 6, B = ax ? 18 : 3, pw = w - L - R, ph = H - T - B;   // axes: false (a compact sensor graph): only the line
       let lo = Infinity, hi = -Infinity;
       if (stack) for (let i = 0; i < d.n; i++) { let p = 0, m = 0; d.vals.forEach((s) => { const v = s[i]; if (v > 0) p += v; else if (v < 0) m += v; }); hi = Math.max(hi, p); lo = Math.min(lo, m); }
       else d.vals.forEach((s) => s.forEach((v) => { if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
@@ -172,14 +175,14 @@
       const pwr = this._isPower(), kw = pwr && Math.max(Math.abs(hi), Math.abs(lo)) >= 1000;
       const dec = c.decimals != null ? c.decimals : 1, tdec = tk >= 1 ? 0 : Math.min(dec, Math.max(0, -Math.floor(Math.log10(tk))));
       let s = "";
-      for (let v = lo; v <= hi + tk / 2; v += tk) {   // value lines and labels
+      for (let v = lo; ax && v <= hi + tk / 2; v += tk) {   // value lines and labels
         const y = Y(v).toFixed(1), lab = pwr ? (kw ? num(this._hass, v / 1000, tk >= 1000 ? 0 : 1) : num(this._hass, v, 0)) : num(this._hass, v, tdec);
         s += `<line class="gl" x1="${L}" x2="${w - R}" y1="${y}" y2="${y}"/><text class="ax" x="${L - 5}" y="${y}" dy="3.5" text-anchor="end">${lab}</text>`;
       }
-      if (pwr) s += `<text class="ax" x="${L - 5}" y="${T - 9}" text-anchor="end">${kw ? "kW" : "W"}</text>`;
+      if (pwr && ax) s += `<text class="ax" x="${L - 5}" y="${T - 9}" text-anchor="end">${kw ? "kW" : "W"}</text>`;
       const span = d.n * d.step, hs = [1, 2, 3, 4, 6, 12, 24, 48].find((x) => span / (x * 36e5) <= Math.max(3, Math.floor(pw / 60))) || 72;   // time labels on whole hours
       const f = new Date(d.start); f.setMinutes(0, 0, 0); while (f.getTime() < d.start || f.getHours() % Math.min(hs, 24)) f.setHours(f.getHours() + 1);   // local whole hours (midnight for days)
-      for (let t = f.getTime(); t < d.start + span; t += hs * 36e5) {
+      for (let t = f.getTime(); ax && t < d.start + span; t += hs * 36e5) {
         const x = X(t); if (x < L + 12 || x > w - R - 12) continue;
         s += `<text class="ax" x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${esc(tfmt(this._hass, t, hs >= 24 ? { day: "numeric", month: "short" } : { hour: "2-digit", minute: "2-digit" }))}</text>`;
       }

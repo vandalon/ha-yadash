@@ -23,7 +23,7 @@ TEXTS = {   # every visible string of the generated dashboard (English defaults;
     "text_outside_temperature": "Outside temperature", "text_outside_humidity": "Outside humidity",
     "text_idle": "Nothing playing", "text_say": "Say something…", "text_say_in": "Say something in the {room}…", "text_say_to": "Say something to {name}…",
     "text_door_lock": "Door lock", "text_open_door": "Open door", "text_light": "Light", "text_lock_confirm": "Change this lock? Please confirm.",
-    "text_tap_to_show": "tap to show", "text_rooms": "Rooms", "text_openings": "Doors and windows", "text_all_closed": "All doors and windows are closed",
+    "text_tap_to_show": "tap to show", "text_nothing_in": "Nothing to show in {room}", "text_rooms": "Rooms", "text_openings": "Doors and windows", "text_all_closed": "All doors and windows are closed",
 }
 
 COLOR_PRESETS = [
@@ -39,7 +39,7 @@ GENERAL = {
     "detect_appliances": True, "autohide_header": True, "autohide_users": [], "presence_chips": [], "device_location": False, "location_entity": "sensor.this_device_area",
     "room_sensor": "sensor.yadash_room_{area}",
     "alert_sensors": ["sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings"],
-    "room_lights_script": "", "strip_area_names": True, "currency": "", "tts_presets": [], "color_presets": COLOR_PRESETS, **TEXTS,
+    "room_lights_script": "", "strip_area_names": True, "home_items_in_rooms": False, "sensor_graph_hours": 12, "currency": "", "tts_presets": [], "color_presets": COLOR_PRESETS, **TEXTS,
     **{k: True for k in ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "esc_close", "chip_placement")}, "two_finger_volume": True, "dial_player": "", "dial_turn": 180,   # Dashboard behaviour
     "side_channel": False, "side_port": 8124,   # LG pointer side channel (bundled webos_pointer); read at start
     "domain_tabs": False, "tab_domains": ["light", "switch", "fan", "cover", "climate", "media_player", "lock", "vacuum", "sensor", "binary_sensor", "camera", "input_boolean"],   # extra tabs per domain (engine/domain_tabs.py)
@@ -146,7 +146,7 @@ def home_eligible(snap, M: dict) -> list[str]:
     return ground or shown
 
 
-def home_carousel(M: dict) -> dict:
+def home_carousel(M: dict, live=None) -> dict:
     """The Home carousel with its defaults, always the players of ONE room (the default room): the first room with a TV and / or Apple TV,
     main = its music player, players = main + that room's Apple TV and TV. No such room: the first music player alone. A main picked
     by hand: its own room's Apple TV and TV. A stored player list is used as it is (it may mix rooms).
@@ -154,12 +154,16 @@ def home_carousel(M: dict) -> dict:
     pl = M.get("players") or []; C = dict(M.get("carousel") or {})
     hid = set(M.get("hidden_players") or [])   # players hidden in their settings: never in a carousel, never the main one
     stored0 = {e for e in C.get("players") or [] if e}
+    if live is not None:   # live = the entities that have a state: a stored player that is gone (no state) is dropped; none left = no Home player card
+        pl = [p for p in pl if p["entity"] in live]
+        if "players" in C: C["players"] = [e for e in C["players"] if e in live]
+        if C.get("main") and C["main"] not in live: C.pop("main")
     if hid:
         if "players" in C: C["players"] = [e for e in C["players"] if e not in hid]
         if C.get("main") in hid: C.pop("main")
     by = {p["entity"]: p for p in pl}
     chosen = [e for e in C.get("players") or [] if e]
-    allp = M.get("all_players") or pl
+    allp = [p for p in (M.get("all_players") or pl) if live is None or p["entity"] in live]
     elig = set(M["home_eligible"]) if M.get("home_eligible") is not None else {p["entity"] for p in pl}   # Players on Home: the automatic choice stays among them
     def room_main(rm):   # the music player of a room (else its Apple TV, else its TV): a shown one that may be on Home
         return next((p["entity"] for t in ("music", "homepod", "apple_tv", "tv") for p in pl if p.get("room") == rm and p["type"] == t and p["entity"] in elig), None)
@@ -241,9 +245,9 @@ def _members(snap, groups: list[dict]) -> tuple[list[list[str]], list[str]]:
         for a in g.get("areas") or []:
             if a in idx: claim.setdefault(a, gi)
     for gi, g in enumerate(groups):
-        fs = set(g.get("floors") or [])
+        fs = set(g.get("floors") or []); ex = set(g.get("exclude") or [])   # exclude: rooms of its floors moved to Other on purpose
         for a in areas:
-            if a.get("floor_id") in fs: claim.setdefault(a["area_id"], gi)
+            if a.get("floor_id") in fs and a["area_id"] not in ex: claim.setdefault(a["area_id"], gi)
     out: list[list[str]] = [[] for _ in groups]
     for a, gi in claim.items(): out[gi].append(a)
     key = lambda a: (lvl.get(afl.get(a), len(lvl)), idx[a])
@@ -387,8 +391,8 @@ def _resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | N
     H = copy.deepcopy(effective_home(snap, o.get("home")))
     if "people" not in H: H["people"] = sorted(e for e in st if e.startswith("person."))
     if "weather" not in H: H["weather"] = default_weather(st)
-    pw = energy_power(energy); pw.update(daily_meters(st, pw)); pw.update({k: v for k, v in (H.get("power") or {}).items() if v not in (None, "")})
-    pw.update(battery_power(snap, pw))
+    pw = energy_power(energy); pw.update(daily_meters(st, pw)); pw.update({k: v or None for k, v in (H.get("power") or {}).items() if v is not None})   # "" = none on purpose (the Energy dashboard sensor is not used)
+    pw.update({k: v for k, v in battery_power(snap, pw).items() if (H.get("power") or {}).get(k) != ""})   # a sensor cleared on purpose stays none
     H["power"] = pw
     for sec in H.get("hidden") or []:   # Home sections switched off in edit mode (Show on the dashboard)
         for k, v in HOME_HIDE.get(sec, {}).items(): H[k] = copy.deepcopy(v)
@@ -421,7 +425,7 @@ def _resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | N
     for p in M["players"]:
         if A.get("kiosk_player") and p["entity"] == A["kiosk_player"]: p["kiosk_player"] = True
     M["home_eligible"] = home_eligible(snap, M)
-    M["carousel"] = home_carousel(M)
+    M["carousel"] = home_carousel(M, set(snap.get("states") or {}) or None)
     M["main_player"] = M["carousel"]["main"]
     for p in M["players"]:
         p.setdefault("hash", ("hp-" if p["type"] == "homepod" else "player-") + p["entity"].split(".")[1].replace("_", "-"))
@@ -452,9 +456,17 @@ def move_room(snap, o, area, group, ref=None, after=False) -> tuple[dict, str | 
     The extra rooms and the order are stored by apply_groups: an extra room of the group, or none when the group's floors already hold the room (back home).
     -> (options, error)."""
     view = floors_view(snap, o)
-    dst = next(((i, g) for i, g in enumerate(view) if g["name"] == group and g["rule"]), None)
-    if not dst: return o, "A room cannot move to Other. Pick one of your groups."
     if not any(area in g["areas"] for g in view): return o, "Only a room that is shown can be moved"
+    if any(g["name"] == group and not g["rule"] for g in view) or not group:   # to Other (rooms in no group): the room leaves the group that holds it
+        o = copy.deepcopy(o); rules = group_rules(snap, o); fl = next((a.get("floor_id") for a in snap.get("areas", []) if a["area_id"] == area), None)
+        for g in rules:
+            if area in (g.get("areas") or []): g["areas"].remove(area)
+            if area in (g.get("order") or []): g["order"].remove(area)
+            if fl and fl in (g.get("floors") or []) and area not in (g.get("exclude") or []): g.setdefault("exclude", []).append(area)
+        o["floors"] = rules
+        return o, None
+    dst = next(((i, g) for i, g in enumerate(view) if g["name"] == group and g["rule"]), None)
+    if not dst: return o, "This group cannot take a room. Pick one of your groups."
     i, g = dst
     areas = [a for a in g["areas"] if a != area]
     at = areas.index(ref) + (1 if after else 0) if ref in areas else (len(areas) if after else 0)
@@ -479,7 +491,7 @@ def hide_group(snap, o, name, hidden=True) -> tuple[dict, str | None]:
     return apply_groups(snap, o, {i: {"name": g["name"], "icon": g.get("icon"), "floors": list(g["floors"]), "extra": list(g["extra"]), "areas": list(g["areas"]), "hidden": bool(hidden)}})
 
 
-def hidden_items(snap, o, part_names: dict | None = None) -> list[dict]:
+def hidden_items(snap, o, part_names: dict | None = None, hid=()) -> list[dict]:
     """Settings > Hidden items: everything hidden with an x in edit mode, each with the call that shows it again (a ready websocket message).
     Groups, rooms, and per room: devices, cards (entities) and pop-up parts. Entities hidden in Home Assistant's own registry are not listed (not hidden by YADASH)."""
     from .discovery import default_hidden
@@ -500,14 +512,49 @@ def hidden_items(snap, o, part_names: dict | None = None) -> list[dict]:
                                 "call": {"type": "yadash/edit/card/set", "area_id": a, "entity_id": e, "shown": True}})
         for k in _list_or_none(r.get("hidden_parts")) or []:
             out.append({"kind": "part", "name": (r.get("heading_names") or {}).get(k) or (part_names or {}).get(k, k), "room": rname(a), "call": {"type": "yadash/edit/part_hide", "area_id": a, "key": k, "hidden": False}})
+    seen = set()
+    for g in floors_view(snap, o):   # rooms YADASH leaves out by itself (nothing to show): Show keeps the tile (stored `always`)
+        if g["hidden"]: continue
+        for a in g["areas"]:
+            if a in seen or a not in names: continue
+            seen.add(a)
+            if room_empty(snap, a, rooms.get(a) if isinstance(rooms.get(a), dict) else {}, hid):
+                out.append({"kind": "empty", "name": rname(a), "call": {"type": "yadash/edit/room_always", "area_id": a, "always": True}})
     return out
 
 
-def hide_room(o, area, hidden=True) -> dict:
+ROOM_CONTENT = ("light", "light_group", "motion", "cover", "media_player", "climate", "camera", "lock", "fan", "vacuum")   # as the generator's has(): a room with none of these and no cards of its own gets no tile
+
+
+def room_empty(snap, area, room, hid=()) -> bool:
+    """True when YADASH leaves the room out by itself: no `always`, no cards of your own and no entity it shows.
+    hid = the media players hidden in YADASH (resolved hidden_players); players hidden in Home Assistant are already left out by room_entities. As the generator's has()."""
+    room = room or {}
+    if room.get("always") or room.get("extra_cards"): return False
+    ents = room_entities(snap, area, room)
+    return not any([e for e in ents.get(k) or [] if not (k == "media_player" and e in hid)] for k in ROOM_CONTENT)
+
+
+def set_room_always(o, area, always=True) -> dict:
+    """Hidden items > Show on a room with nothing to show: keep its tile anyway (rooms[area].always). always false drops the key again."""
+    o = copy.deepcopy(o); rooms = o.setdefault("rooms", {})
+    if always: rooms.setdefault(area, {})["always"] = True
+    elif area in rooms:
+        rooms[area].pop("always", None)
+        if not rooms[area]: del rooms[area]
+    if not rooms: o.pop("rooms")
+    return o
+
+
+def hide_room(o, area, hidden=True, snap=None, hid=()) -> dict:
     """The x on a room tile: the room is hidden (rooms[area].include false) or shown again (the key is dropped). Same flag as the group dialog's rooms list
     and the room settings; it hides the room in every group that lists it (own floor or extra room). The group rules and the room's other options stay."""
     o = copy.deepcopy(o); rooms = o.setdefault("rooms", {})
-    if hidden: rooms.setdefault(area, {})["include"] = False
+    if hidden and (rooms.get(area) or {}).get("always"):   # a room shown with Show (nothing to show): the x takes that back; it is hidden with include false only when it has content now
+        rooms[area].pop("always")
+        if snap is None or not room_empty(snap, area, rooms[area], hid): rooms[area]["include"] = False
+        if not rooms[area]: del rooms[area]
+    elif hidden: rooms.setdefault(area, {})["include"] = False
     elif area in rooms:
         rooms[area].pop("include", None)
         if not rooms[area]: del rooms[area]
@@ -543,6 +590,8 @@ def apply_groups(snap, o, rows: dict[int, dict] | None, reset: bool = False) -> 
         g = {"name": (r.get("name") or "").strip() or (v or {}).get("name") or "Group %d" % (i + 1),
              "icon": r.get("icon") or (v or {}).get("icon") or "mdi:home-outline"}
         if r.get("floors"): g["floors"] = list(r["floors"])
+        ex = [a for a in (base or {}).get("exclude") or [] if a not in picked and a in (r.get("floors") and [x["area_id"] for x in snap.get("areas", []) if x.get("floor_id") in r["floors"]] or [])]   # a room moved to Other stays there, unless it is picked again
+        if ex: g["exclude"] = ex
         if r["hidden"] if "hidden" in r else (base or {}).get("hidden"): g["hidden"] = True   # the whole group left off the dashboard
         g["areas"] = list(r.get("extra") or [])
         picks[id(g)] = list(r.get("areas") or [])

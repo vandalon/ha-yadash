@@ -42,3 +42,10 @@
     try { localStorage.setItem(LS, JSON.stringify(st)); } catch (e2) { /* private mode */ }
   });
 })();
+/* The end of a group you made on Home (engine/generator.py adds it after the group's last card): an empty full-width card, so the
+   next card starts on a new row and never sits beside the group's cards, under its heading. */
+if (!customElements.get("yadash-group-end")) customElements.define("yadash-group-end", class extends HTMLElement {
+  setConfig() { this.style.display = "block"; this.style.height = "0"; }
+  getCardSize() { return 0; }
+  getGridOptions() { return { columns: 12, rows: "auto" }; }
+});

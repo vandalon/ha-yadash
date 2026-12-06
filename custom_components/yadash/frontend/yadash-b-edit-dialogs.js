@@ -630,9 +630,11 @@ window.__yadashDialogs = function (X) {
       el("button", { class: "hd-btn primary", onclick: () => JSON.stringify(f.data) === start ? closeDialog() : save({ type: "yadash/edit/presets/set", target, data: f.data }, panel) }, "Save")]);
   }
 
-  async function homeSectionDialog(sec) {   // one Home section: Show on the dashboard + its own fields
+  async function homeSectionDialog(sec, sub) {   // one Home section: Show on the dashboard + its own fields; sub "doors_tile": only the Doors and windows tile's fields of Alerts
     const d = await hass().callWS({ type: "yadash/edit/home_section/get", section: sec });
     const f = await form(sec === "power" ? "power" : "home_edit", d);
+    const DOORS = ["doors_tile", "openings", "outside_doors", "doors_entity"];
+    if (sub === "doors_tile") { f.schema = f.schema.filter((x) => DOORS.includes(x.name)); d.title = "Doors and windows tile"; d.customised = false; }   // the other Alerts fields stay in f.data (saved unchanged); no Reset: that resets all of Alerts
     const lbl = f.computeLabel, help = f.computeHelper;
     f.computeLabel = (x) => x.name === "shown" ? "Show on the dashboard" : lbl(x);
     f.computeHelper = (x) => x.name === "shown" ? "Off: this section is not on the main screen." : help(x);
@@ -722,7 +724,7 @@ window.__yadashDialogs = function (X) {
       const cb = secSwitch(p);
       return el("div", { class: "row", style: "cursor:pointer", onclick: (e) => { if (!e.target.closest(".hd-drag,.hd-sec-cog") && !cb.disabled) cb.click(); } }, [
         grippy ? grip() : el("div", { style: "flex:none;width:28px" }), cb, el("span", {}, p.title),
-        el("button", { class: "hd-btn hd-sec-cog", title: p.title + " settings", "aria-label": p.title + " settings", style: "flex:none;min-width:44px;min-height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center", onclick: () => run(() => homeSectionDialog(p.key)) }, el("ha-icon", { icon: "mdi:cog-outline" }))]);
+        el("button", { class: "hd-btn hd-sec-cog", title: p.title + " settings", "aria-label": p.title + " settings", style: "flex:none;min-width:44px;min-height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center", onclick: () => run(() => homeSectionDialog(p.key, p.sub)) }, el("ha-icon", { icon: "mdi:cog-outline" }))]);
     };
     const drawSections = () => {
       hsBox.replaceChildren();
@@ -778,7 +780,7 @@ window.__yadashDialogs = function (X) {
     body.append(el("details", {}, [el("summary", { style: "font-weight:500;padding:8px 0" }, "Room groups and rooms"),
       el("div", { class: "hd-sub", style: "margin:0 0 8px" }, "Tap a group or a room to switch it on or off. An x on the dashboard hides it too; it stays in this list so you can switch it back on."), gBox]));
     const hBox = el("div", { class: "hd-cards" }), hSum = el("summary", { style: "font-weight:500;padding:8px 0" }, "Hidden items");   // everything hidden with an x: groups, rooms, devices, cards, pop-up parts; one Show button each
-    const KIND = { group: "Group", room: "Room", device: "Device", card: "Card", part: "Pop-up part", player: "Media player" };
+    const KIND = { group: "Group", room: "Room", empty: "Room, hidden because it has nothing to show", device: "Device", card: "Card", part: "Pop-up part", player: "Media player" };
     const drawHidden = async () => {
       let items; try { items = (await hass().callWS({ type: "yadash/edit/hidden_get" })).items || []; } catch (e) { hBox.replaceChildren(el("div", { class: "hd-sub" }, "Not available. Update YADASH, then restart Home Assistant.")); return; }
       hSum.textContent = "Hidden items" + (items.length ? " (" + items.length + ")" : "");
@@ -797,7 +799,9 @@ window.__yadashDialogs = function (X) {
         ...rooms.flatMap((rm) => [el("div", { class: "hd-sub", style: "font-weight:500;margin:8px 0 4px" }, rm), ...items.filter((it) => it.room === rm).map(row)]));
     };
     drawHidden();
-    body.append(el("details", {}, [hSum, el("div", { class: "hd-sub", style: "margin:0 0 8px" }, "Everything you hid with an x in edit mode. Tap Show to bring it back."), hBox]));
+    const hDet = el("details", {}, [hSum, el("div", { class: "hd-sub", style: "margin:0 0 8px" }, "Everything you hid with an x in edit mode. Tap Show to bring it back."), hBox]);
+    hDet.addEventListener("toggle", () => { if (hDet.open) drawHidden(); });   // read again on every open: a hide undone in Home Assistant meanwhile shows at once
+    body.append(hDet);
     const panel = modal("Settings", "Settings for the whole dashboard. Rooms, main screen sections and pop-ups have their own: tap them.", body, [
       el("button", { class: "hd-btn warn", title: "Reset everything", onclick: async () => {
         const pv = await hass().callWS({ type: "yadash/edit/reset_all", preview: true });

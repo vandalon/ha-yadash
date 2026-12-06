@@ -25,7 +25,7 @@ def test_none_stored_is_unchanged():
 def test_added_cards_are_home_units():
     base = T.gen({}); out = T.gen({"home": {"extra_cards": [MD, HEAD, TILE, dict(MD, content="b")]}})
     col = _col(out); b0 = _col(base)
-    assert len(col) == len(b0) + 4
+    assert len(col) == len(b0) + 5 and col[next(k for k, c in enumerate(col) if c.get("type") == "markdown") + 4]["type"] == "custom:yadash-group-end"   # the group ends with its end card (a new row after it)
     u = out["home_units"]; ex = u["extra"]
     assert ex[0] == "home:markdown|" and ex[1] == ex[2] == ex[3] == "home:grp:Garden"   # a heading starts a group: the heading + the cards after it are one unit
     units = [x for x in u["items"] if not x.startswith("group:")]

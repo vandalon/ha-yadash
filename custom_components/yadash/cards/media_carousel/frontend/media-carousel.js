@@ -99,7 +99,18 @@
       this._hass = h; if (!this._c) return;
       this._slides.forEach((s, i) => { if (this._cur < 0 || i === this._cur || s.el.classList.contains("peek")) this._feed(s); else s.stale = true; });   // hidden slides catch up when they are shown (less work per state change on slow devices)
       if (this._loadPending && h.states) { this._loadPending = false; this._onLoad(); }
+      else this._live();
       this._sync();
+    }
+    _busy() { return (this._touch && Date.now() - this._touch < 10000) || this._drag || this._anim; }   // a finger / mouse on the strip (10 s safety), a drag or a slide animation
+    _live() {   // on_load also live: when the rule that applies changes (a TV turns on, a player starts), pick again; a pick by hand stays until then
+      const rules = list(this._c.on_load); if (!rules.length || !this._hass || !this.isConnected) return;
+      const r = rules.find(x => x && x.option !== undefined && allMet(x.when, this._hass)), key = r ? String(r.option) : "";
+      if (this._lk === undefined) { this._lk = key; return; }
+      if (key === this._lk) return;
+      clearTimeout(this._liveT);
+      if (this._busy() || Date.now() - (this._touchEnd || 0) < 1500 || this._pend) { this._liveT = setTimeout(() => this._live(), 1600); return; }   // not while the user touches or swipes the carousel: after the touch ends plus a short pause
+      this._lk = key; if (r) this._onLoad();
     }
     connectedCallback() {   // on_load: once per page load (or card mount) and when the app comes back after a while
       if (!this._llc) { this._llc = e => { const o = e.detail && e.detail.media_carousel; if (o === undefined) return; e.stopPropagation(); const i = this._slides ? this._slides.findIndex(x => String(x.option) === String(o)) : -1; if (i >= 0) { this._pend = { i, until: Date.now() + 4000 }; this._slideTo(i, i > this._cur ? 1 : -1, 0, () => this._select(o)); } }; this.addEventListener("ll-custom", this._llc); }   // a chip in a slide (tap_action fire-dom-event, media_carousel: option) jumps to that slide
@@ -109,7 +120,7 @@
     disconnectedCallback() { if (this._vis) { document.removeEventListener("visibilitychange", this._vis); this._vis = null; } }
     _onLoad() {   // the first on_load rule that applies picks the slide (sets the select), e.g. the player that is active
       const rules = list(this._c.on_load); if (!rules.length || !this.isConnected) return;
-      const r = rules.find(x => x && x.option !== undefined && allMet(x.when, this._hass)); if (!r) return;
+      const r = rules.find(x => x && x.option !== undefined && allMet(x.when, this._hass)); this._lk = r ? String(r.option) : ""; if (!r) return;
       const sel = this._c.entity && this._hass.states[this._c.entity];
       this._dbg(`on_load -> ${r.option} (select ${sel ? sel.state : "?"})`);
       if (sel ? String(sel.state) === String(r.option) : !this._c.entity && String(this._opt) === String(r.option)) return;
@@ -180,6 +191,7 @@
     }
     _sync() {
       if (this._drag || this._anim) return;
+      if (this._touch && Date.now() - this._touch < 10000 && !this._pend) { clearTimeout(this._syncT); this._syncT = setTimeout(() => this._sync(), 400); return; }   // a finger on the carousel: no switch under it (Auto rules), again once it lifts
       const a = this._active();
       if (this._pend) {   // after a swipe: stay on the chosen slide until the select caught up (or 4 s)
         if (a === this._pend.i || Date.now() > this._pend.until) this._pend = null; else return;
@@ -295,6 +307,9 @@
         g = { id, x0: x, y0: y, t0: Date.now(), on: false, dx: 0 };
         return true;
       };
+      const down = () => { this._touch = Date.now(); }, lift = () => { if (this._touch) { this._touch = 0; this._touchEnd = Date.now(); } };   // any touch on the carousel (also on a slider or a button): no live pick meanwhile
+      vp.addEventListener("pointerdown", down, true); vp.addEventListener("touchstart", down, { capture: true, passive: true });
+      for (const t of ["pointerup", "pointercancel", "touchend", "touchcancel"]) addEventListener(t, lift, true);
       vp.addEventListener("pointerdown", e => {   // mouse / pen; fingers use touch events (iOS: the same path the pop-up swipe uses)
         if (e.pointerType === "touch" || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
         if (start(e.pointerId, e.clientX, e.clientY, e.composedPath())) { addEventListener("pointermove", move, true); addEventListener("pointerup", up, true); addEventListener("pointercancel", cancel, true); }

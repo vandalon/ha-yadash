@@ -41,6 +41,7 @@ def resolve(snap: dict[str, Any], C: dict[str, Any], skip: Any = ()) -> tuple[st
     skip = set(skip); every = [e for e in found(snap) if e not in skip]
     main = C["main"] if C.get("main") and C["main"] not in skip else default_main(snap, every)
     acs = C["acs"] if C.get("acs") is not None else [{"entity": e} for e in default_acs(snap, main, every)]
+    if C.get("main") == "": main = None   # cleared on purpose: no main thermostat (the found one does not become an air conditioner)
     return main, [a for a in acs if a.get("entity") != main and a.get("entity") not in skip]
 
 

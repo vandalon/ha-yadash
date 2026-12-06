@@ -103,7 +103,7 @@ class AlertList extends HTMLElement {
       if (r.dataset.d) { sessionStorage.setItem("alertBack", location.pathname); history.pushState(null, "", "/config/devices/device/" + r.dataset.d); window.dispatchEvent(new CustomEvent("location-changed")); }
       else if (r.dataset.e) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: r.dataset.e }, bubbles: true, composed: true }));
     };
-    if (this._c.quiet) { this.style.display = html ? "" : "none"; if (!html) { el.innerHTML = ""; return; } }   // quiet (a room pop-up): nothing at all while all is fine
+    if (this._c.quiet) { this.style.display = html ? "" : "none"; const hc = this.parentNode; if (hc && hc.localName === "hui-card") hc.style.display = html ? "" : "none"; if (!html) { el.innerHTML = ""; return; } }   // quiet (a room pop-up): nothing at all while all is fine, also no empty grid cell (its gap)
     el.innerHTML = html || `<div class="ok"><ha-icon icon="mdi:check-circle"></ha-icon>All OK</div>`;
   }
   _ignore(r, b) {   // first tap: the button turns into "Click again" for 4 s; a second tap in that time ignores the item

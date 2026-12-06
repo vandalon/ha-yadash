@@ -171,10 +171,18 @@ const sonosTwin = (h, e) => {   // Music Assistant player -> the Sonos-integrati
 };
 const nativeOf = (h, c, shown) => {   // the Sonos-integration player (option native, else the first of entity / skip / ps / ctl / the entity's twin that is a Sonos, no MA active_queue) while it plays something MA did not start
   if (c.native === false) return null;
+  const reg = h.entities || {}, isMA = x => { const s = x && h.states[x], a = (s && s.attributes) || {}; return !!s && ("active_queue" in a || !!a.mass_player_type || (reg[x] || {}).platform === "music_assistant"); };
+  const maOn = [shown, c.skip, c.ps, c.ctl].some(x => isMA(x) && ["playing", "paused", "buffering"].includes(h.states[x].state));   // Music Assistant idle / off while the Sonos still plays its stream (MA lost track of it): show the Sonos, else it reads "nothing playing"
   for (const e of c.native ? [c.native] : [shown, c.skip, c.ps, c.ctl, sonosTwin(h, shown)]) {
-    const s = e && h.states[e], a = s && s.attributes; if (!a || !("queue_size" in a || ((h.entities || {})[e] || {}).platform === "sonos") || "active_queue" in a) continue;   // registry platform: newer Home Assistant gives no queue_size
-    const id = String(a.media_content_id || "");
-    return (s.state === "playing" || s.state === "paused") && id && a.media_title && !maStream(a) && !/^x-sonos-htastream:/.test(id) && a.source !== "TV" ? e : null;   // TV / line-in: the existing TV-input look
+    let s = e && h.states[e], a = s && s.attributes; if (!a || !("queue_size" in a || ((h.entities || {})[e] || {}).platform === "sonos") || "active_queue" in a) continue;   // registry platform: newer Home Assistant gives no queue_size
+    let id = String(a.media_content_id || ""), x = e;
+    if (/^x-rincon:/.test(id)) {   // a member of a Sonos group: no track of its own, the group leader has it
+      const ld = Object.keys(h.states).find(k => { const g = (h.states[k].attributes || {}).group_members; return k !== e && Array.isArray(g) && g[0] === k && g.includes(e); });
+      if (ld) { x = ld; s = h.states[ld]; a = s.attributes; id = String(a.media_content_id || ""); }
+    }
+    const tvIn = /^x-sonos-htastream:/.test(id) || a.source === "TV", maIdle = !maOn && [shown, c.skip, c.ps, c.ctl].some(isMA);
+    if (tvIn) return maIdle && (s.state === "playing" || s.state === "paused") ? x : null;   // TV input: the existing TV-input look; with Music Assistant idle the card follows the Sonos for it
+    return (s.state === "playing" || s.state === "paused") && id && a.media_title && (!maStream(a) || !maOn) ? x : null;
   }
   return null;
 };
@@ -732,7 +740,7 @@ class AdvancedMediaCard extends HTMLElement {
   _source(h, c, s, ca, show) {   // source badge (show_source): Sonos itself (native) / Music Assistant (+ AirPlay sync) / none
     const sa = (s && s.attributes) || {}, ma = !this._nat && s && ["playing", "paused", "buffering"].includes(s.state) && ("active_queue" in sa || !!sa.mass_player_type || sa.app_id === "music_assistant");
     const lineIn = /^x-rincon-stream:/.test(ca.media_content_id || "") || /line-?in/i.test(ca.source || "");
-    const kind = c.show_source === false || !show ? "" : this._nat ? (lineIn ? "" : "sonos") : ma ? (/^x-sonos-vli:/.test(ca.media_content_id || "") ? "air" : "ma") : "";
+    const kind = c.show_source === false || !show ? "" : this._nat ? (lineIn ? "" : maStream(ca) ? "ma" : "sonos") : ma ? (/^x-sonos-vli:/.test(ca.media_content_id || "") ? "air" : "ma") : "";
     const pos = c.source_pos === "controls" ? "controls" : "top", sw = kind === "sonos" ? !!this._maE(true) : kind === "ma" ? !!this._natOk() : false, key = kind + "|" + pos + "|" + sw;   // sw: a tap on the badge moves the music to the other source
     if (this._srk === key) return; this._srk = key; this._src.classList.toggle("sw", sw);
     const el = this._src, ctl = this._root.querySelector(".ctl");
@@ -783,8 +791,9 @@ class AdvancedMediaCard extends HTMLElement {
   _xTarget() { return this._nat || this._maE() || this._ps(); }   // shuffle / repeat: the Sonos itself when it plays natively, the Music Assistant player while MA is the source
   // shuffle / repeat (only when the player supports it) + speech enhancement (only while a Sonos plays its TV input); cheap: nothing is touched unless the state changed
   _extras(h, tvin) {
-    const e = this._xTarget(), a = ((h.states[e] || {}).attributes) || {}, f = +a.supported_features || 0;
-    const se = tvin ? this._seE(h) : null, sst = se && h.states[se] ? h.states[se].state : "", sh = !!(f & 32768) && !tvin, rp = !!(f & 262144) && !tvin && this._config.repeat === true;
+    const e = this._xTarget(), xs = h.states[e] || {}, a = xs.attributes || {}, f = +a.supported_features || 0;
+    const mus = (xs.state === "playing" || xs.state === "paused") && /^(music|playlist|album|track|artist|radio|)$/i.test(String(a.media_content_type || ""));   // the support flag is not enough (an Apple TV says it can shuffle Netflix): only while music plays or is paused
+    const se = tvin ? this._seE(h) : null, sst = se && h.states[se] ? h.states[se].state : "", sh = !!(f & 32768) && !tvin && mus, rp = !!(f & 262144) && !tvin && mus && this._config.repeat === true;
     const xq = !this._nat && !tvin ? (((h.states[this._maE() || ""] || {}).attributes || {}).active_queue || "") : "";   // crossfade: a Music Assistant queue setting, so only while MA is the source
     if (xq && (!this._xf || this._xf.q !== xq)) { this._xf = { q: xq, v: null }; this._xfGet(xq); }
     const key = [e, sh, rp, a.shuffle, a.repeat, se, sst, xq, this._xf && this._xf.v].join("|"); if (key === this._xk) return; this._xk = key;

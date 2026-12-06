@@ -220,7 +220,7 @@ def _room_state(snap, rid, r):
     return cand, shown
 
 
-AUTO_BUTTON = {"openings", "climate_main", "climate_acs", "temperature", "humidity", "light_group", "motion", "tile_doors", "tile_windows", "tile_players", "tile_lights", "people", "weather", "doors_entity", "players",
+AUTO_BUTTON = {"openings", "climate_main", "climate_acs", "temperature", "humidity", "light_group", "motion", "tile_doors", "tile_windows", "tile_players", "tile_lights", "people", "weather", "doors_entity", "players", "alarm_entity",
                "home_power", "grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price", "battery_power", "battery_soc"}   # Back to automatic only for auto-detected entities and lists, never for plain values (theme, columns, names, booleans ...)
 # Every selector field and what it shows when nothing is stored (tests/test_yadash_flow.py walks all forms and fails on a field that is in none of these):
 AUTO_FIELDS = {   # a computed default, shown IN the field (value or chips); an untouched default stores nothing
@@ -276,7 +276,7 @@ def room_fields(snap, rid, r, o=None) -> dict:
         vol.Optional("devices", default=device_ticked(snap, rid, r)): choice([(k, l) for k, l, _ in groups], multiple=True, mode=sel.SelectSelectorMode.DROPDOWN),
         _opt("extra", R["extra"]): ent(multiple=True),
         _opt("temperature", cur("temperature")): ent("sensor", device_class="temperature"), _opt("humidity", cur("humidity")): ent("sensor", device_class="humidity"),
-        _opt("light_group", R["light_group"] or A["light_group"] or None): ent("light"),
+        _opt("light_group", None if R["light_group"] == "" else R["light_group"] or A["light_group"] or None): ent("light"),
         _opt("featured_lights", R["featured_lights"]): ent("light", multiple=True),
         vol.Optional("dial", default=R["dial"] is not False): BOOL, _opt("dial_player", R["dial_player"] or A["dial_player"] or None): ent("media_player"),   # the two-finger volume dial in this room's pop-up
     }
@@ -298,6 +298,7 @@ def room_apply(snap, rid, r, u, o=None) -> dict:
         if shown != [e for e in cand if e in shown] or r.get("order"): r["order"] = shown + [e for e in u.get("extra") or [] if e not in shown]
     r = apply_devices(snap, rid, r, u.pop("devices", None) or [], before=ticked0)
     A = room_auto(snap, rid, o)
+    lg_none = "light_group" in u and u["light_group"] in EMPTY and (bool(A["light_group"]) or r.get("light_group") == "")   # cleared while a group is found = no main light group on purpose ("")
     for k in ("name", "icon", "light_group", "dial_player"):   # the shown automatic value stored nothing; the same value again = automatic
         if u.get(k) == A[k]: u[k] = None
     for k in ("temperature", "humidity"):   # the found sensor = automatic; cleared when one was found = none on purpose ("")
@@ -307,6 +308,7 @@ def room_apply(snap, rid, r, u, o=None) -> dict:
     r = _store(r, u, ROOM)
     for k in ("temperature", "humidity"):
         if u.get(k) == "": r[k] = ""
+    if lg_none: r["light_group"] = ""
     return r
 
 
@@ -464,9 +466,11 @@ def tile_apply(r, u, defaults: dict | None = None) -> dict:
         x = list(u.pop("alert_exclude") or []); r.pop("alert_players", None)   # the legacy player switch: the list replaces it
         if sorted(x) != sorted(d.get("alert_exclude") or []): xa = x
         else: r.pop("alert_exclude", None)
+    none = [k for k in ("tile_doors", "tile_windows", "tile_lights", "tile_players") if k in u and not u[k] and d.get(k)]   # cleared while something is found = none on purpose (an empty list is stored)
     for k in ("tile_doors", "tile_windows", "tile_lights", "tile_players"):
-        if k in u and (not u[k] or (r.get(k) is None and sorted(u[k]) == sorted(d.get(k) or []))): u[k] = None   # empty or the shown default = found in the room, not stored
+        if k in u and (not u[k] or (r.get(k) is None and sorted(u[k]) == sorted(d.get(k) or []))): u[k] = None   # the shown default = found in the room, not stored
     out = _clean(_store(r, u, ROOM))
+    out.update({k: [] for k in none})
     if explicit is not None: out["motion"] = explicit   # kept even when empty: none is not automatic
     if xa is not None: out["alert_exclude"] = xa
     elif r.get("motion") is not None: out["motion"] = r["motion"]
@@ -595,7 +599,7 @@ def carousel_view(snap, o, rid=None, cfg=None) -> dict:
     """A carousel's settings with their defaults: the Home one (rid None) or a room pop-up's."""
     P = resolve(snap, o); M = P["media"]
     if rid is None:
-        return home_carousel({**M, "carousel": cfg if cfg is not None else (o.get("media") or {}).get("carousel") or {}})
+        return home_carousel({**M, "carousel": cfg if cfg is not None else (o.get("media") or {}).get("carousel") or {}}, set(snap.get("states") or {}) or None)
     rp = room_entities(snap, rid, P["rooms"][rid])["media_player"] if rid in P["rooms"] else []
     return room_carousel(M, M["carousel"], rp, cfg if cfg is not None else ((o.get("rooms") or {}).get(rid) or {}).get("carousel"), view=True)
 
@@ -713,6 +717,9 @@ def home_fields(snap, h, details: bool) -> dict:
     return f
 
 
+NONE_KEYS = ("people", "weather", "alarm", "locks")   # Home keys where a stored empty value means none on purpose, not automatic
+
+
 def home_apply(snap, h, u) -> dict:
     """Submitted Home form (the keys of the form shown, cleared = None) -> new home options."""
     st = snap["states"]; h = copy.deepcopy(h or {}); u = dict(u)
@@ -723,6 +730,7 @@ def home_apply(snap, h, u) -> dict:
     if "cameras" in u:
         cp = _store(h.get("cameras_popup") or {}, {"cameras": u.pop("cameras") or []})
         u["cameras_popup"] = cp or None
+    none = {k: e for k, e, auto in (("people", [], people0), ("weather", "", weather0)) if k in u and u[k] in EMPTY and auto}   # cleared while something is found = none on purpose (stored empty), not automatic
     if "people" not in h and sorted(u.get("people") or []) == people0: u["people"] = None   # = discovery, not stored
     if "weather" not in h and u.get("weather") == weather0: u["weather"] = None
     if "tts_players" in u and "players" not in (h.get("tts") or {}) and sorted(u["tts_players"] or []) == default_tts_players(snap): u["tts_players"] = None   # the shown default stores nothing
@@ -739,7 +747,7 @@ def home_apply(snap, h, u) -> dict:
     if has_vac: h2["vacuum"] = _store(h2.get("vacuum") or {}, {"entity": vac})
     if has_al: h2["alerts"] = _store(h2.get("alerts") or {}, {"enabled": al}, {"enabled": True})
     if has_as: h2["assistant"] = _store(h2.get("assistant") or {}, {"enabled": asi}, {"enabled": assistant_card_available(snap)})   # the default is on when HA has Assist: an explicit off is stored
-    return _clean(h2)
+    return {**_clean(h2), **{k: h2[k] for k in NONE_KEYS if h2.get(k) in ("", [])}, **none}   # a part switched off on purpose (stored empty) stays off when another part is saved
 
 
 # ---- global settings: the edit-mode Settings dialog (ws.py); not tied to one room / section / pop-up ----
@@ -761,7 +769,8 @@ def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-m
         return {
             _opt("title", G["title"]): TEXT, _opt("url_path", G["url_path"]): TEXT, _opt("icon", G["icon"]): ICON,
             vol.Optional("show_in_sidebar", default=G["show_in_sidebar"]): BOOL, vol.Optional("require_admin", default=G["require_admin"]): BOOL, vol.Optional("admin_edit", default=G["admin_edit"]): BOOL,
-            _opt("room_lights_script", G["room_lights_script"]): ent("script"), vol.Optional("strip_area_names", default=G["strip_area_names"]): BOOL, vol.Optional("detect_appliances", default=G.get("detect_appliances", True)): BOOL,
+            _opt("room_lights_script", G["room_lights_script"]): ent("script"), vol.Optional("strip_area_names", default=G["strip_area_names"]): BOOL, vol.Optional("detect_appliances", default=G.get("detect_appliances", True)): BOOL, vol.Optional("home_items_in_rooms", default=bool(G["home_items_in_rooms"])): BOOL,
+            vol.Optional("sensor_graph_hours", default=G["sensor_graph_hours"]): num(0, 168),
             _opt("currency", G["currency"]): TEXT,
             vol.Optional("chips", default=_bar_chips(o, G)): choice([(k, l) for k, l, _i in CHIP_KINDS], multiple=True),   # the top chips (edit mode shows icon buttons)
             vol.Optional("haptics", default=bool(G["haptics"])): BOOL,   # one switch, shown here (it is still a behaviour key read by frontend/yadash-behaviour.js, stored in general.haptics)
@@ -849,7 +858,7 @@ POWER_DEFAULTS = {"price_hours": 24, "graph_hours": 24}
 def power_fields(p, auto: dict | None = None) -> dict:
     """Energy: the sensors (the ones from the Energy dashboard are shown) and what the Energy pop-up shows."""
     auto = auto or {}
-    fields = {_opt(k, p.get(k) or auto.get(k)): ent("sensor") for k in POWER_KEYS}
+    fields = {_opt(k, p[k] if p.get(k) is not None else auto.get(k)): ent("sensor") for k in POWER_KEYS}   # "" = none on purpose
     fields[_opt("cost_entities", p.get("cost_entities"))] = ent("sensor", multiple=True)
     fields[_opt("cost_name", p.get("cost_name"))] = TEXT
     fields[_opt("price_title", p.get("price_title"))] = TEXT
@@ -961,7 +970,8 @@ def climate_apply(snap, h, u) -> dict:
     old_main, old_acs = climate_resolve(snap, C, cars)
     main = u["climate_main"] if "climate_main" in u else old_main
     if "climate_main" in u:
-        if not main or main == climate_default_main(snap, every): C.pop("main", None)
+        if not main and (climate_default_main(snap, every) or C.get("main") == ""): C["main"] = ""; main = None   # cleared while one is found = none on purpose
+        elif not main or main == climate_default_main(snap, every): C.pop("main", None)
         else: C["main"] = main
     ents = [e for e in (u["climate_acs"] or [] if "climate_acs" in u else [a["entity"] for a in old_acs]) if e != main]
     rows = {r["entity"]: r for r in (u.get("climate_details") or []) if isinstance(r, dict) and r.get("entity")} if "climate_details" in u else None
@@ -976,7 +986,7 @@ def climate_apply(snap, h, u) -> dict:
                 else: a.pop(k, None)
         new.append(a)
     if "climate_acs" in u or rows is not None or "climate_main" in u:
-        auto = climate_default_acs(snap, main, every)
+        auto = climate_default_acs(snap, main or climate_default_main(snap, every), every)
         if [a["entity"] for a in new] == auto and all(set(a) == {"entity"} for a in new): C.pop("acs", None)   # the found ones, nothing set on them: automatic
         else: C["acs"] = new   # also an empty list (none)
     if rows is not None:
@@ -1052,7 +1062,7 @@ def alerts_fields(h, auto: dict | None = None) -> dict:
         _opt("ignore_devices", al.get("ignore_devices")): sel.DeviceSelector({"multiple": True}),   # offline devices you tapped Ignore on
         _opt("ignore_patterns", al.get("ignore_patterns")): sel.TextSelector(sel.TextSelectorConfig(multiple=True)),   # globs on entity_id / names, e.g. *pool*
         vol.Optional("battery_threshold", default=al.get("battery_threshold", 20)): num(1, 100),
-        _opt("safety_classes", al.get("safety_classes") or auto.get("safety_classes")): choice([("smoke", "Smoke"), ("moisture", "Water leak"), ("gas", "Gas"), ("carbon_monoxide", "Carbon monoxide"), ("safety", "Safety"), ("problem", "Problem")], multiple=True),
+        _opt("safety_classes", al["safety_classes"] if al.get("safety_classes") is not None else auto.get("safety_classes")): choice([("smoke", "Smoke"), ("moisture", "Water leak"), ("gas", "Gas"), ("carbon_monoxide", "Carbon monoxide"), ("safety", "Safety"), ("problem", "Problem")], multiple=True),
     }
 
 
@@ -1061,7 +1071,7 @@ def home_section_fields(snap, h, sec, auto: dict | None = None) -> dict:
     f = {vol.Optional("shown", default=section_shown(effective_home(snap, h), sec)): BOOL}
     keys = HOME_SECTIONS[sec][1]
     if sec == "locks": f.update(lock_fields(snap, h))
-    elif sec == "alarm": f[_opt("alarm_entity", h.get("alarm") or default_alarm(snap))] = ent("alarm_control_panel")
+    elif sec == "alarm": f[_opt("alarm_entity", h["alarm"] if "alarm" in h else default_alarm(snap))] = ent("alarm_control_panel")   # "" = none on purpose
     elif sec == "ev": f.update(ev_fields(snap, h))
     elif sec == "alerts": f.update(alerts_fields(h, auto if auto is not None else picks(snap)["home"]))
     elif sec == "assist": f[_opt("assist_pipeline", (h.get("assistant") or {}).get("pipeline"))] = sel.AssistPipelineSelector()
@@ -1096,6 +1106,7 @@ def home_section_apply(snap, h, sec, u: dict | None, reset: bool = False, auto: 
     if sec == "alarm" and "alarm_entity" in u:
         v = u.pop("alarm_entity") or None; h = copy.deepcopy(h)
         if v and v != default_alarm(snap): h["alarm"] = v
+        elif not v and default_alarm(snap): h["alarm"] = ""   # cleared while a panel is found = none on purpose
         else: h.pop("alarm", None)   # the first visible panel = automatic
     if sec == "locks":
         h = lock_apply(snap, h, {k: u.pop(k) for k in LOCK_KEYS if k in u}); none_on_purpose = h.get("locks") == []
@@ -1105,9 +1116,11 @@ def home_section_apply(snap, h, sec, u: dict | None, reset: bool = False, auto: 
     if sec == "alerts":
         extra = {k: u.pop(k) for k in ALERT_KEYS if k in u}
         pk = auto if auto is not None else picks(snap)["home"]
+        cleared = [k for k in ("openings", "safety_classes") if k in extra and extra[k] in EMPTY and (pk.get(k) or (h.get("alerts") or {}).get(k) == [])]   # cleared while something is found = none on purpose (an empty list is stored)
         for k in ("doors_entity", "safety_classes", "openings"):   # the shown automatic value stores nothing
             if k in extra and (extra[k] == pk.get(k) or (isinstance(extra[k], list) and isinstance(pk.get(k), list) and sorted(extra[k]) == sorted(pk[k]))): extra[k] = None
         al = _store(h.get("alerts") or {}, extra, ALERT_DEFAULTS)
+        al.update({k: [] for k in cleared})
         if al: h["alerts"] = al
         else: h.pop("alerts", None)
     if sec == "assist" and "assist_pipeline" in u:
@@ -1119,8 +1132,10 @@ def home_section_apply(snap, h, sec, u: dict | None, reset: bool = False, auto: 
     elif not shown: hidden.append(sec)
     h["hidden"] = hidden
     if sec == "power":
+        none = [k for k in POWER_KEYS if k in u and u[k] in EMPTY and ((auto or {}).get(k) or (h.get("power") or {}).get(k) == "")]   # cleared while a sensor is found = none on purpose ("")
         u = {k: (None if k in POWER_KEYS and v == (auto or {}).get(k) else v) for k, v in u.items()}   # the shown automatic sensor stores nothing
         h["power"] = _store(h.get("power") or {}, u, POWER_DEFAULTS)
+        h["power"].update({k: "" for k in none})
         if not h["power"]: h.pop("power")
         return _clean(h)
     res = home_apply(snap, h, u)
@@ -1363,7 +1378,7 @@ class _Base(CardsFlowMixin):
                 return await self._next("wiz_weather")
         w = area_warning(self._snap())   # no areas / devices without one: said up front, the wizard still goes on
         return self._form("wiz_basics", {_opt("title", G["title"]): TEXT, _opt("url_path", G["url_path"]): TEXT, _opt("icon", G["icon"]): ICON},
-                          errors=errors, placeholders=self._step(1, areas="\n\n**Areas and floors are required.** " + w if w else ""), last_step=self._last())
+                          errors=errors, placeholders=self._step(1, areas="\n\n**Areas are required.** " + w if w else ""), last_step=self._last())
 
     async def async_step_wiz_weather(self, user_input=None):   # only asked when the house has more than one weather entity
         snap = self._snap(); st = snap["states"]
