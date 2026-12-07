@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+- BUG: on an iPhone, the Up next list of the music card shows the album covers again. The list now loads small covers instead of large ones.
 - BUG: a room tile no longer shows a washing machine for a device that is not one, for example a plug that you renamed from "washing machine" to "EV charger". The tile can now show any mdi icon.
 - FEATURE: every appliance has a type: washing machine, dryer, dishwasher, oven, microwave, EV charger, heat pump, boiler or other. YADASH finds the type by itself. To change it, open the room settings, then Appliances, then the cog of the appliance. The type sets the icon, the color and the power at which the appliance counts as running. "Other" shows the icon of the device itself.
+- BUG: when you change the type of an appliance, the tile now gets the icon, the color and the running power of the new type. Before, the old values stayed. An icon that you set yourself stays. The message after Save in a settings dialog now says "Saved", not "Reset".
 - FEATURE: in the player card, a tall cover now moves so that its title does not sit behind the chips at the bottom or behind the volume chip. A cover that shows almost whole stays as before.
 - FEATURE: YADASH now uses Bubble Card (3.4.3 or later) for buttons, switches, lights, people, climate, the robot vacuum and scenes. If you do not have Bubble Card, a Repairs message offers a one-click install. The cards look and act as before: tap and hold do the same things, and the sizes you set stay.
 - FEATURE: lights use a Bubble slider with a power button and a color button. Drag the slider to set the brightness. Tap the power button to switch the light on or off.

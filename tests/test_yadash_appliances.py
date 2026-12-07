@@ -268,3 +268,13 @@ def test_appliance_type_decides_icon_color_and_threshold():
     assert AS.MDI_PATH["mdi:ev-station"] in out and AS.MDI_PATH["mdi:washing-machine"] not in out
     out = json.dumps(T.gen({"rooms": {"living": {"appliances": [{"entity": "sensor.ev_charger_wasmachine_power", "type": "other", "mode": "power"}]}}}, s))
     assert AS.MDI_PATH["mdi:ev-plug-type2"] in out   # a stored entry of type Other
+
+
+def test_settings_view_keeps_only_what_the_user_set():
+    s = snap({"d9": "EV Charger"}, [("sensor.ev_charger_wasmachine_power", "d9", "EV Charger Power", {"device_class": "power", "unit_of_measurement": "W"})])
+    e = "sensor.ev_charger_wasmachine_power"
+    v = A.settings_view(s, {"entity": e, "type": "ev_charger", "icon": "mdi:ev-station", "color": "#66bb6a", "threshold": 50.0, "mode": "power"})
+    assert v == {"entity": e, "type": "ev_charger", "mode": "power"}   # the type's own icon, color and threshold: not shown as the user's
+    v = A.settings_view(s, {"entity": e, "type": "other", "icon": "mdi:pizza", "color": "#123456"})
+    assert v["icon"] == "mdi:pizza" and v["color"] == "#123456"
+    assert A.look(s, {**A.settings_view(s, {"entity": e, "type": "ev_charger", "threshold": 50.0, "mode": "power"}), "type": "other"})["threshold"] == 5.0   # a new type: its own threshold

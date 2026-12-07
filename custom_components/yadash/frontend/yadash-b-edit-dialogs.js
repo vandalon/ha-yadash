@@ -64,7 +64,7 @@ window.__yadashDialogs = function (X) {
       addMark("ws send"); const res = await hass().callWS(call); T.ws = ms(performance.now()); addMark("ws reply" + (res && res.draft ? " (draft)" : "")); closeDialog();
       if (res && res.draft) { savingOff(); return true; }   // queued for Done: the lists the editor reads were updated by the queue, nothing to reload
       refreshSoon(upd).then(() => { T.drawn = ms(performance.now()); savingOff(); console.debug("YADASH edit: save timings (ms from the tap)", T); dbgSet("save", T); });
-      S.roomCards = {}; S.pops = {}; await loadRoomCards(); if (res && res.undo) undoToast(res.undo, call.type === "yadash/edit/top_power" ? "Saved." : undefined); return true;
+      S.roomCards = {}; S.pops = {}; await loadRoomCards(); if (res && res.undo) undoToast(res.undo, call.reset ? "Reset." : "Saved."); return true;   // a save says Saved; only a reset says Reset
     }
     catch (e) {
       savingOff();
@@ -149,18 +149,18 @@ window.__yadashDialogs = function (X) {
       f.addEventListener("value-changed", (e) => {
         const v = e.detail.value, retype = types.length && v.type !== list[i].type;
         list[i] = { ...list[i], ...v }; back = false;
-        if (retype) { delete list[i].icon; delete list[i].color; draw(); }   // a new type: its own icon and color
+        if (retype) { delete list[i].threshold; draw(); }   // a new type: its own threshold; an icon or color the user set stays (the list holds only those)
       });
       return el("div", { style: "border-left:2px solid var(--divider-color);padding-left:10px;margin:4px 0 8px" }, [f,
         el("div", { style: "display:flex;gap:12px;flex-wrap:wrap" }, [
-          d.detected.some((x) => x.entity === a.entity) ? el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list[i] = { ...D, shown: a.shown, detected: true }; draw(); } }, "Reset to automatic: " + (a.name || fname(a.entity))) : null,
+          d.detected.some((x) => x.entity === a.entity) ? el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { const { icon, color, threshold, ...auto } = D; list[i] = { ...auto, shown: a.shown, detected: true }; draw(); } }, "Reset to automatic: " + (a.name || fname(a.entity))) : null,
           d.detected.some((x) => x.entity === a.entity) ? null : el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list.splice(i, 1); open = -1; draw(); } }, "Remove")].filter(Boolean))]);
     }
     function draw() {
       box.replaceChildren(
         !d.detect ? el("div", { class: "hd-sub" }, "Appliance detection is off (Settings > General).") : list.length ? el("div", { class: "hd-sub" }, "Tap to show or hide.") : "",
         el("div", { class: "hd-chips" }, list.length ? list.map((a, i) => el("span", { class: "hd-chip" + (a.shown ? " on" : "") }, [
-          el("button", { title: a.shown ? "Shown: tap to hide" : "Hidden: tap to show", "aria-pressed": a.shown ? "true" : "false", onclick: () => { a.shown = !a.shown; back = false; draw(); } }, [el("ha-icon", { icon: a.shown ? (a.icon || tOf(a.type).icon || det(a.entity).icon || "mdi:power-plug") : "mdi:eye-off-outline" }), a.name || fname(a.entity), a.shown ? el("ha-icon", { icon: "mdi:check", class: "hd-tick" }) : null]),
+          el("button", { title: a.shown ? "Shown: tap to hide" : "Hidden: tap to show", "aria-pressed": a.shown ? "true" : "false", onclick: () => { a.shown = !a.shown; back = false; draw(); } }, [el("ha-icon", { icon: a.shown ? (a.icon || (a.type ? tOf(a.type).icon || ((hass().states[a.entity] || {}).attributes || {}).icon : det(a.entity).icon) || "mdi:power-plug") : "mdi:eye-off-outline" }), a.name || fname(a.entity), a.shown ? el("ha-icon", { icon: "mdi:check", class: "hd-tick" }) : null]),
           el("button", { title: "Settings of this appliance", "aria-label": "Settings", onclick: () => { open = open === i ? -1 : i; draw(); } }, el("ha-icon", { icon: "mdi:cog-outline" }))])) : [el("span", { class: "hd-sub" }, "None found in this room.")]),
         ...(open >= 0 && list[open] ? [settings(open)] : []), addF,
         (d.customised && !back) || JSON.stringify(list) !== start ? el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list = d.detected.map((a) => ({ ...a, shown: true, detected: true })); back = d.customised; open = -1; draw(); } }, "Reset to automatic") : "");

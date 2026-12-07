@@ -1264,10 +1264,10 @@ async def ws_talk_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
 async def ws_appliances_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """The Appliances section of the room dialog: a chip per appliance (stored, else detected), the detected ones as the defaults."""
     from .config_flow import appliances_view, area_name
-    from .engine.appliances import TYPES, detect, look
+    from .engine.appliances import TYPES, detect, settings_view
     mgr = _mgr(hass); rid = msg["area_id"]; snap = _snap(hass, rid); r = _room(mgr, rid)
     det = detect(snap, rid)
-    items = [{**look(snap, a), "shown": a["shown"], "detected": a["detected"]} for a in appliances_view(r, det)]   # with the type (and its icon) filled in
+    items = [{**settings_view(snap, a), "shown": a["shown"], "detected": a["detected"]} for a in appliances_view(r, det)]   # the type filled in; icon and color only when the user set them
     connection.send_result(msg["id"], {"name": area_name(snap, rid), "detect": bool(((_opts(mgr).get("general") or {}).get("detect_appliances", True))),
                                        "customised": r.get("appliances") is not None, "items": items, "detected": det,
                                        "types": [{"value": k, "label": v[0], "icon": v[1]} for k, v in TYPES.items()]})

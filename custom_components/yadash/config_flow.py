@@ -392,6 +392,7 @@ def appliances_apply(r, items: list | None) -> dict:
         T = APPLIANCE_TYPES.get(x.get("type"))
         if T and T[1] and x.get("icon") == T[1]: x.pop("icon")   # the type's own icon and color are not stored: the type decides (Other has no icon of its own)
         if T and x.get("color") == T[2]: x.pop("color")
+        if T: x.pop("threshold", None)   # the type sets the power threshold (no field for it): a new type brings its own
         out.append(x)
     r["appliances"] = out   # also [] (none): a choice, not detection
     return r

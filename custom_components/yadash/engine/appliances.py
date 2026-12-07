@@ -111,10 +111,26 @@ def type_of(a: dict[str, Any], name: str = "") -> str:
     return "dishwasher" if "dish" in n or "vaat" in n else "dryer" if "dry" in n or "droog" in n else "washing_machine"
 
 
+def _type_and_icon(snap: dict[str, Any], a: dict[str, Any]) -> tuple[str, str | None]:
+    """The type, and the icon the user set (None: the type decides). An entry stored before types existed holds a copy of the detected icon."""
+    t = type_of(a, str(((snap.get("states", {}).get(a["entity"]) or {}).get("attributes") or {}).get("friendly_name") or ""))
+    mine = a.get("icon") if "type" in a or a.get("icon") not in ICON_TYPE else None
+    return t, (None if mine == TYPES[t][1] else mine)
+
+
+def settings_view(snap: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
+    """An appliance as the settings show it: its type filled in, and only the icon and color the user set (so a new type brings its own icon, color and threshold)."""
+    t, mine = _type_and_icon(snap, a)
+    out = {k: v for k, v in a.items() if k not in ("icon", "color", "threshold")}
+    out["type"] = t
+    if mine: out["icon"] = mine
+    if a.get("color") and a["color"] != TYPES[t][2]: out["color"] = a["color"]
+    return out
+
+
 def look(snap: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
     """Icon, color and power threshold from the type; an icon or color the user set in the settings wins."""
-    t = type_of(a, str(((snap.get("states", {}).get(a["entity"]) or {}).get("attributes") or {}).get("friendly_name") or "")); _, icon, color, watts = TYPES[t]
-    mine = a.get("icon") if "type" in a or a.get("icon") not in ICON_TYPE else None   # an entry stored before types existed holds a copy of the detected icon: the type decides
+    t, mine = _type_and_icon(snap, a); _, icon, color, watts = TYPES[t]
     out = {**a, "type": t, "icon": mine or icon or own_icon(snap, a["entity"]) or "mdi:power-plug", "color": a.get("color") or color}
     if out.get("mode") == "power": out["threshold"] = watts
     return out
