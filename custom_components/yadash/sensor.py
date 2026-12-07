@@ -28,6 +28,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     from . import energy_prefs
     from .engine.energy_today import has_sources
     if any(has_sources(await energy_prefs(hass)).values()): ents.append(EnergyTodaySensor(hass, mgr))   # today's cost of the Energy dashboard sources (one sensor, no YAML)
+    evc = mgr.result.get("ev_cost") or {}
+    if evc.get("price") and evc.get("energy"): ents.append(EvChargeCostSensor(hass, mgr))   # the cost of charging the car (solar counts as free); none without a price sensor
     jit = lambda i: SENSOR_JITTER[0] + (SENSOR_JITTER[1] - SENSOR_JITTER[0]) * i / 2
     if mgr.result.get("alerts"):
         for i, k in enumerate(("errors", "warnings")):
@@ -261,6 +263,67 @@ class EnergyTodaySensor(RestoreEntity, SensorEntity):
             return dict(cs or {})
         except Exception:  # noqa: BLE001
             return {}
+
+
+class EvChargeCostSensor(EnergyTodaySensor):
+    """The cost of charging the car today: per period (15 min or 1 h) EV energy x (1 - solar share) x price (engine/ev_cost.py).
+    Attributes: the current (or last) session and this month. The month keeps its days in the state (restored after a restart);
+    today and yesterday are computed again from the recorder statistics every few minutes."""
+    _attr_icon = "mdi:ev-station"
+    _unrecorded_attributes = frozenset({"day", "kwh_today", "solar_kwh_today", "session_cost", "session_kwh", "session_start", "session_active", "month", "month_cost", "month_days", "price_entity", "period_minutes"})
+
+    def __init__(self, hass: HomeAssistant, mgr) -> None:
+        super().__init__(hass, mgr)
+        from .engine.ev_cost import ENTITY
+        self._attr_unique_id = f"{mgr.entry.entry_id}_ev_charge_cost"
+        self.entity_id = ENTITY
+        self._attr_name = "YADASH EV charge cost today"
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:   # the currency of the price sensor (EUR/kWh -> EUR), else Home Assistant's
+        pe = ((self._mgr.result or {}).get("ev_cost") or {}).get("price"); x = self.hass.states.get(pe) if pe else None
+        u = str((x.attributes.get("unit_of_measurement") if x else "") or "")
+        return u.split("/")[0].strip() if "/" in u else self.hass.config.currency
+
+    async def async_added_to_hass(self) -> None:
+        from datetime import timedelta
+        from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
+        from homeassistant.helpers.start import async_at_started
+        last = await self.async_get_last_state()
+        if last is not None:
+            md = last.attributes.get("month_days")
+            if isinstance(md, dict): self._attrs = {"month_days": dict(md)}   # the days of this month before the restart
+            if last.attributes.get("day") == dt_util.now().date().isoformat() and last.state not in ("unknown", "unavailable", ""):
+                try: self._attr_native_value = float(last.state); self._attrs = {k: v for k, v in last.attributes.items() if k in self._unrecorded_attributes}
+                except ValueError: pass
+        self.async_on_remove(async_track_time_interval(self.hass, self._on_interval, timedelta(minutes=5)))
+        self.async_on_remove(async_track_time_change(self.hass, self._on_midnight, hour=0, minute=0, second=15))
+        self.async_on_remove(async_at_started(self.hass, self._on_started))
+
+    async def _refresh(self) -> None:
+        from datetime import timedelta
+        from homeassistant.components.recorder import get_instance
+        from .engine import ev_cost as V
+        from .engine.energy_today import _unit_factor
+        info = (self._mgr.result or {}).get("ev_cost") or {}; ev = list(info.get("energy") or []); pe = info.get("price")
+        if not ev or not pe: return
+        src = V.sources(await self._prefs())
+        day0 = dt_util.start_of_local_day(); y0 = day0 - timedelta(days=1)   # yesterday too: a session over midnight, and yesterday's last cost for the month
+        rec = get_instance(self.hass)
+        stats = await rec.async_add_executor_job(_stats, self.hass, y0, sorted(set(ev + [i for v in src.values() for i in v])))
+        price = (await rec.async_add_executor_job(_history, self.hass, y0, [pe])).get(pe) or []
+        x = self.hass.states.get(pe); now = time.time()
+        ps = V.periods(y0.timestamp(), now + 1, ev, src, stats, price, _unit_factor(x.attributes.get("unit_of_measurement") if x else None))
+        sm = V.summary(ps, day0.timestamp(), now)
+        day = day0.date().isoformat()
+        md = V.month_days(self._attrs.get("month_days"), day, sm["cost"], y0.date().isoformat(), sm["before"])
+        st = sm["session_start"]
+        self._attr_native_value = round(sm["cost"], 2)
+        self._attrs = {"day": day, "kwh_today": round(sm["kwh"], 2), "solar_kwh_today": round(sm["solar_kwh"], 2),
+                       "session_cost": round(sm["session_cost"], 2), "session_kwh": round(sm["session_kwh"], 2),
+                       "session_start": dt_util.as_local(dt_util.utc_from_timestamp(st)).isoformat() if st else None, "session_active": sm["session_active"],
+                       "month": day[:7], "month_cost": round(sum(md.values()), 2), "month_days": md, "price_entity": pe, "period_minutes": V.step_of(price) // 60}
+        self.async_write_ha_state()
 
 
 def _stats(hass, start, ids) -> dict[str, list]:

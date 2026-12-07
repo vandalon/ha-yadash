@@ -49,3 +49,15 @@ def test_top_power_list_and_hide():
     assert "sensor.fridge_power" not in [x["entity"] for c in cards(ign) if c.get("type") == "custom:yadash-top-power" for x in c["sensors"]]
     hid = {"home": {"popups": {"#power": {"hidden": ["custom:yadash-top-power|"]}}}}
     assert not any(c.get("type") == "custom:yadash-top-power" for c in cards(generator.generate(snap(), options.resolve(snap(), hid, E))))
+
+
+def test_solar_and_grid_stacked_with_export_below_zero():
+    e2 = {"energy_sources": [{"type": "grid", "flow_from": [{"stat_energy_from": "sensor.meter_t1"}], "power_config": {"stat_rate_from": "sensor.p_in", "stat_rate_to": "sensor.p_out"}},
+                             {"type": "solar", "stat_rate": "sensor.solar"}]}
+    s = snap(); s["states"]["sensor.p_out"] = S("0", **W)
+    g = next(c for c in cards(generator.generate(s, options.resolve(s, {}, e2))) if c.get("type") == "custom:yadash-graph-card" and c.get("chart") == "bar")
+    assert g["stacked"] is True and [x["name"] for x in g["series"]] == ["Solar", "Grid"]
+    assert g["series"][1] == {"entity": "sensor.p_in", "name": "Grid", "color": "#4d9fff", "minus": "sensor.p_out"}   # import minus export
+    net = {"energy_sources": [{"type": "grid", "power_config": {"stat_rate": "sensor.p_in"}}, {"type": "solar", "stat_rate": "sensor.solar"}]}   # one net sensor: as it is
+    g2 = next(c for c in cards(generator.generate(snap(), options.resolve(snap(), {}, net))) if c.get("type") == "custom:yadash-graph-card" and c.get("chart") == "bar")
+    assert g2["stacked"] is True and "minus" not in g2["series"][-1] and g2["series"][-1]["entity"] == "sensor.p_in"

@@ -317,7 +317,7 @@ class SonosFavorites extends HTMLElement {
       const g = await br(grp.media_content_id, grp.media_content_type), radio = /radio|broadcast/i.test(grp.title + " " + grp.media_content_id);
       for (const it of g.children || []) if (it.can_play) {
         const r = radio || !!(this._c.streams || {})[this._name(it)] || /\.(m3u8?|pls)$/i.test(it.title);   // streams (Station.m3u) belong under Radio
-        (out[r ? "Radio" : "Playlists"] = out[r ? "Radio" : "Playlists"] || []).push({ ...it, title: it.title, son: S, sonos_fav: true });
+        (out[r ? "Radio" : "Playlists"] = out[r ? "Radio" : "Playlists"] || []).push({ ...it, title: it.title, son: S, sonos_fav: true, ...(r ? {} : { sonos_list: true }) });
       }
     } catch (e) { /* skip a folder that fails */ }
     return out;
@@ -325,11 +325,12 @@ class SonosFavorites extends HTMLElement {
   // Sonos favourites merged into the MA chips (Playlists / Radio); the Sonos one wins over the same MA item (it plays natively): same name (trimmed, any case)
   // and, when both carry Apple artwork, the same Apple image
   _mergeSonos(m, sf) {
+    // ma_it on a Sonos favourite: the same MA item; its tile opens the MA list, its play button plays the Sonos favourite
     const nz = x => String(x || "").replace(/\.(m3u8?|pls|mp3|aac)$/i, "").trim().toLowerCase(), art = u => /mzstatic\.com/.test(u || "") ? String(u).replace(/\/[^/]*$/, "") : "";
     const same = (a, b) => nz(a.title) === nz(b.title) && (!art(a.thumbnail) || !art(b.thumbnail) || art(a.thumbnail) === art(b.thumbnail));
     const sonos = Object.entries(sf).flatMap(([g, l]) => l.map(i => ({ ...i, group: g })));
     if (!sonos.length) return m;
-    const items = m.items.filter(i => { if (!["Playlists", "Radio", "Favorites"].includes(i.group)) return true; const d = sonos.filter(x => same(x, i)); d.forEach(x => { x.ma_too = true; }); return !d.length; });
+    const items = m.items.filter(i => { if (!["Playlists", "Radio", "Favorites"].includes(i.group)) return true; const d = sonos.filter(x => same(x, i)); d.forEach(x => { x.ma_too = true; if (!x.ma_it) x.ma_it = i; }); return !d.length; });
     const groups = [...m.groups]; ["Favorites", "Playlists", "Radio"].forEach(g => { if ((g === "Favorites" || (sf[g] && sf[g].length)) && !groups.includes(g)) groups.splice(g === "Favorites" ? Math.min(groups.length, 2) : groups.length, 0, g); });
     const first = g => items.findIndex(i => i.group === g);
     const fav = ["Playlists", "Radio"].flatMap(g => sonos.filter(i => i.group === g)).map(i => ({ ...i, group: "Favorites" }));   // all Sonos favourites also in Favorites, and each in its own chip
@@ -387,6 +388,13 @@ class SonosFavorites extends HTMLElement {
     } catch (e) { /* MA not available: keep the Sonos grid */ this._cached = false; this._save(); }
   }
   // config.streams: { "<name>": "<stream url>" } plays that URL as a Sonos radio stream instead of the favorite (for items Sonos cannot play, e.g. Station.m3u).
+  async _openSonos(it) {   // a Sonos favourite list without a Music Assistant twin: open the Music Assistant playlist with the same name, never play on a tap
+    const nz = x => String(x || "").replace(/\.(m3u8?|pls)$/i, "").trim().toLowerCase();
+    const r = await this._ma("music/search", { search_query: nz(it.title), media_types: ["playlist"], limit: 20 }).then(x => (x && x.playlists) || []).catch(() => []);
+    const f = r.find(x => nz(x.name) === nz(it.title) && x.uri);
+    if (f) return this._openFrom({ media_content_id: f.uri, title: f.name, thumbnail: it.thumbnail });
+    this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "No song list found for this Sonos favourite. Use the play button to play it." }, bubbles: true, composed: true }));
+  }
   _openFrom(it) {   // home grid: an album / playlist opens (songs + "Play now") instead of playing straight away
     const m = /^([^:]+):\/\/(album|playlist)\/(?!ra\.)(.+)$/.exec(it.media_content_id || ""); if (!m) return this._play(it);
     this._s = true; this._nav = []; this._rc = false; this._render();
@@ -1005,7 +1013,7 @@ class SonosFavorites extends HTMLElement {
     const shown = this._f === "all" ? items : items.filter(i => i.group === this._f);
     const chips = (this._groups || []).map(g => `<button class="chip ${g === this._f ? "on" : ""}" data-g="${g}">${g.replace(/^MA /, "")}</button>`).join("");
     const sq = this._me() ? `<button class="sbar" data-search><ha-icon icon="mdi:magnify"></ha-icon><span class="${(this._q || "").trim() ? "" : "ph0"}">${String((this._q || "").trim() || "Search").replace(/[<&]/g, c => c === "<" ? "&lt;" : "&amp;")}</span></button>` : "";   // shows the latest query, opens the full search
-    const cont = it => it.ma && /^[^:]+:\/\/(album|playlist)\/(?!ra\.)/.test(it.media_content_id || "");   // opens a view; everything else plays on tap and gets a big play button
+    const cont = it => !!it.sonos_list || (it.ma || (it = it.ma_it)) && it.ma && /^[^:]+:\/\/(album|playlist)\/(?!ra\.)/.test(it.media_content_id || "");   // opens a view; everything else plays on tap and gets a big play button
     const pm = it => it.ma && ["track", "station", "album", "playlist"].includes(it.kind);   // Music Assistant items with the play options menu
     const tiles = shown.map((it, i) => { const im = this._img(it); return `<button class="t" data-i="${items.indexOf(it)}">${im}${!cont(it) && /<img/.test(im) ? `<b class="pl"><ha-icon icon="mdi:play"></ha-icon></b>` : ""}${cont(it) ? `<b class="p"><ha-icon icon="mdi:play"></ha-icon></b>` : ""}${/<img/.test(im) || /class="ph/.test(im) ? sfTag(it, this._c) : ""}${pm(it) ? `<b class="po" title="Play options"><ha-icon icon="mdi:dots-vertical"></ha-icon></b>` : ""}<span>${sfQ(this._name(it))}</span></button>`; }).join("");
     const og = r.querySelector(".g"), gs = og ? og.style.cssText : "", gst = og && og.dataset.f === String(this._f) ? og.scrollTop : 0;   // the list keeps its fitted size over a re-render (no frame at full length)
@@ -1039,7 +1047,7 @@ class SonosFavorites extends HTMLElement {
       b.onpointerup = b.onpointercancel = b.onpointerleave = () => { if (lt) { clearTimeout(lt); lt = null; } };
       b.oncontextmenu = ev => { if (pm(it0())) ev.preventDefault(); };
     });
-    r.querySelectorAll(".t").forEach(b => b.onclick = ev => { if (b._lp && Date.now() - b._lp < 700) return; haptic(); const it = items[+b.dataset.i]; if (ev.target.closest && ev.target.closest(".po")) return this._pmenu(it); if (cont(it) && !(ev.target.closest && ev.target.closest(".p"))) this._openFrom(it); else this._play(it); });
+    r.querySelectorAll(".t").forEach(b => b.onclick = ev => { if (b._lp && Date.now() - b._lp < 700) return; haptic(); const it = items[+b.dataset.i]; if (ev.target.closest && ev.target.closest(".po")) return this._pmenu(it); if (cont(it) && !(ev.target.closest && ev.target.closest(".p"))) it.ma ? this._openFrom(it) : it.ma_it ? this._openFrom(it.ma_it) : this._openSonos(it); else this._play(it); });
   }
 }
 customElements.define("sonos-favorites", SonosFavorites);

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- FEATURE: a new sensor, "YADASH EV charge cost today", shows what charging the car costs. For each quarter hour (or hour), it takes the energy of the car times the electricity price. Solar power is free: the car gets the same share of solar power as the whole house. The car card shows the cost of the current or last session, today and this month. The sensor needs a price sensor and an energy meter on the charger.
+- BUG: on a phone, the Top consumers list no longer jumps back to the top while you scroll it. A new reading now changes the watts in the rows. It does not draw the list again. While you touch or scroll the list, the order waits until 1 second after you stop.
+- FEATURE: the Solar and Grid graph in the Power pop-up shows one stacked bar per hour. When the house sends power back to the grid, the Grid part goes below zero. If the grid has separate import and export sensors, Grid is import minus export.
+- BUG: in the music card, a tap on a Sonos playlist tile opens its songs again. Only the round play button starts it. A Sonos playlist without a song list shows a message.
 - BUG: a room's total watts on its tile and its Total power graph count every power sensor of the room, also one that you hid in the room settings. Before, a hidden sensor (for example a washing machine at 410 W) was left out.
 - FEATURE: the Top consumers list in the Power pop-up leaves out sensors that are no device by itself: Energy dashboard sources, groups and sums of other sensors, whole-home meters and inverters (for example P1, DSMR and SEM), and sensors with a name such as total, grid or house. The settings of the Top consumers card in edit mode show them under "Hidden devices", one chip each. Tap the x on a chip, then Save, to show that sensor in the list again.
 - FEATURE: each row of the Top consumers list has an Ignore button (an eye with a line through it). It removes that sensor from this list at once. It stays everywhere else on the dashboard. The settings of the Top consumers card show it again.

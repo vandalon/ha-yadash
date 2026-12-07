@@ -293,7 +293,7 @@ def energy_power(energy: dict | None) -> dict:
             if ff.get("entity_energy_price"): out.setdefault("price", ff["entity_energy_price"])
             out.setdefault("usage_power", []).extend(f["stat_energy_from"] for f in (s.get("flow_from") or [s]) if f and f.get("stat_energy_from") and f["stat_energy_from"] not in out["usage_power"])   # every grid meter: the use per hour on the price graph
             pc = s.get("power_config") or {}
-            out.setdefault("grid_import_power", pc.get("stat_rate_from") or s.get("stat_rate"))
+            out.setdefault("grid_import_power", pc.get("stat_rate_from") or pc.get("stat_rate") or s.get("stat_rate"))   # stat_rate: one net sensor (below zero on export)
             if pc.get("stat_rate_to"): out.setdefault("grid_export_power", pc["stat_rate_to"])
             if s.get("entity_energy_price"): out.setdefault("price", s["entity_energy_price"])
         elif t == "battery":

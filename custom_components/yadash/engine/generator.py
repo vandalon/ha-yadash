@@ -1212,6 +1212,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return [c for c in cards if not isl(c)] + [c for c in cards if isl(c)]
 
     ROOM_PARTS = {}
+    EV_COST = {"energy": sorted({ch["energy"] for ch in detect_chargers(snap) if ch.get("energy")}), "price": (H.get("power") or {}).get("price")}   # the EV charge cost sensor (sensor.py): the chargers' energy meters and the price sensor
+    EVC = "sensor.yadash_ev_charge_cost" if EV_COST["energy"] and EV_COST["price"] else None   # the EV card shows its session, today and month
     TOP_HIDDEN: list = []   # Top consumers in Power: the sensors left out (by themselves or ignored), for the settings of the Top consumers card; nothing else leaves them out
     POWER_TOTAL = []   # rooms where the Total graph can show (2+ power sensors): Settings > Hidden items lists them while it is off
     EMPTY_ROOMS = {}   # room -> notice: its pop-up has nothing to show (at most the quiet alert list): the room tile shows the notice on a tap instead (not in edit mode)
@@ -1549,9 +1551,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if gas: ents["individual"] = [{"entity": gas, "name": "Gas", "icon": "mdi:fire", "color": "#ff6b6b", "decimals": 1, "display_zero": True, "display_zero_state": True, "show_direction": False}]
         pf = {"type": "custom:power-flow-card-plus", "entities": ents, "w_decimals": 0, "kw_decimals": 1, "watt_threshold": 1000, "clickable_entities": True, "display_zero_lines": {"mode": "grey_out"},
               "card_mod": {"style": ".card-content { zoom: 1.2; }\n.circle, .circle span { font-size: 9px !important; line-height: 10px; gap: 1px; }\n.circle ha-icon, .circle ha-state-icon { --mdc-icon-size: 16px; }\n.circle svg, .circle ha-svg-icon { width: 16px; height: 16px; }\n.home-circle-sections circle { stroke-width: 2px !important; }"}}
-        ser = ([(e, "Home", "#ff9f43")] if e else []) + ([(PW["solar_power"], "Solar", "#ffd43b")] if PW.get("solar_power") else []) + ([(PW["grid_import_power"], "Grid", "#4d9fff")] if PW.get("grid_import_power") else [])
-        gr = {"type": "custom:yadash-graph-card", "chart": "bar", "hours": int(PW.get("graph_hours") or 24), "step": 60, "height": 170,
-              "series": [{"entity": x, "name": n, "color": c} for x, n, c in ser]}   # hourly averages, side by side
+        stk = bool(PW.get("solar_power") and PW.get("grid_import_power"))   # solar and grid: one stacked bar per hour (their sum is the home use, so no Home bar); grid export below zero
+        gx = PW.get("grid_export_power") if PW.get("grid_export_power") != PW.get("grid_import_power") else None   # separate import and export sensors: grid = import minus export
+        ser = ([(e, "Home", "#ff9f43", None)] if e and not stk else []) + ([(PW["solar_power"], "Solar", "#ffd43b", None)] if PW.get("solar_power") else []) + ([(PW["grid_import_power"], "Grid", "#4d9fff", gx)] if PW.get("grid_import_power") else [])
+        gr = {"type": "custom:yadash-graph-card", "chart": "bar", "hours": int(PW.get("graph_hours") or 24), "step": 60, "height": 170, **({"stacked": True} if stk else {}),
+              "series": [{"entity": x, "name": n, "color": c, **({"minus": m} if m else {})} for x, n, c, m in ser]}   # hourly averages, stacked (solar and grid) or side by side
         def tpl(n, prim, ic, col, ent): return {"type": "custom:mushroom-template-card", "layout": "vertical", "primary": prim, "secondary": n, "icon": ic, "icon_color": col, "entity": ent}
         cb = []
         if gas and gp: cb.append(tpl("Gas · {{ states('%s')|float(0)|round(1) }} {{ state_attr('%s','unit_of_measurement') or '' }}" % (gas, gas), CUR + " {{ (states('%s')|float(0) * states('%s')|float(0)) | round(2) }}" % (gas, gp), "mdi:fire", "red", gas))
@@ -1855,7 +1859,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if ch.get("area_id") == c.get("area_id") and (c.get("area_id") or (len(cars) == 1 and len(chargers) == 1)) or ch.get("power") in listed or ch.get("device_id") in listed:   # same area, or the only car and the only charger
                     for k, nm in (("charge_switch", ch["name"]), ("power", ch["name"] + " power"), ("energy", ch["name"] + " energy")):
                         if ch.get(k): tl.append({"type": "tile", "entity": ch[k], "name": nm})
-            cards = [{"type": "custom:yadash-ev-card", "battery": b, **({"name": name} if (E.get("names") or {}).get(b) else {}), "grid_options": {"columns": 12}}]
+            cards = [{"type": "custom:yadash-ev-card", "battery": b, **({"name": name} if (E.get("names") or {}).get(b) else {}), **({"cost": EVC} if EVC else {}), "grid_options": {"columns": 12}}]
             if tl: cards.append({"type": "grid", "columns": 2, "square": False, "cards": tl, "grid_options": {"columns": 12}})
             if CC.get(b): cards.append({"type": "tile", "entity": CC[b], "name": "Climate", "features": [{"type": "climate-hvac-modes"}, {"type": "target-temperature"}], "features_position": "bottom", "grid_options": {"columns": 12}})   # the car's air conditioning: on / off and target temperature
             if c.get("limit"): cards.append({"type": "tile", "entity": c["limit"], "name": "Charge limit", "features": [{"type": "numeric-input", "style": "slider"}], "features_position": "bottom", "grid_options": {"columns": 12}})
@@ -2114,7 +2118,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if u in ITEMS and u not in SEC_ITEMS.setdefault(SECS[id(c)], []): SEC_ITEMS[SECS[id(c)]].append(u)
     if OUTS and OID in ITEMS and dict(grps).get(OID) is OUTS: SEC_ITEMS["outside"] = [OID]   # the Outside group belongs to the Outside section
     _T("end"); _T.note("rooms %d" % len(rooms)); _T.log()
-    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN}
+    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST}
 
 
 def _no_hue(x):

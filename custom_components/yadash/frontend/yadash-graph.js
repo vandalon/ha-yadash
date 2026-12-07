@@ -1,6 +1,6 @@
 /* YADASH graph: a small line or bar chart of sensor history, drawn as plain SVG (no chart library).
  * type: custom:yadash-graph-card
- *   series: [{entity, name?, color?}]   one or more sensors (a plain entity id works too)
+ *   series: [{entity, name?, color?, minus?}]   one or more sensors (a plain entity id works too); minus: a sensor taken off it (grid import minus export: below zero on export)
  *   chart: line | bar (default line)    bar: one bar per series per time step, side by side (stacked: true = on top of each other)
  *   hours: time span shown (default 24), step: minutes per point (default 15 for line, 60 for bar)
  *   title: text above the chart (optional), legend: true = names with the current value under the chart (default true)
@@ -129,7 +129,8 @@
       const lg = this.shadowRoot && this.shadowRoot.querySelector(".lg"); if (!lg || !this._hass) return;
       const tot = this._c.total ? this._c.series.reduce((t, s) => { const st = this._hass.states[s.entity], v = st ? parseFloat(st.state) : NaN; return Number.isFinite(v) ? (t || 0) + v * (this._isPower() ? this._scale(s.entity) : 1) : t; }, null) : null;
       const html = this._c.total ? `<span><i style="background:${this._color(0)}"></i><em>${esc(this._c.total)}${tot != null ? ` <b>${esc(this._fmt(tot))}</b>` : ""}</em></span>` : this._c.series.map((s, i) => {
-        const st = this._hass.states[s.entity], v = st ? parseFloat(st.state) : NaN;
+        const st = this._hass.states[s.entity], v0 = st ? parseFloat(st.state) : NaN, ms = s.minus && this._hass.states[s.minus], mv = ms ? parseFloat(ms.state) : NaN;
+        const v = Number.isFinite(v0) && s.minus ? (v0 * (this._isPower() ? this._scale(s.entity) : 1) - (Number.isFinite(mv) ? mv * (this._isPower() ? this._scale(s.minus) : 1) : 0)) / (this._isPower() ? this._scale(s.entity) : 1) : v0;   // a net value: import minus export
         const val = Number.isFinite(v) ? this._fmt(v * (this._isPower() ? this._scale(s.entity) : 1)) : st ? st.state : "";
         return `<span data-e="${esc(s.entity)}"><i style="background:${this._color(i)}"></i><em>${esc(this._name(i))}${val ? ` <b>${esc(val)}</b>` : ""}</em></span>`;
       }).join("");
@@ -143,14 +144,19 @@
       const src = c.source === "statistics" || (c.source !== "history" && hours > 48) ? "stat" : "hist";
       const now = Date.now(), start = Math.floor((now - hours * 36e5) / step) * step, n = Math.ceil((now - start) / step);
       const pw = this._isPower();
-      const all = await Promise.all(c.series.map(async (s) => {
-        let pts = await points(h, src, hours, s.entity);
-        if (src === "hist" && c.source !== "history" && pts && !pts.some((p) => Number.isFinite(p[1]))) pts = await points(h, "stat", hours, s.entity);   // no history kept (excluded from the recorder): the statistics
+      const one = async (e) => {
+        let pts = await points(h, src, hours, e);
+        if (src === "hist" && c.source !== "history" && pts && !pts.some((p) => Number.isFinite(p[1]))) pts = await points(h, "stat", hours, e);   // no history kept (excluded from the recorder): the statistics
         if (!pts) return null;
-        const live = h.states[s.entity], lv = live ? parseFloat(live.state) : NaN;
+        const live = h.states[e], lv = live ? parseFloat(live.state) : NaN;
         if (Number.isFinite(lv)) pts = pts.concat([[now - 1, lv]]);   // up to now: the current state
-        const k = pw ? this._scale(s.entity) : 1;
+        const k = pw ? this._scale(e) : 1;
         return buckets(pts, start, n, step, now).map((v) => (v == null ? null : v * k));
+      };
+      const all = await Promise.all(c.series.map(async (s) => {
+        const a = await one(s.entity); if (!a || !s.minus) return a;
+        const b = (await one(s.minus)) || [];
+        return a.map((v, i) => (v == null && b[i] == null ? null : (v || 0) - (b[i] || 0)));   // import minus export: below zero when the house sends power back
       }));
       if (all.every((x) => x === null)) { this._at = 0; return; }   // failed: try again at the next update
       let vals = all.map((x) => x || new Array(n).fill(null));
@@ -268,31 +274,58 @@
   // Sensors at 0 W (or unavailable) are left out; kW is shown as W. A tap on a row opens the sensor; its eye-off button (admins) ignores it in this list only (the settings of this card in edit mode show it again).
   const EYE_OFF = "M11.83,9L15,12.16C15,12.11 15,12.05 15,12A3,3 0 0,0 12,9C11.94,9 11.89,9 11.83,9M7.53,9.8L9.08,11.35C9.03,11.56 9,11.77 9,12A3,3 0 0,0 12,15C12.22,15 12.44,14.97 12.65,14.92L14.2,16.47C13.53,16.8 12.79,17 12,17A5,5 0 0,1 7,12C7,11.21 7.2,10.47 7.53,9.8M2,4.27L4.28,6.55L4.73,7C3.08,8.3 1.78,10 1,12C2.73,16.39 7,19.5 12,19.5C13.55,19.5 15.03,19.2 16.38,18.66L16.81,19.08L19.73,22L21,20.73L3.27,3M12,7A5,5 0 0,1 17,12C17,12.64 16.87,13.26 16.64,13.82L19.57,16.75C21.07,15.5 22.27,13.86 23,12C21.27,7.61 17,4.5 12,4.5C10.6,4.5 9.26,4.75 8,5.2L10.17,7.35C10.74,7.13 11.35,7 12,7Z";   // mdi:eye-off
   class YadashTopPower extends HTMLElement {
-    setConfig(c) { this._c = { count: 50, rows: 5, title: "Top consumers", ...c, sensors: (c && c.sensors) || [] }; this._k = ""; if (!this.shadowRoot) this.attachShadow({ mode: "open" }); this._draw(); }
+    setConfig(c) { this._c = { count: 50, rows: 5, title: "Top consumers", ...c, sensors: (c && c.sensors) || [] }; this._k = ""; this._sh = ""; if (!this.shadowRoot) this.attachShadow({ mode: "open" }); this._draw(); }
     set hass(h) { this._h = h; this._draw(); }
     _w(e) { const s = this._h && this._h.states[e]; if (!s) return NaN; const v = parseFloat(s.state); return /^kW$/i.test(s.attributes.unit_of_measurement || "") ? v * 1000 : v; }
+    _shell(c, adm) {   // the card once (style, title, the list box): a new reading updates the rows in it, it never rebuilds them (a rebuild stops a touch scroll and sends the list to the top)
+      const key = [adm, c.title, c.rows].join("|"); if (this._sh === key) return; this._sh = key; this._rows = new Map();
+      const esc = (t) => String(t || "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
+      this.shadowRoot.innerHTML = `<style>ha-card{padding:12px}.hd{font-size:14px;color:var(--secondary-text-color);margin-bottom:6px}.r{position:relative;display:flex;align-items:center;gap:8px;height:44px;box-sizing:border-box;padding:6px 8px;border-radius:8px;cursor:pointer;overflow:hidden}
+        .l{max-height:calc(${Math.max(1, +c.rows || 5)} * 44px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:thin}.l:empty{display:none}
+        .r:hover{background:rgba(255,255,255,.05)}.bar{position:absolute;left:0;top:0;bottom:0;background:rgba(251,191,36,.12);border-radius:8px;pointer-events:none;transition:width .4s ease}.n{flex:1;min-width:0;position:relative}
+        .n b{display:block;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.n span{font-size:12px;color:var(--secondary-text-color)}.v{position:relative;font-weight:600;font-variant-numeric:tabular-nums}
+        .none{font-size:13px;color:var(--secondary-text-color);padding:4px 8px}.x{position:relative;flex:none;width:32px;height:32px;margin:-6px -6px -6px 0;border:0;border-radius:8px;background:none;color:var(--secondary-text-color);cursor:pointer;display:flex;align-items:center;justify-content:center;opacity:.6}
+        .x:hover{opacity:1;background:rgba(255,255,255,.08)}.x svg{width:18px;height:18px;fill:currentColor}</style><ha-card><div class="hd">${esc(c.title)}</div><div class="l"></div><div class="none" hidden>Nothing uses power now</div></ha-card>`;
+      const l = this.shadowRoot.querySelector(".l"), busy = () => { this._busyAt = Date.now(); };
+      l.addEventListener("scroll", busy, { passive: true });
+      l.addEventListener("touchstart", () => { this._touch = true; busy(); }, { passive: true });
+      for (const ev of ["touchend", "touchcancel"]) l.addEventListener(ev, () => { this._touch = false; busy(); }, { passive: true });
+      l.addEventListener("pointerdown", busy, { passive: true });
+    }
+    _row(x, adm) {   // one row, made once per sensor: a tap opens the sensor, the eye-off ignores it
+      const r = document.createElement("div"); r.className = "r"; r.dataset.e = x.entity;
+      r.innerHTML = `<div class="bar"></div><div class="n"><b></b><span></span></div><div class="v"></div>` + (adm ? `<button class="x" title="Ignore: leave it out of this list"><svg viewBox="0 0 24 24"><path d="${EYE_OFF}"/></svg></button>` : "");
+      r.querySelector("b").textContent = x.name || x.entity; const sp = r.querySelector(".n span"); if (x.room) sp.textContent = x.room; else sp.remove();
+      r.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: x.entity } })));
+      const b = r.querySelector(".x");
+      if (b) { b.setAttribute("aria-label", "Ignore " + (x.name || x.entity)); b.addEventListener("click", (ev) => {   // ignore at once; the stored list follows (the dashboard is drawn again without it)
+        ev.stopPropagation(); const e = x.entity, ign = this._ign; ign.add(e); this._k = ""; this._busyAt = 0; this._draw();
+        this._h.callWS({ type: "yadash/edit/top_power", entity_id: e, ignored: true }).catch((err) => { ign.delete(e); this._k = ""; this._draw(); console.warn("YADASH top power: ignore", err); });
+      }); }
+      return r;
+    }
     _draw() {
       const h = this._h, c = this._c; if (!h || !c) return;
       const ign = this._ign || (this._ign = new Set()), adm = !!(h.user && h.user.is_admin);
       const top = c.sensors.filter((x) => !ign.has(x.entity)).map((x) => ({ ...x, w: this._w(x.entity) })).filter((x) => x.w > 0).sort((a, b) => b.w - a.w).slice(0, c.count);
-      const k = adm + "|" + top.map((x) => x.entity + Math.round(x.w)).join("|"); if (k === this._k && this.shadowRoot.firstChild) return; this._k = k;
-      const esc = (t) => String(t || "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
-      const max = top.length ? top[0].w : 1, fmt = (w) => w >= 1000 ? (w / 1000).toFixed(w >= 10000 ? 1 : 2) + " kW" : Math.round(w) + " W";
-      const l0 = this.shadowRoot.querySelector(".l"), sc = l0 ? l0.scrollTop : 0;   // drawn again on every new reading: the list keeps its scroll place
-      this.shadowRoot.innerHTML = `<style>ha-card{padding:12px}.hd{font-size:14px;color:var(--secondary-text-color);margin-bottom:6px}.r{position:relative;display:flex;align-items:center;gap:8px;height:44px;box-sizing:border-box;padding:6px 8px;border-radius:8px;cursor:pointer;overflow:hidden}
-        .l{max-height:calc(${Math.max(1, +c.rows || 5)} * 44px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:thin}
-        .r:hover{background:rgba(255,255,255,.05)}.bar{position:absolute;left:0;top:0;bottom:0;background:rgba(251,191,36,.12);border-radius:8px;pointer-events:none}.n{flex:1;min-width:0;position:relative}
-        .n b{display:block;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.n span{font-size:12px;color:var(--secondary-text-color)}.v{position:relative;font-weight:600;font-variant-numeric:tabular-nums}
-        .none{font-size:13px;color:var(--secondary-text-color);padding:4px 8px}.x{position:relative;flex:none;width:32px;height:32px;margin:-6px -6px -6px 0;border:0;border-radius:8px;background:none;color:var(--secondary-text-color);cursor:pointer;display:flex;align-items:center;justify-content:center;opacity:.6}
-        .x:hover{opacity:1;background:rgba(255,255,255,.08)}.x svg{width:18px;height:18px;fill:currentColor}</style><ha-card><div class="hd">${esc(c.title)}</div>`
-        + (top.length ? `<div class="l">` + top.map((x) => `<div class="r" data-e="${esc(x.entity)}"><div class="bar" style="width:${Math.max(4, x.w / max * 100).toFixed(1)}%"></div><div class="n"><b>${esc(x.name)}</b>${x.room ? `<span>${esc(x.room)}</span>` : ""}</div><div class="v">${fmt(x.w)}</div>${adm ? `<button class="x" title="Ignore: leave it out of this list" aria-label="Ignore ${esc(x.name)}"><svg viewBox="0 0 24 24"><path d="${EYE_OFF}"/></svg></button>` : ""}</div>`).join("") + `</div>`
-          : `<div class="none">Nothing uses power now</div>`) + `</ha-card>`;
-      { const l1 = this.shadowRoot.querySelector(".l"); if (l1 && sc) l1.scrollTop = sc; }
-      this.shadowRoot.querySelectorAll(".r").forEach((r) => r.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: r.dataset.e } }))));
-      this.shadowRoot.querySelectorAll(".x").forEach((b) => b.addEventListener("click", (ev) => {   // ignore at once; the stored list follows (the dashboard is drawn again without it)
-        ev.stopPropagation(); const e = b.closest(".r").dataset.e; ign.add(e); this._k = ""; this._draw();
-        h.callWS({ type: "yadash/edit/top_power", entity_id: e, ignored: true }).catch((err) => { ign.delete(e); this._k = ""; this._draw(); console.warn("YADASH top power: ignore", err); });
-      }));
+      const k = adm + "|" + top.map((x) => x.entity + Math.round(x.w)).join("|"); if (k === this._k && this._sh) return;
+      this._shell(c, adm);
+      const l = this.shadowRoot.querySelector(".l"), R = this._rows, max = top.length ? top[0].w : 1, fmt = (w) => w >= 1000 ? (w / 1000).toFixed(w >= 10000 ? 1 : 2) + " kW" : Math.round(w) + " W";
+      const quiet = this._touch || Date.now() - (this._busyAt || 0) < 1000;
+      if (quiet) {   // a finger on the list, or it scrolled in the last second: only the watts and bars of the rows there change; the order and new rows wait
+        const now = new Map(top.map((x) => [x.entity, x]));
+        for (const [e, r] of R) { const x = now.get(e); if (!x) continue; r.querySelector(".v").textContent = fmt(x.w); r.querySelector(".bar").style.width = Math.max(4, x.w / max * 100).toFixed(1) + "%"; }
+        clearTimeout(this._qt); this._qt = setTimeout(() => this._draw(), 1100); return;
+      }
+      this._k = k;
+      const keep = new Set(top.map((x) => x.entity));
+      for (const [e, r] of R) if (!keep.has(e)) { r.remove(); R.delete(e); }
+      top.forEach((x, i) => {
+        let r = R.get(x.entity); if (!r) { r = this._row(x, adm); R.set(x.entity, r); }
+        r.querySelector(".v").textContent = fmt(x.w); r.querySelector(".bar").style.width = Math.max(4, x.w / max * 100).toFixed(1) + "%";
+        if (l.children[i] !== r) l.insertBefore(r, l.children[i] || null);   // moved only when its place changed (the scroll place stays)
+      });
+      this.shadowRoot.querySelector(".none").hidden = top.length > 0;
     }
     getCardSize() { return 1 + (this._c ? Math.min(this._c.count, this._c.rows || 5) : 5); }
     getGridOptions() { return { columns: 12, rows: "auto" }; }
