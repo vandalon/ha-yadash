@@ -196,7 +196,7 @@
         const slot = pw / d.n, gw = slot * 0.9, k = stack ? 1 : d.vals.length, bw = Math.max(1, gw / k), y0 = Y(0);
         const pos = new Array(d.n).fill(0), neg = new Array(d.n).fill(0);
         d.vals.forEach((ser, si) => {
-          let p = `<g fill="${this._color(si)}">`;
+          let p = `<g fill="${this._color(si)}" style="opacity:var(--yadash-soft-alpha,1)">`;   // light mode: pastel bars (glass.yaml)
           ser.forEach((v, i) => {
             if (v == null || v === 0) return;
             const x = L + i * slot + (slot - gw) / 2 + (stack ? 0 : si * bw);

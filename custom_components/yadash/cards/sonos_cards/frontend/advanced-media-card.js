@@ -1176,14 +1176,44 @@ const AMC_LABELS = {
   tv: ["TV", "The TV that is connected to this speaker."], tv_inputs: ["TV inputs", "For experts: which player to show per TV input. Each entry is part of the input name and the media player to show for it."], tv_apps: ["TV app looks"], tv_icon: ["TV input icon"],
 };
 const AMC_FIELDS = AMC_SCHEMA.flatMap(x => x.schema || [x]).map(x => x.name).filter(n => !["native_entity", "native_off"].includes(n));
+// album art cache (cards/sonos_cards/art_cache.py) part of a music card's settings: one size limit for the whole server, stored there (not in a card's YAML),
+// its size now and Clear. Shown by this card's editor and by YADASH edit mode's player dialog (window.__amcArtCache(hass) -> element)
+window.__amcArtCache = h => {
+  const box = document.createElement("div"); box.style.cssText = "margin-top:16px";
+  const f = document.createElement("ha-form"), line = document.createElement("div"), ws = m => h.connection.sendMessagePromise({ type: "yadash/art_cache", ...m });
+  f.schema = [{ name: "mb", selector: { number: { min: 0, max: 5000, step: 1, mode: "box", unit_of_measurement: "MB" } } }];
+  f.computeLabel = () => "Album art cache (whole server)";
+  f.computeHelper = () => "Home Assistant keeps album covers on its disk, so every phone and browser loads them fast. When the cache is full, the covers used longest ago go first. 0 turns the cache off. It is saved for all music cards as soon as you leave the field or press Enter, not with this card's Save, and Cancel does not undo it.";
+  line.style.cssText = "font-size:12px;color:var(--secondary-text-color);margin:2px 0 0;display:flex;gap:12px;flex-wrap:wrap;align-items:baseline";
+  let saved = null, pend = null, note = "";
+  const show = r => {
+    saved = r.max_mb; pend = null; f.hass = h; f.data = { mb: r.max_mb }; f.disabled = !r.admin;
+    line.replaceChildren((note ? note + " " : "") + "Now: " + (r.bytes / 1048576).toFixed(1) + " MB, " + r.files + (r.files === 1 ? " cover" : " covers") + (r.admin ? "" : " (only an administrator can change this)"));
+    if (r.admin && r.files) { const a = document.createElement("a"); a.href = "#"; a.textContent = "Clear cache"; a.style.color = "var(--primary-color)"; a.onclick = e => { e.preventDefault(); ws({ clear: true }).then(show).catch(() => {}); }; line.append(a); }
+  };
+  f.addEventListener("value-changed", e => {   // only remembered while typing: 150 typed with a pause after the 1 must never set 1 MB (the server trims at once)
+    e.stopPropagation(); const v = (e.detail.value || {}).mb; if (v === undefined || v === "" || !Number.isFinite(+v)) { pend = null; return; }   // an empty box: nothing to send
+    pend = Math.min(5000, Math.max(0, Math.round(+v))); f.data = { mb: pend };
+  });
+  const send = () => { if (pend === null || pend === saved) return; const mb = pend; pend = null; ws({ mb }).then(r => { note = "Saved for all music cards."; show(r); }).catch(() => {}); };   // on leaving the field or Enter
+  f.addEventListener("focusout", send);
+  f.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); send(); } });   // Enter saves the size only, not the dialog around it
+  box.append(f, line);
+  ws({}).then(show).catch(() => box.remove());   // no Sonos cards server part (older version): no section
+  return box;
+};
 class AdvancedMediaCardEditor extends HTMLElement {
   setConfig(c) { this._c = { ...c }; this._render(); }
-  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; this._art(); }
+  _art() {   // album art cache part (window.__amcArtCache): under the card fields
+    if (this._ab || !this._hass || !this._hass.connection) return;
+    this._ab = window.__amcArtCache(this._hass); this.appendChild(this._ab);
+  }
   _render() {
     if (!this._f) {
       const f = (this._f = document.createElement("ha-form")); f.schema = AMC_SCHEMA;
       f.computeLabel = x => (AMC_LABELS[x.name] || [x.title || x.name])[0]; f.computeHelper = x => (AMC_LABELS[x.name] || [])[1] || "";
-      f.addEventListener("value-changed", e => { e.stopPropagation(); this._changed(e.detail.value || {}); }); this.appendChild(f);
+      f.addEventListener("value-changed", e => { e.stopPropagation(); this._changed(e.detail.value || {}); }); this.appendChild(f); if (this._ab) this.appendChild(this._ab);   // the art cache part stays under the card fields
     }
     const c = this._c;
     this._f.data = { ...c, native_entity: typeof c.native === "string" ? c.native : "", native_off: c.native === false, control_entity: c.control_entity || "auto", auto_native: c.auto_native || "ask", idle_controls: c.idle_controls !== false,

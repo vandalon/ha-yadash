@@ -948,6 +948,8 @@ window.__yadashDialogs = function (X) {
       drawIcons();
       body = el("div", {}, [f, el("div", { style: "font-weight:500;margin-top:12px" }, "Icon for the input button"), el("div", { class: "hd-sub" }, "The icon of the input button on the player card. Automatic: a television for TV and HDMI, a record player for phono, a plug for the others."), row]);
     }
+    const st = hass().states[t.entity], tv = st && (st.attributes.device_class === "tv" || /^(media_player\.)?.*apple_?tv/i.test(t.entity));
+    if (window.__amcArtCache && !tv) body = el("div", {}, [body, window.__amcArtCache(hass())]);   // the album art cache of the music cards (advanced-media-card.js): size limit, size now, Clear; saved at once for all of them
     const panel = modal(d.name, kindSub(t.entity), body, [
       el("button", { class: "hd-btn warn", onclick: armed("Tap again to remove", () => call({ remove: true })) }, "Remove"),
       detectBtn(),

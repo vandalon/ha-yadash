@@ -83,7 +83,9 @@
     const word = (h.localize && h.localize("component.light.entity_component._.state." + (on ? "on" : "off"))) || (on ? "On" : "Off");
     const t = document.createElement("div"); t.textContent = name + ": " + word;
     pop.append(ic, t); document.body.appendChild(pop);
-    popT = setTimeout(() => { pop.remove(); pop = null; }, 1000);
+    const fade = !matchMedia("(prefers-reduced-motion: reduce)").matches, p0 = pop;   // a quick fade in and out, not a hard on / off
+    if (fade) p0.animate([{ opacity: 0, transform: "translate(-50%,-50%) scale(.96)" }, { opacity: 1, transform: "translate(-50%,-50%) scale(1)" }], { duration: 150, easing: "ease-out" });
+    popT = setTimeout(() => { if (pop === p0) pop = null; if (!fade) return p0.remove(); p0.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: "ease-in", fill: "forwards" }).onfinish = () => p0.remove(); }, 1000);
   };
   const colour = (c) => !c ? "" : c === "disabled" ? "var(--state-inactive-color, var(--disabled-text-color))" : c;
   const truthy = (v) => v === true || v === "True" || v === "true";
@@ -131,7 +133,7 @@
       const txt = typeof v.state === "string" && v.state ? v.state : (c.subtitle || "");
       e.s.replaceChildren(...txt.split(/(mdi:[a-z0-9-]+)/).map((t, i) => { if (i % 2 === 0) return document.createTextNode(t); const ic = document.createElement("ha-icon"); ic.setAttribute("icon", t); return ic; }));   // an "mdi:name" token in the status text becomes a small grey icon
       e.ic.style.setProperty("--ic", colour(v.color));
-      const bg = typeof v.bg === "string" ? v.bg : ""; if (bg) this.style.setProperty("--room-bg", bg); else this.style.removeProperty("--room-bg");
+      const bg = typeof v.bg === "string" ? v.bg : ""; if (bg) this.style.setProperty("--room-bg", /^rgba?\(/.test(bg) ? "color-mix(in oklab, " + bg + " var(--yadash-soft-mix, 100%), white)" : bg);   // a tint from the lights: pastel in light mode (glass.yaml) else this.style.removeProperty("--room-bg");
       const al = String(v.alert == null ? "0" : v.alert); this.style.setProperty("--room-alert", al === "0" || al === "" ? "none" : "block");
       const motion = truthy(v.motion), pet = truthy(v.pet);
       let bi = "", bc = "var(--info-color, #2196f3)";

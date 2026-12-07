@@ -78,3 +78,34 @@ def test_redirect_only_to_allowed_urls():
 def test_ma_image_proxy_goes_through_the_cache():
     js = (ROOT / "frontend/sonos-favorites.js").read_text()
     assert "https?:\\/\\/[\\w.-]+(:\\d+)?\\/imageproxy" in js
+
+
+def test_usage_and_clear(tmp_path):   # Settings > General: "Album art cache now: x MB, n covers" and Clear
+    d = str(tmp_path)
+    for i in range(3): Path(d, f"c{i}").write_bytes(b"x" * 100)
+    Path(d, ".key").write_text("k" * 32); Path(d, "c9.tmp").write_bytes(b"x" * 50)
+    assert A.usage(d) == (300, 3)
+    A.clear(d)
+    assert A.usage(d) == (0, 0) and Path(d, ".key").exists()
+    assert A.usage(str(tmp_path / "missing")) == (0, 0)
+    js = (ROOT / "frontend/advanced-media-card.js").read_text()   # the music card's editor, not YADASH General
+    assert "ws({ clear: true })" in js and '"Now: "' in js and 'type: "yadash/art_cache"' in js
+    assert "art_cache" not in (ROOT.parent.parent / "frontend/yadash-b-edit-dialogs.js").read_text() and "art_cache_mb" not in (ROOT.parent.parent / "config_flow.py").read_text()
+
+
+def test_size_limit_values():
+    assert [A.clean_mb(x) for x in (0, 1, "100", 5000, 5001, -1, "x", None)] == [0, 1, 100, 5000, None, None, None, None]
+    assert A.DEFAULT_MB == 100
+
+
+def test_limit_is_sent_only_on_leaving_the_field():   # round 27: typing 150 with a pause after the 1 set 1 MB and deleted the covers
+    js = (ROOT / "frontend/advanced-media-card.js").read_text()
+    a = js.index("window.__amcArtCache = h => {"); b = js.index("class AdvancedMediaCardEditor", a); ed = js[a:b]   # shared by the card editor and YADASH edit mode's player dialog
+    assert 'f.addEventListener("focusout", send)' in ed and 'e.key === "Enter"' in ed and "setTimeout" not in ed
+    assert "Saved for all music cards." in ed and "Cancel does not undo it" in ed
+
+
+def test_yadash_player_dialog_shows_the_cache_part():   # YADASH edit mode opens its own dialog, not the card editor
+    js = (ROOT.parent.parent / "frontend/yadash-b-edit-dialogs.js").read_text()
+    assert "window.__amcArtCache(hass())" in js
+    assert "this._ab = window.__amcArtCache(this._hass)" in (ROOT / "frontend/advanced-media-card.js").read_text()

@@ -23,7 +23,7 @@ class PriceBars extends HTMLElement {
     this.style.cssText = "display:block;" + (c.style || "");
     this.shadowRoot.innerHTML = `<style>
       .w{position:relative;display:flex;align-items:flex-end;gap:1px;height:100%;min-height:24px;box-sizing:border-box;padding:6px 6px 0 0}
-      .b{flex:1;min-width:0;border-radius:2px 2px 0 0}
+      .b{flex:1;min-width:0;border-radius:2px 2px 0 0;opacity:var(--yadash-soft-alpha,1)}
       .b.past{opacity:.28}
       .now{position:absolute;top:2px;bottom:0;width:0;border-left:1.5px solid var(--primary-text-color,#fff)}
       .now::before{content:'';position:absolute;top:-2px;left:-4px;width:6.5px;height:6.5px;border-radius:50%;background:var(--primary-text-color,#fff)}

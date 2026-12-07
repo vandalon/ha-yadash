@@ -3,7 +3,7 @@
 GET /api/yadash/art?u=<cover url>&s=<size in px>&k=<key>. The key comes from the websocket command yadash/art_key (signed-in users only),
 so the view needs no login header and works in a CSS background or an <img>. Only the art sources of the music cards are fetched
 (ALLOWED_HOSTS, Music Assistant's image proxy, Home Assistant's own media player / image proxy): never any other address.
-Files live in <config>/yadash_cache/art (not www: not public). Size limit: YADASH option general.art_cache_mb (default 100 MB, 0 = off);
+Files live in <config>/yadash_cache/art (not www: not public). Size limit: one value for the server, set in the music card's editor (websocket yadash/art_cache, kept in .storage/sonos_cards.art_cache; default 100 MB, 0 = off);
 when it is full, the files used longest ago go first. All disk work runs in the executor.
 """
 from __future__ import annotations
@@ -32,6 +32,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_MB = 100
+MAX_MB = 5000
+STORE_KEY = "sonos_cards.art_cache"   # {"mb": n} in <config>/.storage
 MAX_FILE = 8 * 1024 * 1024   # a cover bigger than this is not an album cover
 SIZES = (100, 200, 300, 600, 1000)   # asked sizes snap to these, so the cards share files
 FETCH_TIMEOUT = 15
@@ -44,13 +46,16 @@ DATA = "yadash_art_cache"
 
 
 def cache_mb(hass: HomeAssistant) -> int:
-    """The size limit from the YADASH settings (General); the first YADASH entry that sets it."""
-    for e in hass.config_entries.async_entries("yadash"):
-        g = (e.options or {}).get("general") or {}
-        if "art_cache_mb" in g:
-            try: return max(0, int(g["art_cache_mb"]))
-            except (TypeError, ValueError): return DEFAULT_MB
-    return DEFAULT_MB
+    """The size limit: one value for the whole server, set in the music card's editor (stored by the Sonos cards part, STORE_KEY)."""
+    v = (hass.data.get(DATA) or {}).get("mb")
+    return DEFAULT_MB if v is None else v
+
+
+def clean_mb(v: Any) -> int | None:
+    """A size from the card editor: a whole number of MB, 0 .. MAX_MB; None if it is not one."""
+    try: v = int(v)
+    except (TypeError, ValueError): return None
+    return v if 0 <= v <= MAX_MB else None
 
 
 def snap_size(s: Any) -> int:
@@ -250,12 +255,54 @@ async def ws_art_key(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
     connection.send_result(msg["id"], {"key": d.get("key"), "on": bool(d.get("key")) and cache_mb(hass) > 0})
 
 
+def usage(directory: str) -> tuple[int, int]:
+    """(bytes, covers) in the cache folder. Runs in the executor."""
+    try:
+        files = [e.stat().st_size for e in os.scandir(directory) if e.is_file() and not e.name.startswith(".") and not e.name.endswith(".tmp")]
+    except OSError:
+        return 0, 0
+    return sum(files), len(files)
+
+
+def clear(directory: str) -> None:
+    """Delete every cached cover (the key file stays, so cover urls keep working). Runs in the executor."""
+    evict(directory, 0)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/art_cache", vol.Optional("clear", default=False): bool, vol.Optional("mb"): vol.Coerce(int)})
+@websocket_api.async_response
+async def ws_art_cache(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The music card editor: how big the cache is now and its size limit. mb: a new limit, clear: true empties it (both admins only)."""
+    d = (hass.data.get(DATA) or {}).get("dir")
+    admin = bool(connection.user and connection.user.is_admin)
+    if not d: connection.send_result(msg["id"], {"bytes": 0, "files": 0, "admin": admin, "on": False}); return
+    if "mb" in msg:
+        mb = clean_mb(msg["mb"])
+        if not admin or mb is None: connection.send_error(msg["id"], "unauthorized" if not admin else "invalid_format", "Only an administrator can change the album art cache" if not admin else "Use a whole number from 0 to %d" % MAX_MB); return
+        D = hass.data[DATA]; D["mb"] = mb; await D["store"].async_save({"mb": mb})
+        v = D.get("view")
+        if v is not None and mb: v._total = await hass.async_add_executor_job(evict, d, mb * 1024 * 1024)   # a smaller limit applies at once
+    if msg.get("clear"):
+        if not admin: connection.send_error(msg["id"], "unauthorized", "Only an administrator can clear the album art cache"); return
+        await hass.async_add_executor_job(clear, d)
+        v = hass.data[DATA].get("view")
+        if v is not None: v._total = 0
+    b, n = await hass.async_add_executor_job(usage, d)
+    connection.send_result(msg["id"], {"bytes": b, "files": n, "admin": admin, "on": cache_mb(hass) > 0, "max_mb": cache_mb(hass)})
+
+
 async def async_setup_art_cache(hass: HomeAssistant) -> None:
     """Once per run (the Sonos cards integration and the YADASH bundle both call it)."""
     if hass.data.get(DATA) is not None: return
     hass.data[DATA] = {}
     directory = hass.config.path("yadash_cache", "art")
     key = await hass.async_add_executor_job(load_key, directory)
-    hass.http.register_view(ArtView(hass, directory, key))
+    from homeassistant.helpers.storage import Store
+    store = Store(hass, 1, STORE_KEY)
+    mb = clean_mb(((await store.async_load()) or {}).get("mb"))
+    if mb is None: mb = DEFAULT_MB
+    view = ArtView(hass, directory, key)
+    hass.http.register_view(view)
     websocket_api.async_register_command(hass, ws_art_key)
-    hass.data[DATA] = {"key": key, "dir": directory}
+    websocket_api.async_register_command(hass, ws_art_cache)
+    hass.data[DATA] = {"key": key, "dir": directory, "view": view, "store": store, "mb": mb}

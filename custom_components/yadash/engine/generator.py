@@ -49,12 +49,13 @@ def own_chips_pass(node):
 from .climate import resolve as climate_resolve, default_card as climate_default_card, mhi_prefix
 from .ev import car_climates, car_setups, cars_of, charge_setups, detect_chargers, home_car_climates, setup_for
 from .room_icons import guess as room_icon_guess
-from .options import BEHAVIOUR, INPUT_ICONS, group_keys, normalize_chips, mode_entity, input_source, room_carousel, tts_available, tts_players_of
+from .options import BEHAVIOUR, INPUT_ICONS, MAX_COLOR_DOTS, is_white_preset, group_keys, normalize_chips, mode_entity, input_source, room_carousel, tts_available, tts_players_of
 from .textwidth import text_px
 from .timing import Laps
 
 
 SHORT_FEATURES = ("climate-hvac-modes",)   # mode buttons: only on a tile that spans the whole row
+SHORT_NAME_CSS = "\n.bubble-name, .bubble-state { -webkit-line-clamp: 1 !important; }\n"   # a short Bubble card: name and state one line each (two name lines and the state do not fit its height)
 
 
 IDLE_ARTS = ("soundbar", "amp", "one", "era100", "era300", "five", "move", "roam", "homepod", "homepodmini", "echodot", "echo", "echoshow", "echostudio",
@@ -83,11 +84,12 @@ def speaker_art(maker: str, mdl: str) -> str | None:
     return None
 
 
-def strip_short_tile_features(node) -> None:
-    """A tile narrower than the full row has no feature controls (a short tile squeezes them into its corner). Done in the generated config itself, so it does not depend on the
-    CSS guard (:host(:not([data-full-row]))) that needs card_mod / card_styles on the page. A tile resized to the full row (12 columns) keeps them."""
+def strip_short_tile_features(node, short=False) -> None:
+    """A tile (or a Bubble climate card, slider or vacuum) narrower than the full row has no controls (a short card squeezes them into its corner). Done in the generated config itself, so it does not depend on the
+    CSS guard (:host(:not([data-full-row]))) that needs card_mod / card_styles on the page. A tile resized to the full row (12 columns) keeps them.
+    short: a Bubble card without its own width is short when a stack around it is (a resized pop-up card can be a stack), or when it sits in a horizontal stack."""
     if isinstance(node, list):
-        for x in node: strip_short_tile_features(x)
+        for x in node: strip_short_tile_features(x, short)
         return
     if not isinstance(node, dict): return
     cols = (node.get("grid_options") or {}).get("columns")
@@ -95,7 +97,16 @@ def strip_short_tile_features(node) -> None:
         keep = [f for f in node["features"] if not (isinstance(f, dict) and f.get("type") in SHORT_FEATURES)]
         if keep: node["features"] = keep
         else: node.pop("features", None); node.pop("features_position", None)
-    for v in node.values(): strip_short_tile_features(v)
+    if isinstance(cols, int): short = cols < 12
+    if node.get("type") == BB.BUBBLE and short:   # the same for Bubble cards: a short climate card, slider or vacuum shows only icon, name and state
+        cl = node.get("card_type") == "climate"
+        if cl or node.get("button_type") == "slider" or str(node.get("entity", "")).startswith("vacuum."):
+            if cl: node["hide_temperature"] = True   # no plus / minus
+            node.pop("sub_button", None)   # no mode menu, no power, palette or vacuum buttons
+            node["styles"] = (node.get("styles") or "") + SHORT_NAME_CSS
+    t = node.get("type")
+    inner = True if t == "horizontal-stack" else short if t in ("vertical-stack", "conditional") else False   # a grid, section or pop-up is a new full row
+    for v in node.values(): strip_short_tile_features(v, inner)
 
 
 def jstr(s) -> str:
@@ -1127,13 +1138,28 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def has_color(e):   # a light with colour (rgb, hs, xy ...): its slider gets a palette button
         return bool(set(st.get(e, {}).get("attributes", {}).get("supported_color_modes") or []) & {"hs", "xy", "rgb", "rgbw", "rgbww"})
 
-    def color_popup(rid, L):
+    def color_popup(rid, L, hash_=None, name=None, back=None):   # the YADASH colour pop-up of light L (default: the room's main light, #<rid>-color)
         def one(kind, ic): return dict(BB.light_slider(L, name=" ", power=False, slider_type=kind, icon=ic), grid_options={"columns": 12, "rows": 1})   # one slider per kind (brightness, white, color)
-        def chip(name, ic, col, data): return {"type": "template", "icon": ic, "icon_color": col, "content": name, "tap_action": {"action": "perform-action", "perform_action": "light.turn_on", "target": {"entity_id": L}, "data": data}}
+        def chip(name, ic, col, data, hold=None): return {"type": "template", "icon": ic, "icon_color": col, "content": name, "tap_action": {"action": "perform-action", "perform_action": "light.turn_on", "target": {"entity_id": L}, "data": data}, **({"hold_action": hold} if hold else {})}
+        def dot_ev(op, i=None): return {"action": "fire-dom-event", "yadash_color": {"op": op, "entity": L, **({"index": i} if i is not None else {})}}   # frontend/yadash-b-color-dots.js
         presets = G.get("color_presets") or []
-        chips = dict(BB.chips_row([chip(c.get("name", ""), c["icon"], c["color"], c["data"]) for c in presets], align="center")); chips["grid_options"] = {"columns": 12, **chips["grid_options"]}
-        return {"type": "custom:popup-card", "card_type": "pop-up", "hash": f"#{rid}-color", "name": rname(rid) + " " + G["text_colour"], "icon": "mdi:palette", "full_width_on_mobile": True, "back": "#" + slug(rid),
-                "cards": [one("brightness", "mdi:brightness-6"), one("white_temp", "mdi:thermometer"), one("hue", "mdi:palette")] + ([chips] if presets else []), "grid_options": {"columns": 12}}
+        whites = [c for c in presets if is_white_preset(c)]; dots = [c for c in presets if not is_white_preset(c)][:MAX_COLOR_DOTS]
+        row2 = [chip("", c["icon"], c["color"], c["data"], hold=dot_ev("save", i)) for i, c in enumerate(dots)]   # a hold saves the light's colour into the dot
+        if len(dots) < MAX_COLOR_DOTS: row2.append({"type": "template", "icon": "mdi:plus", "content": "", "tap_action": dot_ev("add")})   # adds the light's colour as a new dot
+        n2 = -(-len(row2) // 7) if row2 else 0; per = -(-len(row2) // n2) if n2 else 0   # the colours on one row, or two near-equal rows (at most 7 a row: a phone)
+        sizes = [len(whites)] + [min(per, len(row2) - k * per) for k in range(n2)]
+        chips = dict(BB.chips_row([chip(c.get("name", ""), c["icon"], c["color"], c["data"]) for c in whites] + row2, align="center", sizes=sizes)); chips["grid_options"] = {"columns": 12, **chips["grid_options"]}
+        return {"type": "custom:popup-card", "card_type": "pop-up", "hash": hash_ or f"#{rid}-color", "name": name or rname(rid) + " " + G["text_colour"], "icon": "mdi:palette", "show_header": True, "full_width_on_mobile": True, "back": back or "#" + slug(rid),
+                "cards": [one("brightness", "mdi:brightness-6"), one("white_temp", "mdi:thermometer"), one("hue", "mdi:palette")] + [chips], "grid_options": {"columns": 12}}
+
+    COLOR_POPS: dict = {}   # rid -> {hash: colour pop-up} of the lights other than the main light (made by color_nav, placed next to the room pop-up)
+
+    def color_nav(rid, e, back=None):   # the palette button of light e: its YADASH colour pop-up (never HA's more-info); None for a light without colour
+        if not has_color(e): return None
+        if e == master_of(rid): return {"action": "navigate", "navigation_path": f"#{rid}-color"}   # made with the room's light cards
+        h = f"#{rid}-color-" + e.split(".", 1)[1].replace("_", "-")
+        COLOR_POPS.setdefault(rid, {}).setdefault(h, color_popup(rid, e, hash_=h, name=strip_room(rid, fname(e)) or fname(e), back=back))
+        return {"action": "navigate", "navigation_path": h}
 
     def cover_features(c, rid=None):   # from what the cover itself supports; a stored legacy simple_covers (open / close only) still wins
         a = st.get(c, {}).get("attributes", {})
@@ -1157,7 +1183,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                   "tap_action": {"action": "navigate", "navigation_path": f"#{rid}-lights"} if Gs else {"action": "more-info"}, "icon_tap_action": {"action": "toggle"}, "grid_options": {"columns": 10, "rows": 1}}   # the icon shows the members: the lights pop-up (made only when the room has light groups), else HA's more-info (a group lists its members there)
             sl["hold_action"] = {"action": "navigate", "navigation_path": f"#{rid}-color"}
             mc.append(sl)
-            mc.append(color_popup(rid, master))
+            mc.append(color_popup(rid, master, name=strip_room(rid, fname(master)) or fname(master)))   # titled with the light's name, like the other colour pop-ups
             ROOM_LISTS.setdefault(rid, {})["sliders"] = SO + [x for x in [master] + FEAT if x not in SO]
             if SO:
                 blocks = {master: mc, **{l: feat_cards(l) for l in FEAT}}
@@ -1226,7 +1252,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if master and Gs:
             ids = [l for l in st[master]["attributes"].get("entity_id") or [] if l in st] or [l for l in r["light"] + [g for g in Gs if g != master]]   # every light of the group (featured ones too)
             MODCSS = "#root {\n  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)) !important;\n}\n"
-            def lcard(l): return BB.light_slider(l, tap={"action": "more-info"}, color={"action": "more-info"} if has_color(l) else None)
+            def lcard(l): return BB.light_slider(l, tap={"action": "more-info"}, color=color_nav(rid, l, back=f"#{rid}-lights"))
             def mk(ls): return {"type": "grid", "columns": 2, "square": False, "cards": [lcard(l) for l in ls], "card_mod": {"style": MODCSS}}
             SUB = RO.get("light_subgroups") or []
             parts = [mk([l for l in ids if not any(s["match"] in l for s in SUB)])]
@@ -1269,8 +1295,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             c = items[i]; xg = c.get("_xg"); n0 = len(out)
             if go(c) == 2 and i + 1 < len(items) and go(items[i + 1]) == 10:
                 sl = items[i + 1]; ent = sl["entity"]
-                out.append(BB.light_slider(ent, name=strip_room(rid, fname(ent)) or None, tap=sl.get("tap_action", {"action": "toggle"}), hold=sl.get("hold_action"),
-                                           color=sl["hold_action"] if sl.get("hold_action", {}).get("navigation_path", "").endswith("-color") else {"action": "more-info"} if has_color(ent) else None)); i += 2
+                out.append(BB.light_slider(ent, name=strip_room(rid, fname(ent)) or None, tap=sl["tap_action"] if sl.get("tap_action", {}).get("action") not in (None, "toggle") else {"action": "more-info"}, hold=sl.get("hold_action"),   # icon: a group opens its lights, a single light more-info (a tap on the pill sets the brightness)
+                                           color=color_nav(rid, ent))); i += 2
             elif go(c) == 6:
                 grp = []
                 lt = lambda x: x.get("type") == "custom:mushroom-light-card" or (BB.is_bubble(x) and x.get("button_type") == "slider") or "lightbulb" in str(x.get("icon", ""))
@@ -1493,7 +1519,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if RO.get("popup_padding"): pop["_padding"] = RO["popup_padding"]
         if RO.get("popup_width"): pop["_width"] = RO["popup_width"]   # a width stored before it followed the columns: kept
         elif str(RO.get("popup_columns") or "") in ("1", "2", "4"): pop["_width"] = "2 columns" if str(RO["popup_columns"]) == "4" else "1 column"   # the width follows the columns (3 / automatic: the general width)
-        return [pop] + nested
+        return [pop] + nested + list(COLOR_POPS.get(rid, {}).values())
 
     def printer_layout(PR, out):   # 3D printer (Bambu Lab cards) left, the rest of the room right; folds in the browser (card_styles style_vars)
         Pd = PR["printer"]; X = PR.get("prefix") or ""; CB = "printer"; CBW = "printer-wide"   # collapse keys (yadash-fold.js)
@@ -1748,6 +1774,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if h.startswith("#remote-"): n.update(width="430px", safe_area=False, padding="4px 12px 12px", movable=True)
         elif fav: n["safe_area"] = False
         if h.startswith("#room-"): n["width"] = p.get("_width") or G["room_popup_width"]
+        if p.get("show_header"): n["show_header"] = True   # a title row (the colour pop-ups: the light's name)
         if h in ("#cars", "#cameras"): n.update(width="2 columns", window_columns=2)
         if h == "#power": n["width"] = "clamp(520px, 520px + (100vw - 100vh) * 2, 1000px)"
         if p.get("_vacuum"): n.update(window_columns=2, landscape_width="calc(100vw - 144px)", styles=VACUUM_POPUP_CSS)

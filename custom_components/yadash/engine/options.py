@@ -39,7 +39,7 @@ GENERAL = {
     "detect_appliances": True, "autohide_header": True, "autohide_users": [], "presence_chips": [], "device_location": False, "location_entity": "sensor.this_device_area",
     "room_sensor": "sensor.yadash_room_{area}",
     "alert_sensors": ["sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings"],
-    "room_lights_script": "", "strip_area_names": True, "home_items_in_rooms": False, "sensor_graph_hours": 12, "art_cache_mb": 100, "currency": "", "tts_presets": [], "color_presets": COLOR_PRESETS, **TEXTS,
+    "room_lights_script": "", "strip_area_names": True, "home_items_in_rooms": False, "sensor_graph_hours": 12, "currency": "", "tts_presets": [], "color_presets": COLOR_PRESETS, **TEXTS,
     **{k: True for k in ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "esc_close", "chip_placement")}, "two_finger_volume": True, "dial_player": "", "dial_turn": 180,   # Dashboard behaviour
     "side_channel": False, "side_port": 8124,   # LG pointer side channel (bundled webos_pointer); read at start
     "domain_tabs": False, "tab_domains": ["light", "switch", "fan", "cover", "climate", "media_player", "lock", "vacuum", "sensor", "binary_sensor", "camera", "input_boolean"],   # extra tabs per domain (engine/domain_tabs.py)
@@ -541,6 +541,40 @@ def room_empty(snap, area, room, hid=()) -> bool:
     if room.get("always") or room.get("extra_cards"): return False
     ents = room_entities(snap, area, room)
     return not any([e for e in ents.get(k) or [] if not (k == "media_player" and e in hid)] for k in ROOM_CONTENT)
+
+
+MAX_COLOR_DOTS = 12   # color dots in a color pop-up (two rows on a phone); the white presets do not count
+
+
+def is_white_preset(p) -> bool:   # Warm, Neutral, Cool: a color temperature, not a color
+    d = (p or {}).get("data") or {}
+    return any(k in d for k in ("color_temp_kelvin", "color_temp", "kelvin"))
+
+
+def color_dot(rgb) -> dict:
+    r, g, b = (max(0, min(255, int(x))) for x in rgb)
+    return {"name": "", "icon": "mdi:circle", "color": "#%02x%02x%02x" % (r, g, b), "data": {"rgb_color": [r, g, b]}}
+
+
+def set_color_presets(o, op, index=None, rgb=None, presets=None) -> tuple[dict, list]:
+    """The color dots of the color pop-ups (General color presets, shared by every light): save = the light's color into dot `index`,
+    add = a new dot at the end (at most MAX_COLOR_DOTS), restore = the whole list back (Undo). Returns the new options and the new list."""
+    o = migrate_options(copy.deepcopy(dict(o or {})))
+    g = o.setdefault("general", {})
+    cur = copy.deepcopy(g.get("color_presets") if isinstance(g.get("color_presets"), list) else GENERAL["color_presets"])
+    dots = [i for i, p in enumerate(cur) if not is_white_preset(p)]
+    if op == "restore":
+        new = [p for p in (presets or []) if isinstance(p, dict) and isinstance(p.get("data"), dict) and p.get("icon")]
+        if len([p for p in new if not is_white_preset(p)]) > MAX_COLOR_DOTS: raise ValueError("too many colors")
+    elif op == "save":
+        if index is None or not 0 <= index < len(dots): raise ValueError("no such color")
+        new = cur; new[dots[index]] = color_dot(rgb)
+    elif op == "add":
+        if len(dots) >= MAX_COLOR_DOTS: raise ValueError("full")
+        new = cur + [color_dot(rgb)]
+    else: raise ValueError("unknown op")
+    g["color_presets"] = new
+    return o, new
 
 
 def set_power_total(o, area, shown=True) -> dict:

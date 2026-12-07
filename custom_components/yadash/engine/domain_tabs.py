@@ -22,7 +22,8 @@ DOMAINS: dict[str, tuple[str, str]] = {
 BY_CLASS = {"sensor", "binary_sensor", "cover", "media_player"}   # grouped by device class; the others by room
 SWITCHABLE = {"light", "switch", "fan", "input_boolean"}   # a master switch per tab and per group
 OTHER = "\x00other"   # group key of the switches that do not power anything
-HIDDEN_STYLE = ":host { opacity: .6; }"   # bundled card_styles (`styles` option)
+HIDDEN_STYLE = ":host { opacity: .6; }"
+CAM_REFRESH = 10   # s between camera pictures on the Cameras tab (HA's own picture card refreshes every 10 s too)   # bundled card_styles (`styles` option)
 
 
 def hidden_entities(snap: dict[str, Any], rooms: dict[str, dict]) -> set[str]:
@@ -95,6 +96,13 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
         main = [e for e in ents if e not in hidden and e not in groups.get(OTHER, [])]
         title, icon = DOMAINS[dom]
         secs = []
+        if dom == "camera":   # pictures, not buttons: a still that refreshes every 10 s; tap = more-info (the live view). One per row on a phone, up to 3 on a wide screen
+            snapcard = "camera-snapshot-card" in (snap.get("cards") or [])
+            cam = lambda e: ({"type": "custom:camera-snapshot-card", "entity": e, "name": name(e), "interval": CAM_REFRESH} if snapcard else   # noqa: E731
+                             {"type": "picture-entity", "entity": e, "camera_view": "auto", "show_state": False, "show_name": True}) | {"tap_action": {"action": "more-info"}, "grid_options": {"columns": 12}}
+            secs = [{"type": "grid", "column_span": min(3, G["max_columns"]), "cards": [{"type": "heading", "heading": g or rest},
+                     *({**cam(e), **({"styles": HIDDEN_STYLE} if e in hidden else {})} for e in groups[g])]} for g in order]
+            order = []
         if dom in SWITCHABLE and len(order) > 1:
             secs.append({"type": "grid", "column_span": G["max_columns"], "cards": [{"type": "custom:yadash-master-card", "name": "All " + title.lower(), "icon": icon, "grid_options": {"columns": "full"}, "entities": main, "power": sorted({power(e) for e in main if power(e)})}]})
         for g in order:

@@ -32,25 +32,36 @@ def icon_css(c) -> str:
 
 
 # ---------- lights: our slider look (on = white icon on a darker shade of the light color, off = the theme icon color on a faint circle) ----------
+# The shade is 55% light color, a little darker than Bubble's fill (itself a darker light color, so 65% disappeared into it). The shadow sets the circle off the fill.
 _LC = "'rgb(' + (hass.states[entity].attributes.rgb_color || [225, 225, 210]).join(',') + ')'"
-_ON_BG = ("${state === 'on' ? 'color-mix(in srgb, ' + " + _LC + " + ' 65%, black)' : 'color-mix(in srgb, var(--state-icon-color, var(--secondary-text-color)) 20%, transparent)'}")
+_ON_BG = ("${state === 'on' ? 'color-mix(in srgb, ' + " + _LC + " + ' 55%, black)' : 'color-mix(in srgb, var(--state-icon-color, var(--secondary-text-color)) 20%, transparent)'}")
+_ON_SH = "${state === 'on' ? '0 1px 4px rgba(0,0,0,.35)' : 'none'}"
 _ON_FG = "${state === 'on' ? '#fff' : 'var(--state-icon-color, var(--secondary-text-color))'}"
-LIGHT_CSS = (".bubble-sub-button { width: 36px !important; min-width: 36px !important; height: 36px !important; border-radius: 50% !important; background: " + _ON_BG + " !important; color: " + _ON_FG + " !important; }\n"
+LIGHT_CSS = (".bubble-sub-button { width: 36px !important; min-width: 36px !important; height: 36px !important; border-radius: 50% !important; background: " + _ON_BG + " !important; box-shadow: " + _ON_SH + " !important; color: " + _ON_FG + " !important; }\n"
              ".bubble-sub-button .bubble-sub-button-icon { color: " + _ON_FG + " !important; }\n"
-             ".bubble-icon-container { border-radius: 50% !important; background: " + _ON_BG + " !important; }\n.bubble-icon { color: " + _ON_FG + " !important; }\n")
+             ".bubble-icon-container { border-radius: 50% !important; background: " + _ON_BG + " !important; box-shadow: " + _ON_SH + " !important; }\n.bubble-icon { color: " + _ON_FG + " !important; }\n"
+             # a card drawn with tap_to_slide off keeps Bubble's "hold to slide" class after a live config change: it fades the name, state and icon on every slide
+             ".slider-container.slider-hold-focus > :not(.bubble-range-slider):not(style) { opacity: 1 !important; pointer-events: auto !important; }\n.slider-hold-focus .bubble-range-value { display: none !important; }\n"
+             # a light that is off: Bubble draws the slide in a pale off color (white text on it is hard to read) until the light reports on; a warm light color in its place
+             "${state === 'on' ? '' : '.bubble-range-fill { background-color: rgb(214, 138, 69) !important; }'}\n")
+
+
+ROUND_SUBS = (".bubble-sub-button { width: 36px !important; min-width: 36px !important; height: 36px !important; padding: 0 !important; justify-content: center !important; border-radius: 50% !important;"
+              " background: color-mix(in srgb, var(--state-icon-color, var(--secondary-text-color)) 20%, transparent) !important; }\n"
+              ".bubble-sub-button .bubble-sub-button-name-container, .bubble-sub-button .bubble-dropdown-arrow { display: none !important; }\n")   # round buttons, the size and circle of the light power button (off look)
 
 
 def light_slider(e, name=None, tap=None, hold=None, color=None, power=True, slider_type=None, icon=None) -> dict:
-    """A light as one slider pill: drag = brightness; power and palette buttons on the right (palette only while on). tap = tap on the icon
-    and on the pill, hold = hold on the pill, color = the palette action (None: no palette). tap_to_slide off: else the slider takes the tap
-    on the power button (light.turn_off in place of a toggle)."""
+    """A light as one slider pill: drag or tap = brightness (tap_to_slide: a tap sets the brightness at that place); power and palette buttons
+    on the right (palette only while on). tap = tap on the icon, hold = hold on the icon, color = the palette action (None: no palette).
+    Bubble starts no slide on the icon or a sub-button, so those keep their own taps."""
     tap = tap or {"action": "more-info"}
     subs = []
     if color: subs.append({"entity": e, "icon": "mdi:palette", "show_state": False, "show_background": True, "state_background": False, "tap_action": color,
                            "visibility": [{"condition": "state", "entity": e, "state": "on"}]})
     if power: subs.append({"entity": e, "icon": "mdi:power", "show_state": False, "show_background": True, "state_background": False, "tap_action": {"action": "toggle"}})
-    c = {"type": BUBBLE, "card_type": "button", "button_type": "slider", "entity": e, "state_content": ["state", "brightness"], "scrolling_effect": False, "tap_to_slide": False,
-         "tap_action": tap, "button_action": {"tap_action": tap, "hold_action": hold or {"action": "more-info"}}, "sub_button": subs, "styles": LIGHT_CSS}
+    c = {"type": BUBBLE, "card_type": "button", "button_type": "slider", "entity": e, "state_content": ["state", "brightness"], "scrolling_effect": False, "tap_to_slide": True,
+         "tap_action": tap, "hold_action": hold or {"action": "more-info"}, "sub_button": subs, "styles": LIGHT_CSS}
     if name: c["name"] = name
     if icon: c["icon"] = icon
     if slider_type: c["light_slider_type"] = slider_type
@@ -79,15 +90,18 @@ def climate(e, name=None, modes=True, **extra) -> dict:
 
 
 def vacuum(e, attrs=None, name=None) -> dict:
-    """A vacuum button: start, pause, dock, and the fan speed menu when the vacuum has speeds. Green icon while cleaning, red on an error."""
+    """A vacuum button: one row of round buttons, only those that fit the state (start or pause, dock while away), and a fan button with the speed menu
+    when the vacuum has speeds. The buttons have the circle of the light power button. Green icon while cleaning, red on an error."""
     T = {"entity_id": e}
-    def btn(ic, svc): return {"icon": ic, "show_background": True, "tap_action": {"action": "perform-action", "perform_action": svc, "target": T}}
-    subs = [btn("mdi:play", "vacuum.start"), btn("mdi:pause", "vacuum.pause"), btn("mdi:home-import-outline", "vacuum.return_to_base")]
+    def when(**k): return [{"condition": "state", "entity": e, **k}]
+    def btn(ic, svc, vis): return {"icon": ic, "show_background": True, "tap_action": {"action": "perform-action", "perform_action": svc, "target": T}, "visibility": vis}
+    subs = [btn("mdi:play", "vacuum.start", when(state_not=["cleaning", "returning"])), btn("mdi:pause", "vacuum.pause", when(state=["cleaning", "returning"])),
+            btn("mdi:home-import-outline", "vacuum.return_to_base", when(state_not=["docked", "returning"]))]
     if (attrs or {}).get("fan_speed_list"):
-        subs.append({"entity": e, "sub_button_type": "select", "select_attribute": "fan_speed_list", "state_content": "fan_speed", "show_state": True, "show_arrow": False, "show_background": True})
-    c = {"type": BUBBLE, "card_type": "button", "button_type": "state", "entity": e, "state_content": ["state", "battery_level"], "scrolling_effect": False, "card_layout": "large-2-rows",
+        subs.append({"entity": e, "sub_button_type": "select", "select_attribute": "fan_speed_list", "icon": "mdi:fan", "show_icon": True, "show_state": False, "show_arrow": False, "show_background": True})
+    c = {"type": BUBBLE, "card_type": "button", "button_type": "state", "entity": e, "state_content": ["state", "battery_level"], "scrolling_effect": False,
          "button_action": {"tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}}, "sub_button": subs,
-         "styles": ".bubble-icon { color: ${state === 'cleaning' ? 'var(--green-color)' : state === 'error' ? 'var(--red-color)' : ''} !important; }\n"}
+         "styles": ".bubble-icon { color: ${state === 'cleaning' ? 'var(--green-color)' : state === 'error' ? 'var(--red-color)' : ''} !important; }\n" + ROUND_SUBS}
     if name: c["name"] = name
     return c
 
@@ -200,20 +214,26 @@ def chip_sub(chip):
         s = {"entity": chip["entity"], "show_state": True, "show_icon": True, "show_background": True, "fill_width": False, "tap_action": tap,
              "state_content": ["state", "temperature"] if t == "weather" else "state"}
         if chip.get("content_info") == "name": s.update(show_state=False, show_name=True); s.pop("state_content")   # a scene or script: its name
-        if chip.get("hold_action"): s["hold_action"] = copy.deepcopy(chip["hold_action"])
     else: return None
+    if chip.get("hold_action"): s["hold_action"] = copy.deepcopy(chip["hold_action"])
     if vis: s["visibility"] = vis
     return s, chip.get("icon_color")
 
 
-def chips_row(chips, rows=None, align="end") -> dict:
+def chips_row(chips, rows=None, align="end", sizes=None) -> dict:
     """A row of chips as a Bubble sub-buttons card. Bubble does not wrap: YADASH splits more than 4 chips in two rows of near-equal size,
     and the card asks for that many grid rows (else the second row overlaps the card above)."""
     subs = [x for x in (chip_sub(c) for c in chips) if x]
     group = [s for s, _c in subs]
     css = "".join(".bubble-sub-button-%d .bubble-sub-button-icon { color: %s !important; }\n" % (i + 1, color_expr(c)) for i, (_s, c) in enumerate(subs) if c and "{" not in str(c))
-    n = rows or (2 if len(group) > 4 else 1); h = (len(group) + n - 1) // n if group else 0
-    parts = [group[i:i + h] for i in range(0, len(group), h)] if h else []
+    if sizes:   # rows of these sizes (e.g. the white presets on one row, the colour dots on the next)
+        parts, i = [], 0
+        for n_ in sizes:
+            if n_ > 0: parts.append(group[i:i + n_])
+            i += n_
+    else:
+        n = rows or (2 if len(group) > 4 else 1); h = (len(group) + n - 1) // n if group else 0
+        parts = [group[i:i + h] for i in range(0, len(group), h)] if h else []
     c = {"type": BUBBLE, "card_type": "sub-buttons", "hide_main_background": True,
          "sub_button": {"bottom_layout": "rows", "bottom": [{"group": p, "justify_content": align} for p in parts]}, "grid_options": {"rows": max(1, len(parts))}}
     if css: c["styles"] = css
