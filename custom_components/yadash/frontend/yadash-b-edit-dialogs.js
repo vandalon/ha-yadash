@@ -64,7 +64,7 @@ window.__yadashDialogs = function (X) {
       addMark("ws send"); const res = await hass().callWS(call); T.ws = ms(performance.now()); addMark("ws reply" + (res && res.draft ? " (draft)" : "")); closeDialog();
       if (res && res.draft) { savingOff(); return true; }   // queued for Done: the lists the editor reads were updated by the queue, nothing to reload
       refreshSoon(upd).then(() => { T.drawn = ms(performance.now()); savingOff(); console.debug("YADASH edit: save timings (ms from the tap)", T); dbgSet("save", T); });
-      S.roomCards = {}; S.pops = {}; await loadRoomCards(); if (res && res.undo) undoToast(res.undo); return true;
+      S.roomCards = {}; S.pops = {}; await loadRoomCards(); if (res && res.undo) undoToast(res.undo, call.type === "yadash/edit/top_power" ? "Saved." : undefined); return true;
     }
     catch (e) {
       savingOff();
@@ -595,15 +595,33 @@ window.__yadashDialogs = function (X) {
       sec = { ...sec, schema: sec.schema.filter((x) => x.name !== "shown"), data: Object.fromEntries(Object.entries(sec.data).filter(([k]) => k !== "shown")) };
       if (sec.schema.length) { sf = await form(P.section === "power" ? "power" : "home_edit", sec); s0 = JSON.stringify(sf.data); } else sec = null;
     } catch (e) { sec = null; } }
+    let top = null;   // Top consumers in Power: the sensors it leaves out (ignored with the eye-off on a row, or by themselves), each with Show; only this list leaves them out
+    if (String(me.key || "").startsWith("custom:yadash-top-power")) { try {
+      const items = (await hass().callWS({ type: "yadash/edit/top_power_get" })).items || [];
+      const wrap = el("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }), none = () => { if (!wrap.children.length) wrap.append(el("div", { class: "hd-sub", style: "margin:0" }, "No hidden devices.")); };
+      top = { on: new Set(), box: el("div", {}, [el("div", { style: "margin:12px 0 2px;font-weight:500" }, "Hidden devices"),
+        el("div", { class: "hd-sub", style: "margin:0 0 8px" }, "Left out of this list only. Tap \u00d7 to show one in the list again."), wrap]) };
+      for (const x of items) {   // one chip per left-out sensor (ignored by you, or found by itself); its reason in the tooltip; the x shows it again on Save
+        const chip = el("span", { title: x.reason, style: "display:inline-flex;align-items:center;gap:2px;max-width:100%;padding:2px 2px 2px 10px;border-radius:16px;background:rgba(127,127,127,.18);font-size:13px;line-height:28px" }, [
+          el("span", { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0" }, x.name),
+          el("button", { type: "button", "aria-label": "Show " + x.name + " in the list again", title: "Show in the list again", style: "flex:none;width:28px;height:28px;border:0;border-radius:14px;background:none;color:inherit;font-size:16px;cursor:pointer;opacity:.7",
+            onclick: () => { top.on.add(x); chip.remove(); none(); } }, "\u00d7")]);
+        wrap.append(chip);
+      }
+      none();
+    } catch (e) { top = null; } }
     const ent = String(me.key || "").split("|")[1], est = ent && hass().states[ent];   // a readable title: the entity's name, else the card type in words (never "tile" or "custom:...")
-    const title = (est && est.attributes && est.attributes.friendly_name) || String(me.name || "Card").replace(/^custom:/, "").replace(/[-_]+/g, " ").replace(/\bcard\b/i, "").trim().replace(/^./, (c) => c.toUpperCase()) || "Card";
+    const title = (top && ((t.node && (t.node.config || t.node._config) || {}).title || "Top consumers")) || (est && est.attributes && est.attributes.friendly_name) || String(me.name || "Card").replace(/^custom:/, "").replace(/[-_]+/g, " ").replace(/\bcard\b/i, "").trim().replace(/^./, (c) => c.toUpperCase()) || "Card";
     // a custom card: "Edit card" saves an own copy (it takes the generated card's place; remove the copy and show the card again to go back)
     let own = t.node && (t.node.config || t.node._config); if (own && own.type === "custom:yadash-placeholder") own = own.config;
     const editBtn = me.shown && own && String(own.type).startsWith("custom:") ? el("button", { class: "hd-btn", onclick: () => editCard(t.hash, P.name, P.added || [], null, own, own.type, [...(P.hidden || []).filter((k) => k !== me.key), me.key]) }, "Edit card") : null;
-    const panel = modal(title, "Card in " + P.name, sf ? el("div", {}, [f, el("div", { style: "margin:10px 0 2px;font-weight:500" }, sec.title + ": settings"), el("div", { class: "hd-sub", style: "margin:0 0 6px" }, "These settings belong to the whole pop-up, not to this card."), sf, autoRow(sf)]) : f, [
+    const panel = modal(title, "Card in " + P.name, el("div", {}, [f, ...(top ? [top.box] : []), ...(sf ? [el("div", { style: "margin:10px 0 2px;font-weight:500" }, sec.title + ": settings"), el("div", { class: "hd-sub", style: "margin:0 0 6px" }, "These settings belong to the whole pop-up, not to this card."), sf, autoRow(sf)] : [])]), [
       editBtn, el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
-      el("button", { class: "hd-btn primary", onclick: () => {
+      el("button", { class: "hd-btn primary", onclick: async () => {
         const shownCh = f.data.shown !== me.shown, secCh = sf && JSON.stringify(sf.data) !== s0;
+        const on = top ? [...top.on] : [], tops = on.length ? [{ type: "yadash/edit/top_power", entity_id: on[0].entity, ignored: false, auto: on[0].auto, also: on.slice(1).map((x) => ({ entity_id: x.entity, auto: x.auto })) }] : [];   // Show: saved at once, as the eye-off on a row; every ticked sensor in one call (one undo step)
+        if (tops.length && !shownCh && !secCh) return save(tops[0], panel);
+        for (const c of tops) await hass().callWS(c);
         if (!shownCh && !secCh) return closeDialog();
         const pop = { type: "yadash/edit/popup/set", hash: t.hash, hidden: list.filter((c) => (c.key === me.key ? !f.data.shown : !c.shown)).map((c) => c.key) };
         const sc = { type: "yadash/edit/home_section/set", section: P.section, data: { ...sf?.data, shown: secShown } };

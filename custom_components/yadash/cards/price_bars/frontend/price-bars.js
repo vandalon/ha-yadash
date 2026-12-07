@@ -45,12 +45,16 @@ class PriceBars extends HTMLElement {
         color:#fff;font-size:12px;white-space:nowrap;pointer-events:none;display:none;z-index:5}
       .tip b{font-weight:600}
       .use{position:absolute;left:0;top:6px;width:100%;height:calc(100% - 6px);pointer-events:none;overflow:visible}
-      .um{position:absolute;right:2px;top:-4px;font-size:10px;font-weight:600;pointer-events:none;text-shadow:0 0 3px var(--card-background-color,#000)}
+      .y2{position:relative;flex:none;align-self:flex-start;font-size:10px;color:var(--secondary-text-color);white-space:nowrap}
+      .y2:empty{display:none}
+      .y2 span{position:absolute;left:0;line-height:10px;transform:translateY(-50%)}
+      .y2 .uu{transform:none;top:-9px;font-weight:600}   /* between the title row and the top label */
+      .y2 i{display:block;height:0;overflow:hidden;visibility:hidden;font-style:normal;font-weight:600}   /* the widest label in the flow: the scale is as wide as it, the bars get the rest */
       .gas{position:absolute;left:0;right:0;top:42%;border-top:2px dashed #fb923c;pointer-events:none}
       .gas span{position:absolute;right:0;bottom:3px;font-size:11px;font-weight:600;color:#fb923c;white-space:nowrap;text-shadow:0 0 3px var(--card-background-color,#000)}
     </style>` + (c.title
-      ? `<ha-card><div class="hd"><span>${c.title}</span><b class="p"></b></div><div class="g lbl"><div class="y"></div><div class="c"><div class="w" style="height:${c.height || 96}px"></div><div class="lab"></div></div></div></ha-card>`
-      : c.labels ? `<div class="g lbl"><div class="y"></div><div class="c"><div class="w" style="height:${c.height || 96}px"></div><div class="lab"></div></div></div>`
+      ? `<ha-card><div class="hd"><span>${c.title}</span><b class="p"></b></div><div class="g lbl"><div class="y"></div><div class="c"><div class="w" style="height:${c.height || 96}px"></div><div class="lab"></div></div><div class="y2" style="height:${c.height || 96}px"></div></div></ha-card>`
+      : c.labels ? `<div class="g lbl"><div class="y"></div><div class="c"><div class="w" style="height:${c.height || 96}px"></div><div class="lab"></div></div><div class="y2" style="height:${c.height || 96}px"></div></div>`
       : `<div class="w"></div>`);
     const w = this.shadowRoot.querySelector(".lbl .w");
     if (w) {   // tooltip: hover (mouse) or touch / drag over the bars
@@ -136,19 +140,24 @@ class PriceBars extends HTMLElement {
     return this._U || null;
   }
   _useSvg(h, c, d, period) {   // the use as a soft area with a line, on its own scale (its top value in the corner), over the bars of the hours / days that have one
+    const ax = this.shadowRoot && this.shadowRoot.querySelector(".y2"); if (ax) ax.innerHTML = "";   // the use scale on the right: empty (hidden) without a use line
     const U = this._use(h, c, d.length ? d[0][0] : 0, period); if (!U || !d.length) return "";
     const n = d.length, pts = d.map((p, i) => [i, U.get(p[0])]).filter((p) => p[1] != null && p[1] >= 0); if (!pts.length) return "";
-    const mx = Math.max(...pts.map((p) => p[1])) || 1, col = c.usage_color || (period === "day" ? "#fdba74" : "#7dd3fc");
+    const col = c.usage_color || (period === "day" ? "#fdba74" : "#7dd3fc");
     const ids = [].concat(c.usage || []); this._uu = ((h.states[ids[0]] || {}).attributes || {}).unit_of_measurement || (period === "day" ? "m³" : "kWh");
-    const X = (i) => ((i + 0.5) / n * 100).toFixed(2), Y = (v) => (100 - v / mx * 80).toFixed(2);
+    const raw = Math.max(...pts.map((p) => p[1])) || 1, e10 = Math.pow(10, Math.floor(Math.log10(raw / 2))), step = [1, 2, 5, 10].map((k) => k * e10).find((k) => k * 2 >= raw);   // round steps, two above zero at most
+    const mx = Math.ceil(raw / step - 1e-9) * step, dec = [0, 1, 2, 3].find((k) => Math.abs(step * 10 ** k - Math.round(step * 10 ** k)) < 1e-6) ?? 3;
+    const tk = Array.from({ length: Math.round(mx / step) + 1 }, (_, k) => [k * step, k ? pbNum(h, k * step, dec) : "0"]);   // 0 without decimals
+    if (ax) ax.innerHTML = [this._uu, ...tk.map((t) => t[1])].map((t) => `<i>${t}</i>`).join("") + `<span class="uu" style="color:${col}">${this._uu}</span>`
+      + tk.map(([v, t]) => `<span style="top:calc(6px + (100% - 6px) * ${(1 - v / mx).toFixed(4)})">${t}</span>`).join("");
+    const X = (i) => ((i + 0.5) / n * 100).toFixed(2), Y = (v) => (100 - v / mx * 100).toFixed(2);
     const segs = []; for (const p of pts) { const s = segs[segs.length - 1]; if (s && s[s.length - 1][0] === p[0] - 1) s.push(p); else segs.push([p]); }   // hours in a row: one shape
     let area = "", line = "";
     for (const s of segs) {
       const a = (s[0][0] / n * 100).toFixed(2), b = ((s[s.length - 1][0] + 1) / n * 100).toFixed(2), mid = s.map((p) => X(p[0]) + "," + Y(p[1])).join(" L");
       line += `M${a},${Y(s[0][1])} L${mid} L${b},${Y(s[s.length - 1][1])} `; area += `M${a},100 L${a},${Y(s[0][1])} L${mid} L${b},${Y(s[s.length - 1][1])} L${b},100 Z `;
     }
-    return `<svg class="use" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${area}" fill="${col}" fill-opacity=".2"/><path d="${line}" fill="none" stroke="${col}" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`
-      + `<span class="um" style="color:${col}">${pbNum(h, mx, mx < 10 ? 1 : 0)} ${this._uu}</span>`;
+    return `<svg class="use" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${area}" fill="${col}" fill-opacity=".2"/><path d="${line}" fill="none" stroke="${col}" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
   }
   _fitLabels() {   // hour labels under the bars: as many as fit the measured width (no two touch), none past the left or right edge (clear of the price axis)
     const lab = this.shadowRoot && this.shadowRoot.querySelector(".lab"), L = this._lb; if (!lab || !L) return;

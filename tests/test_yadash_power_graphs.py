@@ -42,10 +42,11 @@ def test_total_graph_counts_hidden_power_and_comes_first():
     assert g[0]["hours"] == 12 and g[0]["axes"] is False and g[0]["compact"] is True
 
 
-def test_hidden_in_room_settings_stays_out_and_hours_setting():
+def test_hidden_in_room_settings_still_counts_and_hours_setting():
     out = T.gen({"rooms": {"aaron": {"hidden": ["sensor.aaron_bureau_plug_edda_power"], "power_total": True}}}, snap())
-    assert "aaron_bureau_plug_edda_power" not in out["room_sensors"]["aaron"]["power"]
-    assert "sensor.aaron_bureau_plug_edda_power" not in [s["entity"] for s in graphs(out)[0]["series"]]
+    assert "aaron_bureau_plug_edda_power" in out["room_sensors"]["aaron"]["power"]   # every power sensor counts in the tile watts and the Total, hidden or not
+    assert "sensor.aaron_bureau_plug_edda_power" in [s["entity"] for s in graphs(out)[0]["series"]]
+    assert not [g for g in graphs(out)[1:] if any(x["entity"] == "sensor.aaron_bureau_plug_edda_power" for x in g["series"])]   # but no graph of its own
     assert {c["hours"] for c in graphs(T.gen({"general": {"sensor_graph_hours": 6}}, snap()))} == {6}
     off = popup(T.gen({"general": {"sensor_graph_hours": 0}}, snap()))
     assert not any(c.get("type") == "custom:yadash-graph-card" for c in off)

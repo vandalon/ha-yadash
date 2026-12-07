@@ -8,3 +8,5 @@ tests/e2e/**/out/
 secrets.yaml
 HANDOFF.txt
 PLAN-bubble-card.md
+
+video/

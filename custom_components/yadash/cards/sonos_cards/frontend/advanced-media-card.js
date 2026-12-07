@@ -224,7 +224,7 @@ const askMove = o => {
   if (o.text.includes("\n•")) w.querySelector(".c").style.width = "min(560px,100%)"; w.querySelector(".t").textContent = o.title; w.querySelector(".x").textContent = o.text; w.querySelector("[data-y]").textContent = o.yes; w.querySelector("[data-n]").textContent = o.no;
   const TYPES = ["pointerdown", "pointerup", "pointercancel", "touchstart", "touchend", "mousedown", "mouseup", "click"];
   const eat = e => { e.stopImmediatePropagation(); if (e.cancelable && e.type !== "pointerdown" && e.type !== "touchstart") e.preventDefault(); };
-  let done = false, t;
+  let done = false, t, byKey = false;
   const after = e => eat(e);   // after closing: the late click / mouseup of the same tap
   const close = f => {
     if (done) return; done = true; clearTimeout(t);
@@ -232,6 +232,7 @@ const askMove = o => {
     window.__amcAskUntil = Date.now() + 600;
     ["click", "mouseup", "pointerup", "touchend"].forEach(k => window.addEventListener(k, after, true)); setTimeout(() => ["click", "mouseup", "pointerup", "touchend"].forEach(k => window.removeEventListener(k, after, true)), 600);
     try { w.close(); } catch (x) {} w.remove();
+    if (!byKey) setTimeout(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; if (a && a !== document.body && a.blur) a.blur(); }, 0);   // closed by a tap: the browser hands focus back to the card (Safari draws a white ring round it); only a keyboard close keeps it
     if (f) f();
   };
   // every tap while open: the dialog decides (pointerup acts, the rest is swallowed); keyboard Enter/Space on a button arrives as a click without a pointer
@@ -243,6 +244,7 @@ const askMove = o => {
     eat(e);
     if (e.type === "pointerdown") { downIn = true; return; }
     const kb = e.type === "click" && e.detail === 0;   // keyboard activation
+    byKey = kb;
     if (e.type !== "pointerup" && !kb) return;
     if (!downIn && !kb) return; downIn = false;
     const b = kb ? e.target.closest && e.target.closest("button") : el && el.closest && el.closest("button");
@@ -250,7 +252,7 @@ const askMove = o => {
     else if (b && b.hasAttribute("data-n")) close();
     else if (!inCard) close();   // backdrop = Not now
   };
-  w.addEventListener("cancel", e => { e.preventDefault(); close(); });   // Esc
+  w.addEventListener("cancel", e => { e.preventDefault(); byKey = true; close(); });   // Esc
   document.body.appendChild(w);
   try { w.showModal(); } catch (x) { try { w.show(); } catch (y) {} }
   TYPES.forEach(k => window.addEventListener(k, take, true));

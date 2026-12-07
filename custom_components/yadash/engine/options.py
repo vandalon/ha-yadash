@@ -512,6 +512,10 @@ def hidden_items(snap, o, part_names: dict | None = None, hid=(), total_rooms=()
                 if e in cand and not default_hidden(snap, e):
                     out.append({"kind": "card", "name": (states.get(e) or {}).get("attributes", {}).get("friendly_name") or e, "entity_id": e, "room": rname(a),
                                 "call": {"type": "yadash/edit/card/set", "area_id": a, "entity_id": e, "shown": True}})
+        from .discovery import default_off
+        for e in sorted(default_off(snap, a, r) - set(r.get("show_hidden") or [])):   # power sensors hidden by default (a switch button shows their watts)
+            out.append({"kind": "card", "name": (states.get(e) or {}).get("attributes", {}).get("friendly_name") or e, "entity_id": e, "room": rname(a),
+                        "call": {"type": "yadash/edit/card/set", "area_id": a, "entity_id": e, "shown": True}})
         for k in _list_or_none(r.get("hidden_parts")) or []:
             out.append({"kind": "part", "name": (r.get("heading_names") or {}).get(k) or (part_names or {}).get(k, k), "room": rname(a), "call": {"type": "yadash/edit/part_hide", "area_id": a, "key": k, "hidden": False}})
         if a in total_rooms and not r.get("power_total"):   # the room's Total power graph: off by default, listed where it can show (2+ power sensors)
@@ -921,7 +925,13 @@ def set_card_shown(snap, area_id, room, entity, shown: bool) -> dict:
     if entity not in cand:   # not in this area: show it as an extra entity
         if shown: room["extra"] = (room.get("extra") or []) + [entity]
         return room
-    if default_hidden(snap, entity):   # hidden in Home Assistant: the room's show_hidden list
+    from .discovery import default_off
+    unhid = {**room, "hidden": [e for e in room["hidden"] if e != entity]} if room.get("hidden") is not None else room
+    if not default_hidden(snap, entity) and entity in default_off(snap, area_id, unhid):   # hidden by default (a switch button shows its watts): the show_hidden list too
+        if unhid is not room:
+            room = unhid
+            if sorted(room["hidden"]) == sorted(defh): room.pop("hidden")
+    if default_hidden(snap, entity) or entity in default_off(snap, area_id, room):   # hidden in Home Assistant: the room's show_hidden list
         sh = [e for e in room.get("show_hidden") or [] if e != entity] + ([entity] if shown else [])
         if sh: room["show_hidden"] = sh
         else: room.pop("show_hidden", None)

@@ -98,7 +98,7 @@
     "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:yadash-graph-card": "Graph", "custom:yadash-graph-bg": "Button", "custom:yadash-light-slider": "Light", "custom:popup-card": "Pop-up", "custom:shortcut": "Button",
     "custom:power-flow-card-plus": "Power flow", "custom:yadash-ev-cars-card": "Cars", "custom:yadash-ev-card": "Car", "custom:yadash-ev-plan-card": "Charge plan", "custom:yadash-ev-control-card": "Car charging",
     "custom:yadash-vacuum-card": "Robot vacuum", "custom:mushroom-vacuum-card": "Robot vacuum", "custom:xiaomi-vacuum-map-card": "Vacuum map", "custom:vacuum-rooms": "Vacuum rooms", "custom:yadash-room-tile": "Room",
-    "custom:advanced-media-card": "Media player", "custom:sonos-favorites": "Favorites", "custom:sonos-station": "Radio station", "custom:sonos-radio-banner": "Radio", "custom:price-bars": "Energy prices",
+    "custom:advanced-media-card": "Media player", "custom:sonos-favorites": "Favorites", "custom:sonos-station": "Radio station", "custom:sonos-radio-banner": "Radio", "custom:price-bars": "Energy prices", "custom:yadash-top-power": "Top consumers",
     "custom:alert-list": "Alerts", "custom:alert-glance": "Alerts", "custom:camera-snapshot-card": "Camera", "custom:atv-touchpad": "Apple TV remote", "custom:webos-touchpad": "TV remote", "custom:tv-remote-card": "TV remote",
     "custom:weather-panel": "Weather", "custom:weather-icon": "Weather", "custom:blind-panels-card": "Blinds", "custom:blind-dual-card": "Blinds", "custom:chat-assistant": "Assistant", "custom:mushroom-person-card": "Person",
     "custom:mushroom-select-card": "Choice", "custom:mushroom-humidifier-card": "Humidifier", "custom:mhi-ac-card": "Air conditioner", "custom:trail-map-card": "Map", "custom:ha-bambulab-ams-card": "3D printer" };   // a plain name for the edit overlay when a card has no name of its own (never the raw type)
@@ -320,6 +320,7 @@
     .hd-head .hd-x{flex:none;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:var(--primary-text-color);font-size:26px;line-height:40px;cursor:pointer}
     .hd-body{overflow:auto;flex:1;min-height:0;padding:4px 22px 8px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
     .hd-grip{display:none;width:40px;height:4px;border-radius:2px;background:var(--divider-color,#555);margin:8px auto 0}
+    .hd-modal.hd-kbopen{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}.hd-modal.hd-kbopen .hd-panel .hd-foot{padding-bottom:12px}   /* keyboard up: no home-bar space under the buttons, and the title stays below the status bar */
     @media (max-width:600px){.hd-modal{align-items:flex-end}.hd-panel{width:100vw;max-height:min(92dvh,100%);border-radius:24px 24px 0 0}.hd-grip{display:block}}
     .hd-panel h2{margin:0 0 4px;font-size:22px;font-weight:400}.hd-panel p.hd-sub{margin:0 0 14px;color:var(--secondary-text-color);font-size:14px}
     .hd-panel .hd-foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding:12px 22px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--divider-color);flex:none}.hd-panel .hd-foot .hd-grow{flex:1}
@@ -343,7 +344,7 @@
   function kbFit() {   // the open dialog: only the part of the screen above the keyboard
     const v = window.visualViewport, m = S.dialog; if (!v || !m || !m.isConnected) return;
     const kb = v.height < innerHeight - 1 || v.offsetTop > 0;
-    m.style.top = kb ? v.offsetTop + "px" : ""; m.style.height = kb ? v.height + "px" : ""; m.style.bottom = kb ? "auto" : "";
+    m.style.top = kb ? v.offsetTop + "px" : ""; m.style.height = kb ? v.height + "px" : ""; m.style.bottom = kb ? "auto" : ""; m.classList.toggle("hd-kbopen", kb);
   }
   function dialogHost() {   // inside <home-assistant>: its context (translations for the selectors) reaches the form
     const root = ha() && ha().shadowRoot;
@@ -1672,7 +1673,8 @@
       tilesAfter = !!tilesQ && x > tilesQ.left + tilesQ.width / 2;
       for (const c of cands) if (c.kind === "room") { const f = cands.find((z) => z.kind === "floors" && z.group === c.group); if (f) c.grp = f.rect; }   // a tile hit lights up its whole group
       const shiftC = (c, d) => { const mv = (q) => q && { ...q, top: q.top + d }; return { ...c, rect: mv(c.rect), hdr: mv(c.hdr), grp: mv(c.grp) }; };
-      if (cands.length) { const m = roomMoveTarget(cy.size ? cands.map((c) => (cy.has(c.item) ? shiftC(c, cy.get(c.item)) : c)) : cands, { x, y }); if (m === "bad") bad = true; else xt = m; }
+      if (cands.length) { const m = roomMoveTarget(cy.size ? cands.map((c) => (cy.has(c.item) ? shiftC(c, cy.get(c.item)) : c)) : cands, { x, y }); if (m === "bad") bad = true; else xt = m;
+        const own = cands.find((c) => c.kind === "floors" && c.mine); if (xt && own && x >= own.rect.left && x <= own.rect.left + own.rect.width && y >= own.rect.top && y <= own.rect.top + own.rect.height) xt = null; }   // inside the own group (where it was at the lift) it stays a reorder: the next group, drawn a row higher once the tile leaves, never holds the move there
       const unT = (q, d) => q && { ...q, top: q.top - d };
       const dT = xt ? (() => { const f = cands.find((z) => z.kind === "floors" && z.group === xt.group); return (f && cy.get(f.item)) || 0; })() : 0;
       const had = cy.size, gapOn = setGap(cands, dT ? { ...xt, slot: unT(xt.slot, dT), rect: unT(xt.rect, dT) } : xt);
@@ -1692,13 +1694,16 @@
       items.forEach((_, j) => { if (j === from) return; const r = ratioOf(j); if (r > br) { br = r; best = j; } });
       const keep = to !== from && ratioOf(to) >= 0.2 && !(br > ratioOf(to) + 0.15);   // a little hysteresis: the item under the lifted one stays chosen while it is still mostly covered
       let target = keep ? to : br >= 0.3 ? best : from, endZone = false, holeQ = null;
-      { const under = items.findIndex((_, j) => inRect(R(j))); if (under >= 0) target = under; }   // the pointer decides: a tall item covers several at once
+      { const gx = r0.left + (x - g0.x0) + r0.width / 2, gy = r0.top + (y - g0.y0) + r0.height / 2, same = (j) => Math.abs(rects0[j].width - r0.width) <= 6 && Math.abs(rects0[j].height - r0.height) <= 6;
+        let under = items.findIndex((_, j) => { const q = R(j); return same(j) && gx >= q.left && gx <= q.right && gy >= q.top && gy <= q.bottom; });   // an item of the lifted one's size: the middle of the copy decides (what you see, also when you hold it at its edge)
+        if (under < 0) under = items.findIndex((_, j) => inRect(R(j)));   // else the pointer decides: a tall item covers several at once
+        if (under >= 0) target = under; }
       const pick = t.kind !== "room" && t.kind !== "part" && !bad && !tilesHit && !xt ? aim() : null; if (pick) target = pick.to;   // a CSS grid: the drop is chosen by where the card would land
       if (t.kind === "room" && !xt && !bad && !tilesHit) {   // the empty part at the end of the own group (right of the last tile in an odd row, below the last row): the last place
         const fm = cands.find((c) => c.kind === "floors" && c.mine), inQ = (q) => x >= q.left && x <= q.left + q.width && y >= q.top && y <= q.top + q.height;
         if (fm && inQ(fm.rect) && !rects0.some(inQ)) {
           let last = -1; rects0.forEach((q, j) => { if (last < 0 || q.top > rects0[last].top + 4 || (Math.abs(q.top - rects0[last].top) <= 4 && q.left > rects0[last].left)) last = j; });
-          const L = last >= 0 && rects0[last]; if (L && (y > L.top + L.height - 4 || (y >= L.top && x > L.left + L.width))) { target = last; endZone = true; }
+          const L = last >= 0 && rects0[last]; if (L && (y > L.top + L.height - 4 || (y >= L.top && x > L.left + L.width))) { target = last; endZone = true; }   // the slot shows where the tile ends up: the tiles close up its old place (so it can be the other column)
         }
         if (fm && inQ(fm.rect) && !rects0.some(inQ) && !endZone) {   // a hole in the middle of the grid (the empty cell right of a tile in a row that is not the last): the lifted tile lands there, right after that row's last tile
           const row = rects0.map((_, j) => j).filter((j) => j !== from && y >= rects0[j].top - 7 && y <= rects0[j].top + rects0[j].height + 7);

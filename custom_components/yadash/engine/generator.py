@@ -15,7 +15,8 @@ from .assets import (APPLIANCE_CSS, APP_BG, ATV_BG, ATV_BG_LIGHT, ATV_PATH, CHEV
                      TV_BG, TV_BG_LIGHT, styles_pass, ASSIST_CHIP_CSS, VACUUM_POPUP_CSS)
 from .alert_ignore import ignored as alert_ignored
 from .appliances import detect as detect_appliances
-from .discovery import AREA_HINT, area_warning, area_entities_cached, ma_twin, registry_map_cached, room_entities, sonos_link
+from .discovery import AREA_HINT, area_warning, area_entities_cached, candidates, default_hidden, ma_twin, registry_map_cached, room_entities, sonos_link
+from .top_power import top_power
 from .climate import resolve as climate_resolve, default_card as climate_default_card, mhi_prefix
 from .ev import car_climates, car_setups, cars_of, charge_setups, detect_chargers, home_car_climates, setup_for
 from .room_icons import guess as room_icon_guess
@@ -262,18 +263,21 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
 
     def hidden_power(rid, shown):
         """Power sensors hidden in Home Assistant that still count in the room total: the plug's own use, and the load of a device that shows
-        no load sensor. Hidden in the room settings = left out. The sensor needs a device (groups without one would count twice)."""
-        off = set(R[rid].get("hidden") or []); off_dev = set(R[rid].get("hidden_devices") or [])
+        no load sensor. Hidden in the room settings too: every power sensor counts. The sensor needs a device (groups without one would count twice)."""
         reg = registry_map_cached(snap)
         metered = {reg.get(e, {}).get("device_id") for e in shown if not e.endswith("_device_power")}
         own: list[str] = []; load: dict[str, list[str]] = {}
         for e, d in _hidden_power_by_area().get(rid or "", []) if rid else []:
-            if e in off or d in off_dev: continue
             if e.endswith("_device_power"): own.append(e)
             elif d not in metered: load.setdefault(d, []).append(e)
         for es in load.values():   # Z-Wave gives the same reading twice
             own += [e for e in es if not e.endswith("_electric_consumption_w")] or es
         return sorted(e for e in own if e not in shown)
+
+    def room_power(rid, shown):
+        """The power sensors of a room's total and tile watts: every one, hidden or not (in the room settings, by default, or in Home Assistant)."""
+        pw = list(shown) + ([e for e in candidates(snap, rid) if e not in shown and e in st and st[e]["attributes"].get("device_class") == "power" and not default_hidden(snap, e)] if rid else [])
+        return pw + hidden_power(rid, pw)
 
     def has(rid):
         r = rooms[rid]
@@ -424,7 +428,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                           "playing": "{% set P = " + lst(Pl) + " %}" + MEDIA_KIND, "alert": room_alert_tpl(rid) + "{{ al.a }}"}
         if name_icons(rid): ROOM_SENS[rid].update(appliance_attrs(rid))
         PW_ = [e for e in r["sensor"] if e in st and st[e]["attributes"].get("device_class") == "power"]   # the room's power sensors as shown in its pop-up (hidden ones are out)
-        PW_ += hidden_power(rid, PW_)
+        PW_ = room_power(rid, PW_)   # hidden ones count too
         if PW_: ROOM_SENS[rid]["power"] = ("{% set w = 0 %}{% set ns = namespace(w=0) %}{% for e in " + lst(PW_) + " %}{% if states(e)|is_number %}"
                                            "{% set ns.w = ns.w + states(e)|float * (1000 if state_attr(e,'unit_of_measurement') == 'kW' else 1) %}{% endif %}{% endfor %}"
                                            "{{ '' if ns.w < 1 else ((ns.w/1000)|round(1) ~ ' kW' if ns.w >= 1000 else (ns.w|round(0)|int) ~ ' W') }}")
@@ -1208,6 +1212,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return [c for c in cards if not isl(c)] + [c for c in cards if isl(c)]
 
     ROOM_PARTS = {}
+    TOP_HIDDEN: list = []   # Top consumers in Power: the sensors left out (by themselves or ignored), for the settings of the Top consumers card; nothing else leaves them out
     POWER_TOTAL = []   # rooms where the Total graph can show (2+ power sensors): Settings > Hidden items lists them while it is off
     EMPTY_ROOMS = {}   # room -> notice: its pop-up has nothing to show (at most the quiet alert list): the room tile shows the notice on a tap instead (not in edit mode)
 
@@ -1302,7 +1307,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             ser = [{"entity": e, "name": sname(e)} for e in es]
             (cgrs if dc in CLS else grs).append({"type": "custom:yadash-graph-card", "title": GT.get(dc, dc.title()), "hours": 24, "chart": "line", "series": ser, "decimals": 1 if dc == "temperature" else 0})   # YADASH's own graph (legend: a tap on a name opens that sensor)
         SGH = int(G.get("sensor_graph_hours", 12) or 0)   # a power sensor: a small graph of the last hours instead of the watts its switch already shows (0 = the plain tile)
-        PWS = [e for e in rooms[rid]["sensor"] if e in st and st[e]["attributes"].get("device_class") == "power"]; PWT = PWS + hidden_power(rid, PWS)   # the sensors of the room total (as the room tile), hidden in HA or not
+        PWS = [e for e in rooms[rid]["sensor"] if e in st and st[e]["attributes"].get("device_class") == "power"]; PWT = room_power(rid, PWS)   # the sensors of the room total (as the room tile), hidden in HA or not
         TOT = [{"type": "custom:yadash-graph-card", "total": "Total", "hours": SGH, "chart": "line", "height": 40, "compact": True, "axes": False, "series": [{"entity": e} for e in PWT], "decimals": 0}] if SGH and len(PWT) > 1 else []
         if TOT and rid not in POWER_TOTAL: POWER_TOTAL.append(rid)
         if not RO.get("power_total"): TOT = []   # off by default: shown per room (Settings > Hidden items > Show); the x in edit mode hides it again   # the room total first: one line, the sum
@@ -1560,13 +1565,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         gpr = {"type": "custom:price-bars", "entity": gp, "history_days": 30, "title": "Gas price", "labels": True, **({"usage": PW["usage_gas"]} if PW.get("usage_gas") else {})} if gp else None   # gas has its own chart: daily prices of the last month, in blue (per m³, not comparable with the kWh bars)
         skip_ = {x for v in PW.values() for x in (v if isinstance(v, list) else [v]) if isinstance(x, str)}   # the sensors of the power settings: grid, solar, battery, home
         reg_ = registry_map_cached(snap); dar_ = {d["id"]: d.get("area_id") for d in snap.get("devices") or []}; an_ = {a["area_id"]: a.get("name") or a["area_id"] for a in snap.get("areas") or []}
-        cand_ = []
-        for e_, s_ in st.items():   # every power sensor, hidden in Home Assistant or not; no whole-home, grid, solar or battery sensor and no group or sum of others
-            a_ = s_.get("attributes") or {}; r_ = reg_.get(e_) or {}
-            if not e_.startswith("sensor.") or a_.get("device_class") != "power" or a_.get("unit_of_measurement") not in ("W", "kW") or e_ in skip_: continue
-            if r_.get("platform") in ("group", "min_max") or "entity_id" in a_ or "entities" in a_: continue
-            cand_.append({"entity": e_, "name": fname(e_), "room": an_.get(r_.get("area_id") or dar_.get(r_.get("device_id")), "")})
-        top = {"type": "custom:yadash-top-power", "title": "Top 5", "count": 5, "sensors": sorted(cand_, key=lambda x: x["entity"])} if cand_ else None   # the devices that use the most power now (live, 0 W left out)
+        keep_, TOP_HIDDEN[:] = top_power(snap, skip_, H.get("top_power"))   # every power sensor, hidden in Home Assistant or not; no whole-home flow, group or sum of others (engine/top_power.py), none you ignored
+        cand_ = [{"entity": e_, "name": fname(e_), "room": an_.get((reg_.get(e_) or {}).get("area_id") or dar_.get((reg_.get(e_) or {}).get("device_id")), "")} for e_ in keep_]
+        top = {"type": "custom:yadash-top-power", "title": "Top consumers", "count": 50, "rows": 5, "sensors": sorted(cand_, key=lambda x: x["entity"])} if cand_ else None   # the devices that use the most power now (live, 0 W left out)
         RAW_POPS["#power"] = {"name": "Power", "cards": [x for x in (pr, gpr, pf, costs if cb else None, top, gr) if x]}   # the phone layout before hidden / order / own cards
         PC = POPS.get("#power") or {}; OLDG = lambda k: "custom:yadash-graph-card|" if k == "custom:apexcharts-card|" else k   # the power graph was an ApexCharts card: a stored hide / order still finds it
         hid = {OLDG(k) for k in PC.get("hidden") or []}
@@ -2113,7 +2114,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if u in ITEMS and u not in SEC_ITEMS.setdefault(SECS[id(c)], []): SEC_ITEMS[SECS[id(c)]].append(u)
     if OUTS and OID in ITEMS and dict(grps).get(OID) is OUTS: SEC_ITEMS["outside"] = [OID]   # the Outside group belongs to the Outside section
     _T("end"); _T.note("rooms %d" % len(rooms)); _T.log()
-    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL}
+    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN}
 
 
 def _no_hue(x):

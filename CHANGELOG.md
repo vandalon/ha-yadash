@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- BUG: a room's total watts on its tile and its Total power graph count every power sensor of the room, also one that you hid in the room settings. Before, a hidden sensor (for example a washing machine at 410 W) was left out.
+- FEATURE: the Top consumers list in the Power pop-up leaves out sensors that are no device by itself: Energy dashboard sources, groups and sums of other sensors, whole-home meters and inverters (for example P1, DSMR and SEM), and sensors with a name such as total, grid or house. The settings of the Top consumers card in edit mode show them under "Hidden devices", one chip each. Tap the x on a chip, then Save, to show that sensor in the list again.
+- FEATURE: each row of the Top consumers list has an Ignore button (an eye with a line through it). It removes that sensor from this list at once. It stays everywhere else on the dashboard. The settings of the Top consumers card show it again.
+- FEATURE: the power and gas price graphs show a scale for the use line on the right side, with round steps (for example 0, 0.5 and 1.0) and the unit (kWh or m³) at the top.
+- BUG: on an iPhone or iPad, the player card no longer gets a white border after you close its question dialog, for example with Cancel.
+- FEATURE: in a room pop-up, a power sensor whose watts a switch button already shows is hidden by default. To show it again, use Settings > Hidden items or show it in edit mode. The Total power graph still counts it.
+- BUG: in edit mode, the drop place of a room tile follows the middle of the moving copy. Before, if you held the tile near its edge, the drop place showed in the next cell, not under the copy.
+- BUG: in edit mode, if you move a room tile over the next room group and back into its own group, that next group goes back to its own place. Before, its heading could stay one row too high, on top of a room tile.
 - BUG: in edit mode, a part of a room pop-up that you move keeps its own frame and heading at once. Before, until Done, the moved part and the part next to it showed in one frame.
 - BUG: if you open the settings of a device again in edit mode, they show the value that waits for Done. A second Save now replaces the first one.
 - BUG: in a room pop-up, the Devices part keeps its own heading after Climate, Sensors, Doors and windows, Switches or a group of your own. Before, a move of Climate onto Devices removed the Devices heading, and the Devices cards showed under Climate.
@@ -11,10 +19,9 @@
 - BUG: on a phone in edit mode, a room tile that you hold below the last room group now shows "Cannot drop here. Drop it in a room group."
 - BUG: a direct link to a room with nothing to show now shows the same notice as a tap on its tile. Before, on a phone, the link opened an empty pop-up.
 - FEATURE: the power price graph and the gas price graph in the Power pop-up now also show your use. A soft area over the bars shows the kWh per hour or the m³ per day, on its own scale. The tooltip shows the price and the use. YADASH reads the use from the meters of the Energy dashboard. Without a meter, the graph stays as before.
-- FEATURE: the Power pop-up has a "Top 5" list of the devices that use the most power now, with name, room and watts. A tap opens the sensor. You can move it, or hide it with the x. Settings, Hidden items now also lists the hidden cards of the Home pop-ups.
+- FEATURE: the Power pop-up has a "Top consumers" list of the devices that use the most power now, high to low, with name, room and watts. It holds up to 50 devices and shows 5 at a time. The list scrolls inside the card. A tap opens the sensor. You can move it, or hide it with the x. Settings, Hidden items now also lists the hidden cards of the Home pop-ups.
 - FEATURE: in a room pop-up, the temperature and humidity sensors and their graphs are now in a part of their own, "Climate", right above Sensors. You can move it, hide it with the x, and give it a new name, like the other parts.
 - FEATURE: the Total power graph in a room pop-up is now off by default. To show it in a room, open Settings, Hidden items, and press Show. The list has it only for rooms with two or more power sensors. In edit mode, the x on the Total graph hides it again. Before, this x hid the card of the first power sensor.
-- BUG: in edit mode on Home, you can resize a card right after you add it. Before, the resize handle came only after Done and a new edit session.
 - BUG: in edit mode on Home, you can resize a card right after you add it. Before, the resize handle came only after Done and a new edit session.
 - BUG: on a phone, a YADASH dialog, for example Add card, stays above the on-screen keyboard. Before, if a search showed only a few cards, the keyboard covered the dialog.
 - FEATURE: in a room pop-up, a switch with a power sensor shows a faint graph of its power use behind its button. The graph covers the same hours as the sensor graphs in the main settings. In edit mode, the settings of the switch have "Power graph behind the button" to turn it off.

@@ -1,4 +1,4 @@
-"""Power pop-up: usage on the price graphs (Energy dashboard meters) and the Top 5 list of power users."""
+"""Power pop-up: usage on the price graphs (Energy dashboard meters) and the Top consumers list."""
 import json
 import sys
 from pathlib import Path
@@ -43,6 +43,9 @@ def test_top_power_list_and_hide():
     ents = [x["entity"] for x in top["sensors"]]
     assert "sensor.fridge_power" in ents and "sensor.heater_power" in ents
     assert not {"sensor.p_in", "sensor.solar", "sensor.all_plugs_power"} & set(ents)   # grid, solar and a group are left out
-    assert top["count"] == 5
+    assert top["count"] == 50 and top["rows"] == 5 and top["title"] == "Top consumers"   # up to 50 held, 5 in view (the list scrolls)
+    assert {"entity": "sensor.p_in", "reason": "Energy dashboard"} in out["top_power_hidden"]   # Settings > Hidden items lists it
+    ign = generator.generate(snap(), options.resolve(snap(), {"home": {"top_power": {"ignored": ["sensor.fridge_power"]}}}, E))
+    assert "sensor.fridge_power" not in [x["entity"] for c in cards(ign) if c.get("type") == "custom:yadash-top-power" for x in c["sensors"]]
     hid = {"home": {"popups": {"#power": {"hidden": ["custom:yadash-top-power|"]}}}}
     assert not any(c.get("type") == "custom:yadash-top-power" for c in cards(generator.generate(snap(), options.resolve(snap(), hid, E))))
