@@ -13,9 +13,11 @@ module.exports = { name: "edit-mode", viewports: ["desktop", "phone"], async run
   const bar = await p.evaluate(() => window.__deep(".hd-bar")[0]?.textContent.replace(/\s+/g, " "));
   t.ok(/Add card/.test(bar || "") && /Settings/.test(bar || "") && /Done/.test(bar || ""), "edit bar has Add card, Settings, Done", bar);
   await t.shot(s, "edit-main");
-  // drag the first outline a little, then Cancel
-  const box = await p.evaluate(() => { const o = window.__deep(".hd-outline:not(.hd-hdr):not(.hd-merged):not(.hd-sub)").find((x) => x.offsetWidth > 60 && x.offsetHeight > 40); if (!o) return null; const r = o.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width, r.height]; });
-  if (box) { await hold(p, [box[0], box[1]], [box[0] + 20, box[1] + 60]); t.ok((await L.cardErrors(p)).length === 0, "no error cards after a drag on the main view"); await t.shot(s, "edit-drag-main"); }
+  // drag a Home card that can move onto the next card of its list (a top tile cannot leave its strip, a tiny drag changes nothing), then Cancel
+  const box = await p.evaluate(() => { const api = window.__yadashEditApi; if (!api) return null; const ok = (x) => x && x.kind === "home" && x.node && x.node.isConnected;
+    const t = (api.state.items || []).map((z) => z.t).find((x) => { const g = ok(x) && api.groupOf(x); return g && ok(g.list[g.index + 1]); }); if (!t) return null;
+    const g = api.groupOf(t), c = (n) => { const r = n.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }; return [...c(t.box || t.node), ...c(g.list[g.index + 1].box || g.list[g.index + 1].node)]; });
+  if (box) { await hold(p, [box[0], box[1]], [box[2], box[3]]); t.ok((await L.cardErrors(p)).length === 0, "no error cards after a drag on the main view"); await t.shot(s, "edit-drag-main"); }
   t.ok(await cancel(p), "Cancel is offered after a change");
   await L.sleep(1500);
   t.ok((await getOpts(p)) === before, "Cancel leaves the saved settings unchanged");

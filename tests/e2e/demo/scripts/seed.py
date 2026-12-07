@@ -43,8 +43,9 @@ class WS:
 async def flow(s, h, domain, steps):
     async with s.post(B+"/api/config/config_entries/flow", json={"handler":domain}, headers=h) as r:
         f = await r.json()
-    for body in steps + [{}]*5:
+    for body in (steps if isinstance(steps, list) else []) + [{}]*5:
         if f.get("type")!="form" and f.get("type")!="menu": break
+        if isinstance(steps, dict): body = steps.get(f.get("step_id"), {})   # answers by step name: a step that does not show is skipped
         async with s.post(B+"/api/config/config_entries/flow/"+f["flow_id"], json=body, headers=h) as r:
             f = await r.json()
     return f
@@ -94,7 +95,8 @@ async def main():
                     print("resource", d, (await c.call("lovelace/resources/create", res_type="module", url=f"/local/community/{d}/{d}.js"))["success"])
         for d in ENTRIES + ["yadash"]:
             if d in have: continue
-            steps = [{"next_step_id":"quick"},{"next_step_id":"wiz_finish"}] if d=="yadash" else []
+            # quick set-up; the cards menu shows only when a community card is missing; the last question is the default dashboard
+            steps = {"user":{"next_step_id":"quick"},"quick_cards":{"next_step_id":"wiz_finish"},"default_dashboard":{"make_default":False}} if d=="yadash" else []
             f = await flow(s,h,d,steps); print(d, f.get("type"), f.get("reason",""))
         async with s.ws_connect(B+"/api/websocket") as w:   # the demo has no Apple TV integration: its "Living room Apple TV" (universal) is a YADASH player of kind apple_tv, so the Apple TV remote is built
             await w.receive_json(); await w.send_json({"type":"auth","access_token":tok}); await w.receive_json()
@@ -104,4 +106,10 @@ async def main():
             o = (await ws.call("yadash/edit/options/get"))["result"]["options"]
             on = [pl.pop("hidden", None) for pl in (o.get("media") or {}).get("players") or [] if pl["entity"] in ("media_player.living_room_apple_tv", "media_player.bedroom_tv")]
             if any(on): print("remotes on:", (await ws.call("yadash/edit/restore", options=o)).get("success"))
+            # the tests open /home-dashboard: a new set-up now makes /ya-dash, so give the demo the old address
+            g = (await ws.call("yadash/edit/options/get"))["result"]
+            if (g["options"].get("general") or {}).get("url_path") != "home-dashboard":
+                g["options"].setdefault("general", {}).update(url_path="home-dashboard", title="Home")
+                print("address /home-dashboard:", (await ws.call("yadash/edit/restore", options=g["options"], base_revision=g["revision"])).get("success"))
+        await asyncio.sleep(3)   # Home Assistant writes the settings to disk after a second: up.sh restarts right after this script, and a kill before the write loses them
 asyncio.run(main())

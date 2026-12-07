@@ -12,6 +12,7 @@ import asyncio
 import copy
 import functools
 import hashlib
+import secrets
 import json
 import re
 import logging
@@ -24,9 +25,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
-from .engine.generator import slug
+from .engine.generator import slug, uid
 from .engine.discovery import room_entities
-from .engine.options import card_shown, groups_overview, hidden_items, hide_group, hide_room, migrate_options, move_room, set_card_order_to, set_card_shown, set_room_cards
+from .engine.options import card_shown, groups_overview, hidden_items, hide_group, hide_room, migrate_options, set_power_total, set_room_always, move_room, set_card_order_to, set_card_shown, set_room_cards
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -247,14 +248,29 @@ def _renew_snapshot(hass) -> None:
     from . import async_build_snapshot
     _RENEWING.add(k)
     async def run():
-        try:
-            snap = await async_build_snapshot(hass)
-            from .engine.options import _ma_halves
-            await hass.async_add_executor_job(_ma_halves, snap)   # the speaker matching, done here and not on the event loop by the first edit call
-            cache_snapshot(hass, snap)
+        try: await _build_snap(hass)
         except Exception: _LOGGER.debug("YADASH: renewing the snapshot failed", exc_info=True)   # the old one stays
         finally: _RENEWING.discard(k)
     hass.async_create_task(run())
+
+
+async def _build_snap(hass):
+    from . import async_build_snapshot
+    from .engine.options import _ma_halves
+    snap = await async_build_snapshot(hass)
+    await hass.async_add_executor_job(_ma_halves, snap)   # the speaker matching, done here and not on the event loop by the first edit call
+    return cache_snapshot(hass, snap)
+
+
+async def _fresh_bs(hass):
+    """As _bs, but a snapshot that is old or marked stale by a registry change is renewed first: for lists that must follow Home Assistant
+    at once (Hidden items, right after a hide in Home Assistant is undone). Falls back to the old one when renewing fails."""
+    import time
+    c = _SNAP_CACHE.get(id(hass))
+    if getattr(hass, "loop", None) is None or c is None or c[2] is not hass or time.monotonic() - c[0] < SNAP_TTL: return _bs(hass)
+    try: return await _build_snap(hass)
+    except Exception:
+        _LOGGER.debug("YADASH: renewing the snapshot failed", exc_info=True); return c[1]
 
 
 def _snap(hass, rid):
@@ -294,7 +310,7 @@ def ws_info(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     units = (mgr.result or {}).get("home_units") or {}
     snap = _bs(hass); o = _opts(mgr); clim = _climate_ents(hass, snap, o)   # one snapshot and one copy of the options per call (this runs on the event loop)
     connection.send_result(msg["id"], {"url_path": mgr.url, "managed": True, "can_edit": _may_edit(mgr, connection), "rooms": rooms, "players": players, "player_map": pmap,
-                                       "home_map": home_map(P.get("home") or {}, clim), "groups": _groups(P, units), "group_rooms": _group_rooms(hass, snap, o), "group_names": _group_names(hass, snap, o), "home_units": units, "home_cards": (o.get("home") or {}).get("extra_cards") or [], "popups": list(HOME_POPUPS) + _ev_hashes(mgr) + _climate_hashes(hass, clim)})
+                                       "home_map": home_map(P.get("home") or {}, clim), "groups": _groups(P, units), "group_rooms": _group_rooms(hass, snap, o), "group_names": _group_names(hass, snap, o), "group_other": _group_other(snap, o), "home_units": units, "home_cards": (o.get("home") or {}).get("extra_cards") or [], "popups": list(HOME_POPUPS) + _ev_hashes(mgr) + _climate_hashes(hass, clim) + _media_hashes(mgr)})
 
 
 HOME_POPUPS = {"#power": "power", "#weather": "weather", "#people": "people", "#cameras": "cameras", "#alerts": "alerts", "#vacuum": "vacuum",
@@ -316,6 +332,12 @@ def _group_rooms(hass, snap=None, o=None) -> list[list[str]]:
     return [[slug(a) for a in g["areas"]] for g in floors_view(snap or _bs(hass), o if o is not None else _opts(_mgr(hass)))]
 
 
+def _group_other(snap, o) -> str | None:
+    """The name of Other (rooms in no group), when it shows: a room tile dropped there leaves its group."""
+    from .engine.options import floors_view
+    return next((g["name"] for g in floors_view(snap, o) if not g["rule"]), None)
+
+
 def _group_names(hass, snap=None, o=None) -> list[str | None]:
     """The names of the room groups, as group_rooms lists them; None for Other (rooms in no group: no rules, it takes no room)."""
     from .engine.options import floors_view
@@ -334,10 +356,15 @@ def _climate_hashes(hass, ents=None) -> list[str]:   # as the generator: the ent
     return ["#" + e.split(".")[1].replace("_", "-") for e in (_climate_ents(hass) if ents is None else ents)]
 
 
+def _media_hashes(mgr) -> list[str]:   # the player and remote pop-ups of the last generation
+    return list((mgr.result or {}).get("media_popups") or [])
+
+
 def _section_of(hass, mgr, h: str):
     if h in HOME_POPUPS: return HOME_POPUPS[h]
     if h in _ev_hashes(mgr): return "ev"
     if h in _climate_hashes(hass): return "climate"
+    if h in _media_hashes(mgr): return None   # a player or remote pop-up: its cards, no Settings button
     raise vol.Invalid("unknown pop-up")
 
 
@@ -388,7 +415,7 @@ async def ws_popup_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/popup/set", vol.Required("hash"): POPUP_HASH,
-                                  vol.Optional("hidden"): [str], vol.Optional("order"): [str], vol.Optional("added"): vol.All([dict], vol.Length(max=100)), vol.Optional("reset"): bool, vol.Optional("undo"): bool})
+                                  vol.Optional("hidden"): [str], vol.Optional("order"): [str], vol.Optional("added"): vol.All([dict], vol.Length(max=100)), vol.Optional("reset"): bool, vol.Optional("undo"): bool, vol.Optional("show"): str})
 @websocket_api.async_response
 async def ws_popup_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """A Home pop-up's own settings: generated cards hidden / their order (keys type|entity), own cards; reset = none."""
@@ -396,7 +423,10 @@ async def ws_popup_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     home = o.setdefault("home", {}); pops = home.setdefault("popups", {})
     cfg = {} if msg.get("reset") else dict(pops.get(h) or {})
     for k in ("hidden", "order", "added"):
-        if k in msg: cfg["cards" if k == "added" else k] = msg[k]
+        if k in msg: cfg["cards" if k == "added" else k] = _with_ids(msg[k]) if k == "added" else msg[k]
+    if "show" in msg:   # Hidden items > Show: only this card back (the rest of the list as it is now)
+        if undo is None: undo = copy.deepcopy(o)
+        cfg["hidden"] = [k for k in cfg.get("hidden") or [] if k != msg["show"]]
     cfg = {k: v for k, v in cfg.items() if v}
     if cfg: pops[h] = cfg
     else: pops.pop(h, None)
@@ -608,6 +638,10 @@ def _entity_toggles(snap, rid, r, e) -> list[dict]:
     elif dom == "sensor" and dc in ("temperature", "humidity"):
         A = room_auto(snap, rid); cur = r.get(dc) if r.get(dc) is not None else A.get(dc)
         out.append({"name": dc, "label": "Use as the room " + dc, "helper": "On: the tile and pop-up show this sensor as the " + dc + " of the room.", "on": cur == e, "list": dc, "scope": "sensor"})
+    if dom == "switch":
+        dev = next((x.get("device_id") for x in snap.get("entities", []) if x["entity_id"] == e), None)
+        if dev and any(x.get("device_id") == dev and x["entity_id"].startswith("sensor.") and ((snap["states"].get(x["entity_id"]) or {}).get("attributes") or {}).get("device_class") == "power" for x in snap.get("entities", [])):
+            out.append({"name": "switch_graph", "label": "Power graph behind the button", "helper": "On: a faint graph of the power use of the last hours. The hours are in the main settings.", "on": e not in (r.get("switch_graph_off") or []), "list": "switch_graph_off", "scope": "details", "invert": True})
     if dom == "sensor" and st.get("unit_of_measurement"):
         out.append({"name": "graph", "label": "Show as graph", "helper": "On: a graph of the last 24 hours. Sensors of the same kind share one graph.", "on": e in (r.get("graph_sensors") or []), "list": "graph_sensors", "scope": "details"})
     return out
@@ -627,7 +661,7 @@ def _entity_apply(snap, rid, r, e, data: dict) -> dict:
             if on and A.get(k) == e: r = {x: v for x, v in r.items() if x != k}   # the found one is automatic
             continue
         cur = list(r.get(k) if r.get(k) is not None else (TD.get(k) or []) if t["scope"] == "tile" else r.get(k) or [])
-        new = [x for x in cur if x != e] + ([e] if on else [])
+        new = [x for x in cur if x != e] + ([e] if on != bool(t.get("invert")) else [])   # invert: the list holds the ones switched off
         r = tile_apply(r, {k: new}, TD) if t["scope"] == "tile" else room_details_apply(r, {k: new})
     if data.get("graph") is True and "shown" not in data and not card_shown(snap, rid, r, e):   # "Show as graph" on a sensor hidden in this room (e.g. from the Sensors tab): show it, else the graph leaves it out and it seems gone
         r = set_card_shown(snap, rid, r, e, True)
@@ -663,7 +697,7 @@ async def ws_card_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
 @websocket_api.async_response
 async def ws_room_cards_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     mgr = _mgr(hass); rid = msg["area_id"]; _snap(hass, rid); undo = copy.deepcopy(_opts(mgr)) if msg.get("undo") else None
-    await _write(hass, mgr, rid, set_room_cards(_room(mgr, rid), msg["cards"]))
+    await _write(hass, mgr, rid, set_room_cards(_room(mgr, rid), _with_ids(msg["cards"])))
     connection.send_result(msg["id"], {"ok": True, **({"undo": undo} if undo is not None else {})})
 
 
@@ -674,7 +708,7 @@ async def ws_home_cards_set(hass: HomeAssistant, connection, msg: dict[str, Any]
     """The cards added to the Home column in edit mode (home.extra_cards, the same card configs as a room's extra_cards; a heading starts a group)."""
     mgr = _mgr(hass); o = _opts(mgr); undo = copy.deepcopy(o) if msg.get("undo") else None
     home = o.setdefault("home", {})
-    if msg["cards"]: home["extra_cards"] = msg["cards"]
+    if msg["cards"]: home["extra_cards"] = _with_ids(msg["cards"])
     else: home.pop("extra_cards", None)
     if not home: o.pop("home")
     _write_all(hass, mgr, o)
@@ -723,10 +757,36 @@ def _seq(mgr, o, kind):
     return _after_prev(order, ids)
 
 
+def _with_ids(cards):
+    """Every card you added gets a stable id (view_layout.yadash_id, a key every card must leave to the view): the edit mode finds the card
+    on the page by it, whatever the generator, HA or the card itself changes in its config. A card that has one keeps it."""
+    out = []
+    for c in cards or []:
+        if isinstance(c, dict) and c.get("type") != "custom:yadash-unit":
+            vl = c.get("view_layout")
+            if not (isinstance(vl, dict) and vl.get("yadash_id")):
+                c = {**c, "view_layout": {**(vl if isinstance(vl, dict) else {}), "yadash_id": secrets.token_hex(4)}}
+        out.append(c)
+    return out
+
+
+def _unit_out(o, item):
+    """True when item is a Home unit that the stored Home cards put back outside every group of yours: a generated unit no longer pulled into a group,
+    or a card you added that sits before the first group heading."""
+    cards = (o.get("home") or {}).get("extra_cards") or []
+    refs = {c.get("unit") for c in cards if isinstance(c, dict) and c.get("type") == "custom:yadash-unit"}
+    if not item.startswith("home:"): return item not in refs
+    for c in cards:
+        if not isinstance(c, dict) or c.get("type") == "heading": break
+        if "home:" + uid(c) == item: return True
+    return False
+
+
 def _seq_move(mgr, o, kind, item, ref, after):
     """-> (shown sequence now, shown sequence after the move, the order to store) or None when item / ref is unknown. Stored ids that are not
     shown now (a hidden or empty room group) keep their place in the stored order."""
     seq = _seq(mgr, o, kind)
+    if kind == "items" and item not in seq and ref in seq and item != ref and _unit_out(o, item): seq = seq + [item]   # a card that left a group of yours in the same draft: no unit of its own in the last build yet
     if item not in seq or ref not in seq or item == ref: return None
     cur = [u for u in seq if u != item]; cur.insert(cur.index(ref) + (1 if after else 0), item)
     stored = [u for u in dict.fromkeys(((o.get("home") or {}).get("top_order" if kind == "tiles" else "order")) or []) if isinstance(u, str)]
@@ -848,13 +908,75 @@ async def ws_room_move(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "yadash/alerts/ignore", vol.Exclusive("entity_id", "item"): cv.entity_id, vol.Exclusive("device_id", "item"): str,
+                                  vol.Optional("ignored", default=True): bool})
+@websocket_api.async_response
+async def ws_alert_ignore(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The Ignore button of an alert: the entity (home.alerts.exclude) or offline device (home.alerts.ignore_devices) never alerts again; ignored false = alert again."""
+    key, item = ("exclude", msg["entity_id"]) if msg.get("entity_id") else ("ignore_devices", msg.get("device_id"))
+    if not item: raise vol.Invalid("entity_id or device_id is required")
+    mgr = _mgr(hass); o = _opts(mgr); undo = copy.deepcopy(o)
+    al = o.setdefault("home", {}).setdefault("alerts", {})
+    cur = [x for x in al.get(key) or [] if x != item] + ([item] if msg["ignored"] else [])
+    if cur: al[key] = cur
+    else: al.pop(key, None)
+    if not al: o["home"].pop("alerts")
+    if not o["home"]: o.pop("home")
+    _write_all(hass, mgr, o)
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/room_hide", vol.Required("area_id"): str, vol.Optional("hidden", default=True): bool})
 @websocket_api.async_response
 async def ws_room_hide(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """The x on a room tile (edit mode): hide the room (include false) or show it again (hidden false). Shown again in the group dialog's rooms list."""
     mgr = _mgr(hass); o = _opts(mgr)
-    undo = copy.deepcopy(o); _write_all(hass, mgr, hide_room(o, msg["area_id"], msg["hidden"]))
+    from .config_flow import resolve
+    snap = _bs(hass); hid = set(resolve(snap, o)["media"].get("hidden_players") or [])
+    undo = copy.deepcopy(o); _write_all(hass, mgr, hide_room(o, msg["area_id"], msg["hidden"], snap, hid))
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/room_always", vol.Required("area_id"): str, vol.Optional("always", default=True): bool})
+@websocket_api.async_response
+async def ws_room_always(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Hidden items > Show on a room with nothing to show: its tile stays (always true). The x on that tile takes it back (room_hide)."""
+    mgr = _mgr(hass); o = _opts(mgr)
+    undo = copy.deepcopy(o); _write_all(hass, mgr, set_room_always(o, msg["area_id"], msg["always"]))
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/power_total", vol.Required("area_id"): str, vol.Optional("shown", default=True): bool})
+@websocket_api.async_response
+async def ws_power_total(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The room's Total power graph: Hidden items > Show turns it on, the x on it in edit mode turns it off."""
+    mgr = _mgr(hass); o = _opts(mgr)
+    undo = copy.deepcopy(o); _write_all(hass, mgr, set_power_total(o, msg["area_id"], msg["shown"]))
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/top_power", vol.Required("entity_id"): cv.entity_id, vol.Optional("ignored", default=True): bool, vol.Optional("auto", default=False): bool,
+                                  vol.Optional("also", default=[]): [{vol.Required("entity_id"): cv.entity_id, vol.Optional("auto", default=False): bool}]})
+@websocket_api.async_response
+async def ws_top_power(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Top consumers in Power: the eye-off on a row ignores that sensor; the x on its chip in the card settings lists it again (auto: one left out by itself)."""
+    from .engine.top_power import set_top_power
+    mgr = _mgr(hass); o = _opts(mgr)
+    undo = copy.deepcopy(o); o = set_top_power(o, msg["entity_id"], msg["ignored"], msg["auto"])
+    for x in msg["also"]: o = set_top_power(o, x["entity_id"], msg["ignored"], x["auto"])   # more sensors in the same Save: one write, one undo step
+    _write_all(hass, mgr, o)
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/top_power_get"})
+@websocket_api.async_response
+async def ws_top_power_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The settings of the Top consumers card in Power: the sensors it leaves out (ignored, or by themselves), each with the reason. Only that list leaves them out."""
+    snap = _bs(hass); why = {"ignored": "Ignored by you", "Energy dashboard": "Energy dashboard source", "sum of other sensors": "Sum or group of other sensors",
+                             "whole home": "Whole-home meter or inverter", "name": "Its name (total, grid, house, ...)"}
+    items = [{"entity": x["entity"], "name": ((snap["states"].get(x["entity"]) or {}).get("attributes") or {}).get("friendly_name") or x["entity"],
+              "reason": why.get(x["reason"], x["reason"]), "auto": x["reason"] != "ignored"} for x in (_mgr(hass).result or {}).get("top_power_hidden") or []]
+    connection.send_result(msg["id"], {"items": sorted(items, key=lambda i: (i["auto"], i["name"].lower()))})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/groups_get"})
@@ -870,13 +992,20 @@ async def ws_hidden_get(hass: HomeAssistant, connection, msg: dict[str, Any]) ->
     """Settings > Hidden items: every hidden group, room, device, card and pop-up part, each with the call that shows it again."""
     from .config_flow import SECTIONS, resolve
     from .engine.options import excluded_player, player_area
-    snap = _bs(hass); o = _opts(_mgr(hass)); items = hidden_items(snap, o, dict(SECTIONS))
+    snap = await _fresh_bs(hass); o = _opts(_mgr(hass)); hid = resolve(snap, o)["media"].get("hidden_players") or []; items = hidden_items(snap, o, dict(SECTIONS), set(hid), set((_mgr(hass).result or {}).get("power_total_rooms") or []))
     names = {a["area_id"]: a.get("name") or a["area_id"] for a in snap.get("areas") or []}
-    for e in resolve(snap, o)["media"].get("hidden_players") or []:   # the x on a media player (room or Home carousel): hidden in every carousel; players left out automatically are not listed
+    for e in hid:   # the x on a media player (room or Home carousel): hidden in every carousel; players left out automatically are not listed
         if e not in snap["states"] or excluded_player(snap, e): continue
         a = player_area(snap, e)
         items.append({"kind": "player", "name": snap["states"][e].get("attributes", {}).get("friendly_name") or e, "entity_id": e, **({"room": names[a]} if a in names else {}),
                       "call": {"type": "yadash/edit/player_show", "entity_id": e}})
+    from .engine.generator import pkey
+    raw = (_mgr(hass).result or {}).get("popup_raw") or {}
+    for h, cfg in (((o.get("home") or {}).get("popups") or {}).items()):   # a generated card of a Home pop-up hidden with its x (e.g. Top consumers in Power)
+        for k in cfg.get("hidden") or []:
+            c = next((x for x in (raw.get(h) or {}).get("cards") or [] if pkey(x) == k), None) or {}
+            nm = c.get("title") or ((snap["states"].get(k.split("|", 1)[-1]) or {}).get("attributes") or {}).get("friendly_name") or k.split("|")[0].replace("custom:", "")
+            items.append({"kind": "card", "name": nm, "room": (raw.get(h) or {}).get("name") or h, "call": {"type": "yadash/edit/popup/set", "hash": h, "show": k}})
     connection.send_result(msg["id"], {"items": items})
 
 
@@ -1199,6 +1328,9 @@ async def ws_home_section_get(hass: HomeAssistant, connection, msg: dict[str, An
     from .config_flow import picks
     from .engine.options import resolve
     auto = await _energy_auto(hass) if sec == "power" else picks(snap)["home"] if sec == "alerts" else ({k: v for k, v in (resolve(snap, {}).get("home") or {}).items() if k in ("people", "weather")} if sec in ("people", "weather") else None)
+    if sec in ("alarm", "climate"):   # Reset to automatic: an emptied field stores none, this button brings the found one back
+        from .config_flow import climate_default_main, climate_found, default_alarm, home_car_climates
+        auto = {"alarm_entity": default_alarm(snap)} if sec == "alarm" else {"climate_main": climate_default_main(snap, [e for e in climate_found(snap) if e not in home_car_climates(snap, h)])}
     res = _form(home_section_fields(snap, h, sec, auto if sec == "power" else None), auto)
     if msg["section"] == "outside":   # the heading of the Outside group is the section's name
         from .engine.options import GENERAL
@@ -1357,7 +1489,7 @@ def ws_rooms(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
 
 MAX_BATCH_OPS = 400   # a draft is a few dozen moves; every op costs a copy of the options
 BATCH_OPS = ("popup/set", "list_place", "card/set", "room_cards/set", "home_cards/set", "room_place", "home_place", "home_sections/place",
-             "part_place", "part_hide", "room_move", "room_hide", "group_hide", "group_place", "resize")   # the layout commands an edit-mode draft may hold
+             "part_place", "part_hide", "room_move", "room_hide", "room_always", "group_hide", "group_place", "resize")   # the layout commands an edit-mode draft may hold
 
 
 class _Capture:
@@ -1420,7 +1552,7 @@ def async_register(hass: HomeAssistant) -> None:
         for k, c in list(_SNAP_CACHE.items()): _SNAP_CACHE[k] = (0.0, c[1], c[2])
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
-    for h in (ws_batch, ws_room_hide, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
+    for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
               ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_popup_get, ws_popup_set):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))
     websocket_api.async_register_command(hass, ws_ev_control)

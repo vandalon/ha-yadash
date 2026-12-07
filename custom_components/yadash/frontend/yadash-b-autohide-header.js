@@ -93,9 +93,9 @@ export function start(api) {
   let mine = false;
   for (const t of ["hashchange", "popstate", "location-changed"]) L(window, t, chain);
   chain(); offs.push(() => { if (mine) document.documentElement.style.overscrollBehavior = ""; });
-  L(window, "wheel", e => { if (popOpen() || inDialog(e)) { wheel = 0; return; } if (root && window.scrollY <= 0 && e.deltaY < 0 && (wheel -= e.deltaY) > PULL) set(true); if (e.deltaY > 0 || window.scrollY > 0) wheel = 0; }, { passive: true });
+  L(window, "wheel", e => { if (e.defaultPrevented || popOpen() || inDialog(e)) { wheel = 0; return; } if (root && window.scrollY <= 0 && e.deltaY < 0 && (wheel -= e.deltaY) > PULL) set(true); if (e.deltaY > 0 || window.scrollY > 0) wheel = 0; }, { passive: true });
   L(window, "touchstart", e => { ty = e.touches[0].clientY; topStart = window.scrollY <= 0 && !popOpen() && !inDialog(e); }, { passive: true });   // the pull must start at the top
-  L(window, "touchmove", e => { if (!root || ty === null) return; const dy = e.touches[0].clientY - ty;
+  L(window, "touchmove", e => { if (!root || ty === null || e.defaultPrevented) return; const dy = e.touches[0].clientY - ty;
     if (topStart && window.scrollY <= 0 && dy > PULL) set(true); else if (shown && dy < -40) set(false); }, { passive: true });
   // phones: never dock the sidebar (HA docks it in landscape because the screen is wide). Same as the profile setting "Always hide the sidebar"; stored per browser.
   const hideSidebar = () => {

@@ -17,7 +17,7 @@
     const sc = [...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)); if (sc && q(sc.src)) return q(sc.src);
     const pe = performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)); return (pe && q(pe.name)) || "?";
   })();
-  const BUILD = "2026-12-05-327";   // bumped on every push of this file: Settings > General shows it
+  const BUILD = "2026-12-05-347";   // bumped on every push of this file: Settings > General shows it
   let RUNNING = VERSION;   // the hash of the file actually served now (the URL's ?v= is fixed at Home Assistant's start; the file is revalidated on every load)
   (async () => {
     try {
@@ -45,6 +45,13 @@
     ["energy-sources-table", "Energy: sources table"], ["energy-devices-graph", "Energy: devices graph"], ["energy-devices-detail-graph", "Energy: devices detail graph"],
     ["energy-grid-neutrality-gauge", "Energy: grid neutrality gauge"], ["energy-solar-consumed-gauge", "Energy: solar consumed gauge"],
     ["energy-carbon-consumed-gauge", "Energy: carbon consumed gauge"], ["energy-self-sufficiency-gauge", "Energy: self-sufficiency gauge"],
+    ["tile:cover", "Cover (open, close, position)"], ["clock", "Clock"], ["shopping-list", "Shopping list"], ["toggle-group", "Toggle group"],
+    ["distribution", "Distribution"], ["energy-sankey", "Energy: flow (Sankey)"], ["power-sankey", "Power: flow (Sankey)"], ["water-sankey", "Water: flow (Sankey)"],
+    ["energy-compare", "Energy: compare"], ["power-sources-graph", "Power: sources graph"],
+    ["energy-grid-balance", "Energy: grid balance"], ["water-flow-sankey", "Water: flow per device (Sankey)"], ["shortcut", "Shortcut"], ["alert", "Alert"],
+    ["date", "Date"], ["repairs", "Repairs"], ["updates", "Updates"], ["discovered-devices", "Discovered devices"], ["home-summary", "Home summary"],
+    ["custom:price-bars", "Energy price bars"], ["custom:vacuum-rooms", "Vacuum rooms"], ["custom:weather-panel", "Weather panel"], ["custom:weather-icon", "Weather icon"],
+    ["custom:weather-chart-card", "Weather chart"], ["custom:tts-pill", "Announce field"], ["custom:sonos-favorites", "Sonos favorites"],   // YADASH cards that do not list themselves in window.customCards
   ];
 
   const ha = () => document.querySelector("home-assistant");
@@ -63,17 +70,23 @@
   const PH = "custom:yadash-placeholder";
   const cfgOf = (n) => { const c = (n && (n.config || n._config)) || null; return c && c.type === PH && c.config ? c.config : c; };   // a placeholder stands for the real card it holds
   const sortKeys = (x) => Array.isArray(x) ? x.map(sortKeys) : (x && typeof x === "object")
-    ? Object.fromEntries(Object.keys(x).filter((k) => k !== "grid_options").sort().map((k) => [k, sortKeys(x[k])])) : x;
+    ? Object.fromEntries(Object.keys(x).filter((k) => k !== "grid_options" && k !== "view_layout" && k !== "yadash_fold" && !(x.yadash_fold_head && (k === "yadash_fold_head" || k === "tap_action" || k === "styles"))).sort().map((k) => [k, sortKeys(x[k])])) : x;   // the generator adds these to cards of a group of your own (collapse)
   const same = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
   const pickSame = (list, c, pre) => {   // the index of card c in a list of your own cards; identical cards: in page order (each draw claims one), else the first
-    const hits = (list || []).map((a, i) => (same(a, c) ? i : -1)).filter((i) => i >= 0); if (!hits.length) return -1;
+    const hits = (list || []).map((a, i) => (same(a, c) && !(idOf(a) && !idOf(c)) ? i : -1)).filter((i) => i >= 0); if (!hits.length) return -1;   // a card with an id is found by its id only: a generated card like it (the same fan) never takes its place
     const cl = S.claimed || (S.claimed = new Set()); const i = hits.find((j) => !cl.has(pre + j)); if (i === undefined) return hits[0]; cl.add(pre + i); return i;
   };
   const REMOTES = new Set(["custom:webos-touchpad", "custom:atv-touchpad"]);   // remote cards save their own settings (button rows, slider...) into the dashboard: the drawn config holds more keys than the stored one
-  const pickOwn = (list, c, pre) => {   // pickSame, else (a remote card) the own card of the same type and entity
-    const i = pickSame(list, c, pre); if (i >= 0 || !c || !REMOTES.has(c.type) || typeof c.entity !== "string") return i;
-    const hits = (list || []).map((a, j) => (a && a.type === c.type && a.entity === c.entity ? j : -1)).filter((j) => j >= 0); if (!hits.length) return -1;
-    const cl = S.claimed || (S.claimed = new Set()); const k = hits.find((j) => !cl.has(pre + j)); if (k === undefined) return hits[0]; cl.add(pre + k); return k;
+  const LOOSE = new Set(["grid_options", "view_layout", "styles", "card_mod", "yadash_fold", "yadash_fold_head"]);   // keys the generator, HA or a card itself may add or change: left out of the loose compare
+  const loose = (x) => Array.isArray(x) ? x.map(loose) : (x && typeof x === "object") ? Object.fromEntries(Object.keys(x).filter((k) => !LOOSE.has(k)).sort().map((k) => [k, loose(x[k])])) : x;
+  const claimFirst = (hits, pre) => { const cl = S.claimed || (S.claimed = new Set()); const k = hits.find((j) => !cl.has(pre + j)); if (k === undefined) return -1; cl.add(pre + k); return k; };   // an own card is outlined once per draw
+  const idOf = (c) => (c && c.view_layout && typeof c.view_layout === "object" && c.view_layout.yadash_id) || "";
+  const pickOwn = (list, c, pre) => {   // an own card without a saved id (added before ids, or not yet saved): the same config, else the same config without the keys others add, else the same type and entity (remote cards save their own settings)
+    const i = pickSame(list, c, pre); if (i >= 0 || !c) return i;
+    const L = (list || []).map((a, j) => [a, j]).filter(([a]) => a && a.type === c.type && !idOf(a));   // only own cards without an id: one with an id is found by it (a generated card of the same type and entity must not take its place)
+    const lc = JSON.stringify(loose(c)); let k = claimFirst(L.filter(([a]) => JSON.stringify(loose(a)) === lc).map(([, j]) => j), pre); if (k >= 0) return k;
+    if (typeof c.entity === "string" && c.entity) k = claimFirst(L.filter(([a]) => a.entity === c.entity).map(([, j]) => j), pre);
+    return k;
   };
   const unPh = (c) => !c || typeof c !== "object" || Array.isArray(c) ? c : c.type === PH && c.config ? c.config : { ...c, ...(Array.isArray(c.cards) ? { cards: c.cards.map(unPh) } : {}), ...(c.card && typeof c.card === "object" ? { card: unPh(c.card) } : {}) };   // a container shown in edit mode holds placeholders: its real config
 
@@ -82,8 +95,14 @@
   // Its config is { type: PH, config: <the real card>, ph: { h, w, grid, player } }; cfgOf() hands the real config to the editor, so a
   // placeholder is the same edit item as its card. A carousel's placeholder shows its visible player (_slides / _cur as media-carousel has).
   const KIND_LABELS = { "custom:tts-pill": "Announce field", "picture-entity": "Camera", "picture-glance": "Camera", "picture-elements": "Picture", "entities": "List", "entity": "Entity", "glance": "Overview", "history-graph": "Graph", "statistics-graph": "Graph", "weather-forecast": "Weather", "media-control": "Media player", "todo-list": "To-do list", "markdown": "Text", "vertical-stack": "Group of cards", "horizontal-stack": "Group of cards", "grid": "Group of cards",
-    "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:yadash-graph-card": "Graph", "custom:yadash-light-slider": "Light", "custom:popup-card": "Pop-up", "custom:shortcut": "Button" };   // a plain name for the edit overlay when a card has no name of its own (never the raw type)
-  const phKind = (c) => { const t = String((c && c.type) || "card"); return KIND_LABELS[t] || t.replace(/^custom:/, "").replace(/^mushroom-/, "").replace(/-card$/, "").replace(/-/g, " ").replace(/^./, (x) => x.toUpperCase()); };
+    "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:yadash-graph-card": "Graph", "custom:yadash-graph-bg": "Button", "custom:yadash-light-slider": "Light", "custom:popup-card": "Pop-up", "custom:shortcut": "Button",
+    "custom:power-flow-card-plus": "Power flow", "custom:yadash-ev-cars-card": "Cars", "custom:yadash-ev-card": "Car", "custom:yadash-ev-plan-card": "Charge plan", "custom:yadash-ev-control-card": "Car charging",
+    "custom:yadash-vacuum-card": "Robot vacuum", "custom:mushroom-vacuum-card": "Robot vacuum", "custom:xiaomi-vacuum-map-card": "Vacuum map", "custom:vacuum-rooms": "Vacuum rooms", "custom:yadash-room-tile": "Room",
+    "custom:advanced-media-card": "Media player", "custom:sonos-favorites": "Favorites", "custom:sonos-station": "Radio station", "custom:sonos-radio-banner": "Radio", "custom:price-bars": "Energy prices", "custom:yadash-top-power": "Top consumers",
+    "custom:alert-list": "Alerts", "custom:alert-glance": "Alerts", "custom:camera-snapshot-card": "Camera", "custom:atv-touchpad": "Apple TV remote", "custom:webos-touchpad": "TV remote", "custom:tv-remote-card": "TV remote",
+    "custom:weather-panel": "Weather", "custom:weather-icon": "Weather", "custom:blind-panels-card": "Blinds", "custom:blind-dual-card": "Blinds", "custom:chat-assistant": "Assistant", "custom:mushroom-person-card": "Person",
+    "custom:mushroom-select-card": "Choice", "custom:mushroom-humidifier-card": "Humidifier", "custom:mhi-ac-card": "Air conditioner", "custom:trail-map-card": "Map", "custom:ha-bambulab-ams-card": "3D printer" };   // a plain name for the edit overlay when a card has no name of its own (never the raw type)
+  const phKind = (c) => { if (c && c.type === "custom:yadash-graph-card" && c.total) return String(c.total); const t = String((c && c.type) || "card"); return KIND_LABELS[t] || t.replace(/^custom:/, "").replace(/^(mushroom|yadash)-/, "").replace(/-card$/, "").replace(/-/g, " ").replace(/^./, (x) => x.toUpperCase()); };
   const phLit = (x) => {   // plain text, or the literal words before a template ("Living room{{ ... }}" -> "Living room")
     if (typeof x !== "string") return ""; const i = x.search(/\{\{|\{%|\[\[\[/); const t = (i < 0 ? x : x.slice(0, i)).trim();
     return i < 0 || t.length >= 2 ? t : "";
@@ -92,6 +111,7 @@
   const phNav = (c) => { const n = c && c.tap_action && c.tap_action.navigation_path; return typeof n === "string" ? PH_NAV[n] : undefined; };
   function phName(c, hs) {   // what the card is: its own name, its entity, the room it opens, its icon; the card type only as the last resort
     const fn = (e) => { const st = typeof e === "string" && hs && hs.states ? hs.states[e] : null; return (st && st.attributes && st.attributes.friendly_name) || ""; };
+    if (c.type === "custom:yadash-graph-card" && c.total) return String(c.total);   // the room's Total graph: "Total", not its first sensor
     for (const k of ["name", "title", "heading", "label", "primary"]) { const t = phLit(c[k]); if (t) return t; }
     if (phNav(c)) return phNav(c)[0];
     if (fn(c.entity)) return fn(c.entity);
@@ -188,6 +208,7 @@
     try { S.info = await h.callWS({ type: "yadash/edit/info" }); S.infoAt = Date.now(); } catch (e) { /* a failed call keeps the last good info: editing never ends because of one error */ }
     return S.info;
   }
+  const otherTab = () => { const v = location.pathname.split("/")[2]; return !!v && v !== "home" && v !== "0"; };   // a dashboard tab other than the main Home tab (the domain tabs): no edit mode there, its cards stay as they are
   const onDashboard = () => !!(S.info && S.info.managed && location.pathname.split("/")[1] === S.info.url_path);
 
   async function label(step, name, kind = "data") {
@@ -210,10 +231,10 @@
     @media (prefers-reduced-motion:reduce){.hd-bar{transition:none}}
     .hd-cog.away{opacity:0 !important;pointer-events:none !important;transition:opacity .2s ease}
     @media (prefers-reduced-motion:reduce){.hd-cog{transition:none}}
-    .hd-layer{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147482990}   /* inside the scroll host (the page, or the pop-up's scroller): the browser scrolls it with the content, no JS follows a scroll */
+    .hd-layer{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147482990}   /* no overflow-x:clip here: Safari then clipped the whole 0-high layer (no frames). Inside the scroll host (the page, or the pop-up's scroller): the browser scrolls it with the content, no JS follows a scroll */
     .hd-dim{position:absolute;left:0;top:0;pointer-events:none}.hd-dim path{fill:rgba(0,0,0,.28)}
     .hd-outline{position:absolute;box-sizing:border-box;border:2px dashed color-mix(in srgb,var(--k) 75%,transparent);border-radius:12px;pointer-events:none;transition:background .12s,border-color .12s,transform .12s}
-    .hd-x{position:absolute;top:-6px;right:-6px;width:28px;height:28px;border-radius:50%;border:1.5px solid #fff;background:rgba(30,32,38,.92);color:#fff;font:600 16px/1 sans-serif;padding:0;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.hd-x::after{content:"";position:absolute;inset:-8px}.hd-outline>.hd-x{top:2px;right:2px;width:24px;height:24px;font-size:20px;line-height:22px}.hd-x:hover,.hd-x:focus-visible{background-color:#c62828}body.hd-dragging .hd-x{visibility:hidden}
+    .hd-x{position:absolute;top:-6px;right:-6px;width:28px;height:28px;border-radius:50%;border:1.5px solid #fff;background:rgba(30,32,38,.92);color:#fff;font:600 16px/1 sans-serif;padding:0;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.hd-x::after{content:"";position:absolute;inset:-8px}.hd-x.edge::after{right:0}.hd-outline>.hd-x{top:2px;right:2px;width:24px;height:24px;font-size:20px;line-height:22px}.hd-x:hover,.hd-x:focus-visible{background-color:#c62828}body.hd-dragging .hd-x{visibility:hidden}
     .hd-outline.hd-hdr,.hd-outline.hd-hdr.hover,.hd-outline.hd-hdr.pressed,.hd-outline.hd-hdr.lifted{border-color:transparent !important;background:transparent !important;box-shadow:none !important;animation:none !important;transform:none !important}   /* a group heading has no border of its own: hover / press / lift light up the group frame only */   /* a group heading: the group frame already shows it */
     .hd-outline.hd-narrow:not(.hd-sub)>.hd-x,.hd-group>.hd-x,.hd-outline[data-kind="talk"]>.hd-x,.hd-outline.hd-sub>.hd-x,.hd-outline.hd-merged>.hd-x,.hd-outline.hd-pill>.hd-x{background-color:rgba(30,32,38,.92);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7m0-7l-7 7' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:11px 11px;border:1.5px solid #fff;color:transparent;font-size:0 !important;line-height:0 !important}.hd-outline.hd-narrow:not(.hd-sub)>.hd-x:hover,.hd-group>.hd-x:hover,.hd-outline[data-kind="talk"]>.hd-x:hover,.hd-outline.hd-sub>.hd-x:hover,.hd-outline.hd-merged>.hd-x:hover{background-color:#c62828}   /* the circled chip only on the small top tiles, the group frames, the assist button and the talk bar; every other tile has the plain x */
     .hd-outline.hd-narrow:not(.hd-sub)>.hd-x{top:-10px;right:-10px;width:22px;height:22px;font-size:17px;line-height:20px}
@@ -255,9 +276,10 @@
     .hd-strip.lifted,.hd-strip.pressed{outline:3px solid #fff}
     .hd-ghost{position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:3px solid var(--k);border-radius:12px;background:color-mix(in srgb,var(--k) 38%,rgba(28,30,36,.92));box-shadow:0 14px 34px rgba(0,0,0,.6),0 0 0 4px color-mix(in srgb,var(--k) 40%,transparent);transform:scale(1.04);opacity:.96;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;font-weight:500;overflow:hidden}
     .hd-ghost.clip{-webkit-mask-image:linear-gradient(#000 78%,transparent);mask-image:linear-gradient(#000 78%,transparent)}
-    .hd-ghost.no{--k:#f44336}
+    .hd-ghost.no{--k:#f44336 !important}
     body.hd-dragging .hd-outline.lifted{visibility:hidden!important}
     .hd-drop.hd-slot{border:3px dashed #fff;background:rgba(79,195,247,.38);box-shadow:0 0 0 2px rgba(0,0,0,.55),0 0 14px rgba(79,195,247,.8)}
+    .hd-grphl.hd-hg{border:3px dashed var(--hd-acc,#4fc3f7);background:rgba(79,195,247,.18)}
     .hd-grphl{position:fixed;z-index:2147483004;pointer-events:none;box-sizing:border-box;border:2px solid var(--hd-acc,#4fc3f7);border-radius:12px;background:rgba(79,195,247,.10)}
     .hd-ghost.landed{transform:none !important;box-shadow:none;opacity:.55;border-style:dashed;transition:all .15s ease}
     .hd-drop{position:fixed;z-index:2147483005;pointer-events:none;box-sizing:border-box;border:2px dashed #fff;border-radius:12px;background:rgba(255,255,255,.12)}
@@ -298,7 +320,8 @@
     .hd-head .hd-x{flex:none;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:var(--primary-text-color);font-size:26px;line-height:40px;cursor:pointer}
     .hd-body{overflow:auto;flex:1;min-height:0;padding:4px 22px 8px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
     .hd-grip{display:none;width:40px;height:4px;border-radius:2px;background:var(--divider-color,#555);margin:8px auto 0}
-    @media (max-width:600px){.hd-modal{align-items:flex-end}.hd-panel{width:100vw;max-height:92dvh;border-radius:24px 24px 0 0}.hd-grip{display:block}}
+    .hd-modal.hd-kbopen{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}.hd-modal.hd-kbopen .hd-panel .hd-foot{padding-bottom:12px}   /* keyboard up: no home-bar space under the buttons, and the title stays below the status bar */
+    @media (max-width:600px){.hd-modal{align-items:flex-end}.hd-panel{width:100vw;max-height:min(92dvh,100%);border-radius:24px 24px 0 0}.hd-grip{display:block}}
     .hd-panel h2{margin:0 0 4px;font-size:22px;font-weight:400}.hd-panel p.hd-sub{margin:0 0 14px;color:var(--secondary-text-color);font-size:14px}
     .hd-panel .hd-foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding:12px 22px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--divider-color);flex:none}.hd-panel .hd-foot .hd-grow{flex:1}
     .hd-panel .hd-btn{background:rgba(127,127,127,.18);color:var(--primary-text-color)}.hd-panel .hd-btn.primary{background:var(--primary-color);color:var(--text-primary-color,#fff)}
@@ -318,6 +341,11 @@
     .hd-types{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;max-height:50vh;overflow:auto}
     .hd-types button{text-align:left}.hd-preview{pointer-events:none;margin-top:12px;padding:8px;border-radius:12px;border:1px dashed var(--divider-color)}
     .hd-error{color:var(--error-color,#db4437);margin-top:8px}`;
+  function kbFit() {   // the open dialog: only the part of the screen above the keyboard
+    const v = window.visualViewport, m = S.dialog; if (!v || !m || !m.isConnected) return;
+    const kb = v.height < innerHeight - 1 || v.offsetTop > 0;
+    m.style.top = kb ? v.offsetTop + "px" : ""; m.style.height = kb ? v.height + "px" : ""; m.style.bottom = kb ? "auto" : ""; m.classList.toggle("hd-kbopen", kb);
+  }
   function dialogHost() {   // inside <home-assistant>: its context (translations for the selectors) reaches the form
     const root = ha() && ha().shadowRoot;
     if (!root) return document.body;
@@ -431,6 +459,8 @@
   document.addEventListener("focusin", (e) => { if (typing(e.composedPath()[0])) document.body.classList.add("hd-typing"); }, true);
   document.addEventListener("focusout", (e) => { if (typing(e.composedPath()[0])) setTimeout(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; if (!typing(a)) document.body.classList.remove("hd-typing"); }, 50); }, true);
   if (window.visualViewport) visualViewport.addEventListener("resize", () => document.body.classList.toggle("hd-kb", visualViewport.height < innerHeight * 0.75));
+  // A dialog stays above the on-screen keyboard: iOS does not shrink the page for it, so an open dialog is sized to the part that shows
+  if (window.visualViewport) for (const t of ["resize", "scroll"]) visualViewport.addEventListener(t, kbFit);
   function ensureUi() {
     if (!document.getElementById("hd-edit-style")) document.head.append(el("style", { id: "hd-edit-style" }, css));
     let cog = document.querySelector(".hd-cog");
@@ -477,6 +507,12 @@
   function classify(n, room) {   // a node with a card config -> edit target, or null
     const c = cfgOf(n);
     const pop = !room && openPop();
+    const yid = idOf(c);   // a card you added carries its own id (saved with it): found by it, whatever its type or what was added to its config
+    if (yid) {
+      const L = pop ? (S.pops[pop] || {}).added : room ? S.roomCards[room.area_id] : homeCards();
+      const i = (L || []).findIndex((a) => idOf(a) === yid);
+      if (i >= 0) { (S.claimed || (S.claimed = new Set())).add((pop ? "a" + pop + ":" : room ? "c" + room.area_id + ":" : "hc") + i); return pop ? { kind: "custom", key: "c" + i, hash: pop, index: i, node: n } : room ? { kind: "custom", key: "c" + i, area: room.area_id, index: i, node: n } : { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }
+    }
     if (pop) {   // in a Home pop-up: its own cards, and its generated cards (also stacks, e.g. the cost tiles row)
       const P = S.pops[pop]; if (!P || !c || !c.type) return null;
       const i = pickOwn(P.added, c, "a" + pop + ":");
@@ -495,11 +531,11 @@
     if (!room) { const i = pickOwn(homeCards(), c, "hc"); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // a card added to the Home column (also a group heading)
     if (room && c.type === "custom:alert-list" && c.area) return null;   // the room's warnings at the top of its pop-up: not a card you edit (it stays real, hidden while all is fine)
     if (room) {
-      if ((c.type === "custom:yadash-graph-card" || c.type === "custom:apexcharts-card") && c.series && c.series[0] && c.series[0].entity) return { kind: "card", key: "g" + c.series.map((x) => x.entity).join(), area: room.area_id, entity: c.series[0].entity, node: n };   // a sensor graph is its own item (its sensor can have a card elsewhere in the pop-up)
+      if ((c.type === "custom:yadash-graph-card" || c.type === "custom:apexcharts-card") && c.series && c.series[0] && c.series[0].entity) return { kind: "card", key: (c.total ? "gt" : "g") + c.series.map((x) => x.entity).join(), area: room.area_id, entity: c.series[0].entity, ...(c.total ? { total: true } : {}), node: n };   // a sensor graph is its own item (its sensor can have a card elsewhere in the pop-up)
       if (c.type === "custom:tts-pill" && (c.players || [])[0]) return { kind: "talk", key: "t" + room.area_id, entity: pmap[c.players[0]] || c.players[0], area: room.area_id, node: n };   // a room's talk field: its own dialog (show, text, speakers, presets)
       const rc = S.roomCards[room.area_id] || []; let i = pickOwn(rc, c, "c" + room.area_id + ":");   // a card you added, before the player check: a remote card of your own names a player too
       if (i < 0 && typeof c.entity === "string" && pmap[c.entity]) return { kind: "player", key: "p" + pmap[c.entity], entity: pmap[c.entity], area: room.area_id, node: n };
-      if (i < 0) { const ty = rc.map((a, j) => (a.type === c.type ? j : -1)).filter((j) => j >= 0); if (ty.length === 1 && !(typeof c.entity === "string" && pmap[c.entity])) i = ty[0]; }   // the only own card of this type: the generator may have rewritten a key (styles, card_mod...) so the configs differ
+      if (i < 0) { const ty = rc.map((a, j) => (a.type === c.type && !idOf(a) ? j : -1)).filter((j) => j >= 0); if (ty.length === 1 && !(typeof c.entity === "string" && pmap[c.entity])) i = ty[0]; }   // the only own card of this type: the generator may have rewritten a key (styles, card_mod...) so the configs differ
       if (i >= 0) return { kind: "custom", key: "c" + i, area: room.area_id, index: i, node: n };
       if (typeof c.entity === "string" && /^[a-z_]+\.[a-z0-9_]+$/.test(c.entity)) return { kind: "card", key: "e" + c.entity, area: room.area_id, entity: c.entity, node: n };
       if (c.type === "custom:blind-panels-card") return { kind: "blinds", key: "b" + room.area_id, area: room.area_id, node: n };   // the curtains panel: its settings are the room's
@@ -571,8 +607,13 @@
     }
     return false;
   };
+  function noFrame(c) {   // guard: a card you added must get a frame in edit mode; say so in the console when one does not
+    const w = S.warned || (S.warned = new Set()); const k = c.type + "|" + idOf(c); if (w.has(k)) return; w.add(k);
+    console.warn("YADASH edit: a card you added has no frame (type " + c.type + ", id " + idOf(c) + ")");
+  }
+  const MIN_KEYS = ["display", "min-height", "min-width", "position"];   // what the small box of an empty own card sets (and puts back after edit mode)
   function targets() {
-    if (!S.info || foreignPop()) return { list: [], room: null };   // nothing is known before the dashboard info arrived
+    if (!S.info || foreignPop() || otherTab()) return { list: [], room: null };   // nothing is known before the dashboard info arrived
     S.claimed = new Set();   // identical cards of your own: each one is claimed once per draw (pickSame)
     const out = []; const keys = new Set(); const dupRooms = {}; const room = openRoom(); const pop = !room && openPop();
     const lr = !room && !pop && lightsRoom();
@@ -582,9 +623,9 @@
       if (n === root) return;
       const c = cfgOf(n);
       if (c && c.type && n.localName === "hui-card" && !holdsPopup(c)) inertOn(n);   // not a pop-up's own host: its handle (swipe down to close), X and backdrop keep working; the cards inside it are inert themselves
-      if (c && c.type === "custom:popup-card" && c.hash !== location.hash) return false;   // other pop-ups
+      if (c && c.type === "custom:popup-card" && c.hash !== location.hash && !idOf(c)) return false;   // other pop-ups (a pop-up card you added is a card of your own: it gets its frame)
       const t = lr ? (c && /^custom:(mushroom-light-card|yadash-light-slider)$/.test(c.type) && c.entity ? { kind: "card", key: "e" + c.entity, area: lr.area_id, entity: c.entity, node: n, fixed: true } : null) : classify(n, room);
-      if (!t) return;
+      if (!t) { if (idOf(c) && n.localName === "hui-card") noFrame(c); return; }
       if (keys.has(t.key) && t.kind === "room" && !room) { const b = n.getBoundingClientRect().width < 1 ? sizedBox(n) : null; const r = (b || n).getBoundingClientRect(); if (r.width >= 30 && r.height >= 20) (dupRooms[t.key] = dupRooms[t.key] || []).push({ ...t, box: b, rect: r }); return false; }   // the same room opened from elsewhere (a top tile): kept aside, the group's own tile is chosen below
       if (!keys.has(t.key)) {
         if (t.kind === "floors" || (t.kind === "home" && t.section === "outside")) t.box = headBox(n);
@@ -593,7 +634,7 @@
         else if (n.localName === "hui-card" && n.firstElementChild && n.firstElementChild.localName === "yadash-placeholder" && n.firstElementChild.getBoundingClientRect().width >= 1 && n.firstElementChild.getBoundingClientRect().width < n.getBoundingClientRect().width - 4) t.box = n.firstElementChild;   // a stand-in narrower than its row (a stored size): outline the stand-in, so the grip sits on its edge
         let r = (t.box || n).getBoundingClientRect();
         if (t.kind === "custom" && (r.width < 30 || r.height < 20)) {   // a card of your own that shows nothing now (a conditional card that is off): a small box in edit mode, so it can be tapped, moved or removed
-          for (const x of new Set([gridCell(n), n].filter(Boolean))) { if (x.dataset.hdMin) continue; x.dataset.hdMin = "1"; x.style.setProperty("display", "block", "important"); x.style.setProperty("min-height", "56px"); x.style.setProperty("min-width", "120px"); (S.minCards = S.minCards || []).push(x); }
+          for (const x of new Set([gridCell(n), n].filter(Boolean))) { if (x.dataset.hdMin) continue; x.dataset.hdMin = "1"; x.dataset.hdOld = JSON.stringify(MIN_KEYS.map((k) => [k, x.style.getPropertyValue(k), x.style.getPropertyPriority(k)])); x.style.setProperty("display", "block", "important"); x.style.setProperty("min-height", "56px", "important"); x.style.setProperty("min-width", "120px", "important"); if (/^(absolute|fixed)$/.test(getComputedStyle(x).position)) x.style.setProperty("position", "relative", "important"); (S.minCards = S.minCards || []).push(x); }
           t.box = null; r = n.getBoundingClientRect();
         }
         if (r.width >= 30 && r.height >= 20 && !invisible(t.box || n)) { keys.add(t.key); t.rect = r; out.push(t); }   // also off screen: positions follow every frame
@@ -731,10 +772,11 @@
 
   const nameOf = (t) => {   // what the user calls the item (for labels)
     if (t.kind === "part") return t.label;
+    if (t.total) return "Total";   // the room's Total graph
     if (t.kind === "floors" && t.floor) return t.floor;
     if (t.kind === "room") { const r = S.info && S.info.rooms && S.info.rooms[String(t.key).replace(/^#/, "")]; return (r && r.name) || t.key; }
     if (t.kind === "player") { const st = hass().states[t.entity]; return (st && st.attributes && st.attributes.friendly_name) || t.entity; }
-    const c = cfgOf(t.node) || {}; const n = c.name || c.primary || c.title;
+    const c = cfgOf(t.node) || {}; const n = c.name || c.primary || c.title || c.heading;   // heading: a section heading you made
     if (typeof n === "string" && n && !n.includes("{{")) return n;
     const st = typeof c.entity === "string" && hass().states[c.entity];
     return (st && st.attributes && st.attributes.friendly_name) || (KINDS[t.kind] || [])[2] || "";
@@ -810,16 +852,18 @@
   function lift() {
     if (!G || G.state !== "down") return;
     G.state = "lifted"; busyBar(); haptic();
-    { const t0 = G.t, di = movable(t0); const txt = (navOf(t0) ? "Let go to open" : t0.kind === "carousel" && visiblePlayer(t0) ? "Let go for this player" : "Let go for settings") + (di ? " · Move to reorder" : ""); const r = () => (t0.box || t0.node).getBoundingClientRect();
+    { const t0 = G.t, di = movable(t0) || hgFor(t0); const txt = di ? "Move to reorder. Let go to put it back." : navOf(t0) ? "Let go to open" : t0.kind === "carousel" && visiblePlayer(t0) ? "Let go for this player" : "Let go for settings";   /* a lifted item that can move: letting go puts it back (a short tap opens it) */ const r = () => (t0.box || t0.node).getBoundingClientRect();
       clearTimeout(S.hintT); if (hintNew()) showHint(txt, r()); else S.hintT = setTimeout(() => { if (G && G.state === "lifted") showHint(txt, r(), true); }, HINT_LONG_MS); }
     const o = outlineOf(G.t); if (o) { o.classList.remove("pressed"); o.classList.add("lifted"); }
     document.body.classList.add("hd-lifted");
+    if (movable(G.t) || hgFor(G.t)) { G.still = true; if (G.x === undefined) { G.x = G.x0; G.y = G.y0; } try { if (!beginDrag()) G.still = false; } catch (e) { G.state = "lifted"; G.still = false; console.warn("YADASH edit: drag at lift", e); } }   // the drag window shows as soon as the hold turns into drag mode; a release without moving still opens (below)
   }
+  function beginDrag() { const hf = hgFor(G.t), inG = !!hf && !!hgOfIdx(hf.idx); const mv = inG ? null : movable(G.t); const dr = inG ? hgDrag(G.t, hf, G) : mv ? startDrag(mv, G) : null; if (dr) { G.state = "drag"; G.drag = dr; document.body.classList.add("hd-lifted"); if (G.timer) clearTimeout(G.timer); return true; } return false; }
   function onMove(ev) {
     G.x = ev.clientX; G.y = ev.clientY;
     const d = Math.hypot(ev.clientX - G.x0, ev.clientY - G.y0);
-    if (G.state === "drag") { G.drag.move(ev.clientX, ev.clientY); return; }
-    const drag = () => { const mv = movable(G.t); const dr = mv ? startDrag(mv, G) : null; if (dr) { G.state = "drag"; G.drag = dr; document.body.classList.add("hd-lifted"); if (G.timer) clearTimeout(G.timer); return true; } return false; };
+    if (G.state === "drag") { if (G.still && d > 6) G.still = false; G.drag.move(ev.clientX, ev.clientY); return; }
+    const drag = beginDrag;
     if (G.state === "down") {
       if (G.mouse && (ev.buttons & 1) && d > 6) { if (!drag()) { endGesture(); S.tappedAt = Date.now() + 1500; } }
       else if (!G.mouse && d > 10) { endGesture(); S.tappedAt = Date.now() + 1500; }   // the finger moved before the hold: a scroll
@@ -843,6 +887,7 @@
         const g = G; const x = ev.clientX, y = ev.clientY;
         if (type === "pointercancel") { if (g.state === "drag") g.drag.cancel(); endGesture(); S.tappedAt = Date.now() + 1500; return; }
         S.tappedAt = Date.now();
+        if (g.state === "drag" && g.still && Math.hypot(x - g.x0, y - g.y0) <= 6) { try { g.drag.cancel(); } catch (e) { /* gone */ } g.state = "lifted"; g.drag = null; endGesture(); S.tappedAt = Date.now() + 1500; ev.stopImmediatePropagation(); return; }   // held, never moved: the item goes back, nothing opens (a short tap opens it)
         if (g.state === "drag") { dbgMark("pointerup"); g.drag.up(x, y); dbgMark("up() returned"); endGesture(); dbgMark("endGesture"); }
         else if (g.state === "lifted") { endGesture(); if (g.via) return ev.stopImmediatePropagation(); const nav = navOf(g.t); if (nav) location.hash = nav; else openAt(g.t, x, y, true); }   // a tile that opens a room or pop-up opens it; its settings are in that pop-up's bar (or a right-click)
         else { endGesture(); if (!g.via && Math.hypot(x - g.x0, y - g.y0) < 12) { const nav = navOf(g.t); if (nav) location.hash = nav; else openAt(g.t, x, y); } }
@@ -867,13 +912,13 @@
   // asks for data, return_response, still goes), more-info and card actions are stopped. Our own edit commands (yadash/...) are not touched.
   function connOf() { const ha = document.querySelector("home-assistant"); return ha && ha.hass && ha.hass.connection; }
   // ---------- the draft: layout changes of an edit session are queued and saved with ONE batch on Done ----------
-  var DRAFT_OPS = new Set(["room_place", "room_move", "part_hide", "room_hide", "group_hide", "group_place", "home_place", "resize", "room_cards/set", "home_cards/set", "popup/set"]);   // stage 1: tile moves and hides that are already on the page
+  var DRAFT_OPS = new Set(["part_place", "list_place", "card/set", "room_place", "room_move", "part_hide", "room_hide", "group_hide", "group_place", "home_place", "resize", "room_cards/set", "home_cards/set", "popup/set"]);   // stage 1: tile moves and hides that are already on the page
   function dr() { return S.draft || (S.draft = []); }
   function draftKey() { return "yadash_draft:" + location.pathname.split("/")[1]; }
   const cancelBtn = () => el("button", { class: "hd-btn hd-cancel", onclick: () => cancelEdit() }, [el("ha-icon", { icon: "mdi:close" }), "Cancel"]);
   function draftLabel() {
     const b = document.querySelector(".hd-bar .hd-done"); if (!b) return;
-    b.textContent = dr().length ? "Done (" + dr().length + ")" : "Done";
+    b.textContent = dr().length ? "Done (" + draftCount() + ")" : "Done";
     const bar0 = b.closest(".hd-bar"); if (bar0) fitBar(bar0);   // the label got wider ("Done (12)"): the bar is fitted again, not only when Cancel appears
     const c = b.parentNode.querySelector(".hd-cancel");   // Cancel only exists while there is a pending change
     const dirty = dr().length > 0 || !!S.dirty;   // a pending draft, or changes already saved at once (pop-up order, part / list moves, card edits)
@@ -890,15 +935,28 @@
     } else if (nm === "home_cards/set" || nm === "room_cards/set") {   // the card lists of Home / a room: the last one wins; the list back at what it was before the draft: no op at all
       const home = nm === "home_cards/set", bk = home ? "home" : op.area_id, B = (S.dBase = S.dBase || {});
       if (!(bk in B)) B[bk] = JSON.stringify(home ? (S.info && S.info.home_cards) || [] : (S.roomCards || {})[op.area_id] || []);
-      same((x) => x.type === op.type && (home || x.area_id === op.area_id));
+      const i0 = d.findIndex((x) => x.type === op.type && (home || x.area_id === op.area_id)); if (i0 >= 0) d.splice(i0, 1);
       if (home) { if (S.info) S.info.home_cards = op.cards; } else (S.roomCards = S.roomCards || {})[op.area_id] = op.cards;
+      if (home) {   // a queued Home order of a unit that is in a group of yours now: dropped (the batch would refuse it, a grouped card has no place in that order)
+        const inG = new Set(); let g = false; for (const c of op.cards || []) { if (c && c.type === "heading") { g = true; continue; } if (g && c) inG.add(c.type === "custom:yadash-unit" ? String(c.unit || "") : "home:" + uidOf(c)); }
+        for (let i = d.length - 1; i >= 0; i--) if (d[i].type === "yadash/edit/home_place" && (inG.has(d[i].item) || inG.has(d[i].ref))) d.splice(i, 1);
+      }
       if (JSON.stringify(op.cards) === B[bk]) { delete B[bk]; draftSave(); return; }
+      if (i0 >= 0) { d.splice(Math.min(i0, d.length), 0, op); draftSave(); return; }   // at the place of the first one: a later Home order that needs it (out of a group) stays after it
     }
     else if (nm === "popup/set") {   // fields of the same pop-up are merged (a later value wins)
       const e = same((x) => x.type === op.type && x.hash === op.hash); if (e) Object.assign(op, { ...e, ...op });
       const P = (S.pops = S.pops || {})[op.hash]; if (P) for (const f of ["hidden", "order", "added"]) if (f in op) P[f] = op[f];
     } else if (/_hide$/.test(op.type) && d.some((x) => JSON.stringify(x) === JSON.stringify(op))) return;
     d.push(op); draftSave();
+  }
+  function draftCount() {   // the changes the Done button counts: a card list op stands for every card added, removed or changed in it since the draft began (two added cards: 2)
+    return dr().reduce((n, o) => {
+      const nm = String(o.type || "").slice(12), home = nm === "home_cards/set";
+      if (home || nm === "room_cards/set") { const bj = (S.dBase || {})[home ? "home" : o.area_id]; if (bj) { try { const A = JSON.parse(bj).map((c) => JSON.stringify(c)), B = (o.cards || []).map((c) => JSON.stringify(c));
+        return n + Math.max(1, B.filter((x) => !A.includes(x)).length, A.filter((x) => !B.includes(x)).length); } catch (e) { /* count it once */ } } }
+      if (S.dTied && S.dTied.has(o) && dr().some((x) => x.type === "yadash/edit/home_cards/set")) return n;   // the place of a card taken out of a group: part of that one move, counted with the card list
+      return n + 1; }, 0);
   }
   function discardDraft() { S.addedPh = []; S.draft = []; S.hideBack = {}; S.dBase = {}; draftSave(); }
   // hides in the draft (a group / room): the dialogs that list them show the draft, and showing one again just drops its queued op
@@ -914,19 +972,26 @@
   }
   async function flushDraft(onReply) {   // onReply(res): called as soon as the batch is saved, before the page refresh (Done does not wait for that)
      // one batch with every queued op (one write, one regeneration); resolves with the reply, null when nothing was queued
-    if (S.flushing) return S.flushing;
+    if (S.flushing) { if (onReply && S.flushRep) S.flushRep.then(onReply); return S.flushing; }
     if (!dr().length) return null;
+    let rep, rj; S.flushRep = new Promise((r, j) => { rep = r; rj = j; }); S.flushRep.catch(() => {});   // the batch reply of the running flush (a second caller's onReply waits for it too)
     S.flushing = (async () => {
       const ops = dr().slice(); let base = S.rev || S.snapRev; await watchUpdates();
       if (!base) base = (await hass().callWS({ type: "yadash/edit/options/get" })).revision;
       const upd = nextUpdate(); doneMark("batch sent"); const res = await hass().callWS({ type: "yadash/edit/batch", base_revision: base, ops });
-      S.draft = dr().slice(ops.length); S.dBase = {}; draftSave(); if (res && res.revision) S.rev = res.revision; doneMark("batch reply"); if (onReply) onReply(res);
+      S.draft = dr().slice(ops.length); S.dBase = {}; draftSave(); if (res && res.revision) S.rev = res.revision; doneMark("batch reply"); rep(res); if (onReply) onReply(res);
       if (!res || res.changed !== false) await refreshSoon(upd);
       doneMark("refresh done"); S.flushing = null;   // loadRoomCards waits for a running flush: it must not wait for this one
       S.roomCards = {}; S.pops = {}; await loadRoomCards().catch(() => {});
       return res;
-    })().finally(() => { S.flushing = null; });
+    })().catch((e) => { rj(e); throw e; }).finally(() => { S.flushing = null; });
     return S.flushing;
+  }
+  async function flushFirst() {   // a call that needs the saved state: every queued op goes out first, in order; the call waits for the batch reply, not for the page refresh after it
+    while (dr().length) {
+      if (S.flushing) { await S.flushRep; if (dr().length) await S.flushing; continue; }   // ops queued after the running batch: its refresh ends first, then they go in a batch of their own
+      await new Promise((ok, no) => { flushDraft(ok).then(ok, no); });
+    }
   }
   // A pop-up opened or closed does NOT save the draft: it stays open until Done (Cancel drops it all). The draft only goes out early when a non-draft edit needs the saved state (sendMessagePromise below keeps the order).
   window.addEventListener("beforeunload", (e) => { if (S.edit && dr().length) { e.preventDefault(); e.returnValue = ""; } });   // a reload / leaving the page with unsaved edit-mode changes: the browser asks first (the draft lives in memory only)
@@ -965,8 +1030,9 @@
           if (!(edit && pr && pr.then)) return pr;
           S.saving = (S.saving || 0) + 1;   // an edit call: when its only answer says nothing changed (changed: false) no regeneration and no lovelace_updated follow, so nobody waits for one
           return pr.then((res) => { S.saving--; if (res && res.revision) S.rev = res.revision;
+            if (res && res.changed === true) { S.wBusy = (S.wAt || 0) > (S.updAt || 0) && Date.now() - S.wAt < 15000; S.wAt = Date.now(); }   // wBusy: an earlier write had no lovelace_updated yet, so the next one may be the older one (refreshSoon)
             if (res && res.changed !== false && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$/.test(nm) && !S.dirty) { S.dirty = true; draftLabel(); } if (res && res.changed === false && !S.saving) { const w = S.waiters || []; S.waiters = []; for (const f of w) f("same"); } return res; }, (e) => { S.saving--; throw e; }); };
-        return edit && dr().length && !m.preview && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$/.test(nm) ? flushDraft().then(send) : send(); };
+        return edit && dr().length && !m.preview && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$/.test(nm) ? flushFirst().then(send) : send(); };   // the queued draft goes first; this call goes as soon as the batch is saved (the page refresh after it runs on)
     } else if (!on && c && c.__yadashGuard) { c.sendMessage = c.__yadashGuard.sendMessage; c.sendMessagePromise = c.__yadashGuard.sendMessagePromise; delete c.__yadashGuard; }
   }
   for (const t of ["hass-more-info", "hass-action", "ll-custom"]) window.addEventListener(t, (e) => {   // card actions that do not go through the websocket
@@ -1122,16 +1188,17 @@
     const seen = {}; const byId = new Map();
     cfgs.forEach((c, i) => { const u = uidOf(c); const k = (seen[u] = (seen[u] || 0) + 1); byId.set(k > 1 ? u + "#" + k : u, i); });
     const starts = [];
+    const own = (p) => { const x = p.ids.filter((i) => !/^heading\|/.test(i)); return x.length ? x : p.ids; };   // a heading by its cards: all headings share one id, numbered in page order, so a part moved in edit mode (before Done) would take another part's heading number
     for (const p of parts) {
       if (p.key === "tts") continue;   // the talk field is fixed (first): no part, no drop place; a hold + release still opens its dialog
-      let s0 = Math.min(...p.ids.map((i) => byId.has(i) ? byId.get(i) : -1).filter((i) => i >= 0)); if (!isFinite(s0)) continue;
+      let s0 = Math.min(...own(p).map((i) => byId.has(i) ? byId.get(i) : -1).filter((i) => i >= 0)); if (!isFinite(s0)) continue;
       if (s0 > 0 && cfgs[s0 - 1].type === "heading") s0 -= 1;
       starts.push([s0, p]);
     }
     // a media player (its stack, a carousel) is a section of its own: never part of the section around it (its part when the server has one, else a fence)
     const media = cfgs.map((c, i) => (c.type === "custom:media-carousel" || !!pm[firstEntity(c)] ? i : -1)).filter((i) => i >= 0);
     const owner = (i) => parts.find((q) => q.key !== "tts" && q.ids.some((id) => byId.get(id) === i)) || null;
-    const lastOf = (p) => Math.max(...p.ids.map((i) => (byId.has(i) ? byId.get(i) : -1))) + 1;
+    const lastOf = (p) => Math.max(...own(p).map((i) => (byId.has(i) ? byId.get(i) : -1))) + 1;
     return { byId, ranges: sectionRanges(cfgs.length, starts, media.map((i) => [i, owner(i)]), lastOf) };
   }
   // </planParts>
@@ -1267,6 +1334,146 @@
     return { dy, slot: { left: f.left, top: pt > pf ? rBot - f.height : rTop, width: f.width, height: f.height } };
   }
   // </colPlan>
+  // ---------- Home groups of your own (a heading in home.extra_cards starts one): a Home card moves into a group, inside it, or out of it ----------
+  const HREF = "custom:yadash-unit";   // the home.extra_cards entry for a generated Home unit moved into a group (engine/generator.py puts the unit there)
+  const hgList = () => { const L = homeCards(), out = []; L.forEach((c, i) => { if (c && c.type === "heading") out.push({ h: i, name: String(c.heading || "").trim() || "Group" }); }); out.forEach((g, k) => { g.end = k + 1 < out.length ? out[k + 1].h : L.length; }); return out; };
+  const hgOfIdx = (i) => (i >= 0 ? hgList().find((g) => i > g.h && i < g.end) || null : null);
+  function hgFor(t) {   // a Home card that can go into a group: { idx } (its place in home.extra_cards) or { idx: -1, unit } (a generated unit in no group), or null
+    if (!t || !t.node || room0() || foreignPop() || !S.info || !hgList().length) return null;
+    const L = homeCards();
+    if (t.home) return L[t.index] && L[t.index].type !== "heading" ? { idx: t.index } : null;
+    if (!["home", "card", "player"].includes(t.kind)) return null;
+    const ref = (u) => L.findIndex((c) => c && c.type === HREF && String(c.unit || "").replace(/#\d+$/, "") === u);   // already moved into a group: its entry there
+    const own = uidOf(cfgOf(t.node)) || "", mp = (S.info.home_units || {}).map || {}, ent = own.split("|")[1], j0 = [own, mp[own], ...(ent ? Object.keys(mp).filter((k) => k.split("|")[1] === ent && mp[k] === mp[own]) : [])].filter(Boolean).map((u) => ref(String(u).replace(/#\d+$/, ""))).find((i) => i >= 0); if (j0 !== undefined) return { idx: j0 };
+    const hu = homeUnit(t); if (!hu || hu.kind !== "items" || /^(media|home:|group:)/.test(hu.id)) return null;   // a generated Home unit (also a card in a stack, e.g. a climate card): not the media players, a top tile or a room group
+    const id = hu.id.replace(/#\d+$/, ""); if (!id || /\|$/.test(id)) return null;   // a unit with no entity (the alerts row): stays
+    const j = ref(id); if (j >= 0) return { idx: j };
+    return { idx: -1, unit: hu.id };
+  }
+  function hgRects(skipKey) {   // each group: the box of its heading and its cards together, and each card's box (plain numbers, measured now)
+    const its = (S.items || []).map((x) => x.t).filter((x) => x.node.isConnected);
+    const box = (x) => { const q = (x.box || x.node).getBoundingClientRect(); return { left: q.left, top: q.top, width: q.width, height: q.height }; };
+    return hgList().map((g) => {
+      const head = its.find((x) => x.home && x.index === g.h); if (!head) return null;
+      const mem = its.filter((x) => x.key !== skipKey).map((x) => ({ x, f: hgFor(x) })).filter((m) => m.f && m.f.idx > g.h && m.f.idx < g.end).map((m) => ({ idx: m.f.idx, r: box(m.x) })).filter((m) => m.r.width >= 1);
+      const hr = box(head); let l = hr.left, tp = hr.top, r = hr.left + hr.width, b = hr.top + hr.height + (mem.length ? 0 : 56);   // an empty group: its heading and room for a card under it
+      for (const m of mem) { l = Math.min(l, m.r.left); tp = Math.min(tp, m.r.top); r = Math.max(r, m.r.left + m.r.width); b = Math.max(b, m.r.top + m.r.height); }
+      return { ...g, mem, rect: { left: l, top: tp, width: r - l, height: b - tp } };
+    }).filter(Boolean);
+  }
+  function hgHit(gs, x, y, dy) {   // the group under the pointer (boxes measured at the lift, dy: scrolled since): the group, and the card it lands beside (at, after), or null
+    const sh = (q) => ({ left: q.left, top: q.top - dy, width: q.width, height: q.height });
+    for (const g of gs) {
+      const R = sh(g.rect); if (x < R.left - 8 || x > R.left + R.width + 8 || y < R.top - 8 || y > R.top + R.height + 8) continue;
+      for (const m of g.mem) { const q = sh(m.r); if (x >= q.left && x <= q.left + q.width && y >= q.top && y <= q.top + q.height) { const wide = q.width > R.width * 0.75; return { ...g, R, q, at: m.idx, after: wide ? y > q.top + q.height / 2 : x > q.left + q.width / 2, wide }; } }
+      return { ...g, R };   // its heading or a free spot: at the end of the group
+    }
+    return null;
+  }
+  function hgCards(f, hit) {   // home.extra_cards after the move; hit null: out of its group (an added card goes before the first group, a generated one back to its own place)
+    const L = homeCards().slice(); let item;
+    if (f.idx >= 0) { item = L[f.idx]; L.splice(f.idx, 1); } else item = { type: HREF, unit: f.unit };
+    const fix = (i) => (f.idx >= 0 && i > f.idx ? i - 1 : i);
+    let to;
+    if (!hit) { if (item.type === HREF) return L; to = fix(hgList()[0].h); }
+    else to = hit.at !== undefined ? fix(hit.at) + (hit.after ? 1 : 0) : fix(hit.end);
+    L.splice(to, 0, item); return L;
+  }
+  function hgShow(hit, hl, drop) {   // the target: the whole group framed, a bar where the card lands
+    if (!hit) { hl.style.display = "none"; drop.style.display = "none"; return; }
+    Object.assign(hl.style, { display: "", left: hit.R.left - 6 + "px", top: hit.R.top - 6 + "px", width: hit.R.width + 12 + "px", height: hit.R.height + 12 + "px" });
+    if (!hit.q) { drop.style.display = "none"; return; }
+    const q = hit.q, bar = hit.wide ? { left: q.left, top: (hit.after ? q.top + q.height : q.top) - 4, width: q.width, height: 8 } : { left: (hit.after ? q.left + q.width : q.left) - 4, top: q.top, width: 8, height: q.height };
+    Object.assign(drop.style, { display: "", left: bar.left + "px", top: bar.top + "px", width: bar.width + "px", height: bar.height + "px" });
+  }
+  const hgCell = (t) => t && t.node && t.node.isConnected ? gridCell(t.box || t.node) : null;
+  function hgOut(t, grid, x, y) {   // a card leaving its group: the Home card outside every group of yours next to the pointer (it lands before / after it), or null
+    let best = null, bd = 1e9;
+    for (const c of (S.items || []).map((i) => i.t)) {
+      if (!c || c === t || c.key === t.key || !(["home", "carousel", "player"].includes(c.kind) || c.home) || hgHead(c)) continue;
+      const hu = homeUnit(c); if (!hu || hu.kind !== "items" || /^group:/.test(hu.id)) continue;
+      const f = hgFor(c); if (f && hgOfIdx(f.idx)) continue;
+      const cell = hgCell(c); if (!cell || cell.parentNode !== grid || cell.closest(".hd-new")) continue;
+      const q = cell.getBoundingClientRect(); if (q.width < 1 || q.height < 1) continue;
+      const dx = Math.max(q.left - x, 0, x - q.right), dy = Math.max(q.top - y, 0, y - q.bottom), d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; const wide = q.width > grid.getBoundingClientRect().width * 0.75; best = { t: c, cell, q, id: hu.id, wide, after: wide ? y > q.top + q.height / 2 : x > q.left + q.width / 2 }; }
+    }
+    return best && bd <= 120 * 120 ? best : null;
+  }
+  function hgSpot(t, idx, hit, out) {   // where the card goes: { at: the cell it goes before / after, after }, or null
+    const cell = hgCell(t); if (!cell) return null; const grid = cell.parentNode;
+    let at = null, after = true;
+    if (out) { at = out.cell; after = out.after; }
+    else if (hit) {
+      const cellOf = (i) => { const m = (S.items || []).map((z) => z.t).find((z) => z.key !== t.key && (z.home ? z.index === i : (hgFor(z) || {}).idx === i)); return hgCell(m); };
+      if (hit.at !== undefined) { at = cellOf(hit.at); after = !!hit.after; }
+      else { for (let i = hit.end - 1; i >= hit.h && !at; i--) if (i !== idx) at = cellOf(i); after = true; }   // at the end of the group: after its last card (or its heading)
+    }
+    return at && at !== cell && at.parentNode === grid ? { cell, at, after } : null;
+  }
+  function hgMove(cell, at, after, from) {   // the cell goes before / after another one; every card that moves slides there (from: where the moved one starts, e.g. the ghost)
+    const grid = cell.parentNode, kids = [...grid.children], r0 = new Map(kids.map((k) => [k, k.getBoundingClientRect()]));
+    if (at) { if (after) at.after(cell); else at.before(cell); }
+    for (const k of kids) {
+      const a = k === cell && from ? from : r0.get(k), b = k.getBoundingClientRect(); if (!a || b.width < 1) continue;
+      const dx = a.left - b.left, dy = a.top - b.top; if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      k.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(.2,.8,.2,1)" });
+    }
+  }
+  function hgPlace(t, idx, hit, out, from) {   // the dropped card moves on the page at once (draft: nothing is saved until Done) and slides into place; false: it cannot (the page waits for the save)
+    try { const sp = hgSpot(t, idx, hit, out); if (!sp) return false; hgMove(sp.cell, sp.at, sp.after, from); return true; }
+    catch (e) { console.warn("YADASH edit: group place", e); return false; }
+  }
+  async function hgCommit(t, cards, name, placed, out, item) {   // placed: the page shows it already, so the change joins the draft (saved at Done); else one save now and the page rebuilds
+    if (!placed) return commitMove(t, { hg: { cards, name } }, false, false, undefined, false);
+    await hass().callWS({ type: "yadash/edit/home_cards/set", cards, undo: true, __draft: true });
+    if (out && item && out.id && out.id !== item) await hass().callWS({ type: "yadash/edit/home_place", kind: "items", item, ref: out.id, after: !!out.after, __draft: true }).then(() => { const o = dr().slice().reverse().find((x) => x.type === "yadash/edit/home_place" && x.item === item); if (o) (S.dTied = S.dTied || new WeakSet()).add(o); draftLabel(); });   // out of the group: at the spot it was dropped (one move: Done counts it once)
+    setTimeout(() => { if (S.edit && !G) draw(); }, 260);   // the outlines after the slide
+  }
+  function hgDrag(t, f, g0) {   // a card in a group of your own: over a group it lands there (beside a card, or at the end), elsewhere it leaves the group
+    const src = t.box || t.node, q0 = src.getBoundingClientRect(); if (q0.width < 1) return null;
+    const k = KINDS[t.kind] || KINDS.custom, own = hgOfIdx(f.idx);
+    const w = Math.min(q0.width, 240, innerWidth - 40), h = Math.min(q0.height, 56), ox = Math.min(g0.x0 - q0.left, w / 2), oy = Math.min(g0.y0 - q0.top, h / 2);   // a small ghost under the pointer: the cards it passes stay visible
+    const ghost = el("div", { class: "hd-ghost", style: `--k:${k[1]};left:${g0.x0 - ox}px;top:${g0.y0 - oy}px;width:${w}px;height:${h}px;opacity:.92` }, el("span", {}, nameOf(t)));
+    const drop = el("div", { class: "hd-drop hd-slot", style: "display:none" }), hl = el("div", { class: "hd-grphl hd-hg", style: "display:none" });
+    document.body.append(ghost, hl, drop); document.body.classList.add("hd-dragging"); S.dragging = true; S.dragT = t;
+    const cell0 = gridCell(src), grid0 = cell0 && cell0.parentNode, next0 = cell0 && cell0.nextSibling;
+    const op = src.style.opacity, cs0 = cell0 ? { outline: cell0.style.outline, offset: cell0.style.outlineOffset, radius: cell0.style.borderRadius } : null;
+    src.style.opacity = "0"; if (cell0) Object.assign(cell0.style, { outline: "2px dashed " + k[1], outlineOffset: "-2px", borderRadius: "12px" });   // the card itself is the placeholder: an empty dashed box where it lands
+    if (S.layer) S.layer.style.visibility = "hidden";   // the outlines and group frames are drawn again after the drop (the cards move while you drag)
+    const sc = scroller(t.node), sy = () => (sc ? sc.scrollTop : scrollY), y0s = sy();
+    let gs = hgRects(t.key), gy = y0s, x = g0.x0, y = g0.y0, hit = null, out = null, raf = 0, ended = false, moved = false, last = null;
+    const update = () => {
+      ghost.style.left = Math.max(0, Math.min(x - ox, innerWidth - w)) + "px"; ghost.style.top = y - oy + "px";
+      const q = cell0 && cell0.getBoundingClientRect(), onSlot = q && x >= q.left && x <= q.right && y >= q.top && y <= q.bottom;
+      if (!onSlot) {   // over the placeholder: it stays (no flicker); elsewhere it moves to the spot under the pointer and the cards around it move aside
+        hit = hgHit(gs, x, y, sy() - gy); out = !hit && grid0 ? hgOut(t, grid0, x, y) : null;
+        const sp = hit || out ? hgSpot(t, f.idx, hit, out) : null;
+        if (sp && (sp.at.previousElementSibling === cell0 && !sp.after || sp.at.nextElementSibling === cell0 && sp.after)) last = { hit, out };   // already there
+        else if (sp) { hgMove(cell0, sp.at, sp.after); moved = true; last = { hit, out }; gs = hgRects(t.key); gy = sy(); }
+      }
+      const L = last || {}; hgShow(L.hit || null, hl, drop); drop.style.display = "none";
+      const gr = ghost.getBoundingClientRect();
+      showHint(L.hit ? (own && L.hit.h === own.h ? "Drop to place it here" : "Move to " + L.hit.name) : L.out ? "Drop to take it out of " + (own ? own.name : "the group") : "Drop to place it here", gr);
+    };
+    const loop = () => { if (ended) return; const e = 70; if (y < e || y > innerHeight - e) { const d = y < e ? -12 : 12; if (sc) sc.scrollTop += d; else scrollBy(0, d); } try { update(); } catch (er) { console.warn("YADASH edit: group drag", er); } raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    const finish = (commit) => {
+      if (ended) return; ended = true; cancelAnimationFrame(raf); hideHint();
+      const from = ghost.getBoundingClientRect(); src.style.opacity = op; if (cell0) Object.assign(cell0.style, { outline: cs0.outline, outlineOffset: cs0.offset, borderRadius: cs0.radius });
+      ghost.remove(); hl.remove(); drop.remove(); document.body.classList.remove("hd-dragging", "hd-lifted", "no"); S.dragging = false; S.dragT = null; if (S.layer) S.layer.style.visibility = "";
+      const back = () => { if (moved && cell0 && grid0) { if (next0 && next0.parentNode === grid0) grid0.insertBefore(cell0, next0); else grid0.append(cell0); } draw(); };   // nothing changes: the card goes back to its old place
+      const hitL = last ? last.hit : null, outL = last ? last.out : null;
+      if (!commit || (!hitL && !outL)) { back(); return; }
+      const cards = hgCards(f, hitL);
+      if (JSON.stringify(cards) === JSON.stringify(homeCards()) && !outL) { back(); return; }
+      const L = homeCards(), it = f.idx >= 0 ? L[f.idx] : null, item = !hitL && it ? (it.type === HREF ? String(it.unit || "") : "home:" + uidOf(it)) : null;   // its unit id once it is out of the group
+      const placed = !!(moved && cell0 && cell0.parentNode === grid0); if (placed) hgMove(cell0, null, false, from); else back();   // the card is in its new place already: it only lands there from the ghost
+      Promise.resolve(hgCommit(t, cards, hitL ? hitL.name : "", placed, outL, item)).catch((e) => { fail("Could not move it. Try again.", e); refetch().then(() => S.edit && !G && draw()).catch(() => {}); });
+    };
+    return { move(nx, ny) { x = nx; y = ny; }, up(nx, ny) { x = nx; y = ny; update(); finish(true); }, cancel() { finish(false); } };
+  }
+
   function startDrag(t, g0) {   // the lifted item: a ghost follows the pointer, the others shift out of the way, a dashed slot shows where it lands
     const grp0 = groupOf(t); if (!grp0) return null; const grp = { ...grp0, list: grp0.list.slice() };   // the drag sorts and swaps its own copy
     const uOf = (i) => { const hu = homeUnit(i); return hu && hu.kind === "items" && !i.home ? hu.id : null; };   // a Home unit that may have several cards (the media players around the carousel)
@@ -1275,7 +1482,7 @@
     const k = KINDS[t.kind] || KINDS.home;
     const boxOf = (i) => { const hu = homeUnit(i); if (hu && hu.kind === "items" && !i.home) { if (!i.ubox || !i.ubox.isConnected) { const n = unitNode(i, hu.id); i.ubox = n ? solid(n) : null; } if (i.ubox) return i.ubox; } return solid(i.box && i.box.isConnected ? i.box : i.node); };
     const tilesOf = (i) => groupTiles(i).map(solid);   // a Home group moves as its heading plus its cards (the ghost, the preview and the drop slot have their full height)
-    const mates = (i) => { const id = (homeUnit(i) || {}).id; return (S.items || []).map((x) => x.t).filter((x) => x.home && x.node.isConnected && (homeUnit(x) || {}).id === id).map(boxOf); };   // an added Home group: its heading and its cards
+    const mates = (i) => { const id = (homeUnit(i) || {}).id; if (!id) return [boxOf(i)]; return [...new Set((S.items || []).map((x) => x.t).filter((x) => x.node.isConnected && (homeUnit(x) || {}).id === id).map((x) => (x.home ? boxOf(x) : solid(x.box && x.box.isConnected ? x.box : x.node))))]; };   // an added Home group: its heading and all its cards (also generated cards moved into it, which are no added cards): they move as one block
     let multi = false, own0 = null; const UB = new Map();   // a Home unit of several cards: the boxes that measure and move it (set below)
     const boxesOf = (i) => UB.get(i) || boxesOf0(i);
     const boxesOf0 = (i) => i.kind === "part" ? i.members.filter((m) => m.isConnected).map(memberBox) : i.kind === "floors" ? [boxOf(i), ...tilesOf(i)] : i.home ? mates(i) : [boxOf(i)];
@@ -1323,14 +1530,17 @@
     // the lifted original is hidden while it moves (only the ghost shows): visibility on its card hosts too, so a card that paints outside the moved box
     // (a media player in a stack / conditional, its absolute chips, a carousel) or animates its own opacity never stays visible in its old place
     const hidden = [...new Set([...(t.kind === "part" ? t.members : [t.node]), ...boxesOf(t)])].filter((e) => e && e.style).map((e) => [e, e.style.getPropertyValue("visibility"), e.style.getPropertyPriority("visibility")]);   // every box the preview may shift (a group's tiles too): never "another group"
-    const soloEls = (() => { const z = S.items.find((q) => q.t === t); return z && z.solo ? [z.solo.outline, z.solo.mask, z.solo.resz].filter(Boolean) : []; })(); for (const e of soloEls) e.style.visibility = "hidden";   // the card of a one-card part moves with the part
+    const soloEls = (() => { const z = S.items.find((q) => q.t === t); return z && z.solo ? [z.solo.outline, z.solo.mask, z.solo.resz].filter(Boolean) : []; })();
+    if (t.home) { const id = (homeUnit(t) || {}).id; if (id) for (const x of S.items || []) if (x.t !== t && x.t.node.isConnected && (homeUnit(x.t) || {}).id === id) { const o = outlineOf(x.t); if (o) soloEls.push(o); } }   // a group you made: the frames of its cards go with it (no empty frames where they were)
+    for (const e of soloEls) e.style.visibility = "hidden";   // the card of a one-card part moves with the part
     const vertical = items.length > 1 && (rects0.every((q) => Math.abs(q.left - rects0[0].left) < 24)   // one column: items of any height stack
       || t.kind === "part" || t.kind === "floors" || !!combId(t));   // sections, groups and Home units: a column each (colPlan works per column band, also in a two-column layout)
     const plan = (tt) => { const q = tt >= 0 && items[tt] ? R(tt) : null; return colPlan(rects0, from, tt, tilesHit ? false : q ? y > q.top + q.height / 2 : undefined, q ? x > q.left + q.width / 2 : undefined); };   // the pointer half decides before / after in the other page column
     for (const sv of saved) for (const [b] of sv) b.style.transition = "transform .18s ease";
     let x = g0.x0, y = g0.y0, ref = null, raf = 0, to = from, ord = null, xt = null;
+    let hg = null; const hgF = (() => { const f = hgFor(t); return f && !hgOfIdx(f.idx) ? f : null; })(), hgG = hgF ? hgRects(t.key) : null;   // a Home card in no group of your own: over a group it goes into it
     const flowed = new Map(), flows = new Map(); let flowSlot = null;   // flowed: grid cells moved aside by the preview -> their own transform and transition
-    const cellsFor = (i) => [...new Set(boxesOf0(i).map(gridCell).filter(Boolean))];
+    const cellsFor = (i) => withEnd(i, [...new Set(boxesOf0(i).map(gridCell).filter(Boolean))]);
     const flow = (j, after, swap) => {   // lifted and target in one CSS grid: the browser itself lays out the new order (never painted) and says where every cell lands, whatever its width and height
       const mine = cellsFor(t), theirs = cellsFor(items[j]), par = mine[0] && mine[0].parentNode;
       const key = [j, after, swap, par && par.offsetHeight, par && par.children.length].join(); if (flows.has(key)) return flows.get(key);   // a card that changed height mid-drag: measured again
@@ -1380,10 +1590,11 @@
       par.style.paddingBottom = grown[3] + Math.max(0, dh) + "px"; par.style.marginBottom = grown[4] + Math.min(0, dh) + "px"; wake();
     };
     const unflow = () => { for (const [c, v] of flowed) { c.style.transform = v[0]; c.style.transition = v[1]; } flowed.clear(); regrow(null, 0); };
+    let GF = null;   // the room group frames in the lifted Home card's column (measured once, at the first frame)
     const xMove = t.kind === "room" && !room0() && !foreignPop() && !!((S.info && S.info.group_names) || []).length;   // a Home room tile may also move into another group
     const A0 = (k) => ((S.info.rooms || {})[String(k).replace(/^#/, "")] || {}).area_id, areaOf = A0;
-    const grpIdx = (i) => i.kind === "floors" ? S.info.group_names.indexOf(i.floor) : S.info.group_rooms.findIndex((l) => l.includes(String(i.key).replace(/^#/, "")));
-    const groupName = (i) => { const k = grpIdx(i); return k < 0 ? null : S.info.group_names[k] || null; };   // null: Other (no rules), or unknown
+    const grpIdx = (i) => i.kind === "floors" ? (i.floor === S.info.group_other && !S.info.group_names.includes(i.floor) ? S.info.group_names.indexOf(null) : S.info.group_names.indexOf(i.floor)) : S.info.group_rooms.findIndex((l) => l.includes(String(i.key).replace(/^#/, "")));
+    const groupName = (i) => { const k = grpIdx(i); return k < 0 ? null : S.info.group_names[k] || S.info.group_other || null; };   // Other (no rules) by its name: a room dropped there leaves its group; null: unknown
     const off = () => (sc ? sc.scrollTop : scrollY) - sc0;   // how far the container scrolled since the lift
     const R = (i) => { const q = rects0[i]; const top = q.top - off(); return { left: q.left, top, width: q.width, height: q.height, right: q.left + q.width, bottom: top + q.height }; };
     const canSwap = (a, b) => {   // two items of the same size exchange places truthfully; stacks, sections and items of other sizes insert instead
@@ -1442,7 +1653,7 @@
           if (c0 === undefined) {
             const bx = boxOf(i), q0 = !moving.has(bx) && bx.getBoundingClientRect(); const fr = (r) => ({ left: r.left, top: r.top, width: r.width, height: r.height });
             if (!q0 || q0.width < 1) c0 = false;
-            else if (i.kind === "floors") { const bs = groupBoxes(i).map((b) => b.getBoundingClientRect()).filter((r) => r.width >= 1), gi = S.info.group_names.indexOf(i.floor), lr = (S.info.group_rooms[gi] || []).map((k) => areaOf(k)).filter((a) => a && a !== areaOf(t.key)).pop();   // group_rooms holds room keys (slugs), the move uses area ids
+            else if (i.kind === "floors") { const bs = groupBoxes(i).map((b) => b.getBoundingClientRect()).filter((r) => r.width >= 1), gi = grpIdx(i), lr = (S.info.group_rooms[gi] || []).map((k) => areaOf(k)).filter((a) => a && a !== areaOf(t.key)).pop();   // group_rooms holds room keys (slugs), the move uses area ids
              
               const u = bs.reduce((a, r) => ({ l: Math.min(a.l, r.left), t: Math.min(a.t, r.top), r: Math.max(a.r, r.right), b: Math.max(a.b, r.bottom) }), { l: q0.left, t: q0.top, r: q0.right, b: q0.bottom });
               c0 = { kind: "floors", group: groupName(i), area: null, hdr: fr(q0), last: lr || null, rect: { left: u.l, top: u.t, width: u.r - u.l, height: u.b - u.t }, item: i, T: off() }; c0.mine = !!c0.group && c0.group === groupName(t); }   // the own group: left to the normal reorder
@@ -1457,26 +1668,42 @@
         const hu = homeUnit(i), mine = homeUnit(t), tilish = hu && hu.kind === "tiles" && !(inItems(hu) && inItems(mine)) && (combId(t) || (mine && mine.kind === "items")); if (tilish) tilesRow.push(q);
         if (x >= q.left && x <= q.right && y >= q.top && y <= q.bottom) { if (tilish) { tilesHit = true; tilesQ = q; } else { bad = true; badBy = i.kind + ":" + nameOf(i); } }
       }
-      if (!tilesHit && !bad && tilesRow.length) { const row = tilesRow.filter((q) => y >= q.top && y <= q.bottom); if (row.length && x > Math.max(...row.map((q) => q.right))) { tilesHit = true; tilesQ = row.reduce((a, q) => (q.right > a.right ? q : a)); } }   // the free space right of the tiles in their row counts as "after the last one"
+      if (!tilesHit && !bad && tilesRow.length) { const row = tilesRow.filter((q) => y >= q.top && y <= q.bottom), rr = row.length ? Math.max(...row.map((q) => q.right)) : 0, wall = Math.min(...rects0.filter((q, j) => j !== from && q.left >= rr).map((q) => q.left));   // wall: the other page column (a room group beside the tiles) is no free space of the tile row
+        if (row.length && x > rr && x < wall) { tilesHit = true; tilesQ = row.reduce((a, q) => (q.right > a.right ? q : a)); } }   // the free space right of the tiles in their row counts as "after the last one"
       tilesAfter = !!tilesQ && x > tilesQ.left + tilesQ.width / 2;
       for (const c of cands) if (c.kind === "room") { const f = cands.find((z) => z.kind === "floors" && z.group === c.group); if (f) c.grp = f.rect; }   // a tile hit lights up its whole group
       const shiftC = (c, d) => { const mv = (q) => q && { ...q, top: q.top + d }; return { ...c, rect: mv(c.rect), hdr: mv(c.hdr), grp: mv(c.grp) }; };
-      if (cands.length) { const m = roomMoveTarget(cy.size ? cands.map((c) => (cy.has(c.item) ? shiftC(c, cy.get(c.item)) : c)) : cands, { x, y }); if (m === "bad") bad = true; else xt = m; }
+      if (cands.length) { const m = roomMoveTarget(cy.size ? cands.map((c) => (cy.has(c.item) ? shiftC(c, cy.get(c.item)) : c)) : cands, { x, y }); if (m === "bad") bad = true; else xt = m;
+        const own = cands.find((c) => c.kind === "floors" && c.mine); if (xt && own && x >= own.rect.left && x <= own.rect.left + own.rect.width && y >= own.rect.top && y <= own.rect.top + own.rect.height) xt = null; }   // inside the own group (where it was at the lift) it stays a reorder: the next group, drawn a row higher once the tile leaves, never holds the move there
       const unT = (q, d) => q && { ...q, top: q.top - d };
       const dT = xt ? (() => { const f = cands.find((z) => z.kind === "floors" && z.group === xt.group); return (f && cy.get(f.item)) || 0; })() : 0;
       const had = cy.size, gapOn = setGap(cands, dT ? { ...xt, slot: unT(xt.slot, dT), rect: unT(xt.rect, dT) } : xt);
+      hg = hgG && !xt ? hgHit(hgG, x, y, off()) : null;
       if (xt && cy.size !== had) { const m2 = roomMoveTarget(cands.map((c) => (cy.has(c.item) ? shiftC(c, cy.get(c.item)) : c)), { x, y }); if (m2 && m2 !== "bad") xt = m2; }   // the groups moved: the target is read again where they are drawn   // the target group opens a gap at the landing cell
+      const inQ8 = (q, d) => x >= q.left - 8 && x <= q.left + q.width + 8 && y >= q.top + (d || 0) - 8 && y <= q.top + (d || 0) + q.height + 8;
+      if (!bad && !xt && !tilesHit && xMove && cands.some((c) => c.kind === "floors") && !cands.some((c) => c.kind === "floors" && inQ8(c.rect))) { bad = true; badBy = "room outside the groups"; }   // a room tile outside every room group (e.g. on a section you made): it cannot land there
+      if (!bad && !xt && !hg && !["room", "floors", "part"].includes(t.kind) && !room0() && !foreignPop()) {   // a Home card over the room groups under the Home column (phone): no drop there
+        if (!GF) { const f0 = rects0[from], cx0 = f0.left + f0.width / 2;
+          GF = (S.items || []).map((z) => z.t).filter((i) => i.kind === "floors" && i.node.isConnected && ((S.info && S.info.groups) || []).includes(i.floor)).map((i) => {
+            const bs = groupBoxes(i).map((b) => b.getBoundingClientRect()).filter((r) => r.width >= 1); if (!bs.length) return null;
+            const l = Math.min(...bs.map((r) => r.left)), r = Math.max(...bs.map((r) => r.right)), tp = Math.min(...bs.map((r) => r.top)), b = Math.max(...bs.map((r) => r.bottom));
+            return l <= cx0 && r >= cx0 ? { left: l, top: tp, width: r - l, height: b - tp, T: off() } : null; }).filter(Boolean); }   // only groups in the lifted card's own column (stacked under it)
+        if (GF.some((q) => inQ8(q, q.T - off())) || (GF.length && y > Math.max(...GF.map((q) => q.top + q.T - off() + q.height)))) { bad = true; badBy = "room groups"; }   // over a group, or in the space under the last one (the page scrolled to its end)
+      }
       let best = -1, br = 0;
       items.forEach((_, j) => { if (j === from) return; const r = ratioOf(j); if (r > br) { br = r; best = j; } });
       const keep = to !== from && ratioOf(to) >= 0.2 && !(br > ratioOf(to) + 0.15);   // a little hysteresis: the item under the lifted one stays chosen while it is still mostly covered
       let target = keep ? to : br >= 0.3 ? best : from, endZone = false, holeQ = null;
-      { const under = items.findIndex((_, j) => inRect(R(j))); if (under >= 0) target = under; }   // the pointer decides: a tall item covers several at once
+      { const gx = r0.left + (x - g0.x0) + r0.width / 2, gy = r0.top + (y - g0.y0) + r0.height / 2, same = (j) => Math.abs(rects0[j].width - r0.width) <= 6 && Math.abs(rects0[j].height - r0.height) <= 6;
+        let under = items.findIndex((_, j) => { const q = R(j); return same(j) && gx >= q.left && gx <= q.right && gy >= q.top && gy <= q.bottom; });   // an item of the lifted one's size: the middle of the copy decides (what you see, also when you hold it at its edge)
+        if (under < 0) under = items.findIndex((_, j) => inRect(R(j)));   // else the pointer decides: a tall item covers several at once
+        if (under >= 0) target = under; }
       const pick = t.kind !== "room" && t.kind !== "part" && !bad && !tilesHit && !xt ? aim() : null; if (pick) target = pick.to;   // a CSS grid: the drop is chosen by where the card would land
       if (t.kind === "room" && !xt && !bad && !tilesHit) {   // the empty part at the end of the own group (right of the last tile in an odd row, below the last row): the last place
         const fm = cands.find((c) => c.kind === "floors" && c.mine), inQ = (q) => x >= q.left && x <= q.left + q.width && y >= q.top && y <= q.top + q.height;
         if (fm && inQ(fm.rect) && !rects0.some(inQ)) {
           let last = -1; rects0.forEach((q, j) => { if (last < 0 || q.top > rects0[last].top + 4 || (Math.abs(q.top - rects0[last].top) <= 4 && q.left > rects0[last].left)) last = j; });
-          const L = last >= 0 && rects0[last]; if (L && (y > L.top + L.height - 4 || (y >= L.top && x > L.left + L.width))) { target = last; endZone = true; }
+          const L = last >= 0 && rects0[last]; if (L && (y > L.top + L.height - 4 || (y >= L.top && x > L.left + L.width))) { target = last; endZone = true; }   // the slot shows where the tile ends up: the tiles close up its old place (so it can be the other column)
         }
         if (fm && inQ(fm.rect) && !rects0.some(inQ) && !endZone) {   // a hole in the middle of the grid (the empty cell right of a tile in a row that is not the last): the lifted tile lands there, right after that row's last tile
           const row = rects0.map((_, j) => j).filter((j) => j !== from && y >= rects0[j].top - 7 && y <= rects0[j].top + rects0[j].height + 7);
@@ -1487,7 +1714,7 @@
         }
       }
       const noop = tilesHit && combId(t) === firstUnit(S.info.home_units) && !tilesAfter;   // already the first unit and the pointer on the left half: nothing changes
-      to = tilesHit && !bad ? noop || !firstUnit(S.info.home_units, combId(t)) ? from : from === 0 ? Math.min(1, items.length - 1) : 0 : target; const over = to !== from && !bad && !xt;
+      to = tilesHit && !bad ? noop || !firstUnit(S.info.home_units, combId(t)) ? from : from === 0 ? Math.min(1, items.length - 1) : 0 : target; const over = to !== from && !bad && !xt && !hg;
       const land = over && vertical ? rowTo(rects0, from, to) : to;   // a lifted item too wide to sit beside the row under it: before / after that whole row
       const swap = over && (pick ? pick.swap : land === to && !endZone && !holeQ && canSwap(from, to));   // the free space after the last tile: a plain move to the end, never a swap
       const pp = over && vertical && land === to ? plan(to) : null, pa = pp ? pp.after : undefined;   // the other page column: the side the slot shows, before the row's first / after its last
@@ -1495,10 +1722,11 @@
       if (over && tilesHit && ref) ref = { t: { forceId: firstUnit(S.info.home_units, combId(t)), kind: "home", key: "_first" }, after: tilesAfter, swap: false };   // over the top tiles: the first place of the Home sequence (the grid then flows it beside them)
       if (over && dbgOn() && pp && pp.beside !== undefined) dbgSet("homebeside", "from " + from + " to " + to + " beside " + pp.beside + " after " + pa + " rects " + rects0.map((q, j) => j + ":" + [q.left, q.top, q.width, q.height].map(Math.round).join(",")).join(" | "));   // Home cards: where a drop beside a card lands
       if (dbgOn() && !room0()) { const v = "from " + from + " to " + to + " best " + best + " ratio " + br.toFixed(2) + " bad " + bad + (badBy ? " by " + badBy : "") + " tilesHit " + tilesHit + (tilesHit ? " after " + tilesAfter : "") + " xt " + !!xt + " over " + over + " land " + land + " vertical " + vertical + " ref " + (ref ? items.indexOf(ref.t) + (ref.after ? " after" : " before") : "none") + (pp && pp.beside !== undefined ? " beside " + pp.beside : ""); if (v !== S.lastHover) { S.lastHover = v; dbgSet("homehover", v); } }   // every hover: why a drop does or does not change something
-      ghost.classList.toggle("no", !over && bad); document.body.classList.toggle("no", !over && bad);
-      { const gr = ghost.getBoundingClientRect();   // what a drop does right now
-        if (xt) showHint("Move to " + xt.group, gr);
-        else if (!over && bad) showHint("Cannot move it to another group", gr, true);
+      ghost.classList.toggle("no", !over && bad && !hg); document.body.classList.toggle("no", !over && bad && !hg);
+      if (!g0.still) { const gr = ghost.getBoundingClientRect();   // what a drop does right now (not before the finger moves: the lift hint stays, "Let go for settings")
+        if (hg) showHint("Move to " + hg.name, gr);
+        else if (xt) showHint("Move to " + xt.group, gr);
+        else if (!over && bad) showHint(t.kind === "room" && !room0() ? (badBy === "room outside the groups" ? "Cannot drop here. Drop it in a room group." : "Cannot drop here. Room tiles only move between floors.") : badBy === "room groups" ? "Cannot drop here" : "Cannot move it to another group", gr, true);
         else if (over) showHint(swap ? "Drop on another item to swap" : "Drop to place here", gr);
         else showHint(pick ? "It stays where it is" : "Move onto another item", gr); }
       const order = items.map((_, j) => j).filter((j) => j !== from); if (over && !tilesHit) order.splice(land, 0, from); else if (!(xt && !vertical)) order.splice(from, 0, from);   // over another group: the own group closes the gap of the lifted tile
@@ -1531,6 +1759,7 @@
       if (holeQ && over) Object.assign(drop.style, { display: "", left: holeQ.left + 3 + "px", top: holeQ.top - off() + 3 + "px", width: holeQ.width - 6 + "px", height: holeQ.height - 6 + "px" });   // the white slot sits on the hole
       if (over && tilesHit && tilesQ) { const f = rects0[from], w = f.width, left = tilesAfter ? tilesQ.left + tilesQ.width + 8 : Math.max(0, tilesQ.left - w - 8); Object.assign(drop.style, { display: "", left: left + 3 + "px", top: tilesQ.top + 3 + "px", width: w - 6 + "px", height: f.height - 6 + "px" }); }   // beside the tile: left of it before, right of it after
       if (xt && xt.hl) Object.assign(hl.style, { display: "", left: xt.hl.left - 4 + "px", top: xt.hl.top - 4 + "px", width: xt.hl.width + 8 + "px", height: xt.hl.height + 8 + xgrow + "px" }); else hl.style.display = "none";   // the whole target group (heading + tiles)
+      hl.classList.toggle("hd-hg", !!hg); if (hg) hgShow(hg, hl, drop);
     };
     const loop = () => {   // auto-scroll near the top / bottom edge
       const edge = 70, top = Math.max(0, sc ? sc.getBoundingClientRect().top : 0), bot = Math.min(innerHeight, sc ? sc.getBoundingClientRect().bottom : innerHeight);   // the visible part of the scroller (a sheet can reach below the screen)
@@ -1551,8 +1780,13 @@
       if (ended) return; ended = true;
       cancelAnimationFrame(raf); removeEventListener("keydown", key, true); dbgMark("finish start");
       hideHint(); document.body.classList.remove("hd-dragging", "no");
+      if (commit && hg) {   // into a group of your own: one save of the Home cards
+        const cards = hgCards(hgF, hg), from = ghost.getBoundingClientRect(); drop.style.display = "none"; hl.style.display = "none"; document.body.classList.remove("hd-lifted"); restore();
+        const placed = hgPlace(t, hgF.idx, hg, null, from);   // the card slides into the group now; the save waits for Done
+        Promise.resolve(hgCommit(t, cards, hg.name, placed)).catch((e) => { fail("Could not move it. Try again.", e); refetch().then(() => S.edit && !G && draw()).catch(() => {}); }); return;
+      }
       if (commit && xt && !ref) {   // into another group: the tile moves in the DOM at once (next to its new neighbour), the editor state follows, the save runs in the background; only a failure reconciles
-        const m = xt, a = String(t.key).replace(/^#/, ""), gr = S.info.group_rooms, snap = gr.map((l) => l.slice()), tg = S.info.group_names.indexOf(m.group);
+        const m = xt, a = String(t.key).replace(/^#/, ""), gr = S.info.group_rooms, snap = gr.map((l) => l.slice()), tg = m.group === S.info.group_other ? S.info.group_names.indexOf(null) : S.info.group_names.indexOf(m.group);
         getSelection()?.removeAllRanges(); drop.style.display = "none"; hl.style.display = "none";
         const gcell = (n) => { for (let k = 0; n && k < 40; k++) { if (n.parentElement && getComputedStyle(n.parentElement).display === "grid") return n; n = n.parentElement || (n.parentNode && n.parentNode.host); } return null; };   // the grid item itself (a card host is display:contents: its inner box is no grid item)
         const tb = gcell(t.node), fl = S.items.map((z) => z.t).find((z) => z.kind === "floors" && z.floor === m.group && z.node.isConnected);
@@ -1588,23 +1822,28 @@
           } catch (e) { dbgMark("tile place failed: " + (e && e.message)); /* the ghost below stands in */ }
         }
       }
+      if (!room0() && ref.t && ref.t.forceId) { let ft = items.find((i) => combId(i) === ref.t.forceId), aft = ref.after; if (!ft) { ft = items.find((i) => i !== t && combId(i)); aft = false; }   // the forced unit is the strip of top tiles itself (no drag item): before the first item after the strip
+        if (ft && ft !== t) ref = { t: ft, after: aft, swap: false }; }   // over the top tiles: the first unit itself is the target, so the cells move below and the move joins the draft (it waits for Done)
       try { dbgMark("branch: t " + t.kind + (t.home ? "/home" : "") + " ref " + (ref.t && ref.t.kind) + " swap " + !!ref.swap + " forceId " + !!(ref.t && ref.t.forceId) + " combId " + !!combId(t) + "/" + !!(ref.t && combId(ref.t)) + " homeUnit " + JSON.stringify(homeUnit(t)) + "/" + JSON.stringify(ref.t && homeUnit(ref.t)) + " room0 " + !!room0()); } catch (e) { /* debug only */ }
       if (!room0() && ref.t && !ref.t.forceId && (t.kind === "floors" || combId(t) || homeUnit(t)) && (ref.t.kind === "floors" || combId(ref.t) || homeUnit(ref.t))) {   // a Home group or unit dropped on the Home page: its cells take the new place in the grid at once, the move is queued
-        const cellsOf = (i) => { const out = []; for (const b of boxesOf0(i)) { const c = gridCell(b); if (c && !out.includes(c)) out.push(c); } return out.sort((x, y) => (x.compareDocumentPosition(y) & 4 ? -1 : 1)); };
+        const cellsOf = (i) => { const out = []; for (const b of boxesOf0(i)) { const c = gridCell(b); if (c && !out.includes(c)) out.push(c); } return withEnd(i, out).sort((x, y) => (x.compareDocumentPosition(y) & 4 ? -1 : 1)); };
         let mine = cellsOf(t), theirs = cellsOf(ref.t), par = mine[0] && mine[0].parentNode;
         if (mine.length === 1 && theirs.length === 1 && mine[0] === theirs[0] && t.node && ref.t.node) {   // top tiles: both sit in the one grid cell of their stack: the two tile nodes (siblings under the nearest common parent) are what move
           const chain = (n) => { const o = []; for (let e = n; e; e = e.parentNode) o.push(e); return o; };
           const ca = chain(t.node), cb = chain(ref.t.node), lca = ca.find((x) => cb.includes(x)), ia = ca.indexOf(lca) - 1, ib = cb.indexOf(lca) - 1;
           if (lca && ia >= 0 && ib >= 0 && ca[ia] !== cb[ib]) { mine = [ca[ia]]; theirs = [cb[ib]]; par = lca; }
         }
-        if (par && mine.every((c) => c.parentNode === par) && theirs.length && theirs.every((c) => c.parentNode === par) && !mine.some((c) => theirs.includes(c))) {
+        const tpar = theirs.length && theirs[0].parentNode;   // a Home card dropped among the room groups (another grid, e.g. the other page column): its cells go into that grid, the move joins the draft like every other move
+        if (par && mine.every((c) => c.parentNode === par) && tpar && theirs.every((c) => c.parentNode === tpar) && !mine.some((c) => theirs.includes(c))) {
           let b = ref.after ? theirs[theirs.length - 1].nextSibling : theirs[0]; while (b && mine.includes(b)) b = b.nextSibling;
           const ia = combId(t), ib = combId(ref.t), ha = homeUnit(t), hb = homeUnit(ref.t), hu = S.info.home_units || {};
           const mv = (arr, a0, b0) => { if (!Array.isArray(arr)) return; const i = arr.indexOf(a0); if (i < 0 || arr.indexOf(b0) < 0) return; arr.splice(i, 1); arr.splice(arr.indexOf(b0) + (ref.after ? 1 : 0), 0, a0); };
+          const kd = ha && hb && ha.kind === hb.kind && ha.kind !== "bar" ? ha.kind : "items", same = (arr, a0, b0) => { if (!Array.isArray(arr) || arr.indexOf(a0) < 0 || arr.indexOf(b0) < 0) return false; const c = arr.filter((x) => x !== a0); c.splice(c.indexOf(b0) + (ref.after ? 1 : 0), 0, a0); return JSON.stringify(c) === JSON.stringify(arr); };
+          if (!ref.swap && (ia && ib ? same(hu.items, ia, ib) : ha && hb ? same(hu[kd], ha.id, hb.id) : false)) { dbgMark("cells: order unchanged, nothing moves"); document.body.classList.remove("hd-lifted"); restore(); return; }   // New b: the drop leaves the stored order as it is (e.g. the last Home card before the first room group, dropped at the top of the room column): the card stays, as the draft does (it showed there, uncounted and not saved)
           try {
-            dbgMark("cells " + mine.length + "/" + theirs.length + " same parent " + (par === theirs[0].parentNode));
+            dbgMark("cells " + mine.length + "/" + theirs.length + " same parent " + (par === tpar));
             if (ref.swap) { const ma = document.createComment(""), mb = document.createComment(""); mine[0].before(ma); theirs[0].before(mb); for (const c of mine) mb.before(c); for (const c of theirs) ma.before(c); ma.remove(); mb.remove(); }   // a swap: the two sets of cells exchange places
-            else for (const c of mine) par.insertBefore(c, b);
+            else for (const c of mine) tpar.insertBefore(c, b);
             const pr = Promise.resolve(commitMove(t, ref.t, ref.after, ref.swap, undefined, true));   // commitMove reads the old order first (the "nothing to save" check), the lists below follow
             const xs = (arr, a0, b0) => { if (!Array.isArray(arr)) return; const i = arr.indexOf(a0), j = arr.indexOf(b0); if (i < 0 || j < 0) return; arr[i] = b0; arr[j] = a0; };
             if (ref.swap) {
@@ -1619,6 +1858,21 @@
             return;
           } catch (e) { dbgMark("home cells failed: " + (e && e.message)); /* the ghost below stands in */ }
         } else dbgMark("home cells skipped: par " + !!par + " mine " + mine.length + " theirs " + theirs.length + " sameParent " + !!(par && mine.every((c) => c.parentNode === par) && theirs.every((c) => c.parentNode === par)));
+      }
+      if (room0() && ref.t && !ref.t.forceId) {   // a move inside a pop-up (a section or a card): its cells take the new place at once and the move joins the draft, like a move on Home (Done saves it, Cancel drops it)
+        const cellsP = (i) => { const out = []; for (const b of (i.kind === "part" ? i.members.filter((m) => m.isConnected) : [i.node])) { const c = gridCell(b); if (c && !out.includes(c)) out.push(c); } return out.sort((x, y) => (x.compareDocumentPosition(y) & 4 ? -1 : 1)); };
+        const mine = cellsP(t), theirs = cellsP(ref.t), par = mine[0] && mine[0].parentNode;
+        if (par && theirs.length && mine.concat(theirs).every((c) => c.parentNode === par) && !mine.some((c) => theirs.includes(c))) {
+          try {
+            let b = ref.after ? theirs[theirs.length - 1].nextSibling : theirs[0]; while (b && mine.includes(b)) b = b.nextSibling;
+            if (ref.swap) { const ma = document.createComment(""), mb = document.createComment(""); mine[0].before(ma); theirs[0].before(mb); for (const c of mine) mb.before(c); for (const c of theirs) ma.before(c); ma.remove(); mb.remove(); }
+            else for (const c of mine) par.insertBefore(c, b);
+            const pr = Promise.resolve(commitMove(t, ref.t, ref.after, ref.swap, undefined, true));
+            document.body.classList.remove("hd-lifted"); restore(); dbgMark("restore done (pop-up cells placed)");
+            pr.catch(() => refetch().then(() => S.edit && !G && draw()).catch(() => {})); for (const ms of [250, 900]) setTimeout(() => { if (S.edit && !G) draw(); }, ms);
+            return;
+          } catch (e) { dbgMark("pop-up cells failed: " + (e && e.message)); /* the ghost below stands in */ }
+        } else dbgMark("pop-up cells skipped: mine " + mine.length + " theirs " + theirs.length);
       }
       // optimistic drop: the previewed order stays and the ghost settles into the landing slot until the saved dashboard has refreshed
       const sw = ref.swap, q = flowSlot ? flowSlot : sw ? R(to) : { left: vertical ? plan(to).slot.left : R(ord.indexOf(from)).left, top: (vertical ? plan(to).slot.top : rects0[ord.indexOf(from)].top) - off() };
@@ -1650,15 +1904,16 @@
     const move = (arr, from, to) => { const a = arr.slice(); const [m] = a.splice(from, 1); a.splice(to, 0, m); return a; };
     const exch = (arr, a, b) => { const c = arr.slice(); [c[a], c[b]] = [c[b], c[a]]; return c; };
     const place = (len, from, refIdx) => { let to = refIdx + (after ? 1 : 0); if (from < to) to -= 1; return Math.max(0, Math.min(len - 1, to)); };
-    let calls = [], done = null;
-    if (ref && ref.xg) { calls = [{ type: "yadash/edit/room_move", area_id: A(t.key), group: ref.xg.group, ...(ref.xg.ref ? { ref: ref.xg.ref, after: ref.xg.after } : {}) }]; done = "Moved to " + ref.xg.group + "."; }
-    else if (room && t.kind === "custom") { const l = S.roomCards[room.area_id] || []; calls = [{ type: "yadash/edit/room_cards/set", area_id: room.area_id, cards: swap ? exch(l, t.index, ref.index) : move(l, t.index, place(l.length, t.index, ref.index)), undo: true }]; }
+    let calls = [], done = null, local = null;   // local: a pop-up list as the draft holds it now (the next move builds on it)
+    if (ref && ref.hg) { calls = [{ type: "yadash/edit/home_cards/set", cards: ref.hg.cards, undo: true }]; done = ref.hg.name ? "Moved to " + ref.hg.name + "." : "Moved out of the group."; }   // a Home card into / inside / out of a group of your own
+    else if (ref && ref.xg) { calls = [{ type: "yadash/edit/room_move", area_id: A(t.key), group: ref.xg.group, ...(ref.xg.ref ? { ref: ref.xg.ref, after: ref.xg.after } : {}) }]; done = "Moved to " + ref.xg.group + "."; }
+    else if (room && t.kind === "custom") { const l = S.roomCards[room.area_id] || []; const nl = swap ? exch(l, t.index, ref.index) : move(l, t.index, place(l.length, t.index, ref.index)); calls = [{ type: "yadash/edit/room_cards/set", area_id: room.area_id, cards: nl, undo: true }]; local = () => { S.roomCards[room.area_id] = nl; }; }
     else if (pop && t.kind === "card") {
       const P = S.pops[pop]; const rank = new Map((P.order || []).map((k, i) => [k, i]));
       const keys = (P.cards || []).map((c, i) => [c.key, i]).sort((a, b) => (rank.has(a[0]) ? rank.get(a[0]) : 1000 + a[1]) - (rank.has(b[0]) ? rank.get(b[0]) : 1000 + b[1])).map((p) => p[0]);
       const from = keys.indexOf(t.pkey), to = keys.indexOf(ref.pkey); if (from < 0 || to < 0) return;
-      calls = [{ type: "yadash/edit/popup/set", hash: pop, order: swap ? exch(keys, from, to) : move(keys, from, place(keys.length, from, to)), undo: true }];
-    } else if (pop && t.kind === "custom") { const l = (S.pops[pop] || {}).added || []; calls = [{ type: "yadash/edit/popup/set", hash: pop, added: swap ? exch(l, t.index, ref.index) : move(l, t.index, place(l.length, t.index, ref.index)), undo: true }]; }
+      const no = swap ? exch(keys, from, to) : move(keys, from, place(keys.length, from, to)); calls = [{ type: "yadash/edit/popup/set", hash: pop, order: no, undo: true }]; local = () => { P.order = no; };
+    } else if (pop && t.kind === "custom") { const l = (S.pops[pop] || {}).added || []; const nl = swap ? exch(l, t.index, ref.index) : move(l, t.index, place(l.length, t.index, ref.index)); calls = [{ type: "yadash/edit/popup/set", hash: pop, added: nl, undo: true }]; local = () => { if (S.pops[pop]) S.pops[pop].added = nl; }; }
     else {
       const c1 = placeCall(t, ref, after); if (!c1) return; calls = [c1];
       if (!swap && c1.type === "yadash/edit/home_place") { const cur = ((S.info.home_units || {})[c1.kind]) || [], nxt = cur.filter((u) => u !== c1.item), at = nxt.indexOf(c1.ref); if (at >= 0) { nxt.splice(at + (c1.after ? 1 : 0), 0, c1.item); if (JSON.stringify(nxt) === JSON.stringify(cur)) return; } }   // the same order again: nothing to save, nothing to wait for
@@ -1680,6 +1935,7 @@
       if (onShown) early = setInterval(() => { if (Date.now() - tSave > 15000) clearInterval(early); else if ((S.updAt || 0) >= tSave && (S.lvSetAt || 0) > S.updAt) { clearInterval(early); setTimeout(show, 80); } }, 40);   // HA's panel set the new config: the drag leftovers go now, not after the quiet wait for more updates
       dbgMark("ws send"); let changed = false; for (const c of calls) { upd = nextUpdate(); const res = await hass().callWS(draft ? { ...c, __draft: true } : c); dbgMark("ws reply"); if (!res || res.changed !== false) changed = true; if (res && res.undo && !undo) { undo = res.undo; giveUndo(undo); } }   // the update of the last save is the one to wait for
       giveUndo(undo); if (!undo) dropUndo();
+      if (draft && local) local();
       if (!changed) { clearInterval(early); wait.remove(); dropUndo(); return; }   // the saved order equals the shown one: no regeneration, nothing to wait for
       try { await refreshSoon(upd); } finally { clearInterval(early); } dbgMark("refreshed"); show(); wait.remove(); S.roomCards = {}; S.pops = {}; await loadRoomCards(); dbgMark("all done");
     } catch (e) { dropUndo(); wait.remove(); fail(e && e.code === "not_movable" && e.message ? e.message : "Could not move it. Try again.", e); refetch().then(() => S.edit && !G && draw()).catch(() => {}); if (ref && ref.xg) throw e; }
@@ -1711,6 +1967,12 @@
     if (room || foreignPop()) return null;
     const hu = !pop && homeUnit(t);
     if (hu && /^custom:(mushroom-chips-card|tts-pill)$/.test((cfgOf(t.node) || {}).type || "")) return null;   // the assist button and the talk field: no resize handle (their width is not a setting)
+    const cam = !pop && t.home && t.index !== undefined && /^custom:camera-snapshot-card$/.test((homeCards()[t.index] || {}).type || "");
+    if (!pop && t.home && t.index !== undefined && homeCards()[t.index] && (cam || !hu) && (homeCards()[t.index] || {}).type !== "heading") {   // a camera card added to Home (width and height), or a card added in this edit session (no Home unit until Done): its own grid_options
+      const g = (homeCards()[t.index] || {}).grid_options || {}, cw = homeGridW(t);
+      const c = g.columns !== undefined && g.columns !== "full" ? parseInt(g.columns, 10) || 6 : cw > 0 ? Math.round((t.box || t.node).getBoundingClientRect().width / cw * 12) : 6;
+      return { cur: Math.max(2, Math.min(12, c)), min: 2, max: 12, step: 1, rows: cam, curRows: cam && typeof g.rows === "number" ? g.rows : null };
+    }
     if (hu && !String(hu.id).startsWith("group:") && !(hu.kind === "tiles" && ((S.info.home_units || {}).tiles || []).length >= 5)) {   // a Home top tile or unit: home.sizes[uid], columns of 12 (3-12)
       const cw = homeGridW(t); if (!(cw > 0)) return null;
       return { cur: Math.max(3, Math.min(12, Math.round((t.box || t.node).getBoundingClientRect().width / cw * 12))), min: 3, max: 12, step: 1, rows: false, curRows: null };
@@ -1738,7 +2000,7 @@
     }
     return 0;
   }
-  const sizeKey = (t) => t.kind === "carousel" ? "carousel" : (t.kind === "card" || t.kind === "player") && t.area && t.entity ? t.entity : null;   // as engine/generator.py _szkey
+  const sizeKey = (t) => t.kind === "carousel" ? "carousel" : t.total ? "power_total" : (t.kind === "card" || t.kind === "player") && t.area && t.entity ? t.entity : null;   // as engine/generator.py _szkey
   function resizeBtn(t, mode = "w") {   // one grip in the bottom-right corner. mode: w = width only (left-right arrow), wh = width and height (diagonal double arrow); the arrows say what this object can do
     const k = KINDS[t.kind] || KINDS.home; const nm = nameOf(t);
     const what = mode === "w" ? "left / right: narrower / wider" : "left / right: width, up / down: height";
@@ -1806,6 +2068,13 @@
       l[t.index] = c; call = { type: "yadash/edit/room_cards/set", area_id: rm.area_id, cards: l, undo: true };
     }
     else if (rm && sizeKey(t)) call = { type: "yadash/edit/resize", area_id: rm.area_id, key: sizeKey(t), columns: cols, ...(rows !== undefined ? { rows } : {}) };
+    else if (!pop && !rm && t.home && t.index !== undefined && (rows !== undefined || !homeUnit(t)) && homeCards()[t.index]) {   // a camera card added to Home, or a card added in this edit session (no Home unit yet): its size in its own grid_options
+      const l = homeCards().slice(), c = { ...l[t.index] }, g = { ...(c.grid_options || {}) };
+      if (cols === null) delete g.columns; else g.columns = cols;
+      if (rows === null) delete g.rows; else if (rows !== undefined) g.rows = rows;
+      if (Object.keys(g).length) c.grid_options = g; else delete c.grid_options;
+      l[t.index] = c; call = { type: "yadash/edit/home_cards/set", cards: l, undo: true };
+    }
     else if (!pop && !rm && homeUnit(t)) call = { type: "yadash/edit/resize", home_uid: homeUnit(t).id, columns: cols };
     else if (!pop && t.kind === "room") call = { type: "yadash/edit/resize", area_id: ((S.info.rooms || {})[String(t.key).replace(/^#/, "")] || {}).area_id, columns: cols };
     else if (pop && t.kind === "card") call = { type: "yadash/edit/resize", hash: pop, key: t.pkey, columns: cols, ...(rows !== undefined ? { rows } : {}) };
@@ -2006,7 +2275,7 @@
       if (!bar || !bar.querySelector(".hd-done")) {
         if (bar) console.warn("YADASH edit: the bar had no Done, rebuilt"); else console.debug("YADASH edit: the bar is built by the guard (first draw ended early)");   // no bar at all = the first draw of edit mode ended before building it: normal, not a warning
         if (!bar) bar = el("div", { class: "hd-bar" });
-        bar.replaceChildren(...[dr().length || S.dirty ? cancelBtn() : null, el("button", { class: "hd-btn primary hd-done", onclick: () => doneEdit() }, dr().length ? "Done (" + dr().length + ")" : "Done")].filter(Boolean)); fresh = true;
+        bar.replaceChildren(...[dr().length || S.dirty ? cancelBtn() : null, el("button", { class: "hd-btn primary hd-done", onclick: () => doneEdit() }, dr().length ? "Done (" + draftCount() + ")" : "Done")].filter(Boolean)); fresh = true;
       }
       if (bar.parentNode !== document.body) document.body.append(bar);
       if (bar.style.display === "none") bar.style.display = "";
@@ -2023,11 +2292,22 @@
   window.addEventListener("resize", () => { if (S.edit) barGuard(); });
   if (window.visualViewport) for (const t of ["resize", "scroll"]) window.visualViewport.addEventListener(t, () => { if (S.edit) barGuard(); });
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel", "touchstart", "touchmove", "touchend", "touchcancel", "mousemove"]) window.addEventListener(t, () => { S.ptrAt = Date.now(); }, { capture: true, passive: true });
+  const RO_SZ = new WeakMap();   // the size of each outlined card at the last look
+  function itemWatch() {   // a card that changes size after it was outlined (a calendar that loads its events, an image): the outlines and group frames are drawn again
+    if (!window.ResizeObserver || !S.edit) return;
+    S.itemRO = S.itemRO || new ResizeObserver((es) => {
+      let ch = false; for (const e of es) { const r = e.target.getBoundingClientRect(), o = RO_SZ.get(e.target); RO_SZ.set(e.target, [r.width, r.height]); if (o && (Math.abs(o[0] - r.width) > 1 || Math.abs(o[1] - r.height) > 1)) ch = true; }
+      if (ch && S.edit) { clearTimeout(S.roT); S.roT = setTimeout(() => { if (S.edit && !S.dragging && !G) draw(); }, 150); }
+    }); S.roSeen = S.roSeen || new WeakSet();
+    for (const x of S.items || []) { const n = x.t && (x.t.box || x.t.node); if (n && n.isConnected && !S.roSeen.has(n)) { const r = n.getBoundingClientRect(); RO_SZ.set(n, [r.width, r.height]); S.roSeen.add(n); S.itemRO.observe(n); } }
+  }
   function drawInner() {
     if (!S.edit || S.dragging || G) return;
+    setTimeout(itemWatch, 0);
     S.drawnAt = Date.now(); S.drawnHash = location.hash;   // not while a gesture or a drag runs: the item being held must stay in the page
+    if ((S.addedPh || []).length) S.addedPh = S.addedPh.filter((a) => { if (phReal(a.cfg) <= (PH_BASE.get(a.cfg) || 0)) return true; a.wrap.remove(); return false; });   // the page shows the card itself now (a refresh drew the draft): its stand-in goes, no copy beside it
     const lost = (S.addedPh || []).filter((a) => !a.wrap.isConnected);   // a drafted card's stand-in the page dropped (a refresh rebuilt the grid): put it back
-    if (lost.length) { S.addedPh = S.addedPh.filter((a) => a.wrap.isConnected); for (const a of lost) { let ok = null; try { ok = phAdded(a.area, a.cfg, true); } catch (e) { /* no grid yet */ } if (!ok) S.addedPh.push(a); } }   // no grid yet: kept, the next draw tries again
+    if (lost.length) { S.addedPh = S.addedPh.filter((a) => a.wrap.isConnected); for (const a of lost) { let ok = null; try { ok = phAdded(a.area, a.cfg, true); } catch (e) { /* no grid yet */ } if (!ok) { a.tries = (a.tries || 0) + 1; S.addedPh.push(a); if (a.tries < 40) setTimeout(() => { if (S.edit) draw(); }, 300); } } }   // no grid yet: kept, the next draw tries again
     const layer = ensureLayer();
     const { list, room } = targets();
     S.foreign = !list.length && foreignPop();
@@ -2037,7 +2317,7 @@
     S.items = list.map((t) => { try {
       const k = KINDS[t.kind] || KINDS.home;
       const strip = t.kind === "part" && t.strip;
-      const grouped = t.kind === "part" || (t.kind === "floors" && ((S.info && S.info.groups) || []).includes(t.floor));
+      const grouped = t.kind === "part" || (t.kind === "floors" && ((S.info && S.info.groups) || []).includes(t.floor)) || hgHead(t);   // also a group you made: one frame around its heading and cards
       const groupEl = grouped ? el("div", { class: "hd-group", style: `--k:${k[1]};display:none` }) : null;
       const outline = el("div", { class: strip ? "hd-strip" : "hd-outline" + (t.key === S.hover ? " hover" : "") + ((t.kind === "floors" || t.kind === "part") && grouped ? " hd-hdr" : ""), "data-kind": t.kind, ...(navOf(t) ? { "data-nav": "1" } : {}), style: `--k:${k[1]}`, tabindex: "0", role: "button", "aria-label": nameOf(t) + ": Enter opens the settings" + (dragInfo(t) ? ", arrow keys move it" : "") });
       if (strip) { outline.append(el("ha-icon", { icon: "mdi:drag" }), t.label); outline.__t = t; }
@@ -2076,7 +2356,7 @@
       room || pop ? null : el("button", { class: "hd-btn", onclick: () => run(() => groupDialog("home")) }, [el("ha-icon", { icon: "mdi:view-grid-plus-outline" }), "Groups"]),
       room || pop ? null : el("button", { class: "hd-btn", onclick: () => run(() => settingsDialog()) }, [el("ha-icon", { icon: "mdi:cog-outline" }), "Settings"]),
       dr().length || S.dirty ? cancelBtn() : null,
-      el("button", { class: "hd-btn primary hd-done", onclick: () => doneEdit() }, dr().length ? "Done (" + dr().length + ")" : "Done")].filter(Boolean));
+      el("button", { class: "hd-btn primary hd-done", onclick: () => doneEdit() }, dr().length ? "Done (" + draftCount() + ")" : "Done")].filter(Boolean));
     fitBar(bar); bar.dataset.version = BUILD + " " + RUNNING;
     reserveBar();
   }
@@ -2140,7 +2420,7 @@
         const over = after ? b.right - (left - 6) : a.left + w + 6 - b.left;   // a very narrow assist box: the talk box gives way
         if (over > 0) place(pill, after ? b.left : b.left + over, b.width - over); } }
     xChips();
-    const host = S.layer.parentNode, DW = host === document.body ? Math.max(innerWidth, document.documentElement.scrollWidth) : host.scrollWidth, DH = host === document.body ? Math.max(innerHeight, document.documentElement.scrollHeight) : host.scrollHeight;   // the dim covers the whole scrolling content
+    const host = S.layer.parentNode, DW = host === document.body ? document.documentElement.clientWidth : host.scrollWidth, DH = host === document.body ? Math.max(innerHeight, document.documentElement.scrollHeight) : host.scrollHeight;   // the dim covers the whole scrolling content
     S.svg.setAttribute("width", DW); S.svg.setAttribute("height", DH);
     S.svg.firstChild.setAttribute("d", `M0 0H${DW}V${DH}H0Z${holes}`);
   }
@@ -2157,8 +2437,23 @@
       b.style.top = ""; if (!chips.length) continue; const r = b.getBoundingClientRect();
       for (const c of chips) { const q = c.getBoundingClientRect(); if (r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top) { b.style.top = 2 + Math.ceil(q.bottom - r.top) + 1 + "px"; break; } }
     }
+    const W = document.documentElement.clientWidth; for (const b of S.layer ? S.layer.querySelectorAll(".hd-x") : []) b.classList.toggle("edge", b.getBoundingClientRect().right + 8 > W);   // the larger tap area of an x at the screen edge stops at the x itself: it made the phone page wider than the screen (sideways scroll)
   }
-  function groupBoxes(t) { return t.kind === "part" ? t.members.filter((m) => m.isConnected).map(memberBox) : [t.box && t.box.isConnected ? t.box : t.node].concat(groupTiles(t)); }   // heading + cards of a section / Home group
+  function withEnd(t, cells) {   // a group you made: its end card's grid cell (the empty full-width card after its last card) moves with it
+    if (!t || !t.home || !cells.length) return cells;
+    const last = cells.slice().sort((x, y) => (x.compareDocumentPosition(y) & 4 ? -1 : 1)).pop(), n = last && last.nextElementSibling;
+    return n && isGroupEnd(n) && !cells.includes(n) ? cells.concat(n) : cells;
+  }
+  function isGroupEnd(cell) {   // a grid cell that holds the end card of a group you made (the card itself, or its stand-in in edit mode)
+    if (!cell || !cell.querySelector) return false; if (cell.querySelector("yadash-group-end")) return true;
+    const hc = cell.querySelector("hui-card"); return !!hc && JSON.stringify(cfgOf(hc) || hc.config || {}).includes("custom:yadash-group-end");
+  }
+  function hgHead(t) { return !!(t && t.home && !room0() && !foreignPop() && (homeCards()[t.index] || {}).type === "heading"); }   // the heading of a Home group you made
+  function hgMembers(t) {   // the boxes of the cards in a Home group you made (cards you added, generated cards moved into it)
+    const g = hgList().find((x) => x.h === t.index); if (!g) return [];
+    return (S.items || []).map((y) => y.t).filter((y) => y !== t && y.node.isConnected).filter((y) => { const f = hgFor(y); return f && f.idx > g.h && f.idx < g.end; }).map((y) => (y.box && y.box.isConnected ? y.box : solid(y.node)));
+  }
+  function groupBoxes(t) { if (hgHead(t)) return [t.box && t.box.isConnected ? t.box : t.node].concat(hgMembers(t)); return t.kind === "part" ? t.members.filter((m) => m.isConnected).map(memberBox) : [t.box && t.box.isConnected ? t.box : t.node].concat(groupTiles(t)); }   // heading + cards of a section / Home group
   function groupTiles(t) {   // the cards of a Home group heading (their boxes): its room tiles, and the page grid items after the heading up to the next group or Home unit (cards that are no edit item of their own move too)
     const gi = ((S.info && S.info.groups) || []).indexOf(t.floor); const sl = ((S.info && S.info.group_rooms) || [])[gi] || [];
     const top = (t.box && t.box.isConnected ? t.box : solid(t.node)).getBoundingClientRect().top - 4;
@@ -2242,14 +2537,24 @@
     const t = el("div", { class: "hd-toast" }, "Editing is not available with this Home Assistant version. Nothing was changed.");
     document.body.append(t); setTimeout(() => { t.style.opacity = "0"; }, 5000); setTimeout(() => t.remove(), 5600);
   }
+  function closeEmptyRoom() {   // edit mode ended (Done, Cancel) with the pop-up of a room open that has nothing to show: it closes, with the room tile's notice (normal taps never open it)
+    if (S.edit || (location.hash || "").length < 2) return; let tile = null, pop = null;
+    const walk = (r) => { for (const e of r.querySelectorAll("*")) { if (e.shadowRoot) walk(e.shadowRoot); const c = e._c;
+      if (!tile && e.localName === "yadash-room-tile" && c && c.empty && c.tap_action && c.tap_action.navigation_path === location.hash) tile = e;
+      if (!pop && e.localName === "popup-card" && e._open && c && c.hash === location.hash) pop = e; } };
+    walk(document); if (!tile) return;
+    if (pop && typeof pop.close === "function") pop.close(); else { history.replaceState(history.state, "", location.pathname + location.search); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: true } })); }
+    notice(tile._c.empty, 3000);
+  }
   function setEdit(on) {
+    if (!on && S.edit) for (const ms of [400, 2500]) setTimeout(closeEmptyRoom, ms);   // after Done the page is built again: the room may have content now (then it stays open)
     if (on && !S.edit) {
       S.dirty = false; S.snap = null; hass().callWS({ type: "yadash/edit/options/get" }).then((r) => { if (S.edit) { S.snap = r.options; S.snapRev = r.revision; } }).catch(() => {}); }   // the starting state, for Cancel
-    if (!on) { S.dirty = false; S.addedPh = []; }
+    if (!on) { S.dirty = false; S.addedPh = []; if (S.itemRO) { S.itemRO.disconnect(); S.itemRO = null; S.roSeen = null; } }
     if (!on && G && G.state === "drag" && G.drag) { try { G.drag.cancel(); } catch (e) { /* the drag is gone anyway */ } }   // before S.items goes: a running drag never reads a dead page
     if (!on) { (S.clips || []).forEach(([n, v]) => { n.style.removeProperty("-webkit-clip-path"); if (v) n.style.setProperty("clip-path", v); else n.style.removeProperty("clip-path"); }); S.clips = []; }
     if (!on) { (S.partGaps || []).forEach((c) => c.style.removeProperty("margin-top")); S.partGaps = []; }
-    if (!on) { (S.minCards || []).forEach((x) => { delete x.dataset.hdMin; for (const k of ["display", "min-height", "min-width"]) x.style.removeProperty(k); }); S.minCards = []; }   // the small boxes of empty cards of your own
+    if (!on) { (S.minCards || []).forEach((x) => { delete x.dataset.hdMin; let old = []; try { old = JSON.parse(x.dataset.hdOld || "[]"); } catch (e) { /* none */ } delete x.dataset.hdOld; for (const k of MIN_KEYS) x.style.removeProperty(k); for (const [k, v, pr] of old) if (v) x.style.setProperty(k, v, pr); }); S.minCards = []; }   // the small boxes of empty cards of your own: their own inline styles back (a pop-up card's host keeps its position)   // the small boxes of empty cards of your own
     S.edit = on; bindGestures(on); guardActions(on); document.documentElement.toggleAttribute("data-yadash-edit", on);
     if (on) { try { reserveCog(); } catch (e) { /* nothing to release */ } guardSelfTest(); }
     if (on) setTimeout(() => { if (S.edit) dlg(); }, 400);   // the dialogs load while the editor settles, so the first tap does not wait for the network
@@ -2301,7 +2606,7 @@
     head.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
     head.addEventListener("touchend", (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 70) closeDialog(); y0 = null; });
     m.setAttribute("popover", "manual");   // top layer: above any pop-up that is open (a z-index cannot beat the top layer)
-    dialogHost().append(m); S.dialog = m; try { m.showPopover(); } catch (e) { /* an old browser: the z-index is enough */ } setUnder(true);
+    dialogHost().append(m); S.dialog = m; kbFit(); try { m.showPopover(); } catch (e) { /* an old browser: the z-index is enough */ } setUnder(true);
     if (!replacing && !(history.state && history.state.hdDialog)) history.pushState({ ...(history.state || {}), hdDialog: true }, "");   // Back closes the dialog
     return panel;
   }
@@ -2458,7 +2763,7 @@
     if (t.kind === "carousel") return carouselDialog(t.area);
     if (t.kind === "presets") return presetsDialog(t.target);
     if (t.kind === "floors") return t.section ? homeSectionDialog(t.section) : formDialog("floors", t.floor);
-    if (t.kind === "home") return homeSectionDialog(t.section);
+    if (t.kind === "home") return homeSectionDialog(t.section, t.sub);   // the Doors and windows tile (sub doors_tile): only its own fields
     const room = Object.values(S.info.rooms).find((r) => r.area_id === t.area);
     return cardDialog(t.area, room ? room.name : t.area, t.index, S.roomCards[t.area]);
   }
@@ -2558,8 +2863,8 @@
     return o;
   }
   function phConfig(conf) {
-    const o = { ...conf, views: (conf.views || []).map((v) => {
-      if (!v || typeof v !== "object") return v;
+    const o = { ...conf, views: (conf.views || []).map((v, vi) => {
+      if (!v || typeof v !== "object" || vi > 0) return v;   // stand-ins on the main Home tab only
       const w = { ...v }; if (Array.isArray(v.cards)) w.cards = v.cards.map((x) => phCard(x));
       const talkRow = (x, i, a) => !!x && x.type === "custom:mushroom-chips-card" && (!!a[i + 1] && a[i + 1].type === "custom:tts-pill" || !!a[i - 1] && a[i - 1].type === "custom:tts-pill" && JSON.stringify(x).includes('"#assistant"'));   // the chip beside the talk field, either side: the field reaches into its cell (negative margins), both stay real
       if (Array.isArray(v.sections)) w.sections = v.sections.map((s) => (s && Array.isArray(s.cards) ? { ...s, cards: s.cards.map((x, i, a) => (talkRow(x, i, a) ? x : phCard(x))) } : s));
@@ -2689,21 +2994,31 @@
   // Add / remove a card while editing with placeholders: the change shows at once (optimistic); the refresh after the save draws the pop-up
   // from the new config (placeholders again), which replaces these. A failed save undoes them.
   const phItems = (area) => (S.items || []).map((x) => x.t).filter((t) => t.kind === "custom" && t.node && t.node.isConnected && (area.startsWith("#") ? t.hash === area : t.area === area));
+  const PH_BASE = new WeakMap();   // an added card's config: how many cards like it the page showed when it was added
+  const phReal = (cfg) => { const u = uidOf(cfg); return (S.items || []).filter((x) => x.t && x.t.node && x.t.node.isConnected && !x.t.node.closest(".hd-new") && uidOf(cfgOf(x.t.node) || {}) === u).length; };   // real cards (not a stand-in) of this kind and entity on the page now
   function phAdded(area, cfg, again) {   // again: a stand-in the page dropped is put back (draw): no scrolling   // also with the real cards on: a stand-in until Done saves the card and the page rebuilds
     try {
+      if (!again && !PH_BASE.has(cfg)) PH_BASE.set(cfg, phReal(cfg));
       const slug = area.startsWith("#") ? area.slice(1) : (location.hash || "").slice(1); const pop = findPopup(slug);
       const last = phItems(area).sort((a, b) => a.index - b.index).pop();
-      const host = last ? last.node : null; const pe = pop && (pop._grid ? pop : pop._element || (pop.querySelector && pop.querySelector("popup-card")) || (pop.shadowRoot && pop.shadowRoot.querySelector("popup-card")) || pop);   // the card element may sit in a wrapper (hui-card)
+      const host = last ? (last.node.closest(".hd-new") || gridCell(last.node) || last.node) : null;   /* the grid cell, not an element inside it: a heading of yours put the stand-in into its cell */ const pe = pop && (pop._grid ? pop : pop._element || (pop.querySelector && pop.querySelector("popup-card")) || (pop.shadowRoot && pop.shadowRoot.querySelector("popup-card")) || pop);   // the card element may sit in a wrapper (hui-card)
       const homeGrid = () => { if (area !== "home" || host) return null; const hn = (S.items || []).map((x) => x.t).find((t) => t.node && t.node.isConnected && (t.kind === "carousel" || t.kind === "talk" || t.home)); const gc = hn && gridCell(hn.node); return gc ? gc.parentNode : null; };   // Home without a card of its own yet: the Home column is the grid of its top cards
-      const grid = host ? host.parentNode : homeGrid() || pe && ((pe._grid && pe._grid.isConnected && pe._grid) || (pe.shadowRoot && pe.shadowRoot.querySelector(".grid")) || pe._grid); if (!grid) { addMark("no grid: pop " + !!pop + " pe " + (pe && pe.localName) + " _grid " + !!(pe && pe._grid) + " last " + !!last + " area " + area); return null; }
-      const g = cfg.grid_options || {}; const cols = g.columns === undefined || g.columns === "full" ? 12 : Math.max(1, Math.min(12, parseInt(g.columns, 10) || 12));
+      const grid = host ? host.parentNode : homeGrid() || pe && ((pe._grid && pe._grid.isConnected && pe._grid) || (pe.shadowRoot && pe.shadowRoot.querySelector(".grid")) || pe._grid); if (!grid) { addMark("no grid: pop " + !!pop + " pe " + (pe && pe.localName) + " _grid " + !!(pe && pe._grid) + " last " + !!last + " area " + area);
+        if (again) return null;   // a dialog is still open over the page (its items are not drawn then): the next draw, once it is closed, puts the stand-in in
+        (S.addedPh = S.addedPh || []).push({ wrap: { isConnected: false, remove() {} }, area, cfg }); requestAnimationFrame(() => setTimeout(() => { if (S.edit) draw(); }, 60));
+        return () => { for (const x of (S.addedPh || []).filter((x) => x.cfg === cfg)) x.wrap.remove(); S.addedPh = (S.addedPh || []).filter((x) => x.cfg !== cfg); }; }
+      const g = cfg.grid_options || {}; const cols = g.columns === undefined ? (area === "home" && !["heading", "custom:camera-snapshot-card"].includes(cfg.type) ? 6 : 12) : g.columns === "full" ? 12 : Math.max(1, Math.min(12, parseInt(g.columns, 10) || 12));
+      // Home: an added card without its own size gets 6 columns in the generator (a heading 12), so its stand-in has that width too
       const ph = { h: cfg.type === "tile" ? 56 : phGuess(cfg), w: 0, note: "Adding…" };   // a stand-in until the saved card is measured in its real place
       const n = document.createElement("yadash-placeholder"); n.setConfig({ type: PH, config: cfg, ph }); n.hass = hass();
       const wrap = el("div", { class: "hd-new", style: `grid-column:span ${cols}` }, n);
-      if (!host && area === "home") {   // after the last card of the Home column, before the pop-up rows at its end
+      if (area === "home") {   // after the last card of the Home column, before the pop-up rows at its end
         const isPop = (k) => { const c = cfgOf(k) || {}; return c.type === "custom:popup-card" || c.card_type === "pop-up"; }, kids = [...grid.children].filter((k) => k !== wrap);
         let at = null; for (let i = kids.length - 1; i >= 0; i--) if (!isPop(kids[i]) && kids[i].getBoundingClientRect().height > 1) { at = kids[i]; break; }
-        if (at) at.after(wrap); else grid.append(wrap);
+        const own = (S.items || []).map((x) => x.t).filter((t) => t.home && t.index !== undefined && t.node && t.node.isConnected && !t.node.closest(".hd-new")).sort((p, q) => p.index - q.index).pop(), oc = own && gridCell(own.node);   // the saved list gets the card at its end: after your last own card (in a group of yours: inside that group)
+        if (oc && oc.parentNode === grid) at = oc;
+        const ends = kids.filter(isGroupEnd), endC = ends.length && oc && oc.parentNode === grid && (ends[ends.length - 1].compareDocumentPosition(oc) & 2) ? ends[ends.length - 1] : null;   // the last own card is in a group of yours: the new card goes at that group's end (after all its cards, also generated ones moved in), before its end card
+        if (endC) endC.before(wrap); else if (host) grid.insertBefore(wrap, host.nextSibling); else if (at) at.after(wrap); else grid.append(wrap);
       } else if (host && host.nextSibling) grid.insertBefore(wrap, host.nextSibling);
       else if (host || area.startsWith("#") || area === "home") grid.append(wrap);
       else {   // a room pop-up without own cards: the generator puts an added card into the 'Devices' section, right after the lights block
@@ -2775,9 +3090,9 @@
     }
     return Promise.resolve();
   }
-  function refreshSoon(pending) {   // pending: a nextUpdate() taken before the save call (an event that comes before the call returns still counts)
+  function refreshSoon(pending) {   // the 4 x 500 ms quiet wait is skipped when the update is the one of our last write (no earlier write pending, it came after that write's reply)   // pending: a nextUpdate() taken before the save call (an event that comes before the call returns still counts)
     watchUpdates();
-    const p = (pending || nextUpdate()).then(async (got) => { if (got === true) for (let k = 0; k < 4; k++) { if (!(await nextUpdate(500))) break; } return got; });   // a coalesced older regeneration may come first: refetch only once the updates stop
+    const p = (pending || nextUpdate()).then(async (got) => { if (got === true && (S.wBusy !== false || (S.updAt || 0) < (S.wAt || 0))) for (let k = 0; k < 4; k++) { if (!(await nextUpdate(500))) break; } return got; });   // a coalesced older regeneration may come first: refetch only once the updates stop
     return p.then((got) => got === "same" ? false : new Promise((r) => setTimeout(r, 120)).then(() => (S.lvSetAt || 0) > (S.updAt || 0) ? null : refetch()).then(() => { if (!room0()) info(true).then(() => S.edit && !G && draw()); return got; }));   // the Home screen: new units (added cards) need the new info   // resolves once the new config is fetched and set   // HA's own panel fetched the new config after the last update already (lovelace set after it): a second fetch would rebuild the view and pop-up again (flicker)
   }
 
@@ -2787,10 +3102,13 @@
     const inf = await info(path !== S.lastPath); S.lastPath = path;
     const show = !!inf && onDashboard() && inf.can_edit !== false; escGuard(show);   // can_edit false: only administrators can edit (YADASH settings)
     const cog = document.querySelector(".hd-cog");
-    if (show) { const c0 = ensureUi(); const d0 = S.edit ? "none" : ""; if (c0.style.display !== d0) cogLog("check(): display '" + c0.style.display + "' -> '" + d0 + "'"); c0.style.display = d0; cogApply(c0, "check()"); const z = document.querySelector(".hd-cog-zone"); if (z) z.style.display = S.edit ? "none" : ""; }   // in edit mode the bar has Done: no cog
+    if (show && otherTab() && S.edit && !S.tabLeave) {   // New a: you went from Home to another view tab while editing: edit mode ends there. A draft is saved as with Done (its Undo shows), so no move is lost unseen
+      S.tabLeave = true; (dr().length ? doneEdit() : Promise.resolve(setEdit(false))).catch((e) => console.warn("YADASH edit: leave on tab change", e)).finally(() => { S.tabLeave = false; if (!S.edit) check(); }); return; }
+    if (show && otherTab() && !S.edit) { if (cog) cog.style.display = "none"; const z = document.querySelector(".hd-cog-zone"); if (z) z.style.display = "none"; }   // the other view tabs (Lights, ...): no gear, no edit mode there
+    else if (show) { const c0 = ensureUi(); const d0 = S.edit ? "none" : ""; if (c0.style.display !== d0) cogLog("check(): display '" + c0.style.display + "' -> '" + d0 + "'"); c0.style.display = d0; cogApply(c0, "check()"); const z = document.querySelector(".hd-cog-zone"); if (z) z.style.display = S.edit ? "none" : ""; }   // in edit mode the bar has Done: no cog
     else if (cog) { if (cog.style.display !== "none") cogLog("check(): hidden (not on a dashboard)"); cog.style.display = "none"; const z = document.querySelector(".hd-cog-zone"); if (z) z.style.display = "none"; }
     if (!show && S.edit && inf) leaveEdit(false);   // only when the info really says this is no managed dashboard
-    if (show && /[?&]edit=1\b/.test(location.search)) {   // the "Edit the dashboard" link in Configure
+    if (show && !otherTab() && /[?&]edit=1\b/.test(location.search)) {   // the "Edit the dashboard" link in Configure
       history.replaceState(history.state, "", location.pathname + location.hash);
       if (!S.edit) setEdit(true);
     }
@@ -2806,5 +3124,5 @@
   function escGuard(on) { if (!!S.escOn === !!on) return; S.escOn = !!on; for (const t of ["keydown", "keyup"]) window[on ? "addEventListener" : "removeEventListener"](t, escStop, false); }
   setInterval(() => { if (!document.hidden && (S.edit || !document.querySelector(".hd-cog"))) check(); }, 3000);   // only while editing (leaves-the-dashboard watch) or until the cog first exists; navigation fires location-changed
   setTimeout(check, 1500);
-  window.__yadashEditApi = { state: S, undoToast, targetAt, fromEvent, targets, setEdit, same, homeSection, gesture: () => G, topCards, uidOf, findPopup, dragInfo, groupOf };   // for tests
+  window.__yadashEditApi = { state: S, undoToast, targetAt, fromEvent, targets, setEdit, same, homeSection, gesture: () => G, topCards, uidOf, findPopup, dragInfo, groupOf, BUILTIN, cfgOf };   // for tests
 })();

@@ -1,4 +1,4 @@
-// The settings gear steps aside while a remote is on screen (Apple TV remote from Main and from the room, TV remote), comes back when the pop-up closes; edit mode keeps its bar.
+// The settings gear steps aside only while a remote covers it (Apple TV remote from Main and from the room, TV remote): on a phone it hides, on a desktop it stays visible. It comes back when the pop-up closes; edit mode keeps its bar.
 const L = require("../lib");
 const cog = (p) => p.evaluate(() => { const c = document.querySelector(".hd-cog"); if (!c) return { shown: false, remote: document.body.classList.contains("hd-remote") }; const r = c.getBoundingClientRect(); return { shown: getComputedStyle(c).display !== "none" && r.width > 0, remote: document.body.classList.contains("hd-remote") }; });
 const pad = (p) => p.evaluate(() => window.__deep("div.panel *").filter((n) => n.offsetParent !== null && /auto|scroll/.test(getComputedStyle(n).overflowY)).map((n) => n.style.getPropertyValue("padding-bottom")).filter((v) => /76px/.test(v)).length);   // the room kept under the gear (76 px)
@@ -10,9 +10,11 @@ module.exports = { name: "remote-gear", viewports: ["phone", "desktop"], async r
   t.ok((await cog(p)).shown, "gear shown on the Main screen");
   for (const h of hashes) {
     await L.setHash(p, h); await L.sleep(2500);
-    const c = await cog(p);
-    t.ok(!!(await L.popupOpen(p)) && c.remote && !c.shown, "gear hidden while " + h + " is open", JSON.stringify(c));
-    t.ok((await pad(p)) === 0, "no room kept under the gear in " + h);
+    const c = await cog(p), open = !!(await L.popupOpen(p));
+    if (vp === "phone") {   // the remote covers the gear: it steps aside
+      t.ok(open && c.remote && !c.shown, "phone: gear hidden while " + h + " covers it", JSON.stringify(c));
+      t.ok((await pad(p)) === 0, "no room kept under the gear in " + h);
+    } else t.ok(open && !c.remote && c.shown, "desktop: gear stays visible while " + h + " is open (the remote does not cover it)", JSON.stringify(c));
     if (h === hashes[0]) await t.shot(s, "remote" + h.replace("#", "-"));
     await L.clearHash(p); await L.sleep(1500);
     const c2 = await cog(p);

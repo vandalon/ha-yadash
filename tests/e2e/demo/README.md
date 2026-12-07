@@ -2,6 +2,30 @@
 
 The demo is a Home Assistant container at http://localhost:8124 (user `demo`). `up.sh` builds or starts it. `update.sh` installs YADASH from a branch or a checkout. `reset.sh` returns it to the clean test state.
 
+## Release demo
+
+The release demo is a second Home Assistant container, `yadash-demo-release`, at http://localhost:8140 (user `demo`, password `demo-demo-1234`). It runs a YADASH release tag, and the main demo runs the working tree. Use it to see a bug that users see on the release. Its configuration is in `~/yadash-demo/release/config`. It uses port 8140 because the parallel test workers use 8125 and up.
+
+To make a new copy of the main demo and install a tag, run this from this folder:
+
+```bash
+./release.sh --copy v0.3.18
+```
+
+The copy has the same rooms, TVs, players, sensors and demo user as the main demo. The main demo keeps running and does not change.
+
+To install another tag on the release demo, run this from this folder:
+
+```bash
+./release.sh v0.3.19
+```
+
+If you give no tag, `release.sh` installs the newest `v*` tag. The script unpacks the tag with `git archive` into a temporary folder, installs it, restarts the container and regenerates the dashboard.
+
+If you set `YADASH_RELEASE=1`, the other scripts also work on the release demo. For example, `YADASH_RELEASE=1 ./down.sh` stops it.
+
+Warning: the release demo also connects to the real TVs and speakers. Do not press play, change the volume or use the dial.
+
 ## Extra situations
 
 The demo-only integration `yadash_demo_extras` (in `template/custom_components`) adds situations that the core demo does not have:
@@ -9,6 +33,7 @@ The demo-only integration `yadash_demo_extras` (in `template/custom_components`)
 - Two cars, `Car 1` and `Car 2`. Car 2 has a climate entity, `Car 2 Climatisation`. On Home, you see one car tile, and its pop-up has a car switcher.
 - An air conditioner with a long name, `Airco Slaapkamer Achterkant`, next to the other climate tiles on Home.
 - `Airco Zolder`, which is unavailable while `input_boolean.demo_airco_zolder_online` is off.
+- Two fake speakers, `Test speaker` (Office) and `Test speaker 2` (Hobbykamer). They have no real device, so you can press play, change the volume and group them. Their pop-ups are `#player-office-test-speaker` and `#player-hobbykamer-test-speaker-2`.
 - Rooms with Dutch names and no area icon: Tuin, Hal, Hobbykamer, Kinderkamer, Speelkamer, Slaapkamer Achter, Zolder and Kelder. Each room has one light.
 - Energy data in the Energy dashboard settings: grid power, grid import and export totals, solar power and energy, and an hourly energy price. The integration also adds a fridge plug, a dishwasher plug and a TV plug, each with a power sensor. Living Room, Bedroom, Kelder, Hobbykamer and Garage each get a temperature and a humidity sensor with a daily curve.
 

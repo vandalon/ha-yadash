@@ -35,7 +35,7 @@ class CameraSnapshotCard extends HTMLElement {
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;height:100%}
-      ha-card{position:relative;height:100%;min-height:56px;overflow:hidden;cursor:pointer;background:var(--ha-card-background,var(--card-background-color,#222))}
+      ha-card{position:relative;width:100%;height:100%;min-height:56px;aspect-ratio:16/9;overflow:hidden;cursor:pointer;background:var(--ha-card-background,var(--card-background-color,#222))}
       img{position:absolute;inset:0;width:100%;height:100%;object-fit:${c.fit === "contain" ? "contain" : "cover"};display:block}
       #b{opacity:0;transition:opacity .35s ease}
       #b.on{opacity:1}
@@ -49,7 +49,7 @@ class CameraSnapshotCard extends HTMLElement {
     if (last) { this._a.src = last; this._a.hidden = false; this._ph.classList.add("hide"); }
     const card = this.shadowRoot.querySelector("ha-card");
     let st = null, timer = null;
-    const act = (action) => this.dispatchEvent(new CustomEvent("hass-action", { bubbles: true, composed: true, detail: { config: { entity: c.entity, tap_action: c.tap_action || { action: "none" }, hold_action: c.hold_action || { action: "none" } }, action } }));
+    const act = (action) => this.dispatchEvent(new CustomEvent("hass-action", { bubbles: true, composed: true, detail: { config: { entity: c.entity, tap_action: c.tap_action || { action: "more-info" }, hold_action: c.hold_action || { action: "more-info" } }, action } }));
     card.addEventListener("pointerdown", (e) => { st = { x: e.clientX, y: e.clientY, moved: false, held: false }; timer = setTimeout(() => { if (st && !st.moved) { st.held = true; act("hold"); } }, 500); });
     card.addEventListener("pointermove", (e) => { if (st && Math.hypot(e.clientX - st.x, e.clientY - st.y) > 10) { st.moved = true; clearTimeout(timer); } });
     card.addEventListener("pointerup", () => { clearTimeout(timer); if (st && !st.moved && !st.held) act("tap"); st = null; });
@@ -112,8 +112,8 @@ class CameraSnapshotCard extends HTMLElement {
   }
   static getConfigElement() { return document.createElement("camera-snapshot-card-editor"); }
   static getStubConfig(hass) { return { entity: Object.keys(hass.states).find(e => e.startsWith("camera.")) || "" }; }
-  getCardSize() { return 1; }
-  getGridOptions() { return { columns: 6, rows: 1 }; }
+  getCardSize() { return 5; }
+  getGridOptions() { return { columns: 12, rows: "auto", min_columns: 2, min_rows: 1 }; }   // auto: the 16:9 picture sets the height; a number of rows (resize) fills it
 }
 // visual editor: every option of the card; unknown keys (card_mod, grid_options ...) are kept, a value that equals the default is not written
 const SNAP_DEFAULTS = { interval: 30, fit: "cover" };

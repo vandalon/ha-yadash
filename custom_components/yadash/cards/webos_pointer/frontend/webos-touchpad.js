@@ -257,6 +257,37 @@ function rowsEditor(host, layout, def, meta, onChange, st, buzz) {
   };
   draw();
 }
+// A mouse cannot swipe the paged tile strip like a finger: a sideways mouse drag of more than 8 px moves it, and on release it goes to the
+// previous / next page (a drag over 30 px) or back. The click that follows such a drag is swallowed (no app starts). skip(): another gesture owns the strip.
+// the port the side channel really runs on, asked once per page (0: switched off or not started, so no card connects; until the answer: none)
+let SIDE_Q = null, SIDE_PORT;
+function sidePort(hass) {
+  if (!SIDE_Q && hass && hass.connection) SIDE_Q = hass.connection.sendMessagePromise({ type: "webos_pointer/side" }).then(r => { SIDE_PORT = (r && r.port) || 0; }, () => { SIDE_PORT = 0; });
+  return SIDE_PORT;
+}
+function mousePages(strip, skip) {
+  strip.addEventListener("pointerdown", e => {
+    if (e.pointerType !== "mouse" || e.button || skip() || !strip.classList.contains("paged")) return;
+    const x0 = e.clientX, sl0 = strip.scrollLeft; let on = false;
+    const starts = () => { const sr = strip.getBoundingClientRect(); return [...strip.querySelectorAll(".pgs")].map(t => t.getBoundingClientRect().left - sr.left + strip.scrollLeft).sort((a, b) => a - b); };
+    const move = ev => {
+      const dx = ev.clientX - x0;
+      if (!on && Math.abs(dx) < 8) return;
+      if (!on) { on = true; strip.style.scrollSnapType = "none"; }
+      ev.preventDefault(); ev.stopPropagation(); strip.scrollLeft = sl0 - dx;
+    };
+    const up = ev => {
+      window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
+      if (!on) return;
+      ev.stopPropagation();
+      const dx = ev.clientX - x0, s0 = starts(), s = s0.map(x => x - (s0[0] || 0)), k = s.reduce((m, x, i) => Math.abs(x - sl0) < Math.abs(s[m] - sl0) ? i : m, 0);
+      const n = Math.max(0, Math.min(s.length - 1, k + (dx < -30 ? 1 : dx > 30 ? -1 : 0)));
+      strip.style.scrollSnapType = ""; strip.scrollTo({ left: s[n] || 0, behavior: "smooth" });
+      const eat = c => { c.stopPropagation(); c.preventDefault(); }; window.addEventListener("click", eat, true); setTimeout(() => window.removeEventListener("click", eat, true), 0);
+    };
+    window.addEventListener("pointermove", move, { capture: true, passive: false }); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
+  });
+}
 class WebosTouchpad extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity) throw new Error("entity (the LG webOS media player) is required");
@@ -379,33 +410,41 @@ class WebosTouchpad extends HTMLElement {
   // hd-remote, set while at least one remote card is visible (window.__hdRemotes is shared by the remote cards; a closed, hidden or faded-out pop-up does not count)
   _gearSeen(io) {
     if (io !== undefined) this._gearIo = io;
-    let on = !!this._gearIo && this.isConnected && getComputedStyle(this).visibility !== "hidden";
-    for (let n = this; on && n; n = n.parentNode || n.host) if (n.nodeType === 1 && getComputedStyle(n).opacity === "0") on = false;
-    if (on) { let pop = false; for (let n = this; n; n = n.parentNode || n.host) if (n.nodeType === 1 && n.localName === "popup-card") { pop = true; break; } on = pop; }   // only in a pop-up (where a remote fills the screen): on the main screen the gear stays (it moves off the remote's buttons itself)
+    let on = false;   // only in a pop-up that is open now: its hash is the page's hash (not its fade in / out, which lags behind)
+    if (this.isConnected) for (let n = this; n; n = n.parentNode || n.host) if (n.nodeType === 1 && n.localName === "popup-card") { const h = (n._config || n.config || {}).hash; on = typeof h === "string" && h === location.hash && this._gearUnder(n); break; }
     const s = window.__hdRemotes = window.__hdRemotes || new Set();
     if (on) s.add(this); else s.delete(this);
     if (document.body) document.body.classList.toggle("hd-remote", s.size > 0);
+  }
+  _gearUnder(pop) {   // does the open pop-up's panel cover the gear (bottom right)? A wide screen with the remote in the middle: no, the gear stays
+    const p = pop.shadowRoot && pop.shadowRoot.querySelector(".panel"); if (!p) return true;
+    const q = p.getBoundingClientRect(); if (!(q.width > 0)) return true;
+    const c = document.querySelector(".hd-cog"), cr = c && c.getBoundingClientRect(), m = 8;
+    const g = cr && cr.width ? cr : { left: innerWidth - 60, top: innerHeight - 60, right: innerWidth - 16, bottom: innerHeight - 16 };   // hidden now: its usual place (right 16, bottom 16, 44 px)
+    return q.left < g.right + m && q.right > g.left - m && q.top < g.bottom + m && q.bottom > g.top - m;
   }
   _gearWatch(on) {   // connected: watch the card (on screen + pop-up opened / closed); disconnected: stop and no longer count it
     if (this._gearOff) { this._gearOff(); this._gearOff = null; }
     if (!on || typeof IntersectionObserver !== "function") { this._gearSeen(false); return; }
     const io = new IntersectionObserver((es) => this._gearSeen(es[es.length - 1].isIntersecting)); io.observe(this);
     let t = 0; const ev = () => { this._gearSeen(); clearTimeout(t); t = setTimeout(() => this._gearSeen(), 450); };   // a pop-up fading in or out: once now, once after its animation
-    const evs = ["popup-card-opened", "popup-card-closed", "hashchange"]; evs.forEach((k) => window.addEventListener(k, ev));
+    const evs = ["popup-card-opened", "popup-card-closed", "hashchange", "location-changed", "popstate", "resize"]; evs.forEach((k) => window.addEventListener(k, ev));
     this._gearOff = () => { io.disconnect(); clearTimeout(t); evs.forEach((k) => window.removeEventListener(k, ev)); };
   }
   connectedCallback() { this._poll(false); this._gearWatch(true);
     const run = () => { this._wake(); this._corners(); this._side(); };   // the card moves (pop-up sliding in): checked now and then, only reads positions, and only while the card is on screen (a closed pop-up polls nothing)
-    if (typeof IntersectionObserver === "function") { this._io && this._io.disconnect(); this._io = new IntersectionObserver(es => { const on = es.some(e => e.isIntersecting); if (on) { run(); this._poll(true, run); } else { this._poll(false); this._wakeOff(); } }); this._io.observe(this); }
+    if (typeof IntersectionObserver === "function") { this._io && this._io.disconnect(); this._io = new IntersectionObserver(es => { const on = es.some(e => e.isIntersecting); if (on) { run(); this._poll(true, run); } else { this._poll(false); this._wakeOff(); this._dropSide(); } }); this._io.observe(this); }
     else this._poll(true, run);
     // app suspended (iOS): the side-channel socket dies silently but still reads OPEN, so pointer moves vanish until the card is rebuilt -> drop it on every hide/resume
     if (!this._onHide) this._onHide = () => { if (document.visibilityState === "hidden") this._saveNow(); this._dropSide(); };
     document.addEventListener("visibilitychange", this._onHide); window.addEventListener("pageshow", this._onHide); }
   // pointer traffic prefers the optional side channel (ws(s)://<host>:<side_port>/pointer as the page is http(s), own thread on HA); falls back to the HA websocket.
-  // Opened while the card is on screen (and again after a resume); a failed try waits 60 s.
+  // Opened only while the card is on screen (a remote pop-up that is open), closed when it leaves: no tries at all while no remote shows.
+  // A dropped or failed connection is tried again soon (1.5 s), never minutes later.
   async _side() {
-    const port = this._c && this._c.side_port, auth = this._hass && this._hass.auth;
-    if (!port || !auth || this._sideBusy || document.visibilityState === "hidden" || (this._sideWs && this._sideWs.readyState <= 1) || (this._sideFail && Date.now() - this._sideFail < 60000)) return;
+    const port = this._raw && this._raw.side_port != null ? this._raw.side_port : sidePort(this._hass), auth = this._hass && this._hass.auth;   // a port set in the card wins; else the one the server reports
+    if (!port || !auth || this._sideBusy || document.visibilityState === "hidden" || (this._sideWs && this._sideWs.readyState <= 1) || (this._sideFail && Date.now() - this._sideFail < 1500)) return;
+    const r = this.getBoundingClientRect(); if (!this.isConnected || !r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight) return;   // not on screen (a closed pop-up): no socket
     this._sideBusy = true;
     try {
       if (auth.expired) await auth.refreshAccessToken();   // after a long sleep the token is old: the server would refuse it
@@ -413,12 +452,13 @@ class WebosTouchpad extends HTMLElement {
       if (!token || !this.isConnected || document.visibilityState === "hidden") return;
       const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.hostname + ":" + port + "/pointer"); this._sideWs = ws; this._sideReady = false;
       ws.onopen = () => ws.send(JSON.stringify({ auth: token, entity_id: this._c.entity }));
-      ws.onmessage = e => { if (e.data === "ready") { this._sideReady = true; this._sideMark(); } };
-      ws.onclose = ws.onerror = () => { if (!this._sideReady) this._sideFail = Date.now(); this._sideReady = false; this._sideMark(); };
+      let done = false;
+      ws.onmessage = e => { if (e.data === "ready" && this._sideWs === ws) { this._sideReady = true; this._sideFail = 0; this._sideMark(); } };
+      ws.onclose = ws.onerror = () => { if (done) return; done = true; if (!ws._dropped) this._sideFail = Date.now(); if (this._sideWs === ws) { this._sideReady = false; this._sideWs = null; this._sideMark(); } };
     } catch (e) { this._sideFail = Date.now(); }
     finally { this._sideBusy = false; }
   }
-  _dropSide() { const w = this._sideWs; this._sideWs = null; this._sideReady = false; this._sideFail = 0; if (w) { w.onclose = w.onerror = null; try { w.close(); } catch (e) {} } this._sideMark(); }
+  _dropSide() { const w = this._sideWs; this._sideWs = null; this._sideReady = false; if (w) { if (w.readyState === 0) { w._dropped = true; w.onopen = () => w.close(); } else { w.onclose = w.onerror = null; try { w.close(); } catch (e) {} } } this._sideMark(); }   // a socket still connecting closes once open (closing it now logs "closed before the connection is established")
   _sideMark() { const i = this.shadowRoot && this.shadowRoot.querySelector("#sidei"); if (i) i.classList.toggle("on", !!this._sideReady); }   // lightning bolt: only while the side channel is connected
   _poll(on, fn) { clearInterval(this._cornT); this._cornT = on ? setInterval(fn, 600) : 0; }
   disconnectedCallback() { this._gearWatch(false); this._poll(false); if (this._io) { this._io.disconnect(); this._io = null; } this._wakeOff(); this._volClose(); if (this._air) this._setAir(false); document.removeEventListener("visibilitychange", this._onHide); window.removeEventListener("pageshow", this._onHide); this._dropSide(); this._saveNow(); }
@@ -775,6 +815,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     if (this._ro) this._ro.disconnect();
     if (window.ResizeObserver) { this._ro = new ResizeObserver(() => { const w = this.shadowRoot.querySelector("ha-card").clientWidth; if (w === this._lw) return; this._lw = w; this._layout(); this._sizePad(this.shadowRoot.querySelector("#tv").classList.contains("on")); }); this._ro.observe(this.shadowRoot.querySelector("ha-card")); }
     this._tilesDrag(this.shadowRoot.querySelector("#src"));
+    mousePages(this.shadowRoot.querySelector("#src"), () => this._panelOn());   // a mouse drags the app pages like a finger swipes them
     this._btn = null; this._applyRows();
     this._refresh();
   }

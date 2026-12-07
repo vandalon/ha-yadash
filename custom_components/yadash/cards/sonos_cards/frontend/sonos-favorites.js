@@ -317,7 +317,7 @@ class SonosFavorites extends HTMLElement {
       const g = await br(grp.media_content_id, grp.media_content_type), radio = /radio|broadcast/i.test(grp.title + " " + grp.media_content_id);
       for (const it of g.children || []) if (it.can_play) {
         const r = radio || !!(this._c.streams || {})[this._name(it)] || /\.(m3u8?|pls)$/i.test(it.title);   // streams (Station.m3u) belong under Radio
-        (out[r ? "Radio" : "Playlists"] = out[r ? "Radio" : "Playlists"] || []).push({ ...it, title: it.title, son: S, sonos_fav: true });
+        (out[r ? "Radio" : "Playlists"] = out[r ? "Radio" : "Playlists"] || []).push({ ...it, title: it.title, son: S, sonos_fav: true, ...(r ? {} : { sonos_list: true }) });
       }
     } catch (e) { /* skip a folder that fails */ }
     return out;
@@ -325,11 +325,12 @@ class SonosFavorites extends HTMLElement {
   // Sonos favourites merged into the MA chips (Playlists / Radio); the Sonos one wins over the same MA item (it plays natively): same name (trimmed, any case)
   // and, when both carry Apple artwork, the same Apple image
   _mergeSonos(m, sf) {
+    // ma_it on a Sonos favourite: the same MA item; its tile opens the MA list, its play button plays the Sonos favourite
     const nz = x => String(x || "").replace(/\.(m3u8?|pls|mp3|aac)$/i, "").trim().toLowerCase(), art = u => /mzstatic\.com/.test(u || "") ? String(u).replace(/\/[^/]*$/, "") : "";
     const same = (a, b) => nz(a.title) === nz(b.title) && (!art(a.thumbnail) || !art(b.thumbnail) || art(a.thumbnail) === art(b.thumbnail));
     const sonos = Object.entries(sf).flatMap(([g, l]) => l.map(i => ({ ...i, group: g })));
     if (!sonos.length) return m;
-    const items = m.items.filter(i => { if (!["Playlists", "Radio", "Favorites"].includes(i.group)) return true; const d = sonos.filter(x => same(x, i)); d.forEach(x => { x.ma_too = true; }); return !d.length; });
+    const items = m.items.filter(i => { if (!["Playlists", "Radio", "Favorites"].includes(i.group)) return true; const d = sonos.filter(x => same(x, i)); d.forEach(x => { x.ma_too = true; if (!x.ma_it) x.ma_it = i; }); return !d.length; });
     const groups = [...m.groups]; ["Favorites", "Playlists", "Radio"].forEach(g => { if ((g === "Favorites" || (sf[g] && sf[g].length)) && !groups.includes(g)) groups.splice(g === "Favorites" ? Math.min(groups.length, 2) : groups.length, 0, g); });
     const first = g => items.findIndex(i => i.group === g);
     const fav = ["Playlists", "Radio"].flatMap(g => sonos.filter(i => i.group === g)).map(i => ({ ...i, group: "Favorites" }));   // all Sonos favourites also in Favorites, and each in its own chip
@@ -387,6 +388,13 @@ class SonosFavorites extends HTMLElement {
     } catch (e) { /* MA not available: keep the Sonos grid */ this._cached = false; this._save(); }
   }
   // config.streams: { "<name>": "<stream url>" } plays that URL as a Sonos radio stream instead of the favorite (for items Sonos cannot play, e.g. Station.m3u).
+  async _openSonos(it) {   // a Sonos favourite list without a Music Assistant twin: open the Music Assistant playlist with the same name, never play on a tap
+    const nz = x => String(x || "").replace(/\.(m3u8?|pls)$/i, "").trim().toLowerCase();
+    const r = await this._ma("music/search", { search_query: nz(it.title), media_types: ["playlist"], limit: 20 }).then(x => (x && x.playlists) || []).catch(() => []);
+    const f = r.find(x => nz(x.name) === nz(it.title) && x.uri);
+    if (f) return this._openFrom({ media_content_id: f.uri, title: f.name, thumbnail: it.thumbnail });
+    this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "No song list found for this Sonos favourite. Use the play button to play it." }, bubbles: true, composed: true }));
+  }
   _openFrom(it) {   // home grid: an album / playlist opens (songs + "Play now") instead of playing straight away
     const m = /^([^:]+):\/\/(album|playlist)\/(?!ra\.)(.+)$/.exec(it.media_content_id || ""); if (!m) return this._play(it);
     this._s = true; this._nav = []; this._rc = false; this._render();
@@ -452,6 +460,34 @@ class SonosFavorites extends HTMLElement {
     if (i < 0) throw new Error("song not in the Sonos queue");   // never a wrong song: Music Assistant plays the list instead
     await h.callService("sonos", "play_queue", { entity_id: co, queue_position: i });
   }
+  async _native(S, it) {   // true = started on the Sonos itself (no Apple Music link for it): an artist as its songs, a Spotify / Tidal / Deezer share link, an internet radio stream. Throws when the Sonos refuses
+    const m = /^([^:]+):\/\/(artist|album|track|playlist|radio)\/(.+)$/.exec(it.media_content_id || ""); if (!m) return false;
+    const h = this._h, co = (((h.states[S] || {}).attributes || {}).group_members || [])[0] || S, play = (id, add) => h.callService("media_player", "play_media", { entity_id: co, media_content_id: id, media_content_type: "music", ...(add ? { enqueue: "add" } : {}) }, undefined, false);
+    const C = SonosFavorites._im = SonosFavorites._im || new Map(), key = it.media_content_id;
+    if (!C.has(key)) C.set(key, this._ma("music/item_by_uri", { uri: key }).then(r => { if (!r || !r.provider_mappings) throw new Error("no item"); return r.provider_mappings.map(x => ({ p: x.provider_instance, i: x.item_id, d: x.provider_domain, l: x.in_library, u: x.url })); }).catch(() => { C.delete(key); return []; }));
+    const maps = [...(it.maps || []), ...await C.get(key)];
+    if (m[2] === "artist") {   // the artist's songs that have an Apple Music version, own account first
+      const fo = await this._foreign().catch(() => new Set()), src = [{ p: m[1], i: m[3] }, ...maps.filter(x => x.d === "apple_music" && !fo.has(x.p))];
+      let tr = []; for (const x of src) { tr = await this._ma("music/artists/artist_tracks", { item_id: x.i, provider_instance_id_or_domain: x.p }).catch(() => []); if (Array.isArray(tr) && tr.length) break; }
+      const ids = [...new Set((Array.isArray(tr) ? tr : []).map(t => { const pm = (t.provider_mappings || []).find(y => /^apple_music/.test(y.provider_domain || "") && !fo.has(y.provider_instance) && /^\d+$/.test(y.item_id || "")); return pm && pm.item_id; }).filter(Boolean))].slice(0, 25);
+      if (!ids.length) return false;
+      const url = i => "https://music.apple.com/us/song/x/" + i;
+      await play(url(ids[0]));
+      (async () => { for (const i of ids.slice(1)) await play(url(i), true).catch(() => {}); })();   // the rest in the background: the music already plays
+      return true;
+    }
+    if (m[2] === "radio") {   // an internet radio station: its stream straight on the Sonos
+      const s = [m[3], ...maps.map(x => x.u), ...maps.map(x => x.i)].find(u => /^https?:\/\/\S+$/.test(u || "") && !/radio-browser|tunein\.com\/radio|\.html?$/i.test(u))
+        || ((await RadioDB.load(), RadioDB.byName(it.title)) || {}).streamUrl;
+      if (!s) return false;
+      await play("x-rincon-mp3radio://" + s.replace(/^https?:\/\//, "")); return true;
+    }
+    const k = m[2], web = { spotify: (t, i) => `https://open.spotify.com/${t}/${i}`, tidal: (t, i) => `https://tidal.com/browse/${t}/${i}`, deezer: (t, i) => `https://www.deezer.com/${t}/${i}` };   // share links the Sonos plays with its own account for that service
+    const ok = (d, i) => web[d] && (d === "spotify" ? /^[A-Za-z0-9]{22}$/.test(i) : d === "tidal" && k === "playlist" ? /^[0-9a-f-]{36}$/i.test(i) : /^\d+$/.test(i));
+    const d0 = m[1].replace(/--.*$/, ""), own = web[d0] ? { d: d0, i: m[3] } : null, c = (own && ok(own.d, own.i) ? own : null) || [...maps].sort((a, b) => (b.l ? 1 : 0) - (a.l ? 1 : 0)).find(x => ok(x.d, x.i));
+    if (!c) return false;
+    await play(web[c.d](k, c.i)); return true;
+  }
   async _station(S, it) {   // true = playing natively. Each MA call hands out the station's next songs (2 at a time): the first plays at once, ~10 more are queued
     const m = /^(apple_music[^:]*):\/\/playlist\/(ra\.[\w.-]+)$/.exec(it.media_content_id || ""); if (!m) return false;
     const fo = await this._foreign().catch(() => new Set()); if (fo.has(m[1])) return false;   // someone else's account
@@ -492,6 +528,9 @@ class SonosFavorites extends HTMLElement {
         let added = 0; if (this._topUp()) try { const r = await this._h.connection.sendMessagePromise({ type: "call_service", domain: "sonos_cards", service: "top_up", service_data: { entity_id: S, seed: sid }, return_response: true }); added = +(((r && r.response) || {}).added) || 0; } catch (e) { /* service missing / failed */ }
         if (added) return;   // nothing similar (or "Keep the music going" is off): Music Assistant plays the song, it fills the queue itself
       } catch (e) { this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "Apple Music could not start on the speaker (link Apple Music in the Sonos app). Playing through Music Assistant." }, bubbles: true, composed: true })); /* the Sonos refused it: Music Assistant plays it */ }
+      if (ok && !link && !(ctx && ctx.src && it.kind === "track") && this._c.apple_music_direct !== false) try { if (await this._native(S, it)) return; } catch (e) {
+        this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "The speaker could not start it (link the music service in the Sonos app). Playing through Music Assistant." }, bubbles: true, composed: true }));
+      }
       return this._h.callService("media_player", "play_media", { entity_id: this._me(), media_content_id: it.media_content_id, media_content_type: it.media_content_type });
     }
     const tgt = it.son || this._c.entity, h = this._h;
@@ -974,7 +1013,7 @@ class SonosFavorites extends HTMLElement {
     const shown = this._f === "all" ? items : items.filter(i => i.group === this._f);
     const chips = (this._groups || []).map(g => `<button class="chip ${g === this._f ? "on" : ""}" data-g="${g}">${g.replace(/^MA /, "")}</button>`).join("");
     const sq = this._me() ? `<button class="sbar" data-search><ha-icon icon="mdi:magnify"></ha-icon><span class="${(this._q || "").trim() ? "" : "ph0"}">${String((this._q || "").trim() || "Search").replace(/[<&]/g, c => c === "<" ? "&lt;" : "&amp;")}</span></button>` : "";   // shows the latest query, opens the full search
-    const cont = it => it.ma && /^[^:]+:\/\/(album|playlist)\/(?!ra\.)/.test(it.media_content_id || "");   // opens a view; everything else plays on tap and gets a big play button
+    const cont = it => !!it.sonos_list || (it.ma || (it = it.ma_it)) && it.ma && /^[^:]+:\/\/(album|playlist)\/(?!ra\.)/.test(it.media_content_id || "");   // opens a view; everything else plays on tap and gets a big play button
     const pm = it => it.ma && ["track", "station", "album", "playlist"].includes(it.kind);   // Music Assistant items with the play options menu
     const tiles = shown.map((it, i) => { const im = this._img(it); return `<button class="t" data-i="${items.indexOf(it)}">${im}${!cont(it) && /<img/.test(im) ? `<b class="pl"><ha-icon icon="mdi:play"></ha-icon></b>` : ""}${cont(it) ? `<b class="p"><ha-icon icon="mdi:play"></ha-icon></b>` : ""}${/<img/.test(im) || /class="ph/.test(im) ? sfTag(it, this._c) : ""}${pm(it) ? `<b class="po" title="Play options"><ha-icon icon="mdi:dots-vertical"></ha-icon></b>` : ""}<span>${sfQ(this._name(it))}</span></button>`; }).join("");
     const og = r.querySelector(".g"), gs = og ? og.style.cssText : "", gst = og && og.dataset.f === String(this._f) ? og.scrollTop : 0;   // the list keeps its fitted size over a re-render (no frame at full length)
@@ -1008,7 +1047,7 @@ class SonosFavorites extends HTMLElement {
       b.onpointerup = b.onpointercancel = b.onpointerleave = () => { if (lt) { clearTimeout(lt); lt = null; } };
       b.oncontextmenu = ev => { if (pm(it0())) ev.preventDefault(); };
     });
-    r.querySelectorAll(".t").forEach(b => b.onclick = ev => { if (b._lp && Date.now() - b._lp < 700) return; haptic(); const it = items[+b.dataset.i]; if (ev.target.closest && ev.target.closest(".po")) return this._pmenu(it); if (cont(it) && !(ev.target.closest && ev.target.closest(".p"))) this._openFrom(it); else this._play(it); });
+    r.querySelectorAll(".t").forEach(b => b.onclick = ev => { if (b._lp && Date.now() - b._lp < 700) return; haptic(); const it = items[+b.dataset.i]; if (ev.target.closest && ev.target.closest(".po")) return this._pmenu(it); if (cont(it) && !(ev.target.closest && ev.target.closest(".p"))) it.ma ? this._openFrom(it) : it.ma_it ? this._openFrom(it.ma_it) : this._openSonos(it); else this._play(it); });
   }
 }
 customElements.define("sonos-favorites", SonosFavorites);
@@ -1138,10 +1177,12 @@ class SonosStation extends HTMLElement {
   setConfig(c) { if (!c.entity) throw new Error("entity required"); this._c = c; this._k = null;
     this.style.cssText = "position:absolute;left:var(--sonos-station-left,18px);top:11px;max-width:60%;padding:0;background:none;box-sizing:border-box;z-index:3;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:700 10.5px/1 system-ui,sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:rgba(255,255,255,.7);text-shadow:0 1px 2px rgba(0,0,0,.35);display:none"; }
   getCardSize() { return 0; }
+  follow(e) { if (e === (this._f || null)) return; this._f = e; this._k = null; if (this._h) this.hass = this._h; }   // set by an advanced-media-card in the same stack: the player it shows (the native Sonos), null = own entity
   set hass(h) {
-    const st = h.states[this._c.entity], a = (st && st.attributes) || {}, id = String(a.media_content_id || "");
+    this._h = h; const en = this._f || this._c.entity;
+    const st = h.states[en], a = (st && st.attributes) || {}, id = String(a.media_content_id || "");
     const radio = /^library:\/\/radio|\/radio\//.test(id), play = st && (st.state === "playing" || st.state === "paused");
-    const rm = this._c.room === false ? "" : this._c.room || String(a.friendly_name || "").replace(/^(MA|Music Assistant|Sonos)\s+/i, ""), k = play + "|" + id + "|" + rm + "|" + (a.media_album_name || "") + "|" + (a.media_title || ""); if (k === this._k) return; this._k = k;
+    const rm = this._c.room === false ? "" : this._c.room || String(a.friendly_name || "").replace(/^(MA|Music Assistant|Sonos)\s+/i, ""), k = en + "|" + play + "|" + id + "|" + rm + "|" + (a.media_album_name || "") + "|" + (a.media_title || ""); if (k === this._k) return; this._k = k;
     if (!play) { this.style.display = "none"; return; }
     RadioDB.load().then(() => {
       const s = RadioDB.match(id, (radio && a.media_album_name) || a.media_title || a.media_channel);

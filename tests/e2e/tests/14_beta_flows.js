@@ -117,6 +117,75 @@ module.exports = { name: "beta-flows", viewports: ["desktop", "phone"], async ru
     if (JSON.stringify(after.options) !== JSON.stringify(before.options)) await p.evaluate(async ([o, r]) => document.querySelector("home-assistant").hass.callWS({ type: "yadash/edit/restore", options: o, base_revision: r }), [before.options, after.revision]).catch((e) => t.ok(false, "restore the settings after Done", String(e)));
   }
 
+  // 10. Every card in the Add card list (HA, YADASH, HACS) gets a frame and an x in edit mode, on Home and in a room pop-up (desktop only: it adds ~100 cards).
+  // The cards are saved straight through the websocket, then all settings are put back as they were.
+  if (vp === "desktop") {
+    const snap = await getOpts(p); const ws = (m) => p.evaluate((x) => document.querySelector("home-assistant").hass.callWS(x), m);
+    try {
+      await p.evaluate(() => window.__yadashEditApi.setEdit(true)); await L.sleep(2500);
+      t.ok(await L.barBtn(p, "Add card"), "Add card is in the edit bar");
+      await p.waitForFunction(() => window.__deep(".hd-types .hd-btn[data-type]").length > 10, null, { timeout: 15000 }).catch(() => {}); await L.sleep(2500);   // HA's own card list fills in a moment later
+      const types = await p.evaluate(() => [...new Set(window.__deep(".hd-types .hd-btn[data-type]").map((b) => b.dataset.type))]);
+      t.ok(types.length > 40, "the Add card list holds the HA, YADASH and HACS cards", types.length + " types");
+      await p.evaluate(() => { const b = window.__deep(".hd-modal .hd-btn").find((x) => /Cancel/.test(x.textContent)); if (b) b.click(); });
+      await p.evaluate(() => window.__yadashEditApi.setEdit(false)); await L.sleep(800);
+      const cfgs = await p.evaluate(async (types) => {   // each type with its own first setup (getStubConfig), as the dialog starts it
+        const h = document.querySelector("home-assistant").hass, ents = Object.keys(h.states), helpers = window.loadCardHelpers ? await window.loadCardHelpers() : null;
+        const tm = (pr, ms) => Promise.race([pr, new Promise((r) => setTimeout(r, ms))]);
+        const out = [];
+        for (const t of types) {
+          if (t === "tile:cover") { const e = ents.find((k) => k.startsWith("cover.")); out.push({ type: "tile", ...(e ? { entity: e } : {}), features: [{ type: "cover-open-close" }, { type: "cover-position" }], features_position: "inline" }); continue; }
+          const tag = /^custom:/.test(t) ? t.slice(7) : "hui-" + t + "-card";
+          if (!/^custom:/.test(t) && helpers && !customElements.get(tag)) { try { helpers.createCardElement({ type: t }); } catch (e) { /* loads it */ } await tm(customElements.whenDefined(tag), 3000); }
+          const C = customElements.get(tag); let c = null;
+          try { c = C && C.getStubConfig ? await tm(Promise.resolve(C.getStubConfig(h, ents, ents)), 3000) : null; } catch (e) { c = null; }
+          out.push({ ...(c && typeof c === "object" && !Array.isArray(c) ? c : {}), type: t });
+        }
+        return out.sort((a, b) => (a.type === "heading") - (b.type === "heading"));   // a heading last: it starts a group, it must not take the other test cards into it
+      }, types);
+      cfgs.unshift({ type: "custom:not-installed-card" }, { type: "custom:yadash-e2e-late-card" });   // a card that is not installed (HA shows its error card), and one whose element registers only after the page is drawn (a HACS card that loads late)
+      const info = await ws({ type: "yadash/edit/info" });
+      const slug = info.rooms["room-living"] ? "room-living" : Object.keys(info.rooms)[0], area = info.rooms[slug].area_id;
+      const homeOld = (snap.options.home || {}).extra_cards || [], roomOld = ((snap.options.rooms || {})[area] || {}).extra_cards || [];
+      await ws({ type: "yadash/edit/home_cards/set", cards: [...homeOld, ...cfgs] });
+      await ws({ type: "yadash/edit/room_cards/set", area_id: area, cards: [...roomOld, ...cfgs] });
+      const now = (await getOpts(p)).options;
+      const ids = (l, n) => l.slice(n).map((c) => [c.type, (c.view_layout || {}).yadash_id]);
+      const homeIds = ids(now.home.extra_cards, homeOld.length), roomIds = ids(now.rooms[area].extra_cards, roomOld.length);
+      t.ok(homeIds.length === cfgs.length && homeIds.every((x) => x[1]) && roomIds.every((x) => x[1]), "every saved card got its own id", JSON.stringify(homeIds.filter((x) => !x[1])));
+      const check = (list) => p.evaluate((list) => {   // per card: ok, or what is missing
+        const api = window.__yadashEditApi, idOf = (n) => ((api.cfgOf(n) || {}).view_layout || {}).yadash_id;
+        const up = (n) => n.parentElement || (n.parentNode && n.parentNode.host);
+        const group = (ty, id) => { if (ty !== "heading") return null; let n = window.__deep("hui-card").find((x) => idOf(x) === id); for (let k = 0; n && k < 8; k++, n = up(n)) { const it = (api.state.items || []).find((x) => x.t.node === n && x.t.kind === "part"); if (it) return it; } return null; };   // a heading you add in a room starts a group: the group's frame is its frame
+        return list.map(([ty, id]) => { const it = (api.state.items || []).find((x) => idOf(x.t.node) === id) || group(ty, id); const xo = it && ((it.outline && it.outline.querySelector(".hd-x")) || (it.group && it.group.querySelector(".hd-x"))); if (it) return [ty, xo ? "ok" : "no x"]; return [ty, window.__deep("hui-card").some((n) => idOf(n) === id) ? "no frame" : "not on page"]; }).filter((x) => x[1] !== "ok");
+      }, list);
+      await L.openDash(s); await L.sleep(1500);   // the late card is not defined yet: HA draws its error card first
+      await p.evaluate(() => { if (!customElements.get("yadash-e2e-late-card")) customElements.define("yadash-e2e-late-card", class extends HTMLElement { setConfig(c) { this.c = c; } set hass(h) { if (!this.textContent) this.textContent = "late card"; } getCardSize() { return 1; } }); });
+      await L.sleep(3000);
+      t.ok(await p.evaluate(() => window.__deep("yadash-e2e-late-card").some((x) => x.getClientRects().length)), "a card that registers late is drawn without a reload");   // edit mode shows stand-ins: checked before it
+      await p.evaluate(() => window.__yadashEditApi.setEdit(true)); await L.sleep(4000);
+      const badHome = await check(homeIds);
+      const unk = homeIds.find((x) => x[0] === "custom:not-installed-card")[1];   // the card that is not installed: its settings open (the code editor: it has no visual one)
+      const at = await p.evaluate((id) => { const api = window.__yadashEditApi; const it = (api.state.items || []).find((x) => ((api.cfgOf(x.t.node) || {}).view_layout || {}).yadash_id === id); if (!it || !it.outline) return null; it.t.node.scrollIntoView({ block: "center" }); const r = it.outline.getBoundingClientRect(); return [r.x + r.width / 2, r.y + Math.min(r.height / 2, 40)]; }, unk);
+      if (t.ok(at, "the card that is not installed has a frame")) {
+        await L.sleep(800); const at2 = await p.evaluate((id) => { const api = window.__yadashEditApi; const it = (api.state.items || []).find((x) => ((api.cfgOf(x.t.node) || {}).view_layout || {}).yadash_id === id); const r = it.outline.getBoundingClientRect(); return [r.x + r.width / 2, r.y + Math.min(r.height / 2, 40)]; }, unk);
+        await p.mouse.click(at2[0], at2[1]);
+        await p.waitForFunction(() => window.__deep(".hd-modal ha-yaml-editor").length > 0, null, { timeout: 15000 }).catch(() => {});
+        t.ok(await p.evaluate(() => window.__deep(".hd-modal ha-yaml-editor").length > 0), "a tap on it opens its code editor");
+        await p.evaluate(() => { const b = window.__deep(".hd-modal .hd-btn").find((x) => /Cancel/.test(x.textContent)); if (b) b.click(); }); await L.sleep(800);
+      }
+      t.ok(badHome.length === 0, "on Home every added card type has a frame and an x", JSON.stringify(badHome));
+      await L.setHash(p, "#" + slug); await L.sleep(4000);
+      const badRoom = await check(roomIds);
+      t.ok(badRoom.length === 0, "in the " + slug + " pop-up every added card type has a frame and an x", JSON.stringify(badRoom));
+      await t.shot(s, "all-cards-room");
+      await p.evaluate(() => window.__yadashEditApi.setEdit(false)); await close(p);
+    } finally {
+      const cur = await getOpts(p).catch(() => null);
+      if (cur && JSON.stringify(cur.options) !== JSON.stringify(snap.options)) await p.evaluate(async ([o, r]) => document.querySelector("home-assistant").hass.callWS({ type: "yadash/edit/restore", options: o, base_revision: r }), [snap.options, cur.revision]).catch((e) => t.ok(false, "remove the test cards (restore the settings)", String(e)));
+    }
+  }
+
   t.ok(s.log.pageerrors.length === 0, "no uncaught errors in the beta flows", s.log.pageerrors.join(" | "));
   await s.ctx.close();
 } };

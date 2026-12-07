@@ -107,6 +107,38 @@ def default_hidden(snap: dict[str, Any], eid: str) -> bool:
     return bool(registry_map_cached(snap).get(eid, {}).get("hidden_by"))
 
 
+def switch_power_map(snap: dict[str, Any]) -> dict[str, list[str]]:
+    """Power sensor -> the switches whose button shows its watts (as the generator's switch_power: a power sensor on the
+    switch's own device, the load before the plug's own use, when the switch has no power attribute of its own)."""
+    m = snap.get("_swpow")
+    if m is None:
+        st = snap["states"]; dev: dict[str, Any] = {}; ps: dict[str, list[str]] = {}
+        for x in snap.get("entities", []):
+            e, d = x["entity_id"], x.get("device_id"); dev[e] = d
+            if d and e.startswith("sensor.") and e in st and st[e]["attributes"].get("device_class") == "power": ps.setdefault(d, []).append(e)
+        m = {}
+        for e, d in dev.items():
+            if not d or d not in ps or e not in st or categorise(snap, e) != "switch": continue
+            a = st[e]["attributes"]
+            if any(isinstance(a.get(k), (int, float)) and not isinstance(a.get(k), bool) for k in ("current_power_w", "power")): continue
+            m.setdefault(sorted(ps[d], key=lambda p: (p.endswith("_device_power"), p))[0], []).append(e)
+        snap["_swpow"] = m
+    return m
+
+
+def _default_off(snap: dict[str, Any], shown: list[str]) -> set[str]:
+    """Of the shown entities: the power sensors whose watts a shown switch button already shows (hidden by default, `show_hidden` shows them)."""
+    tw = switch_power_map(snap)
+    if not tw: return set()
+    on = set(shown)
+    return {e for e in shown if e in tw and not default_hidden(snap, e) and any(s in on for s in tw[e])}
+
+
+def default_off(snap: dict[str, Any], area_id: str, room: dict[str, Any]) -> set[str]:
+    """The power sensors of a room that are hidden by default because a switch button in it already shows their watts."""
+    return _default_off(snap, [e for v in room_entities(snap, area_id, {**room, "show_hidden": list(set(room.get("show_hidden") or []) | set(switch_power_map(snap)))}).values() for e in v])
+
+
 def candidates(snap: dict[str, Any], area_id: str) -> list[str]:
     """Every entity of the area the room pop-up can show (the list the options flow offers)."""
     return [e for e in area_entities_cached(snap).get(area_id, []) if categorise(snap, e)]
@@ -126,9 +158,11 @@ def room_entities(snap: dict[str, Any], area_id: str, room: dict[str, Any]) -> d
     hidden = room.get("hidden")
     hd = set(room.get("hidden_devices") or [])
     reg = registry_map_cached(snap)
-    show_hidden = set(room.get("show_hidden") or [])   # hidden in Home Assistant, shown on the dashboard on purpose
+    show_hidden = set(room.get("show_hidden") or [])   # hidden in Home Assistant (or hidden by default, below), shown on the dashboard on purpose
     shown = [e for e in candidates(snap, area_id)
              if reg.get(e, {}).get("device_id") not in hd and (e in show_hidden if default_hidden(snap, e) else (e not in hidden if hidden is not None else True))]
+    off = _default_off(snap, shown)
+    if off: shown = [e for e in shown if e not in off or e in show_hidden]
     for e in room.get("extra", []) or []:
         if e not in shown and e in snap["states"]:
             shown.append(e)

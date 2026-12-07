@@ -60,9 +60,12 @@ def test_ungrouped_room_and_empty_group_and_hidden_room():
     assert o["rooms"]["hall"]["include"] is False and _shown(s, o)["Ground"] == []
 
 
-def test_not_to_other_or_unknown_group():
+def test_to_other_and_back_but_not_to_an_unknown_group():
     s = _snap()
-    assert options.move_room(s, {}, "hall", "Other")[1]
+    o, err = options.move_room(s, {}, "hall", "Other")   # a room of a floor leaves its group: Other (rooms in no group)
+    assert err is None and "hall" in _shown(s, o)["Other"] and "hall" not in _shown(s, o)["Ground"]
+    o2, err = options.move_room(s, o, "hall", "Ground", "living", True)   # and back to its floor group
+    assert err is None and _shown(s, o2)["Ground"] == ["living", "hall"] and "hall" not in _shown(s, o2)["Other"]
     assert options.move_room(s, {}, "hall", "Nowhere")[1]
 
 

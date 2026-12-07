@@ -1,0 +1,58 @@
+"""EV charge cost: per period EV energy x (1 - solar share) x price; fair solar share; sessions; the month."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import test_yadash as T  # noqa: E402
+
+V = T._load("ev_cost")
+H = 3600.0
+SRC = {"import": ["imp"], "export": ["exp"], "solar": ["pv"], "battery_out": [], "battery_in": []}
+
+
+def rows(per5):   # {id: {t: kWh per 5-minute step}}
+    return {k: sorted(v.items()) for k, v in per5.items()}
+
+
+def test_hourly_cost_with_fair_solar_share():
+    t0 = 0.0
+    # hour 0: house uses 4 kWh (3 import + 2 solar - 1 export): solar used 1 -> share 0.25; the car takes 2 kWh at 0.40 -> 2 * 0.75 * 0.40 = 0.60
+    r = rows({"ev": {t0: 1.0, t0 + 300: 1.0}, "imp": {t0: 3.0}, "pv": {t0: 2.0}, "exp": {t0: 1.0}})
+    ps = V.periods(t0, 2 * H, ["ev"], SRC, r, [(t0, 0.40), (H, 0.10)])
+    assert len(ps) == 1 and abs(ps[0]["share"] - 0.25) < 1e-9 and abs(ps[0]["cost"] - 0.60) < 1e-9
+    no_pv = V.periods(t0, 2 * H, ["ev"], {**SRC, "solar": []}, r, [(t0, 0.40)])
+    assert abs(no_pv[0]["cost"] - 0.80) < 1e-9   # no solar sensor: share 0
+    all_pv = V.periods(t0, 2 * H, ["ev"], SRC, rows({"ev": {t0: 2.0}, "pv": {t0: 5.0}, "exp": {t0: 3.0}}), [(t0, 0.40)])
+    assert all_pv[0]["share"] == 1.0 and all_pv[0]["cost"] == 0.0   # all from the sun: free
+    assert abs(V.periods(t0, H, ["ev"], SRC, rows({"ev": {t0: 1.0}}), [(t0, 400.0)], 0.001)[0]["cost"] - 0.40) < 1e-9   # a price per MWh
+
+
+def test_quarter_hour_prices_and_sessions():
+    pr = [(0.0, 0.2), (900.0, 0.4), (1800.0, 0.2), (2700.0, 0.4)]
+    assert V.step_of(pr) == 900 and V.step_of([(0.0, 1), (H, 2)]) == 3600
+    ps = V.periods(0.0, H, ["ev"], SRC, rows({"ev": {0.0: 1.0, 900.0: 1.0}}), pr)
+    assert [p["price"] for p in ps] == [0.2, 0.4] and abs(sum(p["cost"] for p in ps) - 0.6) < 1e-9
+    day = 10 * H
+    ps = V.periods(0.0, 20 * H, ["ev"], SRC, rows({"ev": {1 * H: 1.0, 9.5 * H: 2.0, 10 * H: 2.0}}), [(0.0, 0.5)])   # a session over midnight (day starts at 10 h)
+    sm = V.summary(ps, day, 10.5 * H)
+    assert sm["cost"] == 1.0 and sm["before"] == 1.5 and sm["session_cost"] == 2.0 and sm["session_active"] is True
+
+
+def test_month_days_and_sources():
+    md = V.month_days({"2026-11-30": 3.0, "2026-12-01": 1.0}, "2026-12-07", 2.0, "2026-12-06", 4.0)
+    assert md == {"2026-12-01": 1.0, "2026-12-06": 4.0, "2026-12-07": 2.0}
+    assert V.month_days(md, "2027-01-01", 0.5, "2026-12-31", 9.0) == {"2027-01-01": 0.5}   # a new month starts empty
+    src = V.sources({"energy_sources": [{"type": "grid", "flow_from": [{"stat_energy_from": "a"}], "flow_to": [{"stat_energy_to": "b"}]}, {"type": "solar", "stat_energy_from": "c"},
+                                        {"type": "battery", "stat_energy_from": "d", "stat_energy_to": "e"}]})
+    assert src == {"import": ["a"], "export": ["b"], "solar": ["c"], "battery_out": ["d"], "battery_in": ["e"]}
+
+
+def test_generator_names_the_meters_and_the_price():
+    s = T.snap()
+    s["devices"] = (s.get("devices") or []) + [{"id": "wb", "name": "Wallbox", "area_id": None}]
+    for e, dc, u, v in (("sensor.wallbox_power", "power", "W", "0"), ("sensor.wallbox_energy", "energy", "kWh", "12")):
+        s["entities"].append({"entity_id": e, "device_id": "wb", "area_id": None, "hidden_by": None, "platform": "x"}); s["states"][e] = T.S(v, device_class=dc, unit_of_measurement=u)
+    s["states"]["sensor.price"] = T.S("0.3", unit_of_measurement="EUR/kWh")
+    out = T.gen({"home": {"power": {"price": "sensor.price"}}}, s)
+    assert out["ev_cost"] == {"energy": ["sensor.wallbox_energy"], "price": "sensor.price"}
+    assert T.gen({}, s)["ev_cost"]["price"] in (None, "")   # no price sensor: no cost sensor (sensor.py makes none)

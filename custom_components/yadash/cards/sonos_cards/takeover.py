@@ -20,6 +20,7 @@ from .ma_api import DEFAULT_STREAM_PORT, ma_call, ma_stream, stream_port
 
 _LOGGER = logging.getLogger(__name__)
 APPLE_URL = "https://music.apple.com/us/song/x/{}"
+MUTE_ON_MOVE = True   # muted while the Sonos starts the song at 0:00 and seeks; unmuted at the spot, 2 s after the seek at most
 POLL_S = 0.25   # state polling while a speaker settles (tests make it tiny)
 _LOCK_KEY = "sonos_cards_takeover_lock"
 _NOT_NATIVE = ("x-sonos-htastream:", "x-sonos-vli:")
@@ -145,7 +146,7 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
     await _svc(hass, "media_player", "clear_playlist", {"entity_id": coord})
     await _svc(hass, "media_player", "play_media", {"entity_id": coord, "media_content_id": APPLE_URL.format(ids[0]), "media_content_type": "music", "enqueue": "add"})
     # muted while the song starts at 0:00 and seeks (only speakers that were not muted already; restored after)
-    to_mute = [t for t in twins if pos > 3 and (hass.states.get(t) and hass.states.get(t).attributes.get("is_volume_muted") is not True)]
+    to_mute = [t for t in twins if MUTE_ON_MOVE and pos > 3 and (hass.states.get(t) and hass.states.get(t).attributes.get("is_volume_muted") is not True)]
     if to_mute: await _svc(hass, "media_player", "volume_mute", {"entity_id": to_mute, "is_volume_muted": True})
     spot = int(round(pos + ((time.time() - t0) if was_playing else 0)))   # MA's sound stops here: only the time until now was heard
     await _svc(hass, "sonos", "play_queue", {"entity_id": coord, "queue_position": 0})
@@ -155,9 +156,8 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
         return bool(s and s.state == "playing" and ("song%3a" + ids[0]).lower() in str(s.attributes.get("media_content_id") or "").lower())
     await _wait(hass, started, 10)
     if pos > 3:
-        for _ in range(2):   # seek, wait until the Sonos reports the spot, once more if it did not take
-            await _svc(hass, "media_player", "media_seek", {"entity_id": coord, "seek_position": spot})
-            if await _wait(hass, lambda: _at(hass, coord, spot - 3), 6): break
+        seek = hass.async_create_task(_svc(hass, "media_player", "media_seek", {"entity_id": coord, "seek_position": spot}))   # one seek only: a second one pauses the Sonos audibly (a failed seek plays from the start instead)
+        if to_mute: await seek   # muted: unmute when the seek call returns (the Sonos does not report its new position in time)
     for t, v in vols.items():   # volumes back where they were
         s = hass.states.get(t)
         cur = s.attributes.get("volume_level") if s else None

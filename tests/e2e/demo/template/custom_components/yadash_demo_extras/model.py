@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 SLOT = 300   # seconds
 TZ = ZoneInfo("Europe/Amsterdam")   # replaced by the Home Assistant time zone in setup
 START = date(2026, 1, 1)
-BASE = {"import": 9000.0, "export": 2500.0, "solar": 4000.0}   # kWh on START
+BASE = {"import": 9000.0, "export": 2500.0, "solar": 4000.0, "bat_out": 1500.0, "bat_in": 1700.0}   # kWh on START
 
 
 def set_tz(name: str) -> None:
@@ -72,8 +72,20 @@ def grid(t: float) -> float:
     return house(t) - solar(t)
 
 
+def battery(t: float) -> float:
+    """Home battery power in W, positive = it gives power (evening and night), negative = it charges (morning and midday)."""
+    h = local(t).hour + local(t).minute / 60
+    return round(1200 * math.sin(2 * math.pi * (h - 15) / 24), 1)
+
+
+def battery_soc(t: float) -> float:   # % : lowest at 03:00, highest at 15:00
+    h = local(t).hour + local(t).minute / 60
+    return round(50 - 45 * math.cos(2 * math.pi * (h - 3) / 24), 1)
+
+
 def _flow(kind: str, t: float) -> float:   # W in the slot that starts at t
     if kind == "solar": return solar(t)
+    if kind in ("bat_out", "bat_in"): b = battery(t); return max(b, 0.0) if kind == "bat_out" else max(-b, 0.0)
     g = grid(t)
     return max(g, 0.0) if kind == "import" else max(-g, 0.0)
 

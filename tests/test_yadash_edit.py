@@ -54,9 +54,10 @@ def test_ws_room_card_and_added_cards():
     asyncio.run(ws.ws_card_get(hass, c, {"id": 5, "area_id": "living", "entity_id": "switch.living_plug"}))
     assert c.results[-1]["shown"] is False and c.results[-1]["default_shown"] is True
     asyncio.run(ws.ws_room_cards_set(hass, c, {"id": 6, "area_id": "living", "cards": [{"type": "markdown", "content": "x"}]}))
-    assert entry.options["rooms"]["living"]["extra_cards"] == [{"type": "markdown", "content": "x"}]
+    ex = entry.options["rooms"]["living"]["extra_cards"]   # a saved card gets a stable id, the edit mode finds it on the page by it
+    assert [{k: v for k, v in c.items() if k != "view_layout"} for c in ex] == [{"type": "markdown", "content": "x"}] and len(ex[0]["view_layout"]["yadash_id"]) == 8
     asyncio.run(ws.ws_room_set(hass, c, {"id": 7, "area_id": "living", "reset": True}))
-    assert entry.options["rooms"] == {"living": {"extra_cards": [{"type": "markdown", "content": "x"}]}}   # reset to defaults: own cards stay
+    assert entry.options["rooms"] == {"living": {"extra_cards": ex}}   # reset to defaults: own cards stay
     asyncio.run(ws.ws_room_set(hass, c, {"id": 71, "area_id": "living", "reset": True, "remove_cards": True}))
     assert "rooms" not in entry.options and c.results[-1]["undo"]["rooms"]["living"]["extra_cards"]   # nothing stored; the previous options come back for Undo
     with pytest.raises(Exception):
@@ -140,7 +141,8 @@ def test_home_sections_round_trip():
     assert c.results[-1]["data"]["shown"] is False and c.results[-1]["customised"] is True
     asyncio.run(ws.ws_form_get(hass, c, {"id": 6, "form": "home"}))
     assert {"key": "people", "title": "People", "shown": False, "kind": None} in c.results[-1]["sections"]
-    asyncio.run(ws.ws_home_section_set(hass, c, {"id": 7, "section": "alerts", "data": {"shown": True}}))
+    asyncio.run(ws.ws_home_section_get(hass, c, {"id": 70, "section": "alerts"}))   # the dialog sends the form as shown (an empty field = cleared = none)
+    asyncio.run(ws.ws_home_section_set(hass, c, {"id": 7, "section": "alerts", "data": {**c.results[-1]["data"], "shown": True}}))
     assert "alerts" not in entry.options["home"]   # back on = the default
     asyncio.run(ws.ws_home_section_set(hass, c, {"id": 8, "section": "cameras", "reset": True}))
     assert "snapshot_camera" not in entry.options["home"] and entry.options["home"]["hidden"] == ["people"]
@@ -203,7 +205,8 @@ def test_home_popup_ws():
     assert d["section"] == "power" and d["hidden"] == ["custom:price-bars|sensor.price"] and d["customised"]
     assert "custom:price-bars|sensor.price" in [x["key"] for x in d["cards"]]   # hidden cards are still listed (to show them again)
     asyncio.run(ws.ws_popup_set(hass, c, {"id": 2, "hash": "#power", "hidden": [], "added": [{"type": "markdown", "content": "x"}]}))
-    assert entry.options["home"]["popups"]["#power"] == {"cards": [{"type": "markdown", "content": "x"}]}
+    pc = entry.options["home"]["popups"]["#power"]["cards"]
+    assert list(entry.options["home"]["popups"]["#power"]) == ["cards"] and [{k: v for k, v in c.items() if k != "view_layout"} for c in pc] == [{"type": "markdown", "content": "x"}] and pc[0]["view_layout"]["yadash_id"]
     asyncio.run(ws.ws_popup_set(hass, c, {"id": 3, "hash": "#power", "reset": True}))
     assert "popups" not in entry.options["home"]
 

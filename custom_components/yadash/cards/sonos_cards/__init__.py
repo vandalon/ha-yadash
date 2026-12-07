@@ -79,15 +79,19 @@ def async_setup_backend(hass: HomeAssistant) -> None:
         _LOGGER.exception("Sonos cards: Play on Sonos / Keep the music going could not be set up")
 
 
+async def async_setup_server(hass: HomeAssistant) -> None:
+    """The server part plus the shipped app logos and their index. The YADASH bundle calls this too, so the cards find the logos there as well."""
+    async_setup_backend(hass)
+    logos = Path(__file__).parent / "frontend" / "app-logos"
+    await hass.http.async_register_static_paths([StaticPathConfig(f"/{DOMAIN}/app-logos", str(logos), True)])   # the shipped app logos (the cards ask app-logos-index.json which exist)
+    hass.http.register_view(_LogoIndex(hass, logos))
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if hass.data.get(DOMAIN):  # scripts are registered once per run
         return True
     hass.data[DOMAIN] = True
-    async_setup_backend(hass)
-
-    logos = Path(__file__).parent / "frontend" / "app-logos"
-    await hass.http.async_register_static_paths([StaticPathConfig(f"/{DOMAIN}/app-logos", str(logos), True)])   # the shipped app logos (the cards ask app-logos-index.json which exist)
-    hass.http.register_view(_LogoIndex(hass, logos))
+    await async_setup_server(hass)
     files = await hass.async_add_executor_job(lambda: sorted((Path(__file__).parent / "frontend").glob("*.js")))
     await async_serve(hass, [(f"/{DOMAIN}/{f.name}", f) for f in files], LAZY)
     return True

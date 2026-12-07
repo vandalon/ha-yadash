@@ -28,7 +28,7 @@ CARDS: dict[str, tuple[tuple[str, ...], tuple[str, ...], str | None]] = {
     "popup_card": ((), (), None),
     "media_carousel": ((), (), None),
     "card_styles": ((), (), None),
-    "sonos_cards": ((), (), "__init__:async_setup_backend"),   # advanced-media-card + favourites (any media player; Sonos extras only on Sonos); server part: Music Assistant API proxy, Play on Sonos, Keep the music going
+    "sonos_cards": ((), (), "__init__:async_setup_server"),   # advanced-media-card + favourites (any media player; Sonos extras only on Sonos); server part: Music Assistant API proxy, Play on Sonos, Keep the music going, app logos
     "weather_cards": (("weather-chart-card.js",), (), None),
     "alert_glance": ((), (), None),
     "price_bars": ((), (), None),
