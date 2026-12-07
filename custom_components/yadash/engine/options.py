@@ -39,7 +39,7 @@ GENERAL = {
     "detect_appliances": True, "autohide_header": True, "autohide_users": [], "presence_chips": [], "device_location": False, "location_entity": "sensor.this_device_area",
     "room_sensor": "sensor.yadash_room_{area}",
     "alert_sensors": ["sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings"],
-    "room_lights_script": "", "strip_area_names": True, "home_items_in_rooms": False, "sensor_graph_hours": 12, "currency": "", "tts_presets": [], "color_presets": COLOR_PRESETS, **TEXTS,
+    "room_lights_script": "", "strip_area_names": True, "home_items_in_rooms": False, "sensor_graph_hours": 12, "art_cache_mb": 100, "currency": "", "tts_presets": [], "color_presets": COLOR_PRESETS, **TEXTS,
     **{k: True for k in ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "esc_close", "chip_placement")}, "two_finger_volume": True, "dial_player": "", "dial_turn": 180,   # Dashboard behaviour
     "side_channel": False, "side_port": 8124,   # LG pointer side channel (bundled webos_pointer); read at start
     "domain_tabs": False, "tab_domains": ["light", "switch", "fan", "cover", "climate", "media_player", "lock", "vacuum", "sensor", "binary_sensor", "camera", "input_boolean"],   # extra tabs per domain (engine/domain_tabs.py)

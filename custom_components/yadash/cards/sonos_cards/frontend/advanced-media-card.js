@@ -54,6 +54,13 @@ const readable = (...backs) => {   // white or dark text, whichever has the bett
 };
 // smart crop: the art shows a wide band of a square cover, so rows fall off at the top and bottom. Per row of the cover: how much detail
 // (edges, text) it has; the band is moved so its top and bottom cut lines run through calm rows (not through a title), centre preferred.
+window.yadashArt = window.yadashArt || (() => {   // album art through Home Assistant's art cache (/api/yadash/art, cards/sonos_cards/art_cache.py): fetched once, shared by every browser. Until the key is known, or with the cache off: the cover's own url
+  const A = { k: null, on: false, p: null }, Z = [100, 200, 300, 600, 1000];
+  const ok = /^(\/api\/(media_player_proxy|image_proxy)\/|https?:\/\/[\w.-]+(:\d+)?\/imageproxy|https:\/\/([\w-]+\.)*(mzstatic\.com|scdn\.co|spotifycdn\.com|tidal\.com|dzcdn\.net|ytimg\.com|ggpht\.com|googleusercontent\.com|lastfm\.freetls\.fastly\.net|theaudiodb\.com|fanart\.tv|coverartarchive\.org|archive\.org)\/)/i;   // the same hosts as the server's allow list, and Music Assistant's image proxy (the server checks it is Music Assistant's own address)
+  const f = (u, px) => { u = String(u || ""); if (!A.on || !ok.test(u)) return u; const s = px ? Z.find(z => z >= px) || 1000 : 0; return "/api/yadash/art?s=" + s + "&k=" + A.k + "&u=" + encodeURIComponent(u); };
+  f.init = h => { if (A.p || !h || !h.connection) return A.p; A.p = h.connection.sendMessagePromise({ type: "yadash/art_key" }).then(r => { A.k = r && r.key; A.on = !!(r && r.on && r.key); return A.on; }).catch(() => false); return A.p; };   // resolves true once the cache is usable
+  return f;
+})();
 const ROWS = new Map();   // artwork url -> {E: detail per row (48 rows), t/b/l/r: flat border per side (fraction of the cover), N} | null
 const artKey = u => String(u).replace(/([?&])token=[^&]*&?/, "$1").replace(/[?&]$/, "");   // Home Assistant's proxy url gets a new token every few minutes: same cover, same entry
 const artRows = (url, cb) => {
@@ -340,7 +347,7 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
           + '<div class="x" style="flex:none;width:40px;height:44px;display:flex;align-items:center;justify-content:center;opacity:.6"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></div>'
           + '<div class="h" style="flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;opacity:.6;touch-action:none;cursor:grab"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3 15h18v-2H3v2zm0 4h18v-2H3v2zm0-8h18V9H3v2zm0-6v2h18V5H3z"/></svg></div>';
         let x = 0; for (const c of t) x = (x * 31 + c.charCodeAt(0)) % 360; const gr = `linear-gradient(135deg,hsl(${x} var(--sonos-ph-sat,42%) 34% / var(--sonos-ph-alpha,1)),hsl(${(x + 40) % 360} var(--sonos-ph-sat,48%) 17% / var(--sonos-ph-alpha,1))),var(--sonos-ph-base,transparent)`;   // placeholder art: same theme hooks as sonos-favorites (sonos-ph-*)
-        row.firstChild.dataset.gr = gr; row.firstChild.style.background = (pic ? `url("${String(pic).replace(/"/g, "%22")}") center/cover, ` : "") + gr; row.querySelector(".a").textContent = t; row.querySelector(".b").textContent = ar;
+        row.firstChild.dataset.gr = gr; row.firstChild.style.background = (pic ? `url("${String(window.yadashArt(pic, 100)).replace(/"/g, "%22")}") center/cover, ` : "") + gr; row.querySelector(".a").textContent = t; row.querySelector(".b").textContent = ar;
         row.onclick = () => { hap(); const i = ci + 1 + idx(row); (sq ? sonosSvc(h, sq, "play_queue", { queue_position: i }) : call("player_queues/play_index", { queue_id: qid, index: i })).catch(() => {}); w.remove(); };
         row.querySelector(".x").onclick = e => {   // remove from the queue
           e.stopPropagation(); hap(); const i = idx(row); if (i < 0) return; rows.splice(i, 1); row.remove(); empty();
@@ -381,7 +388,7 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
       });
       // rows still without a cover: iTunes catalogue (shared cache with the music browser: sf_art3), serial and throttled; a miss is cached too
       const C = (() => { try { return JSON.parse(localStorage.getItem("sf_art3") || "{}"); } catch (x) { return {}; } })(), nm = x => String(x || "").toLowerCase().replace(/æ/g, "ae").replace(/\(.*?\)|\[.*?\]|[^a-z0-9]/g, "");
-      const show = (n, u) => { if (u && n.row.isConnected) n.row.firstChild.style.background = `url("${String(u).replace(/"/g, "%22")}") center/cover, ` + (n.row.firstChild.dataset.gr || ""); };
+      const show = (n, u) => { if (u && n.row.isConnected) n.row.firstChild.style.background = `url("${String(window.yadashArt(u, 100)).replace(/"/g, "%22")}") center/cover, ` + (n.row.firstChild.dataset.gr || ""); };
       const ids = need.filter(n => /^\d+$/.test(n.am || "")).map(n => n.am);   // Apple Music track ids (the library track is merged with its Apple Music twin): exact artwork, one request
       if (ids.length) try { const j = await (await fetch("https://itunes.apple.com/lookup?country=" + (window.__amcCC || "us") + "&entity=song&id=" + [...new Set(ids)].join(","))).json(), A = {}; (j.results || []).forEach(x => { if (x.trackId && x.artworkUrl100) A[x.trackId] = x.artworkUrl100.replace("100x100bb", "200x200bb"); }); need.forEach(n => { if (A[n.am]) { show(n, A[n.am]); n.hit = 1; } }); } catch (x) {}
       need.splice(0, need.length, ...need.filter(n => !n.hit));
@@ -552,6 +559,7 @@ class AdvancedMediaCard extends HTMLElement {
     w.style.setProperty("--shb", bottom * 100 + "%");
   }
 
+  _artUrl(pic) { const el = this._art, d = window.devicePixelRatio || 1; return window.yadashArt(pic, Math.ceil(Math.max(el.clientWidth, el.clientHeight, 300) * d)); }   // the cover through the art cache, at the size the art band needs
   _chipCover(el, w, h) {   // where chips cover the art band (the source chip, the speaker / input chips below, the volume chip at the top right): per band row, the share covered; null if none
     const R = 24, X = 9, rc = el.getBoundingClientRect(), sr = this.shadowRoot, row = new Array(R).fill(0);
     if (!rc.width || rc.bottom < 0 || rc.top > innerHeight) return null;
@@ -1002,7 +1010,7 @@ class AdvancedMediaCard extends HTMLElement {
   _showOpt(it) {
     const o = this._opt = { title: it.title, until: Date.now() + 8000, from: this._opt && "from" in this._opt ? this._opt.from : this._pt, sk: this._opt && "sk" in this._opt ? this._opt.sk : (((this._hass.states[this._config.skip] || {}).attributes || {}).media_title) };
     this._favUri = null; this._fs.classList.remove("on"); this._t.textContent = it.title; this._s.textContent = it.artist; this._s.classList.toggle("hide", !it.artist);
-    if (!this._config.nobg && it.pic) { this._art.style.backgroundImage = `url("${String(it.pic).replace(/"/g, "%22")}")`; this._crop(it.pic); palette(it.pic, p => { if (this._opt !== o) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
+    if (!this._config.nobg && it.pic) { const ap = this._artUrl(it.pic); this._art.style.backgroundImage = `url("${String(ap).replace(/"/g, "%22")}")`; this._crop(ap); palette(ap, p => { if (this._opt !== o) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
   }
   _hasApi() { return true; }   // Up next and the skip prefetch use the Music Assistant API proxy (window.maApi), which is always there; failures fall back quietly
   _pf(a) {   // prefetch the tracks after the playing one (not for radio / the Sonos-only cards)
@@ -1039,6 +1047,8 @@ class AdvancedMediaCard extends HTMLElement {
     this._fill.style.transform = "scaleX(" + Math.min(1, Math.max(0, pos / dur)) + ")";
   }
   set hass(h) {
+    const ak = window.yadashArt.init(h);   // the album art cache key, once per page
+    if (ak && !this._akw) { this._akw = 1; ak.then(on => { if (on && this._hass) { this._k = null; this.hass = this._hass; } }); }   // art shown before the key came: show it again through the cache
     if (h.config && h.config.country) window.__amcCC = String(h.config.country).toLowerCase();
     window.maStreamPort(h);   // asks Music Assistant for its stream port once (maStream)
     this._hass = h;
@@ -1114,7 +1124,7 @@ class AdvancedMediaCard extends HTMLElement {
     this._wm.classList.toggle("eq", wmp === EQ_ICON && play);   // playing without artwork: the three bars stand still (CSS only, no timers)
     this._root.classList.toggle("noart", !pic && !ap && !c.nobg && !c.bg);
     if (!c.nobg && !ap) {
-      if (pic) { this._art.style.backgroundImage = `url("${String(pic).replace(/"/g, "%22")}")`; this._crop(pic); palette(pic, p => { if (this._k !== k) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
+      if (pic) { const ap = this._artUrl(pic); this._art.style.backgroundImage = `url("${String(ap).replace(/"/g, "%22")}")`; this._crop(ap); palette(ap, p => { if (this._k !== k) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
       else { this._art.style.backgroundImage = ""; this._root.style.removeProperty("--bg"); this._root.style.removeProperty("--tsh"); const lb = this._light && c.bg_light; this._root.style.setProperty("--cbg", (lb || c.bg) || ""); if (lb) this._root.style.setProperty("--fg", c.fg_light || "#1c1c28"); else if (c.bg) this._root.style.setProperty("--fg", c.fg || "#fff"); else this._root.style.removeProperty("--fg"); }   // own bg: its text colour (bg_light / fg_light in a light theme)
     }
     this._prog();

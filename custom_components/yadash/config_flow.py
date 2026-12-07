@@ -777,6 +777,7 @@ def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-m
             vol.Optional("show_in_sidebar", default=G["show_in_sidebar"]): BOOL, vol.Optional("require_admin", default=G["require_admin"]): BOOL, vol.Optional("admin_edit", default=G["admin_edit"]): BOOL,
             _opt("room_lights_script", G["room_lights_script"]): ent("script"), vol.Optional("strip_area_names", default=G["strip_area_names"]): BOOL, vol.Optional("detect_appliances", default=G.get("detect_appliances", True)): BOOL, vol.Optional("home_items_in_rooms", default=bool(G["home_items_in_rooms"])): BOOL,
             vol.Optional("sensor_graph_hours", default=G["sensor_graph_hours"]): num(0, 168),
+            vol.Optional("art_cache_mb", default=G["art_cache_mb"]): num(0, 5000),   # album art cache on the Home Assistant side (cards/sonos_cards/art_cache.py); 0 = off
             _opt("currency", G["currency"]): TEXT,
             vol.Optional("chips", default=_bar_chips(o, G)): choice([(k, l) for k, l, _i in CHIP_KINDS], multiple=True),   # the top chips (edit mode shows icon buttons)
             vol.Optional("haptics", default=bool(G["haptics"])): BOOL,   # one switch, shown here (it is still a behaviour key read by frontend/yadash-behaviour.js, stored in general.haptics)

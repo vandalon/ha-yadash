@@ -19,6 +19,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.helpers.typing import ConfigType
 
 from .frontend_serve import async_serve
+from .art_cache import async_setup_art_cache
 from .ma_api import async_setup_ma_api
 from homeassistant.components import websocket_api
 
@@ -85,6 +86,9 @@ async def async_setup_server(hass: HomeAssistant) -> None:
     logos = Path(__file__).parent / "frontend" / "app-logos"
     await hass.http.async_register_static_paths([StaticPathConfig(f"/{DOMAIN}/app-logos", str(logos), True)])   # the shipped app logos (the cards ask app-logos-index.json which exist)
     hass.http.register_view(_LogoIndex(hass, logos))
+    try: await async_setup_art_cache(hass)   # album art cache shared by every browser (/api/yadash/art)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Sonos cards: the album art cache could not be set up")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

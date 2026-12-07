@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- BUG: the album art cache now also serves the big cover of the music card and the Music Assistant covers. It refuses odd cover addresses, and the size field in Settings accepts any whole number.
+- FEATURE: Home Assistant now keeps album covers on its own disk, so every phone and browser loads them fast. You set the size in Settings, General (default 100 MB, 0 turns it off). When the cache is full, the covers used longest ago go first.
 - BUG: on an iPhone, the Up next list of the music card shows the album covers again. The list now loads small covers instead of large ones.
 - BUG: a room tile no longer shows a washing machine for a device that is not one, for example a plug that you renamed from "washing machine" to "EV charger". The tile can now show any mdi icon.
 - FEATURE: every appliance has a type: washing machine, dryer, dishwasher, oven, microwave, EV charger, heat pump, boiler or other. YADASH finds the type by itself. To change it, open the room settings, then Appliances, then the cog of the appliance. The type sets the icon, the color and the power at which the appliance counts as running. "Other" shows the icon of the device itself.
