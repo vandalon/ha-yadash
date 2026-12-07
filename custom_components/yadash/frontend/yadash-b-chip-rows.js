@@ -6,7 +6,7 @@
    Reaches into mushroom (.chip-container, mushroom-chip, ha-card): re-check after big mushroom updates. */
 let offs = [];
 const seen = new Set();   // WeakRefs of the bars
-const TAG = "mushroom-chips-card", MARK = "--yadash-chip-rows";
+const TAGS = ["yadash-chips-card", "mushroom-chips-card"], MARK = "--yadash-chip-rows";   // our own chips card (frontend/yadash-chips.js) has the same inner parts
 
 export function rows(n, per) {   // the row sizes for n chips with at most per in a row
   if (n < 1) return [];
@@ -19,7 +19,7 @@ const isBar = cfg => {   // card_mod or card_styles' `styles` (string, or "." / 
   const st = sy ? (typeof sy === "string" ? sy : sy["."] || sy[""]) : cm && (typeof cm.style === "string" ? cm.style : cm.style && (cm.style["."] || cm.style[""]));
   return typeof st === "string" && st.includes(MARK);
 };
-const inner = k => { const r = k.shadowRoot; if (r) return r.querySelector("mushroom-chip"); const c = k.firstElementChild; return c ? inner(c) : null; };   // a conditional chip holds its chip in its light DOM
+const inner = k => { const r = k.shadowRoot; if (r) return r.querySelector("yadash-chip, mushroom-chip"); const c = k.firstElementChild; return c ? inner(c) : null; };   // a conditional chip holds its chip in its light DOM
 const full = k => { if (k.hidden) return false; const m = inner(k); return !m || !!m.querySelector("*") || !!m.textContent.trim(); };
 
 function lay(el) {
@@ -68,7 +68,7 @@ const track = el => { if (el.__chipRowsRef) return; el.__chipRowsRef = new WeakR
 const unwatch = el => { if (el.__chipRowsMo) { el.__chipRowsMo.disconnect(); el.__chipRowsRo.disconnect(); el.__chipRowsMo = el.__chipRowsRo = null; } };
 
 export function start() {
-  customElements.whenDefined(TAG).then(C => {
+  for (const TAG of TAGS) customElements.whenDefined(TAG).then(C => {
     if (!C.prototype.__chipRows) {   // patched once: every render of a bar (new config, new chips) lays it out again
       C.prototype.__chipRows = true;
       const orig = C.prototype.updated;
@@ -82,7 +82,7 @@ export function start() {
   document.addEventListener("visibilitychange", vis);
   offs.push(() => {
     document.removeEventListener("visibilitychange", vis);
-    const C = customElements.get(TAG); if (C) C.prototype.__chipRowsOn = false;
+    for (const TAG of TAGS) { const C = customElements.get(TAG); if (C) C.prototype.__chipRowsOn = false; }
     for (const r of seen) { const el = r.deref(); if (el) { unwatch(el); el.__chipRowsRef = null; } }
     seen.clear();
   });

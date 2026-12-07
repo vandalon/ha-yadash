@@ -153,16 +153,14 @@ and entity, so the generated dashboard needs no extra ids. Edit mode and Configu
 ## Requirements
 
 Community cards (Marketplace, Frontend). The wizard summary lists the ones the dashboard uses but that are missing and offers
-**Install community cards**: tick the cards (needed ones are ticked, optional ones not), they are installed from the
+**Install community cards**: tick the cards, they are installed from the
 built-in Marketplace (or HACS on older Home Assistant versions), and the result says what to do next (reload the browser). Without the Marketplace,
 or when an install fails, each card gets a My Home Assistant link that opens it in the Marketplace. A Repairs issue (with the
 same install flow) appears when a needed card is missing. Nothing is installed without your choice.
 
 | Card | Used for | Needed |
 |---|---|---|
-| [Mushroom](https://github.com/piitaya/lovelace-mushroom) | chips, room tiles, lights, entities, people, climate, fans, locks, vacuum | required |
-| [Power Flow Card Plus](https://github.com/flixlix/power-flow-card-plus) | energy flow in the Energy pop-up | needed for the Energy part (the Energy pop-up) |
-| [hass-hue-icons](https://github.com/arallsopp/hass-hue-icons) | `hue:` area icons | optional: without it they become mdi icons |
+| [Bubble Card](https://github.com/Clooos/Bubble-Card) 3.4.3 or later | buttons, switches, lights, people, climate, fans, the robot vacuum, scenes | required |
 
 ## Bundled cards
 
@@ -170,7 +168,9 @@ The own cards come with this integration: pop-up, media carousel, media player a
 intercom endpoint), weather, alerts, price bars, sensor graphs (the room and energy graphs), blinds, front door tools, card styles, camera tools (snapshot tile
 with its picture cache), the chat assistant card, the glass theme, the vacuum room picker, the person trail map, the air conditioner card and the TV remotes with a touchpad for LG webOS and Apple TV (loaded only when Home Assistant has
 such a TV; the plain TV remote card works with any TV), the light slider card (`custom:yadash-light-slider`) and the
-master switch card (`custom:yadash-master-card`). Bubble Card is no longer needed.
+master switch card (`custom:yadash-master-card`) and the chips card (`custom:yadash-chips-card`, the top bar, the group headings and the chips on the music cards).
+
+YADASH no longer uses Mushroom, Power Flow Card Plus or ApexCharts Card. The Energy pop-up shows the energy flow card of Home Assistant itself. If no card of your own uses them, you can remove them.
 
 The media player shows a star next to the song title: filled when the song is a Music Assistant favorite, and a tap
 changes it. It works for songs played by Music Assistant and for Apple Music songs on the Sonos itself. Radio, TV,

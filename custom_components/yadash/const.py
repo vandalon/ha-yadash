@@ -25,8 +25,6 @@ def missing_own_cards(cards: dict, used: set) -> list:
 
 # community (HACS) cards the generated dashboard needs (custom-only cards of hidden sections are not listed): card type prefix -> (name, words in the resource url)
 HACS_CARDS = {
-    "mushroom-": ("Mushroom", ("mushroom",)),
-    "apexcharts-card": ("ApexCharts Card", ("apexcharts-card",)),
-    "power-flow-card-plus": ("Power Flow Card Plus", ("power-flow-card-plus",)),
+    "bubble-card": ("Bubble Card", ("bubble-card",)),
 }
 HUE_ICONS_URL = ("hass-hue-icons", "hue-icons")

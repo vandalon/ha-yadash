@@ -54,6 +54,13 @@ const readable = (...backs) => {   // white or dark text, whichever has the bett
 };
 // smart crop: the art shows a wide band of a square cover, so rows fall off at the top and bottom. Per row of the cover: how much detail
 // (edges, text) it has; the band is moved so its top and bottom cut lines run through calm rows (not through a title), centre preferred.
+window.yadashArt = window.yadashArt || (() => {   // album art through Home Assistant's art cache (/api/yadash/art, cards/sonos_cards/art_cache.py): fetched once, shared by every browser. Until the key is known, or with the cache off: the cover's own url
+  const A = { k: null, on: false, p: null }, Z = [100, 200, 300, 600, 1000];
+  const ok = /^(\/api\/(media_player_proxy|image_proxy)\/|https?:\/\/[\w.-]+(:\d+)?\/imageproxy|https:\/\/([\w-]+\.)*(mzstatic\.com|scdn\.co|spotifycdn\.com|tidal\.com|dzcdn\.net|ytimg\.com|ggpht\.com|googleusercontent\.com|lastfm\.freetls\.fastly\.net|theaudiodb\.com|fanart\.tv|coverartarchive\.org|archive\.org)\/)/i;   // the same hosts as the server's allow list, and Music Assistant's image proxy (the server checks it is Music Assistant's own address)
+  const f = (u, px) => { u = String(u || ""); if (!A.on || !ok.test(u)) return u; const s = px ? Z.find(z => z >= px) || 1000 : 0; return "/api/yadash/art?s=" + s + "&k=" + A.k + "&u=" + encodeURIComponent(u); };
+  f.init = h => { if (A.p || !h || !h.connection) return A.p; A.p = h.connection.sendMessagePromise({ type: "yadash/art_key" }).then(r => { A.k = r && r.key; A.on = !!(r && r.on && r.key); return A.on; }).catch(() => false); return A.p; };   // resolves true once the cache is usable
+  return f;
+})();
 const ROWS = new Map();   // artwork url -> {E: detail per row (48 rows), t/b/l/r: flat border per side (fraction of the cover), N} | null
 const artKey = u => String(u).replace(/([?&])token=[^&]*&?/, "$1").replace(/[?&]$/, "");   // Home Assistant's proxy url gets a new token every few minutes: same cover, same entry
 const artRows = (url, cb) => {
@@ -92,19 +99,20 @@ const artRows = (url, cb) => {
   im.onerror = () => { ROWS.set(ak, null); cb(null); };
   im.src = url;
 };
-const cropY = (E, ratio) => {   // ratio = band height / cover height (< 1); returns background-position-y in %
+const cropY = (E, ratio, cov) => {   // ratio = band height / cover height (< 1); cov(f) = share of the band row at f (0 top .. 1 bottom) behind chips; returns background-position-y in %
   const N = E.length, span = Math.max(1, Math.round(ratio * N)), max = N - span; if (max <= 0) return 50;
   const mean = E.reduce((a, b) => a + b, 0) / N || 1, med = [...E].sort((a, b) => a - b)[N >> 1] || 1;
   const peaks = E.map((e, i) => e > 2 * med ? i : -1).filter(i => i >= 0);   // rows far busier than the cover's norm: usually its text (letters on a calm image)
   const zone = r => { let t = 0; for (let j = -2; j < 2; j++) if (r + j >= 0 && r + j < N) t += E[r + j]; return t; };
   const tot = E.reduce((a, b) => a + b, 0) || 1, cog = E.reduce((a, e, i) => a + e * (i + .5), 0) / tot;   // where the cover's detail sits (its centre of gravity)
-  const aim = Math.min(max, Math.max(0, cog - span / 2));
+  const aim = Math.min(max, Math.max(0, cog - span / 2)), hot = ratio < .9 ? E.reduce((a, e) => a + Math.max(0, e / med - 2), 0) : 0;   // chips only count when the band can move (the cover is clearly taller than the band)
   let best = Math.round(aim), bc = Infinity;
   for (let o = 0; o <= max; o++) {
     const over = r => Math.max(0, zone(r) / (4 * med) - 1.2);   // only detail well above the cover's norm (text, a face) makes a cut costly; plain texture does not
     const cut = (o > 0 ? over(o) : 0) + (o + span < N ? over(o + span) : 0);   // no cut at the cover's own edge
-    const inc = peaks.length ? peaks.filter(p => p >= o && p < o + span).length / peaks.length : 0;   // share of the text rows kept in view
-    const c = cut + Math.abs(o - aim) / (max / 2) - inc;   // + a pull to the band centred on the detail, - a bonus for keeping the text
+    const inc = peaks.length ? peaks.filter(p => p >= o && p < o + span).reduce((a, p) => a + 1 - (cov && hot ? cov((p - o + .5) / span) : 0), 0) / peaks.length : 0;   // share of the text rows kept in view (a row behind a chip is not)
+    let hid = 0; if (cov && hot) for (let j = 0; j < span; j++) hid += Math.max(0, E[o + j] / med - 2) * cov((j + .5) / span);   // busy rows (text) right behind a chip
+    const c = cut + Math.abs(o - aim) / (max / 2) - inc + (hot ? 4 * hid / hot : 0);   // + a pull to the band centred on the detail, - a bonus for keeping the text, + a cost for text behind the chips
     if (c < bc) { bc = c; best = o; }
   }
   return Math.round(best / max * 100);
@@ -332,14 +340,14 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
       const idx = row => rows.indexOf(row);
       const empty = () => { if (!rows.length) l.innerHTML = '<div style="padding:14px 12px;opacity:.6">Nothing queued</div>'; };
       items.forEach(it => {
-        const mi = it.media_item || {}, pic = [it.image, mi.image, mi.album && mi.album.image, ...((mi.metadata && mi.metadata.images) || []), ...((mi.album && mi.album.metadata && mi.album.metadata.images) || [])].map(m => m && m.path).find(x => /^https:/.test(x || ""));   // local files only carry a NAS path: fall back to the streaming provider's artwork in metadata
+        const mi = it.media_item || {}, pic0 = [it.image, mi.image, mi.album && mi.album.image, ...((mi.metadata && mi.metadata.images) || []), ...((mi.album && mi.album.metadata && mi.album.metadata.images) || [])].map(m => m && m.path).find(x => /^https:/.test(x || "")), pic = pic0 && pic0.replace(/(mzstatic\.com\/image\/thumb\/.+\/)\d+x\d+(bb\.\w+)$/, "$1200x200$2");   // Apple covers come as 1000 x 1000: 200 x 200 for a 44 px square (150 big covers are more than iOS Safari decodes: the rows stayed blank)   // local files only carry a NAS path: fall back to the streaming provider's artwork in metadata
         const t = mi.name || (it.name || "").replace(/^.*? - /, ""), ar = (mi.artists && mi.artists[0] && mi.artists[0].name) || "";
         const row = document.createElement("div"); row.style.cssText = "display:flex;align-items:center;gap:8px;padding:8px 4px 8px 12px;border-radius:14px;cursor:pointer;background:var(--card-background-color,#1c1c1c)";
         row.innerHTML = '<div style="width:44px;height:44px;border-radius:8px;flex:none;background:rgba(127,127,127,.25) center/cover"></div><div style="min-width:0;flex:1;margin-left:4px"><div class="a" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><div class="b" style="font-size:13px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div></div>'
           + '<div class="x" style="flex:none;width:40px;height:44px;display:flex;align-items:center;justify-content:center;opacity:.6"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></div>'
           + '<div class="h" style="flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;opacity:.6;touch-action:none;cursor:grab"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3 15h18v-2H3v2zm0 4h18v-2H3v2zm0-8h18V9H3v2zm0-6v2h18V5H3z"/></svg></div>';
         let x = 0; for (const c of t) x = (x * 31 + c.charCodeAt(0)) % 360; const gr = `linear-gradient(135deg,hsl(${x} var(--sonos-ph-sat,42%) 34% / var(--sonos-ph-alpha,1)),hsl(${(x + 40) % 360} var(--sonos-ph-sat,48%) 17% / var(--sonos-ph-alpha,1))),var(--sonos-ph-base,transparent)`;   // placeholder art: same theme hooks as sonos-favorites (sonos-ph-*)
-        row.firstChild.dataset.gr = gr; row.firstChild.style.background = (pic ? `url("${String(pic).replace(/"/g, "%22")}") center/cover, ` : "") + gr; row.querySelector(".a").textContent = t; row.querySelector(".b").textContent = ar;
+        row.firstChild.dataset.gr = gr; row.firstChild.style.background = (pic ? `url("${String(window.yadashArt(pic, 100)).replace(/"/g, "%22")}") center/cover, ` : "") + gr; row.querySelector(".a").textContent = t; row.querySelector(".b").textContent = ar;
         row.onclick = () => { hap(); const i = ci + 1 + idx(row); (sq ? sonosSvc(h, sq, "play_queue", { queue_position: i }) : call("player_queues/play_index", { queue_id: qid, index: i })).catch(() => {}); w.remove(); };
         row.querySelector(".x").onclick = e => {   // remove from the queue
           e.stopPropagation(); hap(); const i = idx(row); if (i < 0) return; rows.splice(i, 1); row.remove(); empty();
@@ -380,7 +388,7 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
       });
       // rows still without a cover: iTunes catalogue (shared cache with the music browser: sf_art3), serial and throttled; a miss is cached too
       const C = (() => { try { return JSON.parse(localStorage.getItem("sf_art3") || "{}"); } catch (x) { return {}; } })(), nm = x => String(x || "").toLowerCase().replace(/æ/g, "ae").replace(/\(.*?\)|\[.*?\]|[^a-z0-9]/g, "");
-      const show = (n, u) => { if (u && n.row.isConnected) n.row.firstChild.style.background = `url("${String(u).replace(/"/g, "%22")}") center/cover, ` + (n.row.firstChild.dataset.gr || ""); };
+      const show = (n, u) => { if (u && n.row.isConnected) n.row.firstChild.style.background = `url("${String(window.yadashArt(u, 100)).replace(/"/g, "%22")}") center/cover, ` + (n.row.firstChild.dataset.gr || ""); };
       const ids = need.filter(n => /^\d+$/.test(n.am || "")).map(n => n.am);   // Apple Music track ids (the library track is merged with its Apple Music twin): exact artwork, one request
       if (ids.length) try { const j = await (await fetch("https://itunes.apple.com/lookup?country=" + (window.__amcCC || "us") + "&entity=song&id=" + [...new Set(ids)].join(","))).json(), A = {}; (j.results || []).forEach(x => { if (x.trackId && x.artworkUrl100) A[x.trackId] = x.artworkUrl100.replace("100x100bb", "200x200bb"); }); need.forEach(n => { if (A[n.am]) { show(n, A[n.am]); n.hit = 1; } }); } catch (x) {}
       need.splice(0, need.length, ...need.filter(n => !n.hit));
@@ -551,7 +559,21 @@ class AdvancedMediaCard extends HTMLElement {
     w.style.setProperty("--shb", bottom * 100 + "%");
   }
 
-  _crop(pic) {   // move the visible band of the cover so the cut lines miss its text (see cropY), and zoom past flat scan borders
+  _artUrl(pic) { const el = this._art, d = window.devicePixelRatio || 1; return window.yadashArt(pic, Math.ceil(Math.max(el.clientWidth, el.clientHeight, 300) * d)); }   // the cover through the art cache, at the size the art band needs
+  _chipCover(el, w, h) {   // where chips cover the art band (the source chip, the speaker / input chips below, the volume chip at the top right): per band row, the share covered; null if none
+    const R = 24, X = 9, rc = el.getBoundingClientRect(), sr = this.shadowRoot, row = new Array(R).fill(0);
+    if (!rc.width || rc.bottom < 0 || rc.top > innerHeight) return null;
+    const deep = (x, y) => { let rt = document, e = null; for (;;) { const t = rt.elementFromPoint(x, y); if (!t || t === e) break; e = t; if (!t.shadowRoot) break; rt = t.shadowRoot; } return e; };   // the top element, through every shadow root (Home Assistant's page is all shadow DOM)
+    const inCard = e => { for (let n = e; n; n = n.parentNode || n.host) if (n === this) return true; return false; };
+    const sc = sr && sr.querySelector(".src"), sb = sc && sc.getBoundingClientRect().width ? sc.getBoundingClientRect() : null;   // the card's own source chip, by its box (it may let taps through)
+    for (let j = 0; j < R; j++) for (let i = 0; i < X; i++) {
+      const x = rc.left + (i + .5) / X * w, y = rc.top + (j + .5) / R * h; if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+      const e = deep(x, y), over = !!e && !inCard(e), own = !!sb && x >= sb.left && x <= sb.right && y >= sb.top && y <= sb.bottom;   // a chip or card laid over this card, or its own source chip
+      if (over || own) row[j] += 1 / X;
+    }
+    return row.some(v => v > 0) ? f => row[Math.min(R - 1, Math.floor(f * R))] : null;
+  }
+  _crop(pic, again) {   // move the visible band of the cover so the cut lines miss its text (see cropY), and zoom past flat scan borders
     const el = this._art; this._cropPic = pic; el.style.backgroundPosition = ""; el.style.backgroundSize = "";
     artRows(pic, A => requestAnimationFrame(() => {
       if (!A || el.style.backgroundImage.indexOf(pic) < 0) return;
@@ -562,9 +584,10 @@ class AdvancedMediaCard extends HTMLElement {
       const posX = bl + br > 0 ? bl / (bl + br) * 100 : 50;
       const use = imgH * (1 - bt - bb), Et = A.E.slice(Math.round(bt * N), N - Math.round(bb * N));
       let top = bt * imgH + Math.max(0, use - h) / 2;
-      if (h < use && Et.length > 2) top = bt * imgH + cropY(Et, h / use) / 100 * (use - h);
+      if (h < use && Et.length > 2) top = bt * imgH + cropY(Et, h / use, this._chipCover(el, w, h)) / 100 * (use - h);
       const posY = imgH > h ? Math.min(100, Math.max(0, top / (imgH - h) * 100)) : 50;
       el.style.backgroundSize = `${imgW}px ${imgH}px`; el.style.backgroundPosition = `${posX}% ${posY}%`;
+      if (!again) setTimeout(() => { if (this._cropPic === pic) this._crop(pic, true); }, 900);   // once more when the chips around the card are drawn
     }));
   }
 
@@ -661,7 +684,7 @@ class AdvancedMediaCard extends HTMLElement {
       });
       this._xbRo.observe(card);
       // the same gap to the volume chip as between the buttons: its width changes with the number, so it is measured
-      const find = n => { if (!n) return null; if (n.localName === "mushroom-template-chip") return n; for (const k of [...(n.shadowRoot?.children || []), ...n.children]) { const f = find(k); if (f) return f; } return null; };
+      const find = n => { if (!n) return null; if (n.localName === "yadash-template-chip" || n.localName === "mushroom-template-chip") return n; for (const k of [...(n.shadowRoot?.children || []), ...n.children]) { const f = find(k); if (f) return f; } return null; };
       const place = () => {
         let n = this; while (n && n.localName !== "hui-vertical-stack-card") n = n.parentNode || n.host;
         const chip = find(n), c = card.getBoundingClientRect(), v = chip?.getBoundingClientRect();
@@ -987,7 +1010,7 @@ class AdvancedMediaCard extends HTMLElement {
   _showOpt(it) {
     const o = this._opt = { title: it.title, until: Date.now() + 8000, from: this._opt && "from" in this._opt ? this._opt.from : this._pt, sk: this._opt && "sk" in this._opt ? this._opt.sk : (((this._hass.states[this._config.skip] || {}).attributes || {}).media_title) };
     this._favUri = null; this._fs.classList.remove("on"); this._t.textContent = it.title; this._s.textContent = it.artist; this._s.classList.toggle("hide", !it.artist);
-    if (!this._config.nobg && it.pic) { this._art.style.backgroundImage = `url("${String(it.pic).replace(/"/g, "%22")}")`; this._crop(it.pic); palette(it.pic, p => { if (this._opt !== o) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
+    if (!this._config.nobg && it.pic) { const ap = this._artUrl(it.pic); this._art.style.backgroundImage = `url("${String(ap).replace(/"/g, "%22")}")`; this._crop(ap); palette(ap, p => { if (this._opt !== o) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
   }
   _hasApi() { return true; }   // Up next and the skip prefetch use the Music Assistant API proxy (window.maApi), which is always there; failures fall back quietly
   _pf(a) {   // prefetch the tracks after the playing one (not for radio / the Sonos-only cards)
@@ -1024,6 +1047,8 @@ class AdvancedMediaCard extends HTMLElement {
     this._fill.style.transform = "scaleX(" + Math.min(1, Math.max(0, pos / dur)) + ")";
   }
   set hass(h) {
+    const ak = window.yadashArt.init(h);   // the album art cache key, once per page
+    if (ak && !this._akw) { this._akw = 1; ak.then(on => { if (on && this._hass) { this._k = null; this.hass = this._hass; } }); }   // art shown before the key came: show it again through the cache
     if (h.config && h.config.country) window.__amcCC = String(h.config.country).toLowerCase();
     window.maStreamPort(h);   // asks Music Assistant for its stream port once (maStream)
     this._hass = h;
@@ -1099,7 +1124,7 @@ class AdvancedMediaCard extends HTMLElement {
     this._wm.classList.toggle("eq", wmp === EQ_ICON && play);   // playing without artwork: the three bars stand still (CSS only, no timers)
     this._root.classList.toggle("noart", !pic && !ap && !c.nobg && !c.bg);
     if (!c.nobg && !ap) {
-      if (pic) { this._art.style.backgroundImage = `url("${String(pic).replace(/"/g, "%22")}")`; this._crop(pic); palette(pic, p => { if (this._k !== k) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
+      if (pic) { const ap = this._artUrl(pic); this._art.style.backgroundImage = `url("${String(ap).replace(/"/g, "%22")}")`; this._crop(ap); palette(ap, p => { if (this._k !== k) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
       else { this._art.style.backgroundImage = ""; this._root.style.removeProperty("--bg"); this._root.style.removeProperty("--tsh"); const lb = this._light && c.bg_light; this._root.style.setProperty("--cbg", (lb || c.bg) || ""); if (lb) this._root.style.setProperty("--fg", c.fg_light || "#1c1c28"); else if (c.bg) this._root.style.setProperty("--fg", c.fg || "#fff"); else this._root.style.removeProperty("--fg"); }   // own bg: its text colour (bg_light / fg_light in a light theme)
     }
     this._prog();
@@ -1151,14 +1176,44 @@ const AMC_LABELS = {
   tv: ["TV", "The TV that is connected to this speaker."], tv_inputs: ["TV inputs", "For experts: which player to show per TV input. Each entry is part of the input name and the media player to show for it."], tv_apps: ["TV app looks"], tv_icon: ["TV input icon"],
 };
 const AMC_FIELDS = AMC_SCHEMA.flatMap(x => x.schema || [x]).map(x => x.name).filter(n => !["native_entity", "native_off"].includes(n));
+// album art cache (cards/sonos_cards/art_cache.py) part of a music card's settings: one size limit for the whole server, stored there (not in a card's YAML),
+// its size now and Clear. Shown by this card's editor and by YADASH edit mode's player dialog (window.__amcArtCache(hass) -> element)
+window.__amcArtCache = h => {
+  const box = document.createElement("div"); box.style.cssText = "margin-top:16px";
+  const f = document.createElement("ha-form"), line = document.createElement("div"), ws = m => h.connection.sendMessagePromise({ type: "yadash/art_cache", ...m });
+  f.schema = [{ name: "mb", selector: { number: { min: 0, max: 5000, step: 1, mode: "box", unit_of_measurement: "MB" } } }];
+  f.computeLabel = () => "Album art cache (whole server)";
+  f.computeHelper = () => "Home Assistant keeps album covers on its disk, so every phone and browser loads them fast. When the cache is full, the covers used longest ago go first. 0 turns the cache off. It is saved for all music cards as soon as you leave the field or press Enter, not with this card's Save, and Cancel does not undo it.";
+  line.style.cssText = "font-size:12px;color:var(--secondary-text-color);margin:2px 0 0;display:flex;gap:12px;flex-wrap:wrap;align-items:baseline";
+  let saved = null, pend = null, note = "";
+  const show = r => {
+    saved = r.max_mb; pend = null; f.hass = h; f.data = { mb: r.max_mb }; f.disabled = !r.admin;
+    line.replaceChildren((note ? note + " " : "") + "Now: " + (r.bytes / 1048576).toFixed(1) + " MB, " + r.files + (r.files === 1 ? " cover" : " covers") + (r.admin ? "" : " (only an administrator can change this)"));
+    if (r.admin && r.files) { const a = document.createElement("a"); a.href = "#"; a.textContent = "Clear cache"; a.style.color = "var(--primary-color)"; a.onclick = e => { e.preventDefault(); ws({ clear: true }).then(show).catch(() => {}); }; line.append(a); }
+  };
+  f.addEventListener("value-changed", e => {   // only remembered while typing: 150 typed with a pause after the 1 must never set 1 MB (the server trims at once)
+    e.stopPropagation(); const v = (e.detail.value || {}).mb; if (v === undefined || v === "" || !Number.isFinite(+v)) { pend = null; return; }   // an empty box: nothing to send
+    pend = Math.min(5000, Math.max(0, Math.round(+v))); f.data = { mb: pend };
+  });
+  const send = () => { if (pend === null || pend === saved) return; const mb = pend; pend = null; ws({ mb }).then(r => { note = "Saved for all music cards."; show(r); }).catch(() => {}); };   // on leaving the field or Enter
+  f.addEventListener("focusout", send);
+  f.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); send(); } });   // Enter saves the size only, not the dialog around it
+  box.append(f, line);
+  ws({}).then(show).catch(() => box.remove());   // no Sonos cards server part (older version): no section
+  return box;
+};
 class AdvancedMediaCardEditor extends HTMLElement {
   setConfig(c) { this._c = { ...c }; this._render(); }
-  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; this._art(); }
+  _art() {   // album art cache part (window.__amcArtCache): under the card fields
+    if (this._ab || !this._hass || !this._hass.connection) return;
+    this._ab = window.__amcArtCache(this._hass); this.appendChild(this._ab);
+  }
   _render() {
     if (!this._f) {
       const f = (this._f = document.createElement("ha-form")); f.schema = AMC_SCHEMA;
       f.computeLabel = x => (AMC_LABELS[x.name] || [x.title || x.name])[0]; f.computeHelper = x => (AMC_LABELS[x.name] || [])[1] || "";
-      f.addEventListener("value-changed", e => { e.stopPropagation(); this._changed(e.detail.value || {}); }); this.appendChild(f);
+      f.addEventListener("value-changed", e => { e.stopPropagation(); this._changed(e.detail.value || {}); }); this.appendChild(f); if (this._ab) this.appendChild(this._ab);   // the art cache part stays under the card fields
     }
     const c = this._c;
     this._f.data = { ...c, native_entity: typeof c.native === "string" ? c.native : "", native_off: c.native === false, control_entity: c.control_entity || "auto", auto_native: c.auto_native || "ask", idle_controls: c.idle_controls !== false,

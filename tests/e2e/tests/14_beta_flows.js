@@ -26,13 +26,12 @@ module.exports = { name: "beta-flows", viewports: ["desktop", "phone"], async ru
     await t.shot(s, "room-living"); await close(p);
   }
 
-  // 2. Light sliders: own card, no Bubble Card, no "Configuration error"
+  // 2. Light sliders: Bubble Card sliders, no "Configuration error"
   await L.setHash(p, "#room-office"); await L.sleep(2000);
-  const sl = await count(p, "yadash-light-slider");
-  t.ok(sl > 0, "Office pop-up has light sliders (yadash-light-slider)", sl + " sliders");
+  const sl = await p.evaluate(() => window.__deep("bubble-card").filter((x) => (x.offsetParent !== null || x.getClientRects().length) && (x.config || x._config || {}).button_type === "slider").length);
+  t.ok(sl > 0, "Office pop-up has light sliders (Bubble slider)", sl + " sliders");
   const txt = (await L.popupOpen(p))?.text || "";
   t.ok(!/Configuration error/i.test(txt), "light sliders show no Configuration error", txt.slice(0, 200));
-  t.ok((await count(p, "bubble-card")) === 0, "no Bubble Card is used");
   await t.shot(s, "room-office"); await close(p);
   await L.setHash(p, "#office-lights"); await L.sleep(1800);
   const ol = await L.popupOpen(p);
@@ -52,7 +51,7 @@ module.exports = { name: "beta-flows", viewports: ["desktop", "phone"], async ru
   }
 
   // 4. Car tile and switcher (2+ cars: one tile, one #ev-cars pop-up)
-  const car = await p.evaluate(() => { const e = window.__deep("mushroom-template-card").find((x) => x.offsetParent !== null && /#ev-cars/.test(JSON.stringify(x._config?.tap_action || {}))); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+  const car = await p.evaluate(() => { const e = window.__deep("bubble-card").find((x) => x.offsetParent !== null && /#ev-cars/.test(JSON.stringify((x.config || x._config || {}).tap_action || (x.config || x._config || {}).button_action || {}))); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
   if (t.ok(car, "one car tile on Home opens #ev-cars")) {
     await p.mouse.click(car[0], car[1]); await L.sleep(2200);
     const sw = await p.evaluate(() => { const e = window.__deep("yadash-ev-cars-card")[0]; if (!e) return null; const r = e.shadowRoot || e; return { btn: [...r.querySelectorAll(".sw button")].map((x) => x.textContent.trim()), sets: r.querySelectorAll(".set").length }; });

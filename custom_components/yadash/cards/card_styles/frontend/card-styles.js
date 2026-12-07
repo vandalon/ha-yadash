@@ -50,7 +50,7 @@
       if (i + 1 < RETRY.length) setTimeout(() => run(i + 1), RETRY[i + 1] - RETRY[i]); };
     if (el.updateComplete && typeof el.updateComplete.then === "function") el.updateComplete.then(() => run(0), () => run(0)); else run(0);
   };
-  const stylesOf = c => (c && typeof c === "object" ? c.styles : undefined);
+  const stylesOf = c => (c && typeof c === "object" && c.type !== "custom:bubble-card" ? c.styles : undefined);   // Bubble Card reads its own `styles` (CSS with JS / Jinja templates)
   // style_vars: CSS variables from entity states / attributes, set on the card element (they inherit into its shadow root)
   const setVars = (el, sv, hass) => {
     if (!el || !sv || typeof sv !== "object" || !hass || !hass.states) return;
@@ -142,7 +142,7 @@
     "hui-glance-card", "hui-heading-card", "hui-markdown-card", "hui-thermostat-card", "hui-picture-entity-card", "hui-picture-glance-card", "hui-shortcut-card",
     "hui-area-card", "hui-history-graph-card", "hui-statistics-graph-card", "hui-sensor-card", "hui-gauge-card", "hui-map-card", "hui-weather-forecast-card",
     "mushroom-chips-card", "mushroom-template-card", "mushroom-entity-card", "mushroom-light-card", "mushroom-person-card", "mushroom-climate-card",
-    "mushroom-select-card", "mushroom-cover-card", "mushroom-fan-card", "mushroom-media-player-card", "mushroom-vacuum-card", "mushroom-title-card"]
+    "mushroom-select-card", "mushroom-cover-card", "mushroom-fan-card", "mushroom-media-player-card", "mushroom-vacuum-card", "mushroom-title-card", "yadash-chips-card"]
     .concat((window.CARD_STYLES && window.CARD_STYLES.tags) || []);
   KNOWN.forEach(t => customElements.whenDefined(t).then(() => patchCard(customElements.get(t))));
   window.cardStyles = { apply, setVars };   // for other scripts: window.cardStyles.apply(cardElement, styles)

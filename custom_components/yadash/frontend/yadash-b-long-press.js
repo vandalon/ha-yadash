@@ -18,13 +18,50 @@ export function start(api) {
   const holdOf = n => { const c = n && (n._config || n.config); return c && c.hold_action && c.hold_action.action && c.hold_action.action !== "none" ? c : null; };
   const sliderHold = path => {   // [card, slider element] when the press starts on a mushroom / YADASH slider of a card with a hold_action
     const i = path.findIndex(n => n && (n.localName === "mushroom-slider" || (n.classList && [...n.classList].some(c => /range|slider/.test(c)))));
-    if (i > 0 && path.slice(0, i).some(n => n && n.localName === "button")) return null;   // its sub-buttons (power, palette) keep their own actions
+    if (i > 0 && path.slice(0, i).some(n => n && (n.localName === "button" || (n.classList && n.classList.contains("bubble-sub-button"))))) return null;   // its sub-buttons (power, palette) keep their own actions
     if (i < 0) return null;
     const card = path.slice(i).find(n => n && holdOf(n));
     return card ? [card, path[0]] : null;
   };
   const roomBtn = path => path.find(n => n && (n.localName === "mushroom-template-card" || /shortcut/.test(n.localName || "")) && holdOf(n));   // room buttons: tap = pop-up, hold = lights. HA's own hold timer sometimes gets lost, then the release counts as a tap and opens the pop-up
   offs.push(api.listen("action", e => { if (e.detail && e.detail.action === "hold") nativeHeld = true; }));
+  // Bubble Card slider with a mouse: when a press ends after a move, Bubble's tap handler of the card keeps its mouse-move listener. The first
+  // mouse move after the drag then counts as a scroll for 300 ms, and a click on the power button in that time does nothing.
+  // At the release, one far move (only Bubble's leftover listener reacts to it) lets that listener remove itself, and the scroll mark is cleared.
+  let bubbleDrag = null;
+  const inBubbleSlider = path => path.some(n => n && n.classList && (n.classList.contains("bubble-range-slider") || n.classList.contains("bubble-button-slider-container")))
+    && !path.some(n => n && n.classList && n.classList.contains("bubble-sub-button"));
+  offs.push(api.listen("pointerdown", e => { bubbleDrag = e.pointerType !== "touch" && inBubbleSlider(e.composedPath ? e.composedPath() : []) ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null; }));
+  offs.push(api.listen("pointerup", () => {
+    const d = bubbleDrag; bubbleDrag = null; if (!d) return;
+    setTimeout(() => {
+      document.dispatchEvent(new PointerEvent("pointermove", { bubbles: false, pointerType: "mouse", pointerId: d.id, isPrimary: true, clientX: d.x + 1000, clientY: d.y + 1000 }));
+      window.isScrolling = false;
+    }, 0);
+  }));
+  // Bubble Card button with hold_action "none": Bubble runs the tap at the release, however long the press was. A still press of HOLD ms is a hold,
+  // and a hold must do nothing. At its release, the scroll mark makes Bubble skip the tap. Then the leftover listener goes and the mark is cleared, as above.
+  let bubbleHold = null;
+  const noHoldAction = path => {
+    if (inBubbleSlider(path)) return false;
+    const t = path.find(n => n && n.classList && n.classList.contains("bubble-action"));
+    if (!t || !t.dataset) return false;
+    try { const h = JSON.parse(t.dataset.holdAction || "null"); return !h || h.action === "none"; } catch (e) { return false; }
+  };
+  offs.push(api.listen("pointerdown", e => {
+    bubbleHold = e.isPrimary && !document.documentElement.hasAttribute("data-yadash-edit") && noHoldAction(e.composedPath ? e.composedPath() : [])
+      ? { t: performance.now(), x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+  }));
+  offs.push(api.listen("pointermove", e => { if (bubbleHold && e.pointerId === bubbleHold.id && Math.hypot(e.clientX - bubbleHold.x, e.clientY - bubbleHold.y) > MOVE) bubbleHold = null; }));
+  offs.push(api.listen("pointerup", e => {
+    const h = bubbleHold; bubbleHold = null;
+    if (!h || e.pointerId !== h.id || performance.now() - h.t < HOLD) return;
+    window.isScrolling = true;   // Bubble's tap handler runs after this listener (window capture) and skips the tap
+    setTimeout(() => {
+      document.dispatchEvent(new PointerEvent("pointermove", { bubbles: false, pointerType: "mouse", pointerId: h.id, isPrimary: true, clientX: h.x + 1000, clientY: h.y + 1000 }));
+      window.isScrolling = false;
+    }, 0);
+  }));
   const clear = () => { clearTimeout(timer); timer = null; };
   offs.push(api.listen("pointerdown", e => {
     if (document.documentElement.hasAttribute("data-yadash-edit")) return;   // dashboard edit mode: cards must not act

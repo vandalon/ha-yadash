@@ -3,7 +3,7 @@
    last good one on the server and serves that when the camera is slow, fails or returns a broken picture. In the browser a new
    picture is downloaded and decoded completely first, then faded in over the one on screen.
    config: { type: custom:camera-snapshot-card, entity: camera.x,
-             interval?: seconds between refreshes while visible (default 30, min 5), fit?: cover | contain (default cover),
+             name?: a label on the picture, interval?: seconds between refreshes while visible (default 30, min 5), fit?: cover | contain (default cover),
              tap_action?, hold_action? (standard actions, e.g. { action: navigate, navigation_path: "#room" }),
              grid_options?: { columns, rows } }
    Auto-loaded by custom_components/camera_tools (no dashboard resource). */
@@ -41,7 +41,9 @@ class CameraSnapshotCard extends HTMLElement {
       #b.on{opacity:1}
       ha-icon{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);--mdc-icon-size:28px;color:var(--secondary-text-color);opacity:.5}
       ha-icon.hide{display:none}
-    </style><ha-card><ha-icon icon="mdi:cctv"></ha-icon><img id="a" alt="" hidden><img id="b" alt="" hidden></ha-card>`;
+      #n{position:absolute;left:0;right:0;bottom:0;padding:16px 12px 8px;font-size:14px;font-weight:500;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.55));pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    </style><ha-card><ha-icon icon="mdi:cctv"></ha-icon><img id="a" alt="" hidden><img id="b" alt="" hidden><div id="n" hidden></div></ha-card>`;
+    const nm = this.shadowRoot.getElementById("n"); if (c.name) { nm.textContent = c.name; nm.hidden = false; }
     this._a = this.shadowRoot.getElementById("a"); this._b = this.shadowRoot.getElementById("b");
     this._ph = this.shadowRoot.querySelector("ha-icon");
     this._seen = null; this._first = true;
@@ -123,10 +125,10 @@ class CameraSnapshotCardEditor extends HTMLElement {
   _draw() {
     if (!this._f) {
       const f = this._f = document.createElement("ha-form");
-      const L = { entity: ["Camera", ""], interval: ["Refresh every (seconds)", "How often the picture is refreshed while it is visible. Minimum 5. Default 30."], fit: ["Picture fit", "Cover fills the tile and crops the edges. Contain shows the whole picture."], tap_action: ["Tap action", ""], hold_action: ["Hold action", ""] };
+      const L = { entity: ["Camera", ""], name: ["Name", "A label on the picture. Empty: no label."], interval: ["Refresh every (seconds)", "How often the picture is refreshed while it is visible. Minimum 5. Default 30."], fit: ["Picture fit", "Cover fills the tile and crops the edges. Contain shows the whole picture."], tap_action: ["Tap action", ""], hold_action: ["Hold action", ""] };
       f.computeLabel = s => (L[s.name] || [s.name])[0]; f.computeHelper = s => (L[s.name] || [])[1] || "";
       f.schema = [
-        { name: "entity", required: true, selector: { entity: { domain: "camera" } } },
+        { name: "entity", required: true, selector: { entity: { domain: "camera" } } }, { name: "name", selector: { text: {} } },
         { name: "interval", selector: { number: { min: 5, max: 600, step: 1, mode: "box", unit_of_measurement: "s" } } },
         { name: "fit", selector: { select: { mode: "dropdown", options: [{ value: "cover", label: "Cover (fill the tile)" }, { value: "contain", label: "Contain (whole picture)" }] } } },
         { name: "tap_action", selector: { ui_action: {} } }, { name: "hold_action", selector: { ui_action: {} } }];

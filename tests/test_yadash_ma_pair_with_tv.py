@@ -74,7 +74,7 @@ def test_every_slide_has_chips_to_the_other_players_without_a_select_helper():
         opts = [str(sl["option"]) for sl in car["slides"]]
         assert {"media_player.ma_woonkamer", "media_player.atv_woonkamer", "media_player.woonkamer_tv"} <= set(opts)
         for sl in car["slides"]:
-            chips = [c for card in sl["cards"] if card.get("type") == "custom:mushroom-chips-card" for c in card["chips"]
+            chips = [c for card in sl["cards"] if card.get("type") in ("custom:mushroom-chips-card", "custom:yadash-chips-card") for c in card["chips"]
                      if (c.get("tap_action") or {}).get("action") == "fire-dom-event" and "media_carousel" in c["tap_action"]]
             assert sorted(c["tap_action"]["media_carousel"] for c in chips) == sorted(o for o in opts if o != str(sl["option"]))
             icons = {c["tap_action"]["media_carousel"]: c["icon"] for c in chips}
@@ -92,13 +92,13 @@ def test_switch_chips_sit_at_the_right_end_of_the_button_row():
     out = generator.generate(s, options.resolve(s, {}))
     for car in (_carousels(T.cards(out), [])[0], _carousels(T.popups(out)["#room-living"], [])[0]):
         for sl in car["slides"]:
-            sw = [c for c in sl["cards"] if c.get("type") == "custom:mushroom-chips-card" and any((x.get("tap_action") or {}).get("action") == "fire-dom-event" for x in c["chips"])]
+            sw = [c for c in sl["cards"] if c.get("type") in ("custom:mushroom-chips-card", "custom:yadash-chips-card") and any((x.get("tap_action") or {}).get("action") == "fire-dom-event" for x in c["chips"])]
             assert len(sw) == 1 and _right(sw[0]) == (86, 8)   # bottom row, outermost right
             icons = [x["icon"] for x in sw[0]["chips"]]
             assert icons == sorted(icons, key=["mdi:music-box-multiple-outline", "mdi:speaker", "mdi:television", "mdi:set-top-box"].index)   # music, TV, Apple TV from left to right
             if sl["option"] != "media_player.ma_woonkamer": continue
             k = len(sw[0]["chips"]); stack = sl["cards"][0]["card"]["cards"]
-            chips = [c for c in stack if c.get("type") == "custom:mushroom-chips-card"]
+            chips = [c for c in stack if c.get("type") in ("custom:mushroom-chips-card", "custom:yadash-chips-card")]
             vol = [c for c in chips if "vol_slider" in (c["chips"][0].get("tap_action") or {})]
             assert vol and _right(vol[0])[0] == 6   # the volume chip moves to the top right
             row = sorted(_right(c)[1] for c in chips if c not in vol and _right(c)[0] == 86)
@@ -322,7 +322,7 @@ def _vol_chips(out, target):
     found = []
     def walk(x):
         if isinstance(x, dict):
-            if x.get("type") == "custom:mushroom-chips-card" and any((c.get("tap_action") or {}).get("vol_slider") == target for c in x.get("chips") or []): found.append(x)
+            if x.get("type") in ("custom:mushroom-chips-card", "custom:yadash-chips-card") and any((c.get("tap_action") or {}).get("vol_slider") == target for c in x.get("chips") or []): found.append(x)
             for v in x.values(): walk(v)
         elif isinstance(x, list):
             for v in x: walk(v)

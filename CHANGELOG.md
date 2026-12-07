@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.4.0
+
+- BUG: a climate card, light or fan slider or vacuum that is narrow on the screen shows only its icon, name and state again, as before Bubble Card: no plus and minus, no buttons and no slider. A narrow slider works as an on / off button. The width is measured on the page, so it follows the phone, tablet or desktop layout, rotation and a resize in edit mode. Before, a half-width climate card squeezed its name to one letter.
+- BUG: on Home, the name of a sensor (for example "contacts") no longer shows over the alert icons. A card that showed no name before Bubble Card shows no name now either. The sliders in a color pop-up show no name and no state line, as before. An entity chip keeps its own icon.
+- BUG: the color dots in a color pop-up show the exact color that a tap sends, also in the light theme.
+- FEATURE: in the light glass theme, the bright UI colors are pastel: colored room tiles, icons, chips, alerts, and the price and energy bars. The colors of a light stay exact: the light sliders, light icons and color dots show the color that is set on the light. The dark theme does not change.
+- FEATURE: in a color pop-up, the white tones (Warm, Neutral, Cool) are on the first row and the color dots on the next row. More than 7 dots take two even rows.
+- FEATURE: hold a color dot in a color pop-up to save the light's current color into that dot. Tap the + dot to add the current color as a new dot, up to 12. A message confirms it, with Undo. The dots are the same for every light. Only an administrator can change them. If the light is off or white, nothing changes. You remove a dot in the YADASH settings, with the color presets.
+- FEATURE: every light that has colors gets its own YADASH color pop-up, with brightness, white and color sliders and the color chips. The palette button on its slider opens it, in the room pop-up and in the lights of a group. Before, only the main light of a room had one, and the other palette buttons opened the Home Assistant dialog. The pop-up shows the light's name at the top. The color pop-up of the room's main light also shows that light's name now.
+- FEATURE: the robot vacuum card shows its buttons in one row of round buttons, like the power button of a light. It shows only the buttons that fit: start or pause, and dock while the vacuum is away. A fan button opens the fan speeds.
+- FEATURE: the Cameras tab at the top of the dashboard now shows a picture of each camera, grouped by room, in place of buttons. The picture refreshes every 10 seconds. Tap a picture to open the live view. A phone shows one camera per row, and a wide screen shows up to three.
+- BUG: the name, state and icon of a light slider no longer fade for a moment after you slide it. When you slide a light that is off, the slider is now drawn in a warm light color in place of a pale gray one, so the text stays easy to read.
+- FEATURE: in YADASH edit mode, the settings of a music player now also show the album art cache: its size limit, how big it is now and Clear cache.
+- BUG: on a light slider that is on, the bulb icon is easy to see again. The circle behind the icon and behind the power and color buttons is now a darker shade of the light color, with a small shadow.
+- BUG: in the settings of the music card, the album art cache size is now saved only when you leave the field or press Enter. Before, a pause while typing could save a too small size and delete the covers. A line now says that the size is saved for all music cards.
+- FEATURE: a tap on a light slider now sets the brightness at the place that you tap. This works for single lights and light groups, on Home and in the pop-ups. A tap on the icon on the left opens the lights of a group, or the more-info of a single light. The power and color buttons work as before.
+- FEATURE: when you hold a room to switch its lights, the big On or Off sign now fades in and out quickly, in place of appearing and disappearing at once.
+- FEATURE: the settings of the music card show how big the album art cache is, for example 12.4 MB, 530 covers. An administrator can clear the cache there.
+- BUG: the album art cache now also serves the big cover of the music card and the Music Assistant covers. It refuses odd cover addresses, and the size field in Settings accepts any whole number.
+- FEATURE: Home Assistant now keeps album covers on its own disk, so every phone and browser loads them fast. You set the size in the settings of the music card (default 100 MB, 0 turns it off). The size counts for the whole server. When the cache is full, the covers used longest ago go first.
+- BUG: on an iPhone, the Up next list of the music card shows the album covers again. The list now loads small covers instead of large ones.
+- BUG: a room tile no longer shows a washing machine for a device that is not one, for example a plug that you renamed from "washing machine" to "EV charger". The tile can now show any mdi icon.
+- FEATURE: every appliance has a type: washing machine, dryer, dishwasher, oven, microwave, EV charger, heat pump, boiler or other. YADASH finds the type by itself. To change it, open the room settings, then Appliances, then the cog of the appliance. The type sets the icon, the color and the power at which the appliance counts as running. "Other" shows the icon of the device itself.
+- BUG: when you change the type of an appliance, the tile now gets the icon, the color and the running power of the new type. Before, the old values stayed. An icon that you set yourself stays. The message after Save in a settings dialog now says "Saved", not "Reset".
+- FEATURE: in the player card, a tall cover now moves so that its title does not sit behind the chips at the bottom or behind the volume chip. A cover that shows almost whole stays as before.
+- FEATURE: YADASH now uses Bubble Card (3.4.3 or later) for buttons, switches, lights, people, climate, the robot vacuum and scenes. If you do not have Bubble Card, a Repairs message offers a one-click install. The cards look and act as before: tap and hold do the same things, and the sizes you set stay.
+- FEATURE: lights use a Bubble slider with a power button and a color button. Drag the slider to set the brightness. Tap the power button to switch the light on or off.
+- FEATURE: the Energy pop-up shows the energy flow card of Home Assistant itself (today, in kWh, from the Energy dashboard). Power Flow Card Plus is no longer needed.
+- FEATURE: the glass theme gives Bubble cards the glass background, round corners, the thin light edge and the shadow of the other cards, in light and dark mode. A row of small buttons (sub-buttons) gets no edge, as before.
+- FEATURE: the room tiles on Home get the thin light edge of the glass theme, like the other cards.
+- FEATURE: the top bar, the group headings and the small buttons on the music cards (volume, speaker group, input and player switch) use a new chips card that comes with YADASH (`custom:yadash-chips-card`). They look and work as before.
+- FEATURE: with the glass theme, a pop-up window is glass too. You see the dashboard through it, blurred, and it has the thin light edge of the cards. Outside the window, the dashboard is less blurred than before.
+- BUG: a hold on the Alerts button on Home no longer opens an empty dialog. If a button has no hold action, a hold now does nothing. Before, a hold did the same as a tap.
+- BUG: an icon with a hex color (for example the washing machine while it runs) shows that color again. Before, the icon stayed gray.
+- BUG: with a mouse, the first click on the power button of a light now works right after you drag its slider. Before, a fast click did nothing.
+- CHORE: YADASH no longer needs Mushroom, Power Flow Card Plus or ApexCharts Card. If no card of your own uses them, you can remove them.
+- CHORE: the setup and Repairs no longer offer Hue icons. Bubble Card is the only card that YADASH installs. If you have Hue icons, YADASH still uses the `hue:` icons. Without it, YADASH uses mdi icons.
+
 ## 0.3.19
 
 - FEATURE: a new sensor, "YADASH EV charge cost today", shows what charging the car costs. For each quarter hour (or hour), it takes the energy of the car times the electricity price. Solar power is free: the car gets the same share of solar power as the whole house. The car card shows the cost of the current or last session, today and this month. The sensor needs a price sensor and an energy meter on the charger.

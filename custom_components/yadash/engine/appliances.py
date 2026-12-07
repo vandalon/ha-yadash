@@ -87,6 +87,74 @@ def _type_hint(texts: list[str]) -> str | None:
     return None
 
 
+CONTROL_DOMAINS = ("switch.", "light.", "fan.", "climate.", "water_heater.")   # the device's own control: its icon is the one the user picked for the device
+EV_RE = re.compile(r"(?<![^\W\d_])(ev|wallbox|laadpaal|laadpunt|ladestation|ladesäule|borne de recharge|car charger)(?![^\W\d_])")   # an EV charger, never a washing machine
+EV_ICON = "mdi:ev-station"
+COLOR = "#42a5f5"   # an appliance that runs
+# type -> (label, icon, color while it runs, watts above which it runs). The type decides the icon, the color and the power threshold;
+# "other" shows the entity's own icon (own_icon). The user can change the type in the room settings (Appliances > cog).
+TYPES: dict[str, tuple[str, str | None, str, float]] = {
+    "washing_machine": ("Washing machine", "mdi:washing-machine", COLOR, POWER_ON_W), "dryer": ("Dryer", "mdi:tumble-dryer", COLOR, POWER_ON_W),
+    "dishwasher": ("Dishwasher", "mdi:dishwasher", COLOR, POWER_ON_W), "oven": ("Oven", OVEN, OVEN_COLOR, OVEN_POWER_W),
+    "microwave": ("Microwave", "mdi:microwave", COLOR, POWER_ON_W), "ev_charger": ("EV charger", EV_ICON, "#66bb6a", 50.0),
+    "heat_pump": ("Heat pump", "mdi:heat-pump", "#26a69a", 50.0), "boiler": ("Boiler", "mdi:water-boiler", "#ffa726", 50.0),
+    "other": ("Other", None, COLOR, POWER_ON_W)}
+ICON_TYPE = {v[1]: k for k, v in TYPES.items() if v[1]}
+
+
+def type_of(a: dict[str, Any], name: str = "") -> str:
+    """The type of a stored or detected appliance: its own, else the names say EV charger, else from its icon, else from its entity id (as before types existed)."""
+    if a.get("type") in TYPES: return a["type"]
+    if ev_charger(str(a.get("name") or "") + " " + name): return "ev_charger"
+    if a.get("icon") in ICON_TYPE: return ICON_TYPE[a["icon"]]
+    n = str(a.get("entity") or "").lower()
+    return "dishwasher" if "dish" in n or "vaat" in n else "dryer" if "dry" in n or "droog" in n else "washing_machine"
+
+
+def _type_and_icon(snap: dict[str, Any], a: dict[str, Any]) -> tuple[str, str | None]:
+    """The type, and the icon the user set (None: the type decides). An entry stored before types existed holds a copy of the detected icon."""
+    t = type_of(a, str(((snap.get("states", {}).get(a["entity"]) or {}).get("attributes") or {}).get("friendly_name") or ""))
+    mine = a.get("icon") if "type" in a or a.get("icon") not in ICON_TYPE else None
+    return t, (None if mine == TYPES[t][1] else mine)
+
+
+def settings_view(snap: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
+    """An appliance as the settings show it: its type filled in, and only the icon and color the user set (so a new type brings its own icon, color and threshold)."""
+    t, mine = _type_and_icon(snap, a)
+    out = {k: v for k, v in a.items() if k not in ("icon", "color", "threshold")}
+    out["type"] = t
+    if mine: out["icon"] = mine
+    if a.get("color") and a["color"] != TYPES[t][2]: out["color"] = a["color"]
+    return out
+
+
+def look(snap: dict[str, Any], a: dict[str, Any]) -> dict[str, Any]:
+    """Icon, color and power threshold from the type; an icon or color the user set in the settings wins."""
+    t, mine = _type_and_icon(snap, a); _, icon, color, watts = TYPES[t]
+    out = {**a, "type": t, "icon": mine or icon or own_icon(snap, a["entity"]) or "mdi:power-plug", "color": a.get("color") or color}
+    if out.get("mode") == "power": out["threshold"] = watts
+    return out
+
+
+def own_icon(snap: dict[str, Any], entity: str, ents: list[str] | None = None) -> str | None:
+    """The icon the user (or the integration) gave the entity, else the one of its device's switch / light (the icon of a plug
+    that was renamed from "washing machine" to "EV charger" is the user's choice, the old entity id is not)."""
+    states = snap.get("states", {})
+    ic = (states.get(entity, {}).get("attributes", {}) or {}).get("icon")
+    if isinstance(ic, str) and ic.startswith("mdi:"): return ic
+    if ents is None:
+        reg = registry_map_cached(snap); dev = reg.get(entity, {}).get("device_id")
+        ents = [e for e, r in reg.items() if dev and r.get("device_id") == dev]
+    for e in ents:
+        ic = (states.get(e, {}).get("attributes", {}) or {}).get("icon")
+        if e.startswith(CONTROL_DOMAINS) and isinstance(ic, str) and ic.startswith("mdi:"): return ic
+    return None
+
+
+def ev_charger(text: str) -> bool:
+    return bool(EV_RE.search(text.lower().replace("_", " ")))
+
+
 def detect(snap: dict[str, Any], area_id: str) -> list[dict[str, Any]]:
     """The appliances found in one area: [{entity, name, icon, mode, ...timers}], stable order (registry order of the running signal)."""
     states = snap.get("states", {})
@@ -146,9 +214,13 @@ def detect(snap: dict[str, Any], area_id: str) -> list[dict[str, Any]]:
                     run = {"mode": "power", "entity": e, "threshold": OVEN_POWER_W if ic(e) == OVEN else POWER_ON_W}; break
         if not run:
             continue
-        a = {"entity": run["entity"], "name": dname or attrs(run["entity"]).get("friendly_name") or run["entity"], "icon": ic(run["entity"]) or GENERIC_ICON, **{k: v for k, v in run.items() if k != "entity"}}
-        if a["icon"] == OVEN:
-            a["color"] = OVEN_COLOR
+        t = ICON_TYPE.get(ic(run["entity"]) or GENERIC_ICON, "washing_machine")
+        if ev_charger(dname + " " + str(attrs(run["entity"]).get("friendly_name") or "")): t = "ev_charger"   # the names the user sees beat an old entity id ("ev_charger_wasmachine_power")
+        _, icon, color, watts = TYPES[t]
+        a = {"entity": run["entity"], "name": dname or attrs(run["entity"]).get("friendly_name") or run["entity"], "type": t, "icon": icon or own_icon(snap, run["entity"], ents),
+             **{k: v for k, v in run.items() if k != "entity"}}
+        if run["mode"] == "power": a["threshold"] = watts
+        if color != COLOR: a["color"] = color
         for e in ents:   # real timers only
             if not e.startswith("sensor.") or e not in states or e == run["entity"]:
                 continue

@@ -543,6 +543,40 @@ def room_empty(snap, area, room, hid=()) -> bool:
     return not any([e for e in ents.get(k) or [] if not (k == "media_player" and e in hid)] for k in ROOM_CONTENT)
 
 
+MAX_COLOR_DOTS = 12   # color dots in a color pop-up (two rows on a phone); the white presets do not count
+
+
+def is_white_preset(p) -> bool:   # Warm, Neutral, Cool: a color temperature, not a color
+    d = (p or {}).get("data") or {}
+    return any(k in d for k in ("color_temp_kelvin", "color_temp", "kelvin"))
+
+
+def color_dot(rgb) -> dict:
+    r, g, b = (max(0, min(255, int(x))) for x in rgb)
+    return {"name": "", "icon": "mdi:circle", "color": "#%02x%02x%02x" % (r, g, b), "data": {"rgb_color": [r, g, b]}}
+
+
+def set_color_presets(o, op, index=None, rgb=None, presets=None) -> tuple[dict, list]:
+    """The color dots of the color pop-ups (General color presets, shared by every light): save = the light's color into dot `index`,
+    add = a new dot at the end (at most MAX_COLOR_DOTS), restore = the whole list back (Undo). Returns the new options and the new list."""
+    o = migrate_options(copy.deepcopy(dict(o or {})))
+    g = o.setdefault("general", {})
+    cur = copy.deepcopy(g.get("color_presets") if isinstance(g.get("color_presets"), list) else GENERAL["color_presets"])
+    dots = [i for i, p in enumerate(cur) if not is_white_preset(p)]
+    if op == "restore":
+        new = [p for p in (presets or []) if isinstance(p, dict) and isinstance(p.get("data"), dict) and p.get("icon")]
+        if len([p for p in new if not is_white_preset(p)]) > MAX_COLOR_DOTS: raise ValueError("too many colors")
+    elif op == "save":
+        if index is None or not 0 <= index < len(dots): raise ValueError("no such color")
+        new = cur; new[dots[index]] = color_dot(rgb)
+    elif op == "add":
+        if len(dots) >= MAX_COLOR_DOTS: raise ValueError("full")
+        new = cur + [color_dot(rgb)]
+    else: raise ValueError("unknown op")
+    g["color_presets"] = new
+    return o, new
+
+
 def set_power_total(o, area, shown=True) -> dict:
     """The room's Total power graph: Hidden items > Show turns it on (rooms[area].power_total), the x in edit mode turns it off (the key is dropped)."""
     o = copy.deepcopy(o); rooms = o.setdefault("rooms", {})

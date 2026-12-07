@@ -133,14 +133,14 @@ def test_power_tile_without_price_shows_power_bars_and_kwh_today():
     t = _tile({"home_power": "sensor.home_power", "home_daily": "sensor.home_today"})
     bars = t["cards"][1]
     assert bars["entity"] == "sensor.home_power" and bars["power_hours"] == 24 and "before" not in bars   # the last 24 hours of power, not prices
-    assert "sensor.home_today" in t["cards"][0]["secondary"] and " kWh{%" in t["cards"][0]["secondary"]
+    assert "sensor.home_today" in t["cards"][0]["state_content"] and " kWh{%" in t["cards"][0]["state_content"]
 
 
 def test_power_tile_with_price_is_unchanged():
     t = _tile({"home_power": "sensor.home_power", "home_daily": "sensor.home_today", "price": "sensor.price"})
     bars = t["cards"][1]
     assert bars["entity"] == "sensor.price" and bars["before"] == 2 and bars["after"] == 12 and "power_hours" not in bars
-    assert "kWh" not in t["cards"][0]["secondary"]
+    assert "kWh" not in t["cards"][0].get("state_content", "")
 
 
 def test_power_tile_without_any_price_shows_kwh_from_the_energy_today_sensor():
@@ -149,7 +149,7 @@ def test_power_tile_without_any_price_shows_kwh_from_the_energy_today_sensor():
     out = T.generator.generate(s, T.options.resolve(s, {}, e))["config"]
     t = next(c for c in T._walk(out) if c.get("type") == "vertical-stack" and any(x.get("type") == "custom:price-bars" for x in c.get("cards", [])))
     assert t["cards"][1]["entity"] == "sensor.grid_w" and t["cards"][1]["power_hours"] == 24
-    assert "{% else %}" in t["cards"][0]["secondary"] and "import_kwh" in t["cards"][0]["secondary"]   # no cost (no price): the kWh in its place
+    assert "{% else %}" in t["cards"][0]["state_content"] and "import_kwh" in t["cards"][0]["state_content"]   # no cost (no price): the kWh in its place
 
 
 def test_a_lifetime_total_as_one_change_is_ignored():
@@ -159,15 +159,14 @@ def test_a_lifetime_total_as_one_change_is_ignored():
     assert r["import_kwh"] == 0.7 and r["export_kwh"] is None and r["electricity_cost"] == 0.21
 
 
-# ---- the home battery in the power view (power-flow-card-plus) ----
+# ---- the home battery sensors found for the home power (Energy dashboard, else the battery device) ----
 def _battery(src, extra_states=None):
     s = T.snap()
     for e, v in {"sensor.grid_w": T.S("500", device_class="power"), **(extra_states or {})}.items():
         s["states"][e] = v; s["entities"].append({"entity_id": e, "area_id": None, "device_id": "d_bat" if "bat" in e else "d_grid", "hidden_by": None, "disabled_by": None, "entity_category": None, "platform": "x"})
     prefs = {"energy_sources": [{"type": "grid", "stat_rate": "sensor.grid_w", "flow_from": [{"stat_energy_from": "sensor.grid_kwh"}]}, {"type": "battery", **src}]}
-    out = T.generator.generate(s, T.options.resolve(s, {}, prefs))["config"]
-    pf = next((c for c in T._walk(out) if c.get("type") == "custom:power-flow-card-plus"), None)
-    return (pf or {}).get("entities", {}).get("battery")
+    pw = T.options.resolve(s, {}, prefs)["home"].get("power") or {}
+    return {k: v for k, v in pw.items() if k.startswith("battery") and "energy" not in k and v} or None
 
 
 KWH = {"stat_energy_from": "sensor.bat_out_kwh", "stat_energy_to": "sensor.bat_in_kwh"}
@@ -175,24 +174,24 @@ KWH_STATES = {"sensor.bat_out_kwh": T.S("10", device_class="energy"), "sensor.ba
 
 
 def test_battery_with_a_power_sensor_in_the_energy_dashboard():
-    assert _battery({**KWH, "stat_rate": "sensor.bat_w"}, {**KWH_STATES, "sensor.bat_w": T.S("-300", device_class="power")}) == {"entity": "sensor.bat_w"}
+    assert _battery({**KWH, "stat_rate": "sensor.bat_w"}, {**KWH_STATES, "sensor.bat_w": T.S("-300", device_class="power")}) == {"battery_power": "sensor.bat_w"}
 
 
 def test_battery_with_only_kwh_meters_uses_the_power_sensor_of_its_device():
     b = _battery(KWH, {**KWH_STATES, "sensor.bat_w": T.S("-300", device_class="power", friendly_name="Battery power"), "sensor.bat_level": T.S("40", device_class="battery")})
-    assert b == {"entity": "sensor.bat_w", "state_of_charge": "sensor.bat_level"}   # the charge level of the same device too
+    assert b == {"battery_power": "sensor.bat_w", "battery_soc": "sensor.bat_level"}   # the charge level of the same device too
 
 
 def test_battery_with_only_kwh_meters_and_charge_discharge_sensors():
     b = _battery(KWH, {**KWH_STATES, "sensor.bat_charge_w": T.S("300", device_class="power", friendly_name="Battery charge power"),
                        "sensor.bat_discharge_w": T.S("0", device_class="power", friendly_name="Battery discharge power")})
-    assert b == {"entity": {"consumption": "sensor.bat_discharge_w", "production": "sensor.bat_charge_w"}}   # consumption = out of the battery
+    assert b == {"battery_discharge_power": "sensor.bat_discharge_w", "battery_charge_power": "sensor.bat_charge_w"}
 
 
 def test_battery_inverted_sensor_and_charge_level():
     b = _battery({**KWH, "power_config": {"stat_rate_inverted": "sensor.bat_w"}, "stat_soc": "sensor.bat_soc"},
                  {**KWH_STATES, "sensor.bat_w": T.S("300", device_class="power"), "sensor.bat_soc": T.S("55", device_class="battery")})
-    assert b == {"entity": "sensor.bat_w", "invert_state": True, "state_of_charge": "sensor.bat_soc"}   # positive = charge: the other way round for the card
+    assert b == {"battery_power_charge": "sensor.bat_w", "battery_soc": "sensor.bat_soc"}   # positive = charge: the other way round
 
 
 def test_battery_with_only_kwh_meters_and_no_power_sensor_is_not_guessed():

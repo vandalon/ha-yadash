@@ -36,7 +36,8 @@
    prev / next: "#hash"       swipe right / left switches to that pop-up
    close_on_backdrop: true
    close_to: /path            where closing goes when the pop-up was opened directly (link, notification); default the same page
-   backdrop_blur: 6           px;  backdrop_color: rgba(0,0,0,.12); CSS vars --popup-card-filter (whole backdrop-filter, e.g. none) and --popup-card-shadow (window shadow)
+   backdrop_blur: 6           px;  backdrop_color: rgba(0,0,0,.12); CSS vars --popup-card-filter (whole backdrop-filter, e.g. none) and --popup-card-shadow (window shadow);
+                              --popup-card-panel-filter (backdrop-filter of the window itself, default none), --popup-card-rim-display (block = a light edge in the --glass-rim-* colors)
    background, radius, padding (default 0 18px 18px), gap, row_gap, z_index   look (CSS values); the box is rounded with plain border-radius
    unload_on_close: auto      take the cards out of the page while closed (cameras stop streaming), back in on open: true, false, auto (default) = only
                               when the pop-up has a camera card (type with "camera", or a picture-entity / picture-glance card on a camera.* entity); CSS var --popup-card-unload: 1 does it for every pop-up
@@ -167,7 +168,11 @@
 .ph button{font:inherit;color:var(--primary-color);background:none;border:1px solid currentColor;border-radius:999px;padding:4px 12px;cursor:pointer}
 .backdrop{position:fixed;inset:0;z-index:var(--popup-card-z,6);background:var(--popup-card-backdrop,rgba(0,0,0,.12));backdrop-filter:var(--popup-card-filter,blur(var(--popup-card-blur,6px)));-webkit-backdrop-filter:var(--popup-card-filter,blur(var(--popup-card-blur,6px)));touch-action:none}
 .panel{position:fixed;z-index:calc(var(--popup-card-z,6) + 1);box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;color:var(--primary-text-color);
-  background:var(--popup-card-background,var(--ha-card-background,var(--card-background-color,#1c1c1e)));will-change:transform}
+  background:var(--popup-card-background,var(--ha-card-background,var(--card-background-color,#1c1c1e)));will-change:transform;
+  backdrop-filter:var(--popup-card-panel-filter,none);-webkit-backdrop-filter:var(--popup-card-panel-filter,none)}
+.panel::before{content:"";display:var(--popup-card-rim-display,none);position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:200;
+  background:linear-gradient(90deg,var(--glass-rim-faint,transparent) 0%,var(--glass-rim-mid,transparent) 7%,var(--glass-rim-edge,transparent) 20%,var(--glass-rim-edge,transparent) 80%,var(--glass-rim-mid,transparent) 93%,var(--glass-rim-faint,transparent) 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}   /* a theme's light edge (the glass theme: the rim of its cards) */
 .panel.sheet{left:0;right:0;bottom:0;max-height:calc(100dvh - var(--popup-card-top-gap,56px));border-radius:var(--popup-card-radius,24px) var(--popup-card-radius,24px) 0 0}
 .panel.sheet.full{height:calc(100dvh - var(--popup-card-top-gap,56px))}
 @media (orientation:landscape){.panel.sheet{--popup-card-side:max(env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));left:var(--popup-card-side);right:var(--popup-card-side);--popup-card-land-gap:max(env(safe-area-inset-top,0px),var(--popup-card-landscape-top-gap,0px));max-height:calc(100dvh - var(--popup-card-land-gap))}.panel.sheet.full{height:calc(100dvh - var(--popup-card-land-gap))}}   /* phone on its side: clear of the camera island / notch, same gap on both sides; long content goes up to the top (the drag handle is on the side then, see .side) */

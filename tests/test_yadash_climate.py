@@ -28,7 +28,7 @@ def climate_cards(out):
     res = []
     def walk(x):
         if isinstance(x, dict):
-            if x.get("type") in ("tile", "custom:mushroom-climate-card") and str(x.get("entity", "")).startswith("climate."): res.append(x)
+            if x.get("type") in ("tile", "custom:bubble-card") and str(x.get("entity", "")).startswith("climate."): res.append(x)
             for v in x.values(): walk(v)
         elif isinstance(x, list):
             for v in x: walk(v)
@@ -100,7 +100,7 @@ def test_personal_card_kept():
     o = {"home": {"climate": {"main": "climate.a", "acs": [{"entity": "climate.airco_x_mhi_air_conditioner", "card": "mhi", "name": "Bedroom"}]}}}
     out = T.gen(o, s)
     cs = {c["entity"]: c for c in climate_cards(out)}
-    assert cs["climate.airco_x_mhi_air_conditioner"]["type"] == "custom:mushroom-climate-card"   # the personal tile stays
+    assert cs["climate.airco_x_mhi_air_conditioner"]["card_type"] == "climate"   # the personal tile stays
     p = pops(out)["#airco-x-mhi-air-conditioner"]; assert p["cards"][0]["type"] == "custom:mhi-ac-card" and p["name"] == "Airco X Mhi Air Conditioner"
 
 
@@ -151,7 +151,7 @@ def test_mhi_default_tile_and_popup():
     pops_ = pops(out); txt = tops(out)
     assert '"prefix": "bed"' in txt
     tiles = {c["entity"]: c for c in climate_cards(out)}
-    assert tiles["climate.bed_mhi_air_conditioner"]["type"] == "custom:mushroom-climate-card" and tiles["climate.zz_plain"]["type"] == "tile"
+    assert tiles["climate.bed_mhi_air_conditioner"].get("card_type") == "climate" and tiles["climate.zz_plain"]["type"] == "tile"
     assert '"prefix": "attic"' in txt and "thermostat" in json.dumps(pops_["#zz-plain"])
     out = T.gen({"home": {"climate": {"main": "climate.hall_ac"}}}, with_mhi(cards=False))   # card unavailable: core tiles + thermostat pop-ups
     assert "custom:mhi-ac-card" not in tops(out) and all(c["type"] == "tile" for c in climate_cards(out))

@@ -38,7 +38,7 @@ def test_one_presence_chip_per_user():
 
 
 def _top(cfg):
-    return next(c for c in _walk(cfg) if c.get("type") == "custom:mushroom-chips-card" and "position: fixed" in json.dumps([c.get("card_mod"), c.get("styles")]))
+    return next(c for c in _walk(cfg) if c.get("type") in ("custom:mushroom-chips-card", "custom:yadash-chips-card") and "position: fixed" in json.dumps([c.get("card_mod"), c.get("styles")]))
 
 
 def _walk(x):

@@ -147,7 +147,7 @@ def _may_edit(mgr, connection) -> bool:
     return not ((_raw(mgr).get("general") or {}).get("admin_edit", True))
 
 
-ADMIN_ONLY = frozenset({"restore", "reset_all", "settings/set", "home_cards/set", "room_cards/set"})   # administrators only, whatever admin_edit says
+ADMIN_ONLY = frozenset({"restore", "reset_all", "settings/set", "home_cards/set", "room_cards/set", "color_presets/set"})   # administrators only, whatever admin_edit says
 
 
 def _admin_needed(t: str, msg: dict) -> bool:
@@ -1264,11 +1264,13 @@ async def ws_talk_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
 async def ws_appliances_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """The Appliances section of the room dialog: a chip per appliance (stored, else detected), the detected ones as the defaults."""
     from .config_flow import appliances_view, area_name
-    from .engine.appliances import detect
+    from .engine.appliances import TYPES, detect, settings_view
     mgr = _mgr(hass); rid = msg["area_id"]; snap = _snap(hass, rid); r = _room(mgr, rid)
     det = detect(snap, rid)
+    items = [{**settings_view(snap, a), "shown": a["shown"], "detected": a["detected"]} for a in appliances_view(r, det)]   # the type filled in; icon and color only when the user set them
     connection.send_result(msg["id"], {"name": area_name(snap, rid), "detect": bool(((_opts(mgr).get("general") or {}).get("detect_appliances", True))),
-                                       "customised": r.get("appliances") is not None, "items": appliances_view(r, det), "detected": det})
+                                       "customised": r.get("appliances") is not None, "items": items, "detected": det,
+                                       "types": [{"value": k, "label": v[0], "icon": v[1]} for k, v in TYPES.items()]})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/appliances/set", vol.Required("area_id"): str, vol.Optional("items"): list, vol.Optional("reset", default=False): bool})
@@ -1451,6 +1453,25 @@ def _own_since(mgr, since: str, me: int) -> bool:
     return False
 
 
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/color_presets/set", vol.Required("op"): vol.In(["save", "add", "restore"]), vol.Optional("index"): vol.All(int, vol.Range(min=0, max=50)),
+                                  vol.Optional("rgb"): vol.All([vol.All(int, vol.Range(min=0, max=255))], vol.Length(min=3, max=3)), vol.Optional("presets"): vol.All([dict], vol.Length(max=40))})
+@websocket_api.async_response
+async def ws_color_presets_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The color dots of the color pop-ups: a hold on a dot saves the light's color into it, the + dot adds one, Undo puts the list back.
+    Administrators only (ADMIN_ONLY). The reply has the list before the change (for Undo)."""
+    from .engine.options import set_color_presets
+    mgr = _mgr(hass); o = _opts(mgr)
+    before = copy.deepcopy(((o.get("general") or {}).get("color_presets")))
+    if before is None:
+        from .engine.options import GENERAL
+        before = copy.deepcopy(GENERAL["color_presets"])
+    if msg["op"] in ("save", "add") and "rgb" not in msg: connection.send_error(msg["id"], "invalid", "No color."); return
+    try: new_o, new = set_color_presets(o, msg["op"], msg.get("index"), msg.get("rgb"), msg.get("presets"))
+    except ValueError as e: connection.send_error(msg["id"], "invalid", str(e)); return
+    _write_all(hass, mgr, new_o)
+    connection.send_result(msg["id"], {"ok": True, "before": before, "presets": new})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/presets/get", vol.Required("target"): str})
 @websocket_api.async_response
 async def ws_presets_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -1553,6 +1574,6 @@ def async_register(hass: HomeAssistant) -> None:
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
     for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
-              ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_popup_get, ws_popup_set):
+              ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_color_presets_set, ws_popup_get, ws_popup_set):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))
     websocket_api.async_register_command(hass, ws_ev_control)

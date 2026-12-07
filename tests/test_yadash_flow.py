@@ -93,9 +93,9 @@ def test_wizard_buttons_say_next():
         assert r["menu"] == ["wizard", "behaviour", "community_cards", "save"]   # rooms, players, Home column, settings: edit mode
         r = await o.async_step_wizard(); assert r["last_step"] is False
         # card flow: in the wizard its forms say Next, in Repairs (cards_final) the last one says Submit
-        o.cards_missing = ["ApexCharts Card"]; o.hass.data["websocket_api"] = {"marketplace/repositories/list": 1, "marketplace/repository/install": 1}
+        o.cards_missing = ["Bubble Card"]; o.hass.data["websocket_api"] = {"marketplace/repositories/list": 1, "marketplace/repository/install": 1}
         assert (await o.async_step_cards_pick())["last_step"] is False
-        o.cards_result = {"ApexCharts Card": "installed"}
+        o.cards_result = {"Bubble Card": "installed"}
         assert (await o.async_step_cards_done())["last_step"] is False
         o.cards_final = True
         assert (await o.async_step_cards_done())["last_step"] is True
@@ -373,7 +373,7 @@ def test_quick_setup_lists_missing_community_cards():
     cf = _load()
     from test_yadash import snap
     pkg = sys.modules["hdflow"]; real = pkg.missing_cards
-    async def miss(h, P): return ["Mushroom"]
+    async def miss(h, P): return ["Bubble Card"]
     pkg.missing_cards = miss
     async def run():
         c = cf.YadashConfigFlow(); c.hass = _hass(); c.snap = snap()
