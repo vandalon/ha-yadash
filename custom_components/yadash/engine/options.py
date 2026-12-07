@@ -49,7 +49,7 @@ BEHAVIOUR = ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "e
 ROOM = {"include": None, "name": "", "icon": "", "hidden": None, "extra": [], "order": [], "temperature": None, "humidity": None,
         "appliances": None, "motion": None, "tile_motion": [], "popup_motion": [], "pet": [], "light_group": None, "featured_lights": [], "light_subgroups": [],
         "hidden_devices": [], "hidden_parts": [], "heading_names": None, "color_popup": True, "motion_group": None, "section_order": None, "headers": None, "blinds": None, "entry": None,
-        "camera_card": None, "extra_cards": [], "popup_padding": None, "popup_width": None, "popup_columns": None, "sizes": None, "graphs": True, "graph_sensors": [], "always": False,
+        "camera_card": None, "extra_cards": [], "popup_padding": None, "popup_width": None, "popup_columns": None, "sizes": None, "graphs": True, "graph_sensors": [], "switch_graph_off": [], "power_total": False, "always": False,
         "show_hidden": [], "tile_doors": None, "tile_windows": None, "tile_lights": None, "tile_players": None, "badge_first": "motion", "tile_alert": True, "alert_players": False, "alert_exclude": None, "tile_columns": None,
         "show_tts": True, "tts_hint": "", "tts_players": [], "dial": True, "dial_player": None}
 
@@ -291,6 +291,7 @@ def energy_power(energy: dict | None) -> dict:
                          ("export_price_fixed", ft.get("number_energy_price"))):
                 if v: out.setdefault(k, v)
             if ff.get("entity_energy_price"): out.setdefault("price", ff["entity_energy_price"])
+            out.setdefault("usage_power", []).extend(f["stat_energy_from"] for f in (s.get("flow_from") or [s]) if f and f.get("stat_energy_from") and f["stat_energy_from"] not in out["usage_power"])   # every grid meter: the use per hour on the price graph
             pc = s.get("power_config") or {}
             out.setdefault("grid_import_power", pc.get("stat_rate_from") or s.get("stat_rate"))
             if pc.get("stat_rate_to"): out.setdefault("grid_export_power", pc["stat_rate_to"])
@@ -311,6 +312,7 @@ def energy_power(energy: dict | None) -> dict:
             out.setdefault("solar_power", s["stat_rate"])
         elif t == "gas":
             if s.get("entity_energy_price"): out.setdefault("gas_price", s["entity_energy_price"])
+            if s.get("stat_energy_from") and s["stat_energy_from"] not in out.setdefault("usage_gas", []): out["usage_gas"].append(s["stat_energy_from"])   # the gas meter(s): the use per day on the gas price graph
     from .energy_today import ENTITY, has_sources
     hs = has_sources(energy)
     if hs["grid"] or hs["gas"]: out["energy_today"] = ENTITY; out["energy_today_has"] = [k for k, v in hs.items() if v]   # today's cost of ALL sources: the one sensor the integration keeps (sensor.py)
@@ -491,7 +493,7 @@ def hide_group(snap, o, name, hidden=True) -> tuple[dict, str | None]:
     return apply_groups(snap, o, {i: {"name": g["name"], "icon": g.get("icon"), "floors": list(g["floors"]), "extra": list(g["extra"]), "areas": list(g["areas"]), "hidden": bool(hidden)}})
 
 
-def hidden_items(snap, o, part_names: dict | None = None, hid=()) -> list[dict]:
+def hidden_items(snap, o, part_names: dict | None = None, hid=(), total_rooms=()) -> list[dict]:
     """Settings > Hidden items: everything hidden with an x in edit mode, each with the call that shows it again (a ready websocket message).
     Groups, rooms, and per room: devices, cards (entities) and pop-up parts. Entities hidden in Home Assistant's own registry are not listed (not hidden by YADASH)."""
     from .discovery import default_hidden
@@ -512,6 +514,8 @@ def hidden_items(snap, o, part_names: dict | None = None, hid=()) -> list[dict]:
                                 "call": {"type": "yadash/edit/card/set", "area_id": a, "entity_id": e, "shown": True}})
         for k in _list_or_none(r.get("hidden_parts")) or []:
             out.append({"kind": "part", "name": (r.get("heading_names") or {}).get(k) or (part_names or {}).get(k, k), "room": rname(a), "call": {"type": "yadash/edit/part_hide", "area_id": a, "key": k, "hidden": False}})
+        if a in total_rooms and not r.get("power_total"):   # the room's Total power graph: off by default, listed where it can show (2+ power sensors)
+            out.append({"kind": "card", "name": "Total power graph", "room": rname(a), "call": {"type": "yadash/edit/power_total", "area_id": a, "shown": True}})
     seen = set()
     for g in floors_view(snap, o):   # rooms YADASH leaves out by itself (nothing to show): Show keeps the tile (stored `always`)
         if g["hidden"]: continue
@@ -533,6 +537,17 @@ def room_empty(snap, area, room, hid=()) -> bool:
     if room.get("always") or room.get("extra_cards"): return False
     ents = room_entities(snap, area, room)
     return not any([e for e in ents.get(k) or [] if not (k == "media_player" and e in hid)] for k in ROOM_CONTENT)
+
+
+def set_power_total(o, area, shown=True) -> dict:
+    """The room's Total power graph: Hidden items > Show turns it on (rooms[area].power_total), the x in edit mode turns it off (the key is dropped)."""
+    o = copy.deepcopy(o); rooms = o.setdefault("rooms", {})
+    if shown: rooms.setdefault(area, {})["power_total"] = True
+    elif area in rooms:
+        rooms[area].pop("power_total", None)
+        if not rooms[area]: del rooms[area]
+    if not rooms: o.pop("rooms")
+    return o
 
 
 def set_room_always(o, area, always=True) -> dict:

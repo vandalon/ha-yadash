@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- BUG: in edit mode, a part of a room pop-up that you move keeps its own frame and heading at once. Before, until Done, the moved part and the part next to it showed in one frame.
+- BUG: if you open the settings of a device again in edit mode, they show the value that waits for Done. A second Save now replaces the first one.
+- BUG: in a room pop-up, the Devices part keeps its own heading after Climate, Sensors, Doors and windows, Switches or a group of your own. Before, a move of Climate onto Devices removed the Devices heading, and the Devices cards showed under Climate.
+- BUG: in edit mode, Save in the settings of one device (for example "Power graph behind the button") now waits for Done. Done counts it, and Cancel undoes it.
+- FEATURE: on a Sonos speaker, more music from Music Assistant now plays on the Sonos itself. An artist plays as its Apple Music songs. Spotify, Tidal and Deezer items play through their share links. An internet radio station plays its stream. If the Sonos refuses, Music Assistant plays it as before.
+- BUG: in edit mode on Home, a card that you drop over the top tiles now waits for Done. Cancel puts it back. Before, YADASH saved the move at once.
+- BUG: on a phone in edit mode, a room tile that you hold below the last room group now shows "Cannot drop here. Drop it in a room group."
+- BUG: a direct link to a room with nothing to show now shows the same notice as a tap on its tile. Before, on a phone, the link opened an empty pop-up.
+- FEATURE: the power price graph and the gas price graph in the Power pop-up now also show your use. A soft area over the bars shows the kWh per hour or the m³ per day, on its own scale. The tooltip shows the price and the use. YADASH reads the use from the meters of the Energy dashboard. Without a meter, the graph stays as before.
+- FEATURE: the Power pop-up has a "Top 5" list of the devices that use the most power now, with name, room and watts. A tap opens the sensor. You can move it, or hide it with the x. Settings, Hidden items now also lists the hidden cards of the Home pop-ups.
+- FEATURE: in a room pop-up, the temperature and humidity sensors and their graphs are now in a part of their own, "Climate", right above Sensors. You can move it, hide it with the x, and give it a new name, like the other parts.
+- FEATURE: the Total power graph in a room pop-up is now off by default. To show it in a room, open Settings, Hidden items, and press Show. The list has it only for rooms with two or more power sensors. In edit mode, the x on the Total graph hides it again. Before, this x hid the card of the first power sensor.
+- BUG: in edit mode on Home, you can resize a card right after you add it. Before, the resize handle came only after Done and a new edit session.
+- BUG: in edit mode on Home, you can resize a card right after you add it. Before, the resize handle came only after Done and a new edit session.
+- BUG: on a phone, a YADASH dialog, for example Add card, stays above the on-screen keyboard. Before, if a search showed only a few cards, the keyboard covered the dialog.
+- FEATURE: in a room pop-up, a switch with a power sensor shows a faint graph of its power use behind its button. The graph covers the same hours as the sensor graphs in the main settings. In edit mode, the settings of the switch have "Power graph behind the button" to turn it off.
+- BUG: in edit mode, Done counts 1 change for one card that you drag out of a group of your own. Before, it counted 2.
+- BUG: in edit mode, you can drop a room tile on the heading of Other or on free space in Other. The room then moves to Other. Before, YADASH refused the drop with "Room tiles only move between floors".
+- BUG: in Settings, a field that you emptied still shows "Reset to automatic" after you save and open the dialog again.
+- BUG: a camera card that you add on Home or in a room pop-up is now full width. Before, it was half width. If you change its size, YADASH keeps your size.
+- BUG: in edit mode on Home, a card that you drop beside the room groups now waits for Done. A drop over the top tiles also waits for Done. Cancel puts the card back. Before, YADASH saved the move at once, and the card sometimes jumped to the top of the page.
 - BUG: a long press on a player card on Home, in the carousel or in a room pop-up no longer opens the Home Assistant details window. A slow swipe with the mouse now only swipes.
 - BUG: the shuffle and repeat buttons show only while music plays or is paused, and only on a player that supports them. Before, an Apple TV that played Netflix showed a shuffle button.
 - FEATURE: rooms that YADASH hides by itself, because they have nothing to show, are now in Settings, Hidden items. Show brings back the room tile. The x on that tile in edit mode hides the room again.

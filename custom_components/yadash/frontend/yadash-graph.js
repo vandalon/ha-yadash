@@ -102,7 +102,7 @@
         .lg em{font-style:normal;min-width:0}
         .lg i{width:8px;height:8px;border-radius:50%;flex:none;align-self:center}
         .lg b{font-weight:500;color:var(--primary-text-color)}
-        .none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--secondary-text-color)}
+        .none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--secondary-text-color)}${c.bare ? "ha-card{padding:0;background:none!important;border:none!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.none{display:none}" : ""}
       </style><ha-card>${c.title ? `<div class="hd">${esc(c.title)}</div>` : ""}<div class="box"><svg></svg><div class="tip"></div></div>${c.legend === false ? "" : '<div class="lg"></div>'}</ha-card>`;
       this._box = this.shadowRoot.querySelector(".box"); this._svg = this.shadowRoot.querySelector("svg"); this._tip = this.shadowRoot.querySelector(".tip");
       const lg = this.shadowRoot.querySelector(".lg");
@@ -239,6 +239,55 @@
     }
   }
   customElements.define("yadash-graph-card", YadashGraphCard);
+  // custom:yadash-graph-bg: a card (card:) with a faint graph of one sensor (graph:, hours:) along its bottom; taps go to the card
+  class YadashGraphBg extends HTMLElement {
+    setConfig(c) {
+      if (!c || !c.card || !c.graph) throw new Error("card and graph are required");
+      this._c = c; if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+      this.shadowRoot.innerHTML = `<style>:host{display:block;height:100%}.w{position:relative;height:100%}.g{position:absolute;left:1px;right:1px;bottom:1px;height:55%;opacity:.45;pointer-events:none;z-index:1;overflow:hidden;border-radius:0 0 var(--ha-card-border-radius,12px) var(--ha-card-border-radius,12px)}.g yadash-graph-card{display:block;height:100%}</style><div class="w"><div class="c"></div><div class="g"></div></div>`;
+      const g = document.createElement("yadash-graph-card");
+      g.setConfig({ series: [{ entity: c.graph }], hours: c.hours || 12, chart: "line", height: c.height || 30, axes: false, legend: false, bare: true, decimals: 0 });
+      this._g = g; this.shadowRoot.querySelector(".g").appendChild(g);
+      const box = this.shadowRoot.querySelector(".c"), mk = (h) => { const el = h.createCardElement(c.card); if (this._hass) el.hass = this._hass; box.replaceChildren(el); this._card = el; this._sink(el, 0); };
+      (window.loadCardHelpers ? window.loadCardHelpers() : Promise.reject()).then(mk).catch(() => { const el = document.createElement("hui-error-card"); box.replaceChildren(el); });
+    }
+    _sink(el, n) {   // the graph goes inside the card's own ha-card, under its icon and text (z-index -1 in an isolated ha-card: above the card background, below the content)
+      const hc = el.shadowRoot && el.shadowRoot.querySelector("ha-card"), g = this.shadowRoot.querySelector(".g");
+      if (!hc || !g) { if (n < 40) setTimeout(() => this._sink(el, n + 1), 50); return; }
+      hc.style.isolation = "isolate"; if (getComputedStyle(hc).position === "static") hc.style.position = "relative";
+      g.style.cssText = "position:absolute;left:0;right:0;bottom:0;height:55%;opacity:.45;pointer-events:none;z-index:-1;overflow:hidden;border-radius:0 0 var(--ha-card-border-radius,12px) var(--ha-card-border-radius,12px)";
+      this._g.style.cssText = "display:block;height:100%"; hc.appendChild(g);
+    }
+    set hass(h) { this._hass = h; if (this._card) this._card.hass = h; if (this._g) this._g.hass = h; }
+    getCardSize() { return this._card && this._card.getCardSize ? this._card.getCardSize() : 1; }
+    getGridOptions() { return this._card && this._card.getGridOptions ? this._card.getGridOptions() : { columns: 6 }; }
+  }
+  customElements.define("yadash-graph-bg", YadashGraphBg);
+
+  // yadash-top-power: the devices that use the most power right now (live). config: { sensors: [{ entity, name, room }], count: 5, title } (not "entities": the edit mode names a pop-up card by its first entity)
+  // Sensors at 0 W (or unavailable) are left out; kW is shown as W. A tap on a row opens the sensor.
+  class YadashTopPower extends HTMLElement {
+    setConfig(c) { this._c = { count: 5, title: "Top 5", ...c, sensors: (c && c.sensors) || [] }; this._k = ""; if (!this.shadowRoot) this.attachShadow({ mode: "open" }); this._draw(); }
+    set hass(h) { this._h = h; this._draw(); }
+    _w(e) { const s = this._h && this._h.states[e]; if (!s) return NaN; const v = parseFloat(s.state); return /^kW$/i.test(s.attributes.unit_of_measurement || "") ? v * 1000 : v; }
+    _draw() {
+      const h = this._h, c = this._c; if (!h || !c) return;
+      const top = c.sensors.map((x) => ({ ...x, w: this._w(x.entity) })).filter((x) => x.w > 0).sort((a, b) => b.w - a.w).slice(0, c.count);
+      const k = top.map((x) => x.entity + Math.round(x.w)).join("|"); if (k === this._k && this.shadowRoot.firstChild) return; this._k = k;
+      const esc = (t) => String(t || "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]);
+      const max = top.length ? top[0].w : 1, fmt = (w) => w >= 1000 ? (w / 1000).toFixed(w >= 10000 ? 1 : 2) + " kW" : Math.round(w) + " W";
+      this.shadowRoot.innerHTML = `<style>ha-card{padding:12px}.hd{font-size:14px;color:var(--secondary-text-color);margin-bottom:6px}.r{position:relative;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;overflow:hidden}
+        .r:hover{background:rgba(255,255,255,.05)}.bar{position:absolute;left:0;top:0;bottom:0;background:rgba(251,191,36,.12);border-radius:8px;pointer-events:none}.n{flex:1;min-width:0;position:relative}
+        .n b{display:block;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.n span{font-size:12px;color:var(--secondary-text-color)}.v{position:relative;font-weight:600;font-variant-numeric:tabular-nums}
+        .none{font-size:13px;color:var(--secondary-text-color);padding:4px 8px}</style><ha-card><div class="hd">${esc(c.title)}</div>`
+        + (top.length ? top.map((x) => `<div class="r" data-e="${esc(x.entity)}"><div class="bar" style="width:${Math.max(4, x.w / max * 100).toFixed(1)}%"></div><div class="n"><b>${esc(x.name)}</b>${x.room ? `<span>${esc(x.room)}</span>` : ""}</div><div class="v">${fmt(x.w)}</div></div>`).join("")
+          : `<div class="none">Nothing uses power now</div>`) + `</ha-card>`;
+      this.shadowRoot.querySelectorAll(".r").forEach((r) => r.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: r.dataset.e } }))));
+    }
+    getCardSize() { return 1 + (this._c ? this._c.count : 5); }
+    getGridOptions() { return { columns: 12, rows: "auto" }; }
+  }
+  if (!customElements.get("yadash-top-power")) customElements.define("yadash-top-power", YadashTopPower);
   window.customCards = window.customCards || [];
   window.customCards.push({ type: "yadash-graph-card", name: "Graph (YADASH)", description: "Line or bar chart of sensor history, with legend and tooltip.", preview: false });
 })();

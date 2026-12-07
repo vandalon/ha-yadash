@@ -313,7 +313,7 @@ def room_apply(snap, rid, r, u, o=None) -> dict:
 
 
 SECTIONS = [("header", "Room header"), ("tts", "Announce field"), ("scenes", "Scenes"), ("media", "Media player"), ("light", "Lights"), ("other", "Devices"),
-            ("cameras", "Cameras"), ("motion", "Motion"), ("curtains", "Shutters"), ("openings", "Doors and windows"), ("sensors", "Sensors"), ("switches", "Switches")]
+            ("cameras", "Cameras"), ("motion", "Motion"), ("curtains", "Shutters"), ("openings", "Doors and windows"), ("climate", "Climate"), ("sensors", "Sensors"), ("switches", "Switches")]
 
 
 def room_details_fields(r) -> dict:
@@ -404,6 +404,7 @@ def section_order_view(r) -> list[dict]:
     """The parts of the room pop-up in the order they are shown now."""
     names = {**dict(SECTIONS), **dict(group_keys(r.get("extra_cards")))}; cur = [k for k in (r.get("section_order") or []) if k in names]
     if cur and "cameras" not in cur: cur.insert(cur.index("other") + 1 if "other" in cur else len(cur), "cameras")   # an order stored before the Cameras part: after the devices (as the generator does)
+    if cur and "climate" not in cur: cur.insert(cur.index("sensors") if "sensors" in cur else len(cur), "climate")   # an order stored before the Climate part: right above the sensors (as the generator does)
     own = r.get("heading_names") or {}   # a heading renamed in edit mode: its own name
     return [{"key": k, "label": own.get(k) or names[k]} for k in cur + [k for k in section_default(r) if k not in cur]]
 

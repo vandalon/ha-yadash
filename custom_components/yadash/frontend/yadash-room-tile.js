@@ -18,6 +18,7 @@
     if (S.queue.size) S.raf = requestAnimationFrame(flush);
   };
   const queue = (r) => { S.queue.add(r); if (!S.raf) S.raf = requestAnimationFrame(flush); };
+  const TILES = new Set();
   const toast = (text) => {   // one short notice at the bottom of the screen
     document.querySelectorAll(".yadash-room-toast").forEach((x) => x.remove());
     const t = document.createElement("div"); t.className = "yadash-room-toast"; t.textContent = text; t.setAttribute("role", "status");
@@ -88,6 +89,7 @@
   const truthy = (v) => v === true || v === "True" || v === "true";
   class YadashRoomTile extends HTMLElement {
     setConfig(c) {
+      TILES.add(this);   // every room tile: a link to an empty room finds its notice here
       if (!c || !c.room) throw new Error("room is required");
       if (this._c && this._c.room !== c.room) { const o = S.cards.get(this._c.room); if (o) { const i = o.indexOf(this); if (i >= 0) o.splice(i, 1); } }   // moved to another room: out of the old room's list
       this._c = c; this._key = null;   // drawn again: a new name, subtitle, pet or badge_first shows even when the values did not change
@@ -164,5 +166,12 @@
     }
   }
   customElements.define("yadash-room-tile", YadashRoomTile);
+  const emptyLink = () => {   // a link straight to an empty room (#room-..., typed or saved): the same notice as a tap, no empty pop-up (edit mode still opens it)
+    const h = location.hash; if (!/^#room-/.test(h) || (window.__yadashEditApi && window.__yadashEditApi.state && window.__yadashEditApi.state.edit)) return false;
+    const c = [...TILES].filter((t) => t.isConnected).map((t) => t._c || {}).find((c) => c.empty && (c.tap_action || {}).navigation_path === h); if (!c) return false;
+    toast(c.empty); history.replaceState(history.state, "", location.pathname + location.search); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: true } })); return true;
+  };
+  window.addEventListener("hashchange", emptyLink); window.addEventListener("location-changed", () => setTimeout(emptyLink, 0));
+  for (const ms of [0, 600, 1500, 3000]) setTimeout(emptyLink, ms);   // a page opened with the link: once the tiles are there
   window.customCards = window.customCards || []; window.customCards.push({ type: "yadash-room-tile", name: "YADASH room tile", preview: false });
 })();

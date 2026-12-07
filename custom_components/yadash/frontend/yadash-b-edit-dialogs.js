@@ -31,7 +31,7 @@ window.__yadashDialogs = function (X) {
   function autoRow(f) {   // "Back to automatic" for every field that differs from what is used automatically
     const row = el("div", { class: "hd-auto", style: "display:flex;flex-direction:column;gap:2px;margin:0 0 6px" });
     const draw = () => {
-      row.replaceChildren(...Object.keys(f.auto || {}).filter((k) => f.auto[k] != null && f.data && k in f.data && (f.schema || []).some((x) => x.name === k) && !sameVal(f.data[k], f.auto[k])).map((k) =>
+      row.replaceChildren(...Object.keys(f.auto || {}).filter((k) => f.auto[k] != null && f.data && (k in f.data || !(Array.isArray(f.auto[k]) ? !f.auto[k].length : sameVal(f.auto[k], ""))) && (f.schema || []).some((x) => x.name === k) && !sameVal(f.data[k], f.auto[k])).map((k) =>
         el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { f.data = { ...f.data, [k]: f.auto[k] }; f.dispatchEvent(new CustomEvent("value-changed", { detail: { value: f.data } })); draw(); } }, "Reset to automatic: " + (f.computeLabel({ name: k }) || k))));
     };
     f.addEventListener("value-changed", () => setTimeout(draw, 0)); draw();
@@ -270,7 +270,9 @@ window.__yadashDialogs = function (X) {
 
   async function entityDialog(t) {   // a card of a room pop-up: show / hide + the settings of this one device (same room options as the room dialog)
     const d = await hass().callWS({ type: "yadash/edit/card/get", area_id: t.area, entity_id: t.entity });
-    const tg = d.toggles || [];
+    const mine = (o) => o.type === "yadash/edit/card/set" && o.area_id === t.area && o.entity_id === t.entity && o.data && !("shown" in o) && !o.place;   // a Save of these settings that waits for Done
+    const pend = Object.assign({}, ...dr().filter(mine).map((o) => o.data));
+    const tg = (d.toggles || []).map((x) => (x.name in pend ? { ...x, saved: x.on, on: !!pend[x.name] } : x));   // the dialog shows what waits for Done; saved: the stored value
     const f = document.createElement("ha-form");
     f.hass = hass(); f.schema = [{ name: "shown", selector: { boolean: {} } }, ...tg.map((x) => ({ name: x.name, selector: { boolean: {} } }))];
     f.data = { shown: d.shown, ...Object.fromEntries(tg.map((x) => [x.name, x.on])) };
@@ -285,7 +287,11 @@ window.__yadashDialogs = function (X) {
       d.shown !== d.default_shown ? el("button", { class: "hd-btn warn", onclick: () => save({ type: "yadash/edit/card/set", area_id: t.area, entity_id: t.entity, shown: d.default_shown }, panel) }, "Reset to automatic") : null,
       el("span", { class: "hd-grow" }),
       el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
-      el("button", { class: "hd-btn primary", onclick: () => { const c = call(); c ? save(c, panel) : closeDialog(); } }, "Save")]);
+      el("button", { class: "hd-btn primary", onclick: () => { const c = call(); if (c && c.shown === undefined) {   // only its settings: they join the draft (one change per device), measured against the stored values
+          const all = Object.fromEntries(tg.filter((x) => "saved" in x || !!f.data[x.name] !== x.on).map((x) => [x.name, !!f.data[x.name]])), ch = Object.fromEntries(Object.entries(all).filter(([k, v]) => { const x = tg.find((y) => y.name === k); return v !== ("saved" in x ? x.saved : x.on); }));
+          const L = dr(); for (let i = L.length - 1; i >= 0; i--) if (mine(L[i])) L.splice(i, 1);
+          if (Object.keys(ch).length) save({ type: "yadash/edit/card/set", area_id: t.area, entity_id: t.entity, data: ch, __draft: true }, panel); else { closeDialog(); draw(); } return; }
+        c ? save(c, panel) : closeDialog(); } }, "Save")]);   // only its settings (e.g. the power graph behind a switch): they join the draft, Done saves them, Cancel drops them
   }
 
   const slugOf = (area) => Object.keys(S.info.rooms).find((k) => S.info.rooms[k].area_id === area) || "";
@@ -565,6 +571,7 @@ window.__yadashDialogs = function (X) {
       else if (t.kind === "part") call = { type: "yadash/edit/part_hide", area_id: t.area, key: t.part };   // a part (section) of a room pop-up: room hidden_parts
       else if (t.kind === "floors") call = { type: "yadash/edit/group_hide", name: t.floor };   // the whole group: rule hidden: true, its rooms keep their own flags; shown again in Settings > Room groups
       else if (t.kind === "room") call = { type: "yadash/edit/room_hide", area_id: t.area };   // include: false, as the group dialog's rooms list; shown again there
+      else if (t.total) call = { type: "yadash/edit/power_total", area_id: t.area, shown: false };   // the room's Total power graph: off again (listed in Hidden items), not its first sensor
       else call = { type: "yadash/edit/card/set", area_id: t.area, entity_id: t.entity, shown: false };
       await watchUpdates(); const upd = nextUpdate();
       if (dft && back) (S.hideBack = S.hideBack || {})[hideKey(call)] = back;

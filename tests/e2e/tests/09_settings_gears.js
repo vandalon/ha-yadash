@@ -9,6 +9,7 @@ module.exports = { name: "settings-gears", viewports: ["desktop", "phone"], asyn
   const s = await L.session(b, vp); await L.openDash(s); const p = s.page;
   const check = async (where) => {
     s.log.console.length = 0; s.log.pageerrors.length = 0;
+    if (/^pop-up #player-/.test(where)) { const bar = await p.evaluate(() => window.__deep(".hd-bar .hd-btn").map((e) => (e.textContent + " " + (e.title || "")).trim()).join("|")); t.ok(!/Settings/.test(bar), where + ": no Settings button (player pop-ups have none)", bar); return; }   // the owner removed the gear from player pop-ups: edit bar is Help, Add card, Cards, Done
     const opened = await L.barBtn(p, "Settings"); if (!t.ok(opened, where + ": Settings button exists")) return;
     await L.sleep(2500);
     const txt = await p.evaluate(() => window.__deep(".hd-modal").map((m) => m.innerText).join("\n"));

@@ -574,7 +574,9 @@ def test_switch_power_in_button():
     grid = next(c for c in pop["cards"] if c.get("type") == "grid" and any(x.get("entity") == "switch.living_other" for x in c["cards"]))
     byent = {x["entity"]: x for x in grid["cards"]}
     assert byent["switch.living_other"]["type"] == "tile"
-    t = byent["switch.living_plug"]
+    w = byent["switch.living_plug"]
+    assert w["type"] == "custom:yadash-graph-bg" and w["graph"] == "sensor.living_plug_power" and w["hours"] == 12   # a faint power graph behind the button (on by default)
+    t = w["card"]
     assert t["type"] == "custom:mushroom-template-card" and "states('sensor.living_plug_power')" in t["secondary"]
     assert t["hold_action"] == {"action": "toggle"} and t["tap_action"] == {"action": "more-info"}
     assert "state_attr(entity,'icon')" in t["icon"] and "mdi:toggle-switch-off" in t["icon"] and "mdi:power-plug" in t["icon"]   # a template card has no icon of its own: it needs one

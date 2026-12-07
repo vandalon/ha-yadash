@@ -340,7 +340,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             power_idx.setdefault("dev", {})
         dev = power_idx["dev"].get(e)
         ps = sorted(power_idx.get("ps", {}).get(dev, []), key=lambda p: (p.endswith("_device_power"), p)) if dev else []   # the load, not the plug's own use
-        return ("states('%s')" % ps[0], "state_attr('%s','unit_of_measurement')" % ps[0]) if ps else None
+        return ("states('%s')" % ps[0], "state_attr('%s','unit_of_measurement')" % ps[0], ps[0]) if ps else None   # [2]: the sensor itself (for its graph)
 
     def _cap(n): return n[:1].upper() + n[1:]   # "Hal lamp" without the room: "Lamp", not "lamp"
     def strip_room(rid, n): return _cap(n.removeprefix(rname(rid) + " ").strip()) if G.get("strip_area_names", True) else n
@@ -1188,7 +1188,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         gks = iter(k for k, _ in group_keys(RO.get("extra_cards"))); gk = None
         for c in RO.get("extra_cards") or []:
             if c.get("type") == "heading": gk = next(gks, None)   # a heading of your own starts a group (a part of the pop-up of its own)
-            cards.append(dict(copy.deepcopy(c), grid_options=c.get("grid_options", {"columns": 6}), **({"_xg": gk} if gk else {}), **({"_keep_grid": True} if c.get("grid_options") and c.get("type") != "heading" else {})))   # a size set in the editor (grid_options) is kept
+            cards.append(dict(copy.deepcopy(c), grid_options=c.get("grid_options", {"columns": 12 if c.get("type") == "custom:camera-snapshot-card" else 6}), **({"_xg": gk} if gk else {}), **({"_keep_grid": True} if c.get("grid_options") and c.get("type") != "heading" else {})))   # a size set in the editor (grid_options) is kept
         if not any("camera" in str(c.get("type", "")) for c in RO.get("extra_cards") or []):   # a camera card of your own replaces the auto-detected cameras (as camera_card did)
             for c in r["camera"]: cards.append({"type": "picture-entity", "entity": c, "camera_view": "live", "show_state": False, "show_name": False, "grid_options": {"columns": 12}, "_cam": True})
         for m in ([x for x in RO["motion"] if x in st] if RO.get("motion") is not None else [x for x in r["motion"] if x not in (RO.get("popup_motion") or [])]): cards.append({"type": "custom:mushroom-entity-card", "entity": m, "icon_color": "blue", "grid_options": {"columns": 6}})
@@ -1208,6 +1208,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return [c for c in cards if not isl(c)] + [c for c in cards if isl(c)]
 
     ROOM_PARTS = {}
+    POWER_TOTAL = []   # rooms where the Total graph can show (2+ power sensors): Settings > Hidden items lists them while it is off
     EMPTY_ROOMS = {}   # room -> notice: its pop-up has nothing to show (at most the quiet alert list): the room tile shows the notice on a tap instead (not in edit mode)
 
     def room_popups(rid):
@@ -1265,12 +1266,16 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             def switch_card(e):   # a switch with power info shows the draw in its button (a tile cannot show another entity); the rest stay native tiles
                 nm = strip(fname(e)) or e; src = switch_power(e)
                 if not src: return {"type": "tile", "entity": e, "name": nm, "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"}, "hold_action": {"action": "toggle"}}
-                return {"type": "custom:mushroom-template-card", "entity": e, "primary": nm,   # a template card has no icon of its own: the entity's icon, else a plug / switch by state
+                card = {"type": "custom:mushroom-template-card", "entity": e, "primary": nm,   # a template card has no icon of its own: the entity's icon, else a plug / switch by state
                         "icon": "{{ state_attr(entity,'icon') or ('mdi:power-plug' if state_attr(entity,'device_class') == 'outlet' and is_state(entity,'on') else 'mdi:power-plug-off' if state_attr(entity,'device_class') == 'outlet' else 'mdi:toggle-switch' if is_state(entity,'on') else 'mdi:toggle-switch-off') }}",
                         "secondary": "{% set v = " + src[0] + " | float(none) %}{% set u = " + src[1] + " %}{% set w = (v * 1000 if u == 'kW' else v) if v is not none else none %}{{ state_translated(entity) }}"
                                      "{% if w is not none %} · {{ (w/1000) | round(2) ~ ' kW' if w >= 1000 else (w | round(0) | int) ~ ' W' }}{% endif %}",
                         "icon_color": "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", "layout": "horizontal", "fill_container": True,
                         "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"}, "hold_action": {"action": "toggle"}}
+                SGH_ = int(G.get("sensor_graph_hours", 12) or 0)
+                if len(src) > 2 and SGH_ and e not in (RO.get("switch_graph_off") or []):   # a faint graph of its power sensor behind the button (Settings: per switch)
+                    return {"type": "custom:yadash-graph-bg", "entity": e, "graph": src[2], "hours": SGH_, "card": card}
+                return card
             out.append({"type": "grid", "columns": 2, "square": False, "cards": [switch_card(e) for e in sw], "card_mod": {"style": MOD2}})
         opn = [e for e in doors(rid) + windows(rid) if e in st]
         oo = [e for e in (RO.get("openings_order") or []) if e in opn]   # doors and windows in an order of their own (edit mode drag); unset = doors first, then windows
@@ -1290,14 +1295,21 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         sens = [e for e in sens if e not in graphed]
         sname = lambda e: strip(fname(e)) or e
         GT = {"temperature": "Temperature", "humidity": "Humidity", "illuminance": "Light level", "power": "Power"}
-        grs = []
+        grs, cgrs = [], []   # cgrs: temperature and humidity graphs, in the Climate part
+        CLS = ("temperature", "humidity"); csens = [e for e in sens if st[e]["attributes"].get("device_class") in CLS]; sens = [e for e in sens if e not in csens]   # temperature and humidity: a part of their own (Climate), above Sensors
         for dc, es in byc.items():
             if dc in es: dc = st[dc]["attributes"].get("device_class") or st[dc]["attributes"].get("unit_of_measurement") or "other"
             ser = [{"entity": e, "name": sname(e)} for e in es]
-            grs.append({"type": "custom:yadash-graph-card", "title": GT.get(dc, dc.title()), "hours": 24, "chart": "line", "series": ser, "decimals": 1 if dc == "temperature" else 0})   # YADASH's own graph (legend: a tap on a name opens that sensor)
+            (cgrs if dc in CLS else grs).append({"type": "custom:yadash-graph-card", "title": GT.get(dc, dc.title()), "hours": 24, "chart": "line", "series": ser, "decimals": 1 if dc == "temperature" else 0})   # YADASH's own graph (legend: a tap on a name opens that sensor)
         SGH = int(G.get("sensor_graph_hours", 12) or 0)   # a power sensor: a small graph of the last hours instead of the watts its switch already shows (0 = the plain tile)
         PWS = [e for e in rooms[rid]["sensor"] if e in st and st[e]["attributes"].get("device_class") == "power"]; PWT = PWS + hidden_power(rid, PWS)   # the sensors of the room total (as the room tile), hidden in HA or not
-        TOT = [{"type": "custom:yadash-graph-card", "total": "Total", "hours": SGH, "chart": "line", "height": 40, "compact": True, "axes": False, "series": [{"entity": e} for e in PWT], "decimals": 0}] if SGH and len(PWT) > 1 else []   # the room total first: one line, the sum
+        TOT = [{"type": "custom:yadash-graph-card", "total": "Total", "hours": SGH, "chart": "line", "height": 40, "compact": True, "axes": False, "series": [{"entity": e} for e in PWT], "decimals": 0}] if SGH and len(PWT) > 1 else []
+        if TOT and rid not in POWER_TOTAL: POWER_TOTAL.append(rid)
+        if not RO.get("power_total"): TOT = []   # off by default: shown per room (Settings > Hidden items > Show); the x in edit mode hides it again   # the room total first: one line, the sum
+        SRK = {e: i for i, e in enumerate(rooms[rid]["sensor"])}; KEY = lambda c: -1 if c.get("total") else SRK.get(c.get("entity") or ((c.get("series") or [{}])[0].get("entity")), len(SRK))
+        if csens or cgrs:   # the Climate part: tiles and graphs in the room's order
+            out.append({"type": "heading", "heading": G["text_climate"], "heading_style": "subtitle"})
+            out.append({"type": "grid", "columns": 2, "square": False, "cards": sorted([{"type": "tile", "entity": e, "name": sname(e), "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}} for e in csens] + cgrs, key=KEY), "card_mod": {"style": MOD2}})
         if sens or TOT:
             out.append({"type": "heading", "heading": G["text_sensors"], "heading_style": "subtitle"})
             def sens_card(e):
@@ -1306,20 +1318,19 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 return {"type": "tile", "entity": e, "name": sname(e), "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}}
             out.append({"type": "grid", "columns": 2, "square": False, "cards": TOT + [sens_card(e) for e in sens] + grs, "card_mod": {"style": MOD2}})
             if grs:   # tiles and graphs in one order: the room's order (a graph goes by its first sensor), as the editor's drag stores it
-                SRK = {e: i for i, e in enumerate(rooms[rid]["sensor"])}; KEY = lambda c: -1 if c.get("total") else SRK.get(c.get("entity") or ((c.get("series") or [{}])[0].get("entity")), len(SRK))
                 out[-1]["cards"] = sorted(out[-1]["cards"], key=KEY)
         elif grs: out.append({"type": "grid", "columns": 2, "square": False, "cards": grs, "card_mod": {"style": MOD2}})   # graphs without sensor tiles: a grid of their own
         APL = [a for a in appliances(rid) if a["entity"] in st] if G.get("detect_appliances") else []   # compact appliance rows: only with Detect appliances on (off = as before)
         if APL:
             out.append({"type": "heading", "heading": G["text_appliances"], "heading_style": "subtitle"})
             out.append({"type": "grid", "columns": 2, "square": False, "cards": [appliance_tile(rid, a) for a in APL], "card_mod": {"style": MOD2}})
-        HDRS = {"Doors & windows": "openings", G["text_doors_windows"]: "openings", G["text_sensors"]: "sensors", G["text_switches"]: "switches", **({G["text_appliances"]: "appliances"} if APL else {})}
+        HDRS = {"Doors & windows": "openings", G["text_doors_windows"]: "openings", G["text_sensors"]: "sensors", G["text_climate"]: "climate", G["text_switches"]: "switches", **({G["text_appliances"]: "appliances"} if APL else {})}
         def cat_(c, cur):
             j = json.dumps(c)
             if c.get("_xg"): return c["_xg"]
             if c.get("_camg") or ("camera" in str(c.get("type")) and c.get("card_type") != "pop-up") or (c.get("type") in ("picture-entity", "picture-glance") and str(c.get("entity", "")).startswith("camera.")): return "cameras"   # also a camera card of your own
             if c.get("type") == "heading": return HDRS.get(c.get("heading"), cur)
-            if cur in ("openings", "sensors", "switches", "appliances"): return cur
+            if cur in ("openings", "climate", "sensors", "switches", "appliances"): return cur
             if c.get("type") == "custom:tts-pill": return "tts"
             if c.get("type") == "custom:blind-panels-card": return "curtains"
             if c.get("type") == "custom:mushroom-chips-card" and ("scene." in j or "script." in j): return "scenes"
@@ -1329,7 +1340,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if "binary_sensor." in j and c.get("type") == "grid" and any(x.get("color") == "blue" or x.get("icon_color") == "blue" for x in c.get("cards", [])): return "motion"
             if "blind-dual-card" in j or "cover." in j: return "curtains"
             return "other"
-        ORDER = RO.get("section_order") or ["header", "tts", "scenes", "media", "light", "other", "cameras", "motion", "curtains", "openings", "sensors", "switches"]
+        ORDER = RO.get("section_order") or ["header", "tts", "scenes", "media", "light", "other", "cameras", "motion", "curtains", "openings", "climate", "sensors", "switches"]
+        if "climate" not in ORDER: ORDER = list(ORDER); ORDER.insert(ORDER.index("sensors") if "sensors" in ORDER else len(ORDER), "climate")   # a stored order from before the Climate part: right above the sensors
         if "cameras" not in ORDER: ORDER.insert(ORDER.index("other") + 1 if "other" in ORDER else len(ORDER), "cameras")   # a stored order from before the Cameras part: right after the devices, where the cameras stood
         ORDER = [k for k in ORDER if k != "tts"]; ORDER.insert(ORDER.index("header") + 1 if "header" in ORDER else 0, "tts")   # the talk field is fixed: first (after the header), whatever a stored order says
         if APL and "appliances" not in ORDER:   # the appliance rows: above the sensors and switches (last when neither is in the order)
@@ -1349,7 +1361,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             show = RO.get("headers")
             for o, c in sorted(tagged, key=lambda x: x[0]):
                 k = ORDER[o] if o < len(ORDER) else "other"
-                if k != prev and k in HDR and (show is None or k in show) and (k != "other" or prev in HDR):
+                if k != prev and k in HDR and (show is None or k in show) and (k != "other" or prev in HDR or prev in ("openings", "climate", "sensors", "switches", "appliances") or str(prev).startswith("grp:")):   # Devices: its heading after any part with a heading (also those with their own heading card), never right after the media
                     t = HDR[k]
                     if k == "light" and c.get("type") == "grid" and any(x.get("type") == "custom:mushroom-fan-card" for x in c.get("cards", [])): t = G["text_lights_fan"]
                     t = ((RO.get("heading_names") or {}).get(k) or t)   # a name of your own (edit mode: tap the heading)
@@ -1544,9 +1556,18 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if et_grid: cb.append(tpl("Today" + " · {{ state_attr('%s','import_kwh')|float(0)|round(1) }} kWh" % et, "{% if " + et_ok[:-5] + " %}" + CUR + " {{ " + eta("electricity_cost") + "|round(2) }}{% endif %}", "mdi:cash", "green", et))
         if len(cost_parts) > 1: cb.append(tpl("Total today", CUR + " {{ (" + " + ".join(cost_parts) + ") | round(2) }}", "mdi:cash-multiple", "orange", (PW.get("cost_entities") or [gas or et])[0]))
         costs = {"type": "horizontal-stack", "cards": cb}
-        pr = {"type": "custom:price-bars", "entity": price, "before": 2, "after": int(PW.get("price_hours") or 24), "title": PW.get("price_title") or "Price", "labels": True} if price else None
-        gpr = {"type": "custom:price-bars", "entity": gp, "history_days": 30, "title": "Gas price", "labels": True} if gp else None   # gas has its own chart: daily prices of the last month, in blue (per m³, not comparable with the kWh bars)
-        RAW_POPS["#power"] = {"name": "Power", "cards": [x for x in (pr, gpr, pf, costs if cb else None, gr) if x]}   # the phone layout before hidden / order / own cards
+        pr = {"type": "custom:price-bars", "entity": price, "before": 2, "after": int(PW.get("price_hours") or 24), "title": PW.get("price_title") or "Price", "labels": True, **({"usage": PW["usage_power"]} if PW.get("usage_power") else {})} if price else None
+        gpr = {"type": "custom:price-bars", "entity": gp, "history_days": 30, "title": "Gas price", "labels": True, **({"usage": PW["usage_gas"]} if PW.get("usage_gas") else {})} if gp else None   # gas has its own chart: daily prices of the last month, in blue (per m³, not comparable with the kWh bars)
+        skip_ = {x for v in PW.values() for x in (v if isinstance(v, list) else [v]) if isinstance(x, str)}   # the sensors of the power settings: grid, solar, battery, home
+        reg_ = registry_map_cached(snap); dar_ = {d["id"]: d.get("area_id") for d in snap.get("devices") or []}; an_ = {a["area_id"]: a.get("name") or a["area_id"] for a in snap.get("areas") or []}
+        cand_ = []
+        for e_, s_ in st.items():   # every power sensor, hidden in Home Assistant or not; no whole-home, grid, solar or battery sensor and no group or sum of others
+            a_ = s_.get("attributes") or {}; r_ = reg_.get(e_) or {}
+            if not e_.startswith("sensor.") or a_.get("device_class") != "power" or a_.get("unit_of_measurement") not in ("W", "kW") or e_ in skip_: continue
+            if r_.get("platform") in ("group", "min_max") or "entity_id" in a_ or "entities" in a_: continue
+            cand_.append({"entity": e_, "name": fname(e_), "room": an_.get(r_.get("area_id") or dar_.get(r_.get("device_id")), "")})
+        top = {"type": "custom:yadash-top-power", "title": "Top 5", "count": 5, "sensors": sorted(cand_, key=lambda x: x["entity"])} if cand_ else None   # the devices that use the most power now (live, 0 W left out)
+        RAW_POPS["#power"] = {"name": "Power", "cards": [x for x in (pr, gpr, pf, costs if cb else None, top, gr) if x]}   # the phone layout before hidden / order / own cards
         PC = POPS.get("#power") or {}; OLDG = lambda k: "custom:yadash-graph-card|" if k == "custom:apexcharts-card|" else k   # the power graph was an ApexCharts card: a stored hide / order still finds it
         hid = {OLDG(k) for k in PC.get("hidden") or []}
         if pkey(pr or {}) in hid: pr = None
@@ -1554,12 +1575,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if pkey(gpr or {}) in hid: gpr = None
         if pkey(costs) in hid: cb = []
         if pkey(gr) in hid: gr = None
+        if pkey(top or {}) in hid: top = None
         own = [copy.deepcopy(c) for c in PC.get("cards") or []]
         rank = {OLDG(k): i for i, k in enumerate(PC.get("order") or [])}
         LAND = "(orientation: landscape)"; PORT = "(orientation: portrait)"
         grl = dict(gr, height=204) if gr else None
-        left = [x for x in (pr, gpr, grl) if x]; right = [x for x in [pf] + ([costs] if cb else []) if x] + own
-        port = [x for x in (pr, gpr, pf, costs if cb else None, gr) if x]
+        left = [x for x in (pr, gpr, grl) if x]; right = [x for x in [pf] + ([costs] if cb else []) + [top] if x] + own
+        port = [x for x in (pr, gpr, pf, costs if cb else None, top, gr) if x]
         if rank:   # the stored order: the phone layout follows it; on wide screens each of the two columns does (a card keeps its column)
             byr = lambda L: [c for _, c in sorted(enumerate(L), key=lambda x: rank.get(pkey(x[1]), 1000 + x[0]))]
             port = byr(port); left = byr(left); right = byr([x for x in right if x not in own]) + [x for x in right if x in own]
@@ -1942,7 +1964,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if gk: x["_grp"] = "home:" + gk; hfold(x, gk)
                 _xc.append(x)
             continue
-        x = dict(copy.deepcopy(c), grid_options=c.get("grid_options", {"columns": 12 if c.get("type") == "heading" else 6}))
+        x = dict(copy.deepcopy(c), grid_options=c.get("grid_options", {"columns": 12 if c.get("type") in ("heading", "custom:camera-snapshot-card") else 6}))   # a new camera card: full width
         if gk: x["_grp"] = "home:" + gk; hfold(x, gk)
         else: x["_uid"] = "home:" + uid(c)
         _xc.append(x); _xi.append(x)
@@ -2091,7 +2113,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if u in ITEMS and u not in SEC_ITEMS.setdefault(SECS[id(c)], []): SEC_ITEMS[SECS[id(c)]].append(u)
     if OUTS and OID in ITEMS and dict(grps).get(OID) is OUTS: SEC_ITEMS["outside"] = [OID]   # the Outside group belongs to the Outside section
     _T("end"); _T.note("rooms %d" % len(rooms)); _T.log()
-    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS}
+    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL}
 
 
 def _no_hue(x):

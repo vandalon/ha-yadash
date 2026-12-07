@@ -4,7 +4,9 @@
              style?: css for the card element (e.g. position:absolute to lay it over a tile),
              labels?: true = hour labels under the bars, the lowest / highest price on the left and a tooltip (hover / touch) per hour,
              power_hours?: N = no prices: the hourly average of the power sensor in entity over the last N hours, the last bar is the power now,
-             title?: text = draw as a normal card (ha-card) with this title and the current price, height?: px of the bar area (default 96 with title) }
+             title?: text = draw as a normal card (ha-card) with this title and the current price, height?: px of the bar area (default 96 with title),
+             usage?: [statistic ids] = the use per bar (hour, or day with history_days) from the long-term statistics, summed: a soft area on its own scale over the bars
+             (past only; the running hour from the 5-minute statistics), its amount in the tooltip; usage_color?: its colour }
    Colours: cheapest third green, middle amber, most expensive third red (of the hours shown). Past hours are dimmed.
    Draws its own DOM (no HA internals). Auto-loaded by custom_components/price_bars (no dashboard resource). */
 // Numbers, hours and the currency follow the HA profile (number format, 12/24 h, language) and the HA currency.
@@ -42,6 +44,8 @@ class PriceBars extends HTMLElement {
       .tip{position:absolute;top:-6px;transform:translate(-50%,-100%);padding:4px 8px;border-radius:8px;background:rgba(20,20,22,.95);border:1px solid rgba(255,255,255,.15);
         color:#fff;font-size:12px;white-space:nowrap;pointer-events:none;display:none;z-index:5}
       .tip b{font-weight:600}
+      .use{position:absolute;left:0;top:6px;width:100%;height:calc(100% - 6px);pointer-events:none;overflow:visible}
+      .um{position:absolute;right:2px;top:-4px;font-size:10px;font-weight:600;pointer-events:none;text-shadow:0 0 3px var(--card-background-color,#000)}
       .gas{position:absolute;left:0;right:0;top:42%;border-top:2px dashed #fb923c;pointer-events:none}
       .gas span{position:absolute;right:0;bottom:3px;font-size:11px;font-weight:600;color:#fb923c;white-space:nowrap;text-shadow:0 0 3px var(--card-background-color,#000)}
     </style>` + (c.title
@@ -57,9 +61,10 @@ class PriceBars extends HTMLElement {
         const d = this._d || []; if (!d.length) return;
         const r = w.getBoundingClientRect(), i = Math.max(0, Math.min(d.length - 1, Math.floor((e.clientX - r.left) / r.width * d.length)));
         const bars = w.querySelectorAll(".b"); bars.forEach((b, k) => b.classList.toggle("sel", k === i));
-        if (this._c.history_days) { tip.innerHTML = `${pbDay(this._hass, d[i][0])} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>`; } else {
+        const u = this._U && this._U.get(d[i][0]), us = u != null ? ` · used ${pbNum(this._hass, u, u < 10 ? 2 : 1)} ${this._uu || ""}` : "";   // the use of that hour / day (past only)
+        if (this._c.history_days) { tip.innerHTML = `${pbDay(this._hass, d[i][0])} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>${us}`; } else {
         const day = new Date(d[i][0]).toDateString() === new Date().toDateString() ? "" : "tomorrow ";
-        tip.innerHTML = `${day}${hh(d[i][0])}–${hh(d[i][0] + 3600000)} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>`; }
+        tip.innerHTML = `${day}${hh(d[i][0])}–${hh(d[i][0] + 3600000)} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>${us}`; }
         tip.style.display = "block";
         const x = (i + 0.5) / d.length * r.width, half = tip.offsetWidth / 2;
         tip.style.left = Math.max(half, Math.min(r.width - half, x)) + "px";
@@ -101,6 +106,7 @@ class PriceBars extends HTMLElement {
     });
     const full = !!(c.title || c.labels);   // labelled layout has no right padding
     if (nowPos != null) html += `<div class="now" style="left:calc(${full ? "100%" : "(100% - 6px)"} * ${nowPos.toFixed(4)})"></div>`;
+    if (full) html += this._useSvg(h, c, d, "hour");
     if (full && !isNaN(gp)) html += `<div class="gas"><span>Gas ${pbNum(h, gp, 2)} ${gas.attributes.unit_of_measurement || ""}</span></div>`;
     w.innerHTML = html;
     if (full) {
@@ -112,6 +118,37 @@ class PriceBars extends HTMLElement {
       const pe = R.querySelector(".p"), cp = d.find(p => now >= p[0] && now < p[0] + H);
       if (pe) pe.textContent = cp ? f(cp[1]) + " " + pbUnit(h, c.entity) : "";
     }
+  }
+  _use(h, c, start, period) {   // the use per hour / day of the statistics in c.usage (summed), as a Map start -> amount; fetched again every 10 minutes
+    const ids = [].concat(c.usage || []).filter(Boolean); if (!ids.length) return null;
+    const now = Date.now(), H = 3600000, cur = Math.floor(now / H) * H, k = period + "|" + start + "|" + Math.floor(now / 600000);
+    if (this._uk !== k && !this._ub) {
+      this._ub = true;
+      const q = (p, s) => h.callWS({ type: "recorder/statistics_during_period", start_time: new Date(s).toISOString(), statistic_ids: ids, period: p, types: ["change"] });
+      Promise.all([q(period, start), period === "hour" ? q("5minute", cur) : Promise.resolve({})]).then(([a, b]) => {
+        const m = new Map(), add = (t, v) => { if (!isNaN(v) && t <= now) m.set(t, (m.get(t) || 0) + v); };
+        for (const id of ids) for (const p of a[id] || []) add(new Date(p.start).getTime(), +p.change);
+        let s = 0, any = false; for (const id of ids) for (const p of b[id] || []) { const v = +p.change; if (!isNaN(v)) { s += v; any = true; } }
+        if (any) m.set(cur, s);   // the running hour: its 5-minute steps so far
+        this._U = m; this._uk = k; this._ub = false; this._draw(true);
+      }, () => { this._uk = k; this._ub = false; });   // no statistics: no usage (tried again in 10 minutes)
+    }
+    return this._U || null;
+  }
+  _useSvg(h, c, d, period) {   // the use as a soft area with a line, on its own scale (its top value in the corner), over the bars of the hours / days that have one
+    const U = this._use(h, c, d.length ? d[0][0] : 0, period); if (!U || !d.length) return "";
+    const n = d.length, pts = d.map((p, i) => [i, U.get(p[0])]).filter((p) => p[1] != null && p[1] >= 0); if (!pts.length) return "";
+    const mx = Math.max(...pts.map((p) => p[1])) || 1, col = c.usage_color || (period === "day" ? "#fdba74" : "#7dd3fc");
+    const ids = [].concat(c.usage || []); this._uu = ((h.states[ids[0]] || {}).attributes || {}).unit_of_measurement || (period === "day" ? "m³" : "kWh");
+    const X = (i) => ((i + 0.5) / n * 100).toFixed(2), Y = (v) => (100 - v / mx * 80).toFixed(2);
+    const segs = []; for (const p of pts) { const s = segs[segs.length - 1]; if (s && s[s.length - 1][0] === p[0] - 1) s.push(p); else segs.push([p]); }   // hours in a row: one shape
+    let area = "", line = "";
+    for (const s of segs) {
+      const a = (s[0][0] / n * 100).toFixed(2), b = ((s[s.length - 1][0] + 1) / n * 100).toFixed(2), mid = s.map((p) => X(p[0]) + "," + Y(p[1])).join(" L");
+      line += `M${a},${Y(s[0][1])} L${mid} L${b},${Y(s[s.length - 1][1])} `; area += `M${a},100 L${a},${Y(s[0][1])} L${mid} L${b},${Y(s[s.length - 1][1])} L${b},100 Z `;
+    }
+    return `<svg class="use" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${area}" fill="${col}" fill-opacity=".2"/><path d="${line}" fill="none" stroke="${col}" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`
+      + `<span class="um" style="color:${col}">${pbNum(h, mx, mx < 10 ? 1 : 0)} ${this._uu}</span>`;
   }
   _fitLabels() {   // hour labels under the bars: as many as fit the measured width (no two touch), none past the left or right edge (clear of the price axis)
     const lab = this.shadowRoot && this.shadowRoot.querySelector(".lab"), L = this._lb; if (!lab || !L) return;
@@ -138,7 +175,7 @@ class PriceBars extends HTMLElement {
     if (pe) pe.textContent = isNaN(cur) ? "" : f(cur) + " " + pbUnit(h, c.entity);
     if (!d.length) { w.innerHTML = ""; return; }
     const v = d.map((p) => p[1]).sort((x, y) => x - y), lo = v[Math.floor(v.length * 0.33)], hi = v[Math.floor(v.length * 0.66)], min = v[0] * 0.8, max = v[v.length - 1];
-    w.innerHTML = d.map((p) => `<div class="b" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 100))}%;background:${p[1] < lo ? "#93c5fd" : p[1] > hi ? "#2563eb" : "#60a5fa"}"></div>`).join("");
+    w.innerHTML = d.map((p) => `<div class="b" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 100))}%;background:${p[1] < lo ? "#93c5fd" : p[1] > hi ? "#2563eb" : "#60a5fa"}"></div>`).join("") + (c.title || c.labels ? this._useSvg(h, c, d, "day") : "");
     const lab = R.querySelector(".lab");
     if (lab) lab.innerHTML = d.map((p, i) => ((d.length - 1 - i) % 7 === 0 ? `<span style="left:${((i + 0.5) / d.length * 100).toFixed(2)}%">${pbDay(h, p[0])}</span>` : "")).join("");
     const y = R.querySelector(".y"); if (y) y.innerHTML = `<span>${f(v[v.length - 1])}</span><span>${f(v[0])}</span>`;

@@ -452,6 +452,34 @@ class SonosFavorites extends HTMLElement {
     if (i < 0) throw new Error("song not in the Sonos queue");   // never a wrong song: Music Assistant plays the list instead
     await h.callService("sonos", "play_queue", { entity_id: co, queue_position: i });
   }
+  async _native(S, it) {   // true = started on the Sonos itself (no Apple Music link for it): an artist as its songs, a Spotify / Tidal / Deezer share link, an internet radio stream. Throws when the Sonos refuses
+    const m = /^([^:]+):\/\/(artist|album|track|playlist|radio)\/(.+)$/.exec(it.media_content_id || ""); if (!m) return false;
+    const h = this._h, co = (((h.states[S] || {}).attributes || {}).group_members || [])[0] || S, play = (id, add) => h.callService("media_player", "play_media", { entity_id: co, media_content_id: id, media_content_type: "music", ...(add ? { enqueue: "add" } : {}) }, undefined, false);
+    const C = SonosFavorites._im = SonosFavorites._im || new Map(), key = it.media_content_id;
+    if (!C.has(key)) C.set(key, this._ma("music/item_by_uri", { uri: key }).then(r => { if (!r || !r.provider_mappings) throw new Error("no item"); return r.provider_mappings.map(x => ({ p: x.provider_instance, i: x.item_id, d: x.provider_domain, l: x.in_library, u: x.url })); }).catch(() => { C.delete(key); return []; }));
+    const maps = [...(it.maps || []), ...await C.get(key)];
+    if (m[2] === "artist") {   // the artist's songs that have an Apple Music version, own account first
+      const fo = await this._foreign().catch(() => new Set()), src = [{ p: m[1], i: m[3] }, ...maps.filter(x => x.d === "apple_music" && !fo.has(x.p))];
+      let tr = []; for (const x of src) { tr = await this._ma("music/artists/artist_tracks", { item_id: x.i, provider_instance_id_or_domain: x.p }).catch(() => []); if (Array.isArray(tr) && tr.length) break; }
+      const ids = [...new Set((Array.isArray(tr) ? tr : []).map(t => { const pm = (t.provider_mappings || []).find(y => /^apple_music/.test(y.provider_domain || "") && !fo.has(y.provider_instance) && /^\d+$/.test(y.item_id || "")); return pm && pm.item_id; }).filter(Boolean))].slice(0, 25);
+      if (!ids.length) return false;
+      const url = i => "https://music.apple.com/us/song/x/" + i;
+      await play(url(ids[0]));
+      (async () => { for (const i of ids.slice(1)) await play(url(i), true).catch(() => {}); })();   // the rest in the background: the music already plays
+      return true;
+    }
+    if (m[2] === "radio") {   // an internet radio station: its stream straight on the Sonos
+      const s = [m[3], ...maps.map(x => x.u), ...maps.map(x => x.i)].find(u => /^https?:\/\/\S+$/.test(u || "") && !/radio-browser|tunein\.com\/radio|\.html?$/i.test(u))
+        || ((await RadioDB.load(), RadioDB.byName(it.title)) || {}).streamUrl;
+      if (!s) return false;
+      await play("x-rincon-mp3radio://" + s.replace(/^https?:\/\//, "")); return true;
+    }
+    const k = m[2], web = { spotify: (t, i) => `https://open.spotify.com/${t}/${i}`, tidal: (t, i) => `https://tidal.com/browse/${t}/${i}`, deezer: (t, i) => `https://www.deezer.com/${t}/${i}` };   // share links the Sonos plays with its own account for that service
+    const ok = (d, i) => web[d] && (d === "spotify" ? /^[A-Za-z0-9]{22}$/.test(i) : d === "tidal" && k === "playlist" ? /^[0-9a-f-]{36}$/i.test(i) : /^\d+$/.test(i));
+    const d0 = m[1].replace(/--.*$/, ""), own = web[d0] ? { d: d0, i: m[3] } : null, c = (own && ok(own.d, own.i) ? own : null) || [...maps].sort((a, b) => (b.l ? 1 : 0) - (a.l ? 1 : 0)).find(x => ok(x.d, x.i));
+    if (!c) return false;
+    await play(web[c.d](k, c.i)); return true;
+  }
   async _station(S, it) {   // true = playing natively. Each MA call hands out the station's next songs (2 at a time): the first plays at once, ~10 more are queued
     const m = /^(apple_music[^:]*):\/\/playlist\/(ra\.[\w.-]+)$/.exec(it.media_content_id || ""); if (!m) return false;
     const fo = await this._foreign().catch(() => new Set()); if (fo.has(m[1])) return false;   // someone else's account
@@ -492,6 +520,9 @@ class SonosFavorites extends HTMLElement {
         let added = 0; if (this._topUp()) try { const r = await this._h.connection.sendMessagePromise({ type: "call_service", domain: "sonos_cards", service: "top_up", service_data: { entity_id: S, seed: sid }, return_response: true }); added = +(((r && r.response) || {}).added) || 0; } catch (e) { /* service missing / failed */ }
         if (added) return;   // nothing similar (or "Keep the music going" is off): Music Assistant plays the song, it fills the queue itself
       } catch (e) { this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "Apple Music could not start on the speaker (link Apple Music in the Sonos app). Playing through Music Assistant." }, bubbles: true, composed: true })); /* the Sonos refused it: Music Assistant plays it */ }
+      if (ok && !link && !(ctx && ctx.src && it.kind === "track") && this._c.apple_music_direct !== false) try { if (await this._native(S, it)) return; } catch (e) {
+        this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "The speaker could not start it (link the music service in the Sonos app). Playing through Music Assistant." }, bubbles: true, composed: true }));
+      }
       return this._h.callService("media_player", "play_media", { entity_id: this._me(), media_content_id: it.media_content_id, media_content_type: it.media_content_type });
     }
     const tgt = it.son || this._c.entity, h = this._h;

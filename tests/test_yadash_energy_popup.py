@@ -1,0 +1,48 @@
+"""Power pop-up: usage on the price graphs (Energy dashboard meters) and the Top 5 list of power users."""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import test_yadash as T  # noqa: E402
+
+S, options, generator = T.S, T.options, T.generator
+E = {"energy_sources": [{"type": "grid", "flow_from": [{"stat_energy_from": "sensor.meter_t1", "entity_energy_price": "sensor.price"}, {"stat_energy_from": "sensor.meter_t2"}],
+                         "power_config": {"stat_rate_from": "sensor.p_in"}},
+                        {"type": "gas", "stat_energy_from": "sensor.gas_meter", "entity_energy_price": "sensor.gas_price"},
+                        {"type": "solar", "stat_rate": "sensor.solar"}]}
+W = {"device_class": "power", "unit_of_measurement": "W"}
+
+
+def snap():
+    s = T.snap()
+    for x in ("sensor.price", "sensor.gas_price", "sensor.meter_t1", "sensor.meter_t2", "sensor.gas_meter"): s["states"][x] = S("1")
+    for x in ("sensor.p_in", "sensor.solar"): s["states"][x] = S("500", **W)
+    s["states"]["sensor.fridge_power"] = S("80", friendly_name="Fridge", **W)
+    s["states"]["sensor.heater_power"] = S("1.5", friendly_name="Heater", device_class="power", unit_of_measurement="kW")
+    s["states"]["sensor.all_plugs_power"] = S("90", friendly_name="All plugs", entity_id=["sensor.fridge_power"], **W)   # a group of other sensors
+    return s
+
+
+def cards(out):
+    return list(T._walk(T.popups(out)["#power"]))
+
+
+def test_usage_meters_from_energy_dashboard():
+    pw = options.energy_power(E)
+    assert pw["usage_power"] == ["sensor.meter_t1", "sensor.meter_t2"] and pw["usage_gas"] == ["sensor.gas_meter"]
+    out = generator.generate(snap(), options.resolve(snap(), {}, E))
+    bars = {c["entity"]: c for c in cards(out) if c.get("type") == "custom:price-bars"}
+    assert bars["sensor.price"]["usage"] == ["sensor.meter_t1", "sensor.meter_t2"] and bars["sensor.gas_price"]["usage"] == ["sensor.gas_meter"]
+    assert "usage" not in json.dumps([c for c in cards(generator.generate(snap(), options.resolve(snap(), {}, {"energy_sources": [{"type": "grid", "entity_energy_price": "sensor.price", "stat_rate": "sensor.p_in"}]}))) if c.get("type") == "custom:price-bars"])   # no meter: as before
+
+
+def test_top_power_list_and_hide():
+    out = generator.generate(snap(), options.resolve(snap(), {}, E))
+    top = next(c for c in cards(out) if c.get("type") == "custom:yadash-top-power")
+    ents = [x["entity"] for x in top["sensors"]]
+    assert "sensor.fridge_power" in ents and "sensor.heater_power" in ents
+    assert not {"sensor.p_in", "sensor.solar", "sensor.all_plugs_power"} & set(ents)   # grid, solar and a group are left out
+    assert top["count"] == 5
+    hid = {"home": {"popups": {"#power": {"hidden": ["custom:yadash-top-power|"]}}}}
+    assert not any(c.get("type") == "custom:yadash-top-power" for c in cards(generator.generate(snap(), options.resolve(snap(), hid, E))))

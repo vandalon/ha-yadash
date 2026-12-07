@@ -29,8 +29,11 @@ def graphs(out):
     return [c for c in popup(out) if c.get("type") == "custom:yadash-graph-card"]
 
 
+ON = {"rooms": {"aaron": {"power_total": True}}}   # the Total graph is off by default: shown per room
+
+
 def test_total_graph_counts_hidden_power_and_comes_first():
-    out = T.gen({}, snap())
+    out = T.gen(ON, snap())
     total = out["room_sensors"]["aaron"]["power"]
     assert all(e in total for e in POWER)
     g = graphs(out)
@@ -40,7 +43,7 @@ def test_total_graph_counts_hidden_power_and_comes_first():
 
 
 def test_hidden_in_room_settings_stays_out_and_hours_setting():
-    out = T.gen({"rooms": {"aaron": {"hidden": ["sensor.aaron_bureau_plug_edda_power"]}}}, snap())
+    out = T.gen({"rooms": {"aaron": {"hidden": ["sensor.aaron_bureau_plug_edda_power"], "power_total": True}}}, snap())
     assert "aaron_bureau_plug_edda_power" not in out["room_sensors"]["aaron"]["power"]
     assert "sensor.aaron_bureau_plug_edda_power" not in [s["entity"] for s in graphs(out)[0]["series"]]
     assert {c["hours"] for c in graphs(T.gen({"general": {"sensor_graph_hours": 6}}, snap()))} == {6}
@@ -50,7 +53,18 @@ def test_hidden_in_room_settings_stays_out_and_hours_setting():
 
 
 def test_total_graph_has_its_own_size():
-    out = T.gen({"rooms": {"aaron": {"sizes": {"power_total": {"columns": 12}}}}}, snap())
+    out = T.gen({"rooms": {"aaron": {"sizes": {"power_total": {"columns": 12}}, "power_total": True}}}, snap())
     grid = next(c for c in popup(out) if c.get("type") == "grid" and any(x.get("total") for x in c.get("cards") or []))
     css = grid.get("styles") or grid.get("card_mod", {}).get("style", "")
     assert "nth-child(1) { grid-column: 1 / -1; }" in css and "nth-child(2) { grid-column" not in css   # the Total spans the row, the Fridge graph keeps its own size
+
+
+def test_total_graph_off_by_default_and_listed_in_hidden_items():
+    O = T._load("options"); hidden_items, set_power_total = O.hidden_items, O.set_power_total
+    out = T.gen({}, snap())
+    assert not any(c.get("total") for c in graphs(out)) and out["power_total_rooms"] == ["aaron"]   # off, but it could show here
+    item = [i for i in hidden_items(snap(), {}, total_rooms={"aaron"}) if i["call"]["type"] == "yadash/edit/power_total"]
+    assert item and item[0]["call"] == {"type": "yadash/edit/power_total", "area_id": "aaron", "shown": True}
+    o = set_power_total({}, "aaron", True)
+    assert o == {"rooms": {"aaron": {"power_total": True}}} and not [i for i in hidden_items(snap(), o, total_rooms={"aaron"}) if i["call"]["type"] == "yadash/edit/power_total"]
+    assert set_power_total(o, "aaron", False) == {}
