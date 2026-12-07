@@ -10,13 +10,42 @@ import re
 import json
 from typing import Any
 
-from .assets import (APPLIANCE_CSS, APP_BG, ATV_BG, ATV_BG_LIGHT, ATV_PATH, CHEV, MDI_PATH, MEDIA_KIND, NOGAP,
+from .assets import (APPLIANCE_CSS, mdi_path, APP_BG, ATV_BG, ATV_BG_LIGHT, ATV_PATH, CHEV, MDI_PATH, MEDIA_KIND, NOGAP,
                      PERSON_MAP_LAND, PERSON_PIC_LAND, PET_TPL, POPUP_PERSON_LAND,
                      TV_BG, TV_BG_LIGHT, styles_pass, ASSIST_CHIP_CSS, VACUUM_POPUP_CSS)
 from .alert_ignore import ignored as alert_ignored
-from .appliances import detect as detect_appliances
+from .appliances import detect as detect_appliances, look as appliance_look
 from .discovery import AREA_HINT, area_warning, area_entities_cached, candidates, default_hidden, ma_twin, registry_map_cached, room_entities, sonos_link
 from .top_power import top_power
+from . import bubble as BB
+
+
+CHIPS = "custom:yadash-chips-card"   # our own chips card (frontend/yadash-chips.js): Mushroom's chips with yadash- names
+def own_chips(card):
+    """A Mushroom chips row on our own chips card: the type, and the inner names in its CSS (styles and card_mod, keys too).
+    yadash_type keeps the old type, so stored sizes, order and hide keys still find the card."""
+    import re
+    ren = lambda t: re.sub(r"mushroom-chip(?!s)", "yadash-chip", t.replace("mushroom-template-chip", "yadash-template-chip"))
+    def walk(v):
+        if isinstance(v, str): return ren(v)
+        if isinstance(v, dict): return {ren(k): walk(x) for k, x in v.items()}
+        if isinstance(v, list): return [walk(x) for x in v]
+        return v
+    out = {k: (walk(v) if k in ("styles", "card_mod") else v) for k, v in card.items()}
+    out["type"] = CHIPS; out.setdefault("yadash_type", "custom:mushroom-chips-card")
+    return out
+
+
+def own_chips_pass(node):
+    """Every Mushroom chips row left (the music card chips) on our own chips card, in place: the last step of generate()."""
+    if isinstance(node, list):
+        for i, x in enumerate(node):
+            if isinstance(x, dict) and x.get("type") == "custom:mushroom-chips-card": node[i] = x = own_chips(x)
+            own_chips_pass(x)
+    elif isinstance(node, dict):
+        for k, x in list(node.items()):
+            if isinstance(x, dict) and x.get("type") == "custom:mushroom-chips-card": node[k] = x = own_chips(x)
+            own_chips_pass(x)
 from .climate import resolve as climate_resolve, default_card as climate_default_card, mhi_prefix
 from .ev import car_climates, car_setups, cars_of, charge_setups, detect_chargers, home_car_climates, setup_for
 from .room_icons import guess as room_icon_guess
@@ -172,7 +201,7 @@ def pkey(c):
     if not isinstance(e, str):
         es = c.get("entities")
         e = (es[0].get("entity") if isinstance(es[0], dict) else es[0]) if isinstance(es, list) and es else ""
-    return "%s|%s" % (c.get("type", ""), e if isinstance(e, str) else "")
+    return "%s|%s" % (c.get("yadash_type") or c.get("type", ""), e if isinstance(e, str) else "")   # yadash_type: the type a Bubble card replaced (saved sizes keep their key)
 
 
 def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
@@ -294,9 +323,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             stored = detected_cache[rid]
         for a in stored or []:
             if a.get("hidden"): continue   # hidden in the room dialog's Appliances chips (the entry stays stored so its chip can be shown again)
-            n = a["entity"].lower()
-            ic = "mdi:dishwasher" if "dish" in n or "vaat" in n else "mdi:tumble-dryer" if "dry" in n or "droog" in n else "mdi:washing-machine"
-            out.append({"color": "#42a5f5", "icon": ic, **a})
+            out.append(appliance_look(snap, a))   # the type decides icon, color and power threshold; an icon or color set in the settings wins
         return out
     def name_icons(rid): return bool(appliances(rid)) or bool(doors(rid)) or bool(windows(rid))
     def run_cond(a):   # when an appliance counts as running: its sensor is on / in a running state / above its power threshold
@@ -366,7 +393,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def appliance_attrs(rid):
         AP = appliances(rid); DR = doors(rid); WI = windows(rid)
         g = DOOR_GREY.replace("#", "%23")
-        D = "{" + ",".join(["'" + a["entity"] + "':\"%3Cpath fill='" + a["color"].replace("#", "%23") + "' d='" + MDI_PATH.get(a["icon"], MDI_PATH["mdi:washing-machine"]) + "'/%3E\"" for a in AP]
+        D = "{" + ",".join(["'" + a["entity"] + "':\"%3Cpath fill='" + a["color"].replace("#", "%23") + "' d='" + mdi_path(a["icon"]) + "'/%3E\"" for a in AP]
                            + ["'door':\"%3Cpath fill='" + g + "' d='" + MDI_PATH["mdi:door-open"] + "'/%3E\"", "'window':\"%3Cpath transform='translate(1.714 1.286) scale(0.857)' fill='" + g + "' d='" + MDI_PATH["mdi:window-open-variant"] + "'/%3E\""]) + "}"
         left = any(a.get("finish") or a.get("remaining") for a in AP)
         Pt = ("{% set P = " + lst(rooms[rid]["media_player"] if R[rid].get("tile_players") is None else R[rid]["tile_players"]) + " %}{% set pk %}" + MEDIA_KIND + "{% endset %}{% set pk = pk | trim %}"   # the playing marker widens the name
@@ -587,7 +614,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if (a.get("card") or climate_default_card(snap, e)) != "mhi":   # a core tile (no community card); the personal mushroom tile stays for a stored custom AC card
                 cl.append({"type": "tile", "entity": e, "name": a.get("name") or fname(e), "features": [{"type": "climate-hvac-modes"}], "features_position": "inline", "tap_action": {"action": "navigate", "navigation_path": chash(e)}, "hold_action": {"action": "more-info"}, "icon_tap_action": {"action": "toggle"}, "grid_options": {"columns": 6}, "card_mod": {"style": AC_CONTROLS_CSS}})
                 continue
-            cl.append(dict({"type": "custom:mushroom-climate-card", "entity": e, "name": fname(e), "show_temperature_control": False, "hvac_modes": [], "collapsible_controls": True, "tap_action": {"action": "navigate", "navigation_path": chash(e)}, "hold_action": {"action": "more-info"}, "icon_tap_action": {"action": "toggle"}}, layout="default", grid_options={"columns": 6}))
+            cl.append(dict(BB.climate(e, a.get("name") or fname(e), tap_action={"action": "toggle"}, button_action={"tap_action": {"action": "navigate", "navigation_path": chash(e)}, "hold_action": {"action": "more-info"}}), grid_options={"columns": 6}))
         return out, cl
 
     def climate_popups():
@@ -617,7 +644,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for ch in normalize_chips(G["chips"]) if "chips" in G else []:   # no chips by default (the Top bar option offers them)
             if isinstance(ch, dict): chips.append(copy.deepcopy(ch)); continue
             chips += chip_of(ch)
-        return {"type": "custom:mushroom-chips-card", "alignment": "end", "chips": chips, "grid_options": {"columns": 12}, "card_mod": {"style": ":host { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 4px); left: 56px; right: 56px; z-index: 4; padding: 6px 12px 6px 4px; background: transparent; border-radius: 16px; --yadash-chip-rows: 1; }\n.chip-container > * { flex: 1 1 auto; }\n"}}   # --yadash-chip-rows: frontend/yadash-b-chip-rows.js splits the chips into full-width rows of near-equal size (balanced_rows); without it the chips still stretch to fill each row
+        return own_chips({"type": "custom:mushroom-chips-card", "alignment": "end", "chips": chips, "grid_options": {"columns": 12}, "card_mod": {"style": ":host { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 4px); left: 56px; right: 56px; z-index: 4; padding: 6px 12px 6px 4px; background: transparent; border-radius: 16px; --yadash-chip-rows: 1; }\n.chip-container > * { flex: 1 1 auto; }\n"}})   # --yadash-chip-rows: frontend/yadash-b-chip-rows.js splits the chips into full-width rows of near-equal size (balanced_rows); without it the chips still stretch to fill each row
 
     def chip_of(kind):
         chips = []
@@ -662,7 +689,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if c is None:
             c = FLOORC[len(FLOOR_SEEN) % len(FLOORC)]; CAT[t] = c; FLOOR_SEEN.append(t)
         card = {"type": "custom:mushroom-chips-card", "alignment": "start", "chips": [{"type": "template", "icon": ic, "icon_color": c, "content": label or t, "tap_action": {"action": "fire-dom-event", "yadash_fold": fkey(t), **({"yadash_group": t} if label else {})}}], "grid_options": {"columns": 12}, "card_mod": {"style": {".": ":host { display: block; margin-top: 12px; --mush-chip-height: 26px; --mush-chip-font-size: 15px; --mush-chip-font-weight: 600; --mush-chip-padding: 0 0 0 2px; --chip-padding: 0 0 0 2px; --mush-chip-icon-size: 16px; --mush-icon-size: 16px; }\nmushroom-template-chip { flex: 1; }\n", "mushroom-template-chip$": {**({".": FOLD_COUNT.replace("KEY", fkey(t)).replace("NUM", str(n))} if n else {}), "mushroom-chip$": "ha-card { background: none !important; border: none !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; display: flex !important; align-items: center !important; justify-content: flex-start !important; }\nha-card::before { display: none !important; }\n" + FOLD_CHEV.replace("KEY", fkey(t)) + "ha-card::after { content: \"\"; flex: 1 1 auto; min-width: 0; height: 1px; margin: 0 4px 0 10px; background: linear-gradient(90deg, rgba(var(--rgb-primary-text-color), .22), transparent); }\n"}}}}
-        return card
+        return own_chips(card)
 
     def fold(t, cards, extra=None):
         return list(cards) if t == CATN["home"] else [foldwrap(fkey(t), c) for c in cards]   # Home has no collapsible heading (its top bar is the chips)
@@ -1101,13 +1128,12 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return bool(set(st.get(e, {}).get("attributes", {}).get("supported_color_modes") or []) & {"hs", "xy", "rgb", "rgbw", "rgbww"})
 
     def color_popup(rid, L):
-        one = lambda **k: {"type": "custom:mushroom-light-card", "entity": L, "primary_info": "none", "secondary_info": "none", "use_light_color": True, "collapsible_controls": False, "layout": "horizontal", "fill_container": True,
-                           "show_brightness_control": False, "show_color_temp_control": False, "show_color_control": False, **k, "grid_options": {"columns": 12, "rows": 1}}
+        def one(kind, ic): return dict(BB.light_slider(L, name=" ", power=False, slider_type=kind, icon=ic), grid_options={"columns": 12, "rows": 1})   # one slider per kind (brightness, white, color)
         def chip(name, ic, col, data): return {"type": "template", "icon": ic, "icon_color": col, "content": name, "tap_action": {"action": "perform-action", "perform_action": "light.turn_on", "target": {"entity_id": L}, "data": data}}
         presets = G.get("color_presets") or []
-        chips = {"type": "custom:mushroom-chips-card", "alignment": "center", "chips": [chip(c.get("name", ""), c["icon"], c["color"], c["data"]) for c in presets], "grid_options": {"columns": 12}}
+        chips = dict(BB.chips_row([chip(c.get("name", ""), c["icon"], c["color"], c["data"]) for c in presets], align="center")); chips["grid_options"] = {"columns": 12, **chips["grid_options"]}
         return {"type": "custom:popup-card", "card_type": "pop-up", "hash": f"#{rid}-color", "name": rname(rid) + " " + G["text_colour"], "icon": "mdi:palette", "full_width_on_mobile": True, "back": "#" + slug(rid),
-                "cards": [one(show_brightness_control=True, icon="mdi:brightness-6"), one(show_color_temp_control=True, icon="mdi:thermometer"), one(show_color_control=True, icon="mdi:palette")] + ([chips] if presets else []), "grid_options": {"columns": 12}}
+                "cards": [one("brightness", "mdi:brightness-6"), one("white_temp", "mdi:thermometer"), one("hue", "mdi:palette")] + ([chips] if presets else []), "grid_options": {"columns": 12}}
 
     def cover_features(c, rid=None):   # from what the cover itself supports; a stored legacy simple_covers (open / close only) still wins
         a = st.get(c, {}).get("attributes", {})
@@ -1153,7 +1179,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if c in blind_covers: continue
             fn = fname(c)
             cards.append({"type": "tile", "entity": c, "name": (rname(rid) + " " + G["text_blind"] if fn == "Position" else fn), "features": cover_features(c, rid), "features_position": "inline", "grid_options": {"columns": 12}})
-        for c in [x for x in r["climate"] if x not in (CAR_CLIMATE if G.get("home_items_in_rooms") else HOME_CLIMATE)]: cards.append({"type": "custom:mushroom-climate-card", "entity": c, "show_temperature_control": True, "collapsible_controls": True, "grid_options": {"columns": 12}})
+        for c in [x for x in r["climate"] if x not in (CAR_CLIMATE if G.get("home_items_in_rooms") else HOME_CLIMATE)]: cards.append(dict(BB.climate(c), grid_options={"columns": 12}))
         rank = {p["entity"]: i for i, p in enumerate(M["players"])}
         car = room_carousel(M, HOMEC, MP_ALL.get(rid, r["media_player"]), RO.get("carousel")); done = False
         def rtts(c, hint):   # the room's talk field after its player: room settings first (show_tts, tts_hint, tts_players), then the player's
@@ -1181,26 +1207,26 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 cards += rtts(c, G["text_say_to"].format(name=pname_(c))) + [homepod_card(c)]; continue
             cards.append(media_card(c))
         if car and not done: cards += car_cards()
-        for c in r["vacuum"]: cards.append({"type": "custom:mushroom-vacuum-card", "entity": c, "commands": ["start_pause", "stop", "return_home"], "grid_options": {"columns": 6}})
+        for c in r["vacuum"]: cards.append(dict(BB.vacuum(c, st.get(c, {}).get("attributes")), grid_options={"columns": 12}))
         for c in r["lock"]: cards.append({"type": "tile", "entity": c, "name": fname(c), "features": [{"type": "lock-commands"}], "tap_action": {"action": "more-info"}, "grid_options": {"columns": 12}})   # a full-width tile: a half-width mushroom lock card cut the name to one letter
-        for c in r["fan"]: cards.append({"type": "custom:mushroom-fan-card", "entity": c, "grid_options": {"columns": 6}})
-        for c in r["humidifier"]: cards.append({"type": "custom:mushroom-humidifier-card", "entity": c, "grid_options": {"columns": 6}})
+        for c in r["fan"]: cards.append(dict(BB.fan_slider(c), grid_options={"columns": 6}))
+        for c in r["humidifier"]: cards.append(dict(BB.climate(c), grid_options={"columns": 12}))
         for c in r["water_heater"] + r["valve"] + r["safety"]: cards.append({"type": "tile", "entity": c, "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 6}})
         if r["scene"]:   # the room's scenes and scripts: one row of chips, a tap runs it
-            cards.append({"type": "custom:mushroom-chips-card", "alignment": "start", "grid_options": {"columns": 12}, "chips": [
-                {"type": "entity", "entity": s, "content_info": "name", "tap_action": {"action": "perform-action", "perform_action": s.split(".")[0] + ".turn_on", "target": {"entity_id": s}}, "hold_action": {"action": "more-info"}} for s in r["scene"]]})
+            row = BB.chips_row([{"type": "entity", "entity": s, "content_info": "name", "tap_action": {"action": "perform-action", "perform_action": s.split(".")[0] + ".turn_on", "target": {"entity_id": s}}, "hold_action": {"action": "more-info"}} for s in r["scene"]], align="start")
+            cards.append(dict(row, grid_options={"columns": 12, **row["grid_options"]}))
         gks = iter(k for k, _ in group_keys(RO.get("extra_cards"))); gk = None
         for c in RO.get("extra_cards") or []:
             if c.get("type") == "heading": gk = next(gks, None)   # a heading of your own starts a group (a part of the pop-up of its own)
             cards.append(dict(copy.deepcopy(c), grid_options=c.get("grid_options", {"columns": 12 if c.get("type") == "custom:camera-snapshot-card" else 6}), **({"_xg": gk} if gk else {}), **({"_keep_grid": True} if c.get("grid_options") and c.get("type") != "heading" else {})))   # a size set in the editor (grid_options) is kept
         if not any("camera" in str(c.get("type", "")) for c in RO.get("extra_cards") or []):   # a camera card of your own replaces the auto-detected cameras (as camera_card did)
             for c in r["camera"]: cards.append({"type": "picture-entity", "entity": c, "camera_view": "live", "show_state": False, "show_name": False, "grid_options": {"columns": 12}, "_cam": True})
-        for m in ([x for x in RO["motion"] if x in st] if RO.get("motion") is not None else [x for x in r["motion"] if x not in (RO.get("popup_motion") or [])]): cards.append({"type": "custom:mushroom-entity-card", "entity": m, "icon_color": "blue", "grid_options": {"columns": 6}})
+        for m in ([x for x in RO["motion"] if x in st] if RO.get("motion") is not None else [x for x in r["motion"] if x not in (RO.get("popup_motion") or [])]): cards.append(dict(BB.button(m, state="state", color="blue"), grid_options={"columns": 6}))
         for m in (RO.get("popup_motion") or []) if RO.get("motion") is None else []: cards.append({"type": "tile", "entity": m, "name": {"type": "entity"}, "color": "blue", "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 6}, "_keep_grid": True})
         if master and Gs:
             ids = [l for l in st[master]["attributes"].get("entity_id") or [] if l in st] or [l for l in r["light"] + [g for g in Gs if g != master]]   # every light of the group (featured ones too)
             MODCSS = "#root {\n  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)) !important;\n}\n"
-            def lcard(l): return {"type": "custom:yadash-light-slider", "entity": l, "name": True, "tap_action": {"action": "more-info"}, **({"color_action": {"action": "more-info"}} if has_color(l) else {})}
+            def lcard(l): return BB.light_slider(l, tap={"action": "more-info"}, color={"action": "more-info"} if has_color(l) else None)
             def mk(ls): return {"type": "grid", "columns": 2, "square": False, "cards": [lcard(l) for l in ls], "card_mod": {"style": MODCSS}}
             SUB = RO.get("light_subgroups") or []
             parts = [mk([l for l in ids if not any(s["match"] in l for s in SUB)])]
@@ -1243,15 +1269,15 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             c = items[i]; xg = c.get("_xg"); n0 = len(out)
             if go(c) == 2 and i + 1 < len(items) and go(items[i + 1]) == 10:
                 sl = items[i + 1]; ent = sl["entity"]
-                out.append({"type": "custom:yadash-light-slider", "entity": ent, "name": strip_room(rid, fname(ent)) or True, "tap_action": sl.get("tap_action", {"action": "toggle"}), **({"hold_action": sl["hold_action"]} if "hold_action" in sl else {}),
-                            **({"color_action": sl["hold_action"]} if sl.get("hold_action", {}).get("navigation_path", "").endswith("-color") else {"color_action": {"action": "more-info"}} if has_color(ent) else {})}); i += 2
+                out.append(BB.light_slider(ent, name=strip_room(rid, fname(ent)) or None, tap=sl.get("tap_action", {"action": "toggle"}), hold=sl.get("hold_action"),
+                                           color=sl["hold_action"] if sl.get("hold_action", {}).get("navigation_path", "").endswith("-color") else {"action": "more-info"} if has_color(ent) else None)); i += 2
             elif go(c) == 6:
                 grp = []
-                lt = lambda x: x.get("type") == "custom:mushroom-light-card" or "lightbulb" in str(x.get("icon", ""))
+                lt = lambda x: x.get("type") == "custom:mushroom-light-card" or (BB.is_bubble(x) and x.get("button_type") == "slider") or "lightbulb" in str(x.get("icon", ""))
                 while i < len(items) and go(items[i]) == 6 and items[i].get("_xg") == xg and (not DO or lt(items[i]) == lt(c)): grp.append(clean(items[i])); i += 1   # reordered devices: a tile moved next to the lights does not join their grid
                 for x in grp:
                     if x.get("_keep"): x["grid_options"] = {"columns": 6}; x.pop("_keep")
-                ism = lambda x: (x.get("type") == "custom:mushroom-entity-card" and x.get("entity", "").startswith("binary_sensor.")) or (x.get("type") == "tile" and x.get("color") == "blue" and x.get("entity", "").startswith("binary_sensor."))
+                ism = lambda x: (BB.is_bubble(x) and x.get("button_type") == "state" and x.get("entity", "").startswith("binary_sensor.")) or (x.get("type") == "tile" and x.get("color") == "blue" and x.get("entity", "").startswith("binary_sensor."))
                 MG = RO.get("motion_group")
                 mo = sorted([x for x in grp if ism(x)], key=lambda x: x.get("entity") != MG)
                 M2 = MOD2 + ("#root > :first-child {\n  grid-column: 1 / -1;\n}\n@media (orientation: landscape) and (max-height: 500px) {\n  #root > :first-child { grid-column: auto; }\n}\n" if MG and any(x.get("entity") == MG for x in mo) else "")
@@ -1273,12 +1299,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             def switch_card(e):   # a switch with power info shows the draw in its button (a tile cannot show another entity); the rest stay native tiles
                 nm = strip(fname(e)) or e; src = switch_power(e)
                 if not src: return {"type": "tile", "entity": e, "name": nm, "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"}, "hold_action": {"action": "toggle"}}
-                card = {"type": "custom:mushroom-template-card", "entity": e, "primary": nm,   # a template card has no icon of its own: the entity's icon, else a plug / switch by state
-                        "icon": "{{ state_attr(entity,'icon') or ('mdi:power-plug' if state_attr(entity,'device_class') == 'outlet' and is_state(entity,'on') else 'mdi:power-plug-off' if state_attr(entity,'device_class') == 'outlet' else 'mdi:toggle-switch' if is_state(entity,'on') else 'mdi:toggle-switch-off') }}",
-                        "secondary": "{% set v = " + src[0] + " | float(none) %}{% set u = " + src[1] + " %}{% set w = (v * 1000 if u == 'kW' else v) if v is not none else none %}{{ state_translated(entity) }}"
-                                     "{% if w is not none %} · {{ (w/1000) | round(2) ~ ' kW' if w >= 1000 else (w | round(0) | int) ~ ' W' }}{% endif %}",
-                        "icon_color": "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", "layout": "horizontal", "fill_container": True,
-                        "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"}, "hold_action": {"action": "toggle"}}
+                card = BB.button(e, nm,   # the entity's icon, else a plug / switch by state; the state line with the watts
+                                 "{{ state_attr(entity,'icon') or ('mdi:power-plug' if state_attr(entity,'device_class') == 'outlet' and is_state(entity,'on') else 'mdi:power-plug-off' if state_attr(entity,'device_class') == 'outlet' else 'mdi:toggle-switch' if is_state(entity,'on') else 'mdi:toggle-switch-off') }}",
+                                 "{% set v = " + src[0] + " | float(none) %}{% set u = " + src[1] + " %}{% set w = (v * 1000 if u == 'kW' else v) if v is not none else none %}{{ state_translated(entity) }}"
+                                 "{% if w is not none %} · {{ (w/1000) | round(2) ~ ' kW' if w >= 1000 else (w | round(0) | int) ~ ' W' }}{% endif %}",
+                                 "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", {"action": "more-info"}, {"action": "toggle"})
                 SGH_ = int(G.get("sensor_graph_hours", 12) or 0)
                 if len(src) > 2 and SGH_ and e not in (RO.get("switch_graph_off") or []):   # a faint graph of its power sensor behind the button (Settings: per switch)
                     return {"type": "custom:yadash-graph-bg", "entity": e, "graph": src[2], "hours": SGH_, "card": card}
@@ -1340,11 +1365,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if cur in ("openings", "climate", "sensors", "switches", "appliances"): return cur
             if c.get("type") == "custom:tts-pill": return "tts"
             if c.get("type") == "custom:blind-panels-card": return "curtains"
-            if c.get("type") == "custom:mushroom-chips-card" and ("scene." in j or "script." in j): return "scenes"
+            if BB.is_bubble(c) and c.get("card_type") == "sub-buttons" and ("scene." in j or "script." in j): return "scenes"
             if "media_player." in j or "sonos" in j: return "media"
-            if c.get("type") == "custom:yadash-light-slider": return "light"
-            if c.get("type") == "grid" and c.get("cards") and all(x.get("type") in ("custom:mushroom-light-card", "custom:yadash-light-slider", "custom:mushroom-fan-card") for x in c["cards"]): return "light"
-            if "binary_sensor." in j and c.get("type") == "grid" and any(x.get("color") == "blue" or x.get("icon_color") == "blue" for x in c.get("cards", [])): return "motion"
+            if BB.is_bubble(c) and c.get("button_type") == "slider": return "light"
+            if c.get("type") == "grid" and c.get("cards") and all(BB.is_bubble(x) and x.get("button_type") == "slider" for x in c["cards"]): return "light"
+            if "binary_sensor." in j and c.get("type") == "grid" and any(x.get("color") == "blue" or (BB.is_bubble(x) and str(x.get("entity", "")).startswith("binary_sensor.")) for x in c.get("cards", [])): return "motion"
             if "blind-dual-card" in j or "cover." in j: return "curtains"
             return "other"
         ORDER = RO.get("section_order") or ["header", "tts", "scenes", "media", "light", "other", "cameras", "motion", "curtains", "openings", "climate", "sensors", "switches"]
@@ -1538,19 +1563,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             elif kwh and et_ok: tl["secondary"] = tl["secondary"][:-len("{% endif %}")] + "{% else %}" + kwh + "{% endif %}"   # no cost from the energy sensor yet (no price): the kWh instead
         bars = {"type": "custom:price-bars", "entity": price, "before": 2, "after": 12} if price else {"type": "custom:price-bars", "entity": e or src, "power_hours": 24}
         tile_ = {"type": "vertical-stack", "cards": [tl, {**bars, "style": "position:absolute;top:0;bottom:0;right:0;left:42%;z-index:2;pointer-events:none;border-radius:0 var(--ha-card-border-radius,12px) var(--ha-card-border-radius,12px) 0;overflow:hidden"}], "grid_options": {"columns": 8, "rows": 1}, "card_mod": {"style": NOGAP}}
-        def sec(ent): return {"entity": ent, "decimals": 1, "display_zero": True}   # the unit comes from the sensor
-        ents = {}
-        if PW.get("grid_import_power"): ents["grid"] = {"entity": {"consumption": PW["grid_import_power"], **({"production": PW["grid_export_power"]} if PW.get("grid_export_power") else {})}, **({"secondary_info": sec(PW["grid_import_daily"])} if PW.get("grid_import_daily") else {})}
-        if PW.get("solar_power"): ents["solar"] = {"entity": PW["solar_power"], **({"secondary_info": sec(PW["solar_daily"])} if PW.get("solar_daily") else {})}
-        # power-flow-card-plus (power sensors): consumption = out of the battery (discharge), production = into it (charge); one sensor: positive = discharge, as Home Assistant
-        if bd or bc: ents["battery"] = {"entity": {**({"consumption": bd} if bd else {}), **({"production": bc} if bc else {})}}
-        elif bn: ents["battery"] = {"entity": bn}
-        elif bi: ents["battery"] = {"entity": bi, "invert_state": True}
-        if ents.get("battery") and PW.get("battery_soc"): ents["battery"]["state_of_charge"] = PW["battery_soc"]
-        ents["home"] = {**({"entity": e} if e else {}), **({"secondary_info": sec(PW["home_daily"])} if PW.get("home_daily") else {})}   # no entity: the card adds up the home node itself
-        if gas: ents["individual"] = [{"entity": gas, "name": "Gas", "icon": "mdi:fire", "color": "#ff6b6b", "decimals": 1, "display_zero": True, "display_zero_state": True, "show_direction": False}]
-        pf = {"type": "custom:power-flow-card-plus", "entities": ents, "w_decimals": 0, "kw_decimals": 1, "watt_threshold": 1000, "clickable_entities": True, "display_zero_lines": {"mode": "grey_out"},
-              "card_mod": {"style": ".card-content { zoom: 1.2; }\n.circle, .circle span { font-size: 9px !important; line-height: 10px; gap: 1px; }\n.circle ha-icon, .circle ha-state-icon { --mdc-icon-size: 16px; }\n.circle svg, .circle ha-svg-icon { width: 16px; height: 16px; }\n.home-circle-sections circle { stroke-width: 2px !important; }"}}
+        pf = {"type": "energy-distribution", "link_dashboard": True}   # Home Assistant's own energy flow (today, kWh, from the Energy dashboard): no community card (was Power Flow Card Plus)
         stk = bool(PW.get("solar_power") and PW.get("grid_import_power"))   # solar and grid: one stacked bar per hour (their sum is the home use, so no Home bar); grid export below zero
         gx = PW.get("grid_export_power") if PW.get("grid_export_power") != PW.get("grid_import_power") else None   # separate import and export sensors: grid = import minus export
         ser = ([(e, "Home", "#ff9f43", None)] if e and not stk else []) + ([(PW["solar_power"], "Solar", "#ffd43b", None)] if PW.get("solar_power") else []) + ([(PW["grid_import_power"], "Grid", "#4d9fff", gx)] if PW.get("grid_import_power") else [])
@@ -1573,7 +1586,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         cand_ = [{"entity": e_, "name": fname(e_), "room": an_.get((reg_.get(e_) or {}).get("area_id") or dar_.get((reg_.get(e_) or {}).get("device_id")), "")} for e_ in keep_]
         top = {"type": "custom:yadash-top-power", "title": "Top consumers", "count": 50, "rows": 5, "sensors": sorted(cand_, key=lambda x: x["entity"])} if cand_ else None   # the devices that use the most power now (live, 0 W left out)
         RAW_POPS["#power"] = {"name": "Power", "cards": [x for x in (pr, gpr, pf, costs if cb else None, top, gr) if x]}   # the phone layout before hidden / order / own cards
-        PC = POPS.get("#power") or {}; OLDG = lambda k: "custom:yadash-graph-card|" if k == "custom:apexcharts-card|" else k   # the power graph was an ApexCharts card: a stored hide / order still finds it
+        PC = POPS.get("#power") or {}; OLDG = lambda k: {"custom:apexcharts-card|": "custom:yadash-graph-card|", "custom:power-flow-card-plus|": "energy-distribution|"}.get(k, k)   # the power graph was an ApexCharts card, the flow a Power Flow Card Plus: a stored hide / order still finds them
         hid = {OLDG(k) for k in PC.get("hidden") or []}
         if pkey(pr or {}) in hid: pr = None
         if pkey(pf) in hid: pf = None
@@ -1692,8 +1705,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         FS = {"quiet": "mdi:volume-low", "balanced": "mdi:scale-balance", "turbo": "mdi:fan-speed-2", "max": "mdi:fan-speed-3"}
         speeds = [s for s in st.get(V, {}).get("attributes", {}).get("fan_speed_list", []) if s in FS] or []
         ctl = [{"type": "custom:vacuum-rooms", "entity": V, **({"map_entity": VC["map_select"], "floors": True} if VC.get("map_select") else {}), "label": "Clean"}]
-        if speeds: ctl.append({"type": "custom:mushroom-chips-card", "alignment": "center", "chips": [fchip(s, FS[s]) for s in speeds]})
-        head = [{"type": "custom:mushroom-select-card", "entity": VC["mode_select"], "name": "Cleaning mode", "icon_type": "none", "layout": "horizontal", "primary_info": "none", "secondary_info": "none", "fill_container": True}] if VC.get("mode_select") else []
+        if speeds: ctl.append(dict(BB.chips_row([fchip(s, FS[s]) for s in speeds], rows=1, align="center"), yadash_type="custom:mushroom-chips-card"))   # yadash_type: saved sizes keep their key
+        head = [dict(BB.select(VC["mode_select"], "Cleaning mode"), yadash_type="custom:mushroom-select-card")] if VC.get("mode_select") else []
         return {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#vacuum", "name": VC.get("name") or "Vacuum", "icon": "mdi:robot-vacuum", "entity": V, "full_width_on_mobile": True, "cards": head + ctl + conds, "grid_options": {"columns": 12}, "_vacuum": True}
 
     CAMS = H.get("cameras_popup") or {}
@@ -1707,6 +1720,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def assistant_cards():
         if not AS.get("enabled") or "chat-assistant" not in (snap.get("cards") or []): return [], None   # the card is not provided here (a stored "on" is kept, nothing is drawn): no "custom element doesn't exist"
         chip = {"type": "custom:mushroom-chips-card", "chips": [{"type": "template", "icon": "mdi:assistant", "content": "", "tap_action": {"action": "navigate", "navigation_path": "#assistant"}}], "grid_options": {"columns": 2}, "alignment": "start", "styles": ASSIST_CHIP_CSS}
+        chip = own_chips(chip)
         base = {"type": "custom:chat-assistant", "height": "70vh", "show_header": True, "grid_options": {"columns": 12}}
         lu = AS.get("listen_users") or []
         if lu:
@@ -1938,7 +1952,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _refs = {c.get("unit") for c in H.get("extra_cards") or [] if isinstance(c, dict) and c.get("type") == "custom:yadash-unit" and c.get("unit")}
     if _refs:
         _b0 = lambda c: (c.get("card", c) if c.get("type") == "conditional" else c)
-        _s0 = next((k for k, c in enumerate(top) if _b0(c).get("type") not in ("custom:mushroom-chips-card", "custom:tts-pill")), len(top))
+        _s0 = next((k for k, c in enumerate(top) if _b0(c).get("type") not in ("custom:mushroom-chips-card", CHIPS, "custom:tts-pill")), len(top))
         _u0 = []
         for c in [x for x in top[_s0:] if not (_b0(x).get("type") == "custom:popup-card" or _b0(x).get("card_type") == "pop-up")]:
             if c.get("_grp") and _u0 and _u0[-1][2] == c["_grp"]: _u0[-1][1].append(c)
@@ -1984,7 +1998,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     top += _xc
     VIS_END = len(top)
     _body = lambda c: (c.get("card", c) if c.get("type") == "conditional" else c)
-    _start = next((k for k, c in enumerate(top) if _body(c).get("type") not in ("custom:mushroom-chips-card", "custom:tts-pill")), len(top))   # the talk bar (chips + talk field) stays on top
+    _start = next((k for k, c in enumerate(top) if _body(c).get("type") not in ("custom:mushroom-chips-card", CHIPS, "custom:tts-pill")), len(top))   # the talk bar (chips + talk field) stays on top
     _hidden = lambda c: _body(c).get("type") == "custom:popup-card" or _body(c).get("card_type") == "pop-up"   # pop-ups are not on the page: they keep out of the order
     _span = top[_start:VIS_END]; _units, _umap = [], {}   # one unit per card; the cards of one _grp (the media players) are one unit
     for c in [x for x in _span if not _hidden(x)]:
@@ -2067,6 +2081,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     if G.get("theme") and G["theme"] != "none": view["theme"] = G["theme"]   # default glass; "none" = each user's own theme
     _T("room tiles")
     strip_short_tile_features(secs)
+    BB.convert(secs)   # the Mushroom template, person and entity cards -> Bubble buttons (the build keeps their Mushroom form inside: its checks look at those)
     styles_pass(secs)
     _T("passes")
     from .domain_tabs import domain_views
@@ -2118,6 +2133,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if u in ITEMS and u not in SEC_ITEMS.setdefault(SECS[id(c)], []): SEC_ITEMS[SECS[id(c)]].append(u)
     if OUTS and OID in ITEMS and dict(grps).get(OID) is OUTS: SEC_ITEMS["outside"] = [OID]   # the Outside group belongs to the Outside section
     _T("end"); _T.note("rooms %d" % len(rooms)); _T.log()
+    BB.convert(RAW_POPS); BB.convert(MEDIA_POPS)   # the pop-up card lists of edit mode: Bubble too (the dashboard itself was converted before styles_pass)
+    for _x in (conf, RAW_POPS, MEDIA_POPS): own_chips_pass(_x)   # the music card chips too: no Mushroom card is left
     return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST}
 
 

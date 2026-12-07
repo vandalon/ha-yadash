@@ -50,20 +50,25 @@
       xvmc-icon{display:block;background:var(--glass-control-fill,transparent);box-shadow:${RIM};border-radius:var(--glass-control-radius,14px);overflow:hidden}
       ${hover(`xvmc-icon:hover{${TINT}}`)}`,   // vacuum map card: separate glass buttons instead of one shared bar
     // whole Mushroom tiles and chips (hover tint only; not glass surfaces, see nested())
-    "mushroom-template-card": CARD, "mushroom-entity-card": CARD, "mushroom-person-card": CARD, "mushroom-chip": CARD,
+    "mushroom-template-card": CARD, "mushroom-entity-card": CARD, "mushroom-person-card": CARD, "mushroom-chip": CARD, "yadash-chip": CARD,
+    // Bubble Card: the rim follows the corners of its surface (.bubble-container), and a light slider keeps the edge of our own slider
+    "bubble-card": `ha-card{position:relative;border-radius:var(--bubble-border-radius,var(--ha-card-border-radius,18px)) !important}
+      .bubble-button-slider-container{box-shadow:var(--yadash-slider-shadow,var(--bubble-box-shadow,none)) !important}`,
   };
   // card rim (was a card-mod rule in the theme): only on button / panel-like cards, so invisible chip rows get none
-  const CARD_RIM = ["hui-tile-card", "yadash-light-slider", "mushroom-template-card", "mushroom-light-card", "mushroom-entity-card", "mushroom-climate-card", "mushroom-vacuum-card",
+  const CARD_RIM = ["hui-tile-card", "yadash-light-slider", "yadash-room-tile", "mushroom-template-card", "mushroom-light-card", "mushroom-entity-card", "mushroom-climate-card", "mushroom-vacuum-card",
     "mushroom-fan-card", "mushroom-select-card", "mushroom-cover-card", "mushroom-media-player-card", "hui-area-card", "hui-shortcut-card", "hui-entities-card",
     "hui-thermostat-card", "hui-markdown-card", "apexcharts-card", "yadash-graph-card", "mhi-ac-card", "blind-dual-card", "price-bars", "alert-glance", "camera-snapshot-card",
-    "advanced-media-card", "power-flow-card-plus", "weather-icon", "xiaomi-vacuum-map-card"];
+    "advanced-media-card", "power-flow-card-plus", "hui-energy-distribution-card", "bubble-card", "weather-icon", "xiaomi-vacuum-map-card"];
   const RIM_CSS = `ha-card::before{content:"";display:var(--glass-rim-display,none);position:absolute;inset:calc(-1 * var(--ha-card-border-width, 1px));border-radius:inherit;padding:1px;pointer-events:none;z-index:1;
     background:linear-gradient(90deg,var(--glass-rim-faint) 0%,var(--glass-rim-mid) 7%,var(--glass-rim-edge) 20%,var(--glass-rim-edge) 80%,var(--glass-rim-mid) 93%,var(--glass-rim-faint) 100%);
     -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}`;
   const RIMS = new Set(CARD_RIM);
   // a card whose own styles (card_mod / styles) draw ha-card::before (e.g. an idle player tile's rings) keeps it: no rim there
   const ownBefore = el => { const c = el.__glassCfg || el._config || el.config; let j = ""; try { j = JSON.stringify(c && (c.card_mod || c.styles) || ""); } catch (e) {} return j.includes("::before"); };
-  const CARDS = new Set(["mushroom-template-card", "mushroom-entity-card", "mushroom-person-card", "mushroom-chip", ...CARD_RIM]);
+  // Bubble cards that are not one surface (a row of sub-buttons, a separator, a pop-up): no rim, like the invisible Mushroom chip rows
+  const noRim = el => { const c = el.__glassCfg || el._config || el.config; return el.localName === "bubble-card" && !!c && ["sub-buttons", "separator", "pop-up", "horizontal-buttons-stack", "empty-column"].includes(c.card_type); };
+  const CARDS = new Set(["mushroom-template-card", "mushroom-entity-card", "mushroom-person-card", "mushroom-chip", "yadash-chip", ...CARD_RIM]);
   const sheets = {};
   const sheet = tag => { if (!sheets[tag]) { const s = new CSSStyleSheet(); s.replaceSync(tag === "\u0000rim" ? RIM_CSS : CSS[tag]); sheets[tag] = s; } return sheets[tag]; };
   // no glass inside glass: a control inside another glass control or a glass bar (e.g. a text bar with buttons) stays flat
@@ -80,7 +85,7 @@
     const r = el.shadowRoot, tag = el.localName; if (!r || !(CSS[tag] || RIMS.has(tag))) return false;
     let list = r.adoptedStyleSheets;
     if (CSS[tag]) { const s = sheet(tag); if (!list.includes(s)) list = [...list, s]; }
-    if (RIMS.has(tag)) { const s = sheet("\u0000rim"), want = !ownBefore(el), has = list.includes(s); if (want && !has) list = [...list, s]; else if (!want && has) list = list.filter(x => x !== s); }
+    if (RIMS.has(tag)) { const s = sheet("\u0000rim"), want = !ownBefore(el) && !noRim(el), has = list.includes(s); if (want && !has) list = [...list, s]; else if (!want && has) list = list.filter(x => x !== s); }
     if (list !== r.adoptedStyleSheets) r.adoptedStyleSheets = list;
     if (!CARDS.has(tag) && nested(el)) ["--glass-control-bg", "--glass-control-fill"].forEach(v => el.style.setProperty(v, "transparent")), el.style.setProperty("--glass-control-rim", "var(--glass-control-flat-rim, none)");
     return true;

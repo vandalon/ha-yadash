@@ -106,9 +106,9 @@ def test_popup_rows_only_with_detection_on_and_hidden_ones_left_out():
     off = popup_cards(T.gen({"general": {"detect_appliances": False}}, s))
     assert not any(c.get("heading") == "Appliances" for c in off)   # detection off: the pop-up as before
     on = popup_cards(T.gen({"general": {"detect_appliances": True}}, s))
-    row = [c for c in on if c.get("entity") == "sensor.wm_state" and c.get("type") == "custom:mushroom-template-card"]
-    assert any(c.get("heading") == "Appliances" for c in on) and row and row[0]["layout"] == "horizontal" and row[0]["tap_action"] == {"action": "more-info"}
-    assert "sensor.wm_left" in row[0]["secondary"] and "Running" in row[0]["secondary"]
+    row = [c for c in on if c.get("entity") == "sensor.wm_state" and c.get("type") == "custom:bubble-card"]
+    assert any(c.get("heading") == "Appliances" for c in on) and row and row[0]["card_type"] == "button" and row[0]["tap_action"] == {"action": "more-info"}
+    assert "sensor.wm_left" in row[0]["state_content"] and "Running" in row[0]["state_content"]
     hid = T.gen({"general": {"detect_appliances": True}, "rooms": {"living": {"appliances": [{"entity": "sensor.wm_state", "mode": "states", "on_states": ["running"], "hidden": True}]}}}, s)
     assert "sensor.wm_state" not in json.dumps(hid["config"])   # hidden: not on the tile, not in the pop-up
     tile = popup_cards(T.gen({"general": {"detect_appliances": True}, "rooms": {"living": {"appliances": [{"entity": "sensor.wm_state", "name": "Washer", "card": "tile"}]}}}, s))
@@ -247,3 +247,24 @@ def test_robot_vacuum_dock_and_charger_plug_are_no_appliance():
         ("sensor.plug_power", "p", "Vacuum charger plug Power", {"device_class": "power"}),
         ("binary_sensor.wm_running", "w", "Washing machine Running", {"device_class": "running"})])
     assert [a["entity"] for a in A.detect(s, "kitchen")] == ["binary_sensor.wm_running"]
+
+
+def test_appliance_type_decides_icon_color_and_threshold():
+    """A plug that once powered the washing machine, now the EV charger: its entity ids still say "wasmachine"."""
+    ents = [("sensor.ev_charger_wasmachine_power", "d9", "EV Charger Power", {"device_class": "power", "unit_of_measurement": "W"}),
+            ("switch.ev_charger_wasmachine", "d9", "EV Charger", {"icon": "mdi:ev-plug-type2"})]
+    (a,) = A.detect(snap({"d9": "EV Charger"}, ents), "kitchen")
+    assert (a["type"], a["icon"], a["color"], a["threshold"]) == ("ev_charger", "mdi:ev-station", "#66bb6a", 50.0)   # the names beat the old entity id
+    s9 = snap({"d9": "EV Charger"}, ents)
+    assert A.look(s9, {"entity": "sensor.ev_charger_wasmachine_power", "type": "other", "mode": "power"})["icon"] == "mdi:ev-plug-type2"   # Other: the device's own icon
+    assert A.look(s9, {"entity": "sensor.ev_charger_wasmachine_power", "icon": "mdi:washing-machine"})["icon"] == "mdi:ev-station"   # stored before types: a copied icon
+    assert A.look(s9, {"entity": "sensor.ev_charger_wasmachine_power", "type": "oven", "mode": "power", "threshold": 5.0})["threshold"] == 20.0
+    assert A.look(s9, {"entity": "sensor.ev_charger_wasmachine_power", "type": "oven", "icon": "mdi:pizza"})["icon"] == "mdi:pizza"   # an icon set in the settings wins
+    AS = T._load("assets")
+    assert AS.mdi_path("mdi:ev-station") == AS.MDI_PATH["mdi:ev-station"] and AS.mdi_path("mdi:no-such-icon") == AS.MDI_PATH["mdi:power-plug"]
+    s = house([("sensor.ev_charger_wasmachine_power", "3000", {"friendly_name": "EV Charger Power", "device_class": "power", "unit_of_measurement": "W"}),
+               ("switch.ev_charger_wasmachine", "on", {"friendly_name": "EV Charger", "icon": "mdi:ev-plug-type2"})])
+    out = json.dumps(T.gen({}, s))   # the room tile sensor carries the icon paths
+    assert AS.MDI_PATH["mdi:ev-station"] in out and AS.MDI_PATH["mdi:washing-machine"] not in out
+    out = json.dumps(T.gen({"rooms": {"living": {"appliances": [{"entity": "sensor.ev_charger_wasmachine_power", "type": "other", "mode": "power"}]}}}, s))
+    assert AS.MDI_PATH["mdi:ev-plug-type2"] in out   # a stored entry of type Other

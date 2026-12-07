@@ -203,7 +203,7 @@ def test_top_row_fills_width():
     """The icon tiles at the top of the Home column: 6 = 2 columns each (as before); fewer share the width evenly."""
     def top(o, sn=None):
         cs = cards(gen(o, sn))[0]["cards"]
-        return [c for c in cs if c.get("type") in ("custom:weather-icon", "custom:camera-snapshot-card", "horizontal-stack") or (c.get("type") == "custom:mushroom-template-card" and c.get("icon") == "mdi:account-multiple")]
+        return [c for c in cs if c.get("type") in ("custom:weather-icon", "custom:camera-snapshot-card", "horizontal-stack") or (c.get("type") == "custom:bubble-card" and c.get("icon") == "mdi:account-multiple")]
     row = top({})   # people, doors tile, weather: 3 tiles
     assert [c["grid_options"]["columns"] for c in row] == [4, 4]
     s = snap(); s["states"]["camera.door"] = S("idle")
@@ -221,11 +221,11 @@ def test_home_popup_cards():
     base = pop(gen(o, s), "#power")
     port = base["cards"][0]["cards"]
     keys = [generator.pkey(c) for c in port]
-    assert keys[0] == "custom:price-bars|sensor.price" and "custom:power-flow-card-plus|" in keys
+    assert keys[0] == "custom:price-bars|sensor.price" and "energy-distribution|" in keys
     o2 = {"home": {**o["home"], "popups": {"#power": {"hidden": ["custom:price-bars|sensor.price"], "order": ["custom:apexcharts-card|", "custom:power-flow-card-plus|"], "cards": [{"type": "markdown", "content": "x"}]}}}}
     p2 = pop(gen(o2, s), "#power")
     k2 = [generator.pkey(c) for c in p2["cards"][0]["cards"]]
-    assert k2 == ["custom:yadash-graph-card|", "custom:power-flow-card-plus|", "markdown|"]   # hidden, moved, own card at the end (a stored ApexCharts key = the graph)
+    assert k2 == ["custom:yadash-graph-card|", "energy-distribution|", "markdown|"]   # hidden, moved, own card at the end (stored ApexCharts and Power Flow keys = the graph and the energy card)
     land = p2["cards"][1]["cards"]
     assert [generator.pkey(c) for c in land[0]["cards"]] == ["custom:yadash-graph-card|"] and land[1]["cards"][-1]["type"] == "markdown"
     o3 = {"home": {"popups": {"#weather": {"cards": [{"type": "markdown", "content": "y"}]}}}}
@@ -514,11 +514,11 @@ def test_ev_tile_is_in_the_top_row_and_several_cars_share_one_tile():
         for c in cards(gen(o, sn))[0]["cards"]:
             for x in ([c] + (c.get("cards") or [])):
                 x = x.get("card", x)
-                if x.get("type") == "custom:mushroom-template-card" and (x.get("tap_action") or {}).get("navigation_path", "").startswith("#ev-"): out.append(x)
+                if x.get("type") == "custom:bubble-card" and (x.get("tap_action") or {}).get("navigation_path", "").startswith("#ev-"): out.append(x)
         return out
     s = _with_car(snap())
     t = evtiles({}, s)
-    assert len(t) == 1 and t[0]["layout"] == "vertical" and "mdi:battery" in t[0]["badge_icon"] and t[0]["grid_options"]["columns"] != 12   # a top-row tile in the look of the personal car tile (icon + battery badge)
+    assert len(t) == 1 and t[0]["yadash_type"] == "custom:mushroom-template-card" and "mdi:battery" in t[0]["styles"] and t[0]["grid_options"]["columns"] != 12   # a top-row tile in the look of the personal car tile (icon + battery badge)
     for n in ("a", "b"):   # two more cars: three in all = one Cars tile
         d = "d_" + n; s["devices"].append({"id": d, "area_id": None, "name": "Car " + n.upper()})
         for e, st in {"sensor.%s_bat" % n: S("50", device_class="battery", unit_of_measurement="%"), "sensor.%s_rng" % n: S("100", device_class="distance", unit_of_measurement="km"), "device_tracker.%s" % n: S("home")}.items():
@@ -536,7 +536,7 @@ def test_two_cars_one_tile_and_a_car_switch_in_the_pop_up():
     tiles = [x.get("card", x) for c in cards(out)[0]["cards"] for x in [c] + (c.get("cards") or []) if (x.get("card", x).get("tap_action") or {}).get("navigation_path") == "#ev-cars"]
     assert len(tiles) == 1 and tiles[0]["entity"] == "sensor.b_bat" and tiles[0]["icon"] == "mdi:car-electric"   # the first car's entity: a stored place of its tile stays
     t = tiles[0]
-    assert "binary_sensor.car_charging" in t["icon_color"] and "binary_sensor.b_chg" in t["icon_color"] and "| min" in t["badge_icon"]   # green if any car charges, else the lowest battery
+    assert "binary_sensor.car_charging" in t["styles"] and "binary_sensor.b_chg" in t["styles"] and "| min" in t["styles"]   # green if any car charges, else the lowest battery
     sw = P["#ev-cars"]["cards"][0]
     assert sw["type"] == "custom:yadash-ev-cars-card" and [c["name"] for c in sw["cars"]] == ["Car B", "Model Y"]   # first car first (chosen at start)
     assert "lock.b" in json.dumps(sw["cars"][0]["cards"]) and "lock.b" not in json.dumps(sw["cars"][1]["cards"]) and "custom:yadash-ev-card" in json.dumps(sw["cars"][1]["cards"])   # each car keeps its own cards
@@ -577,7 +577,7 @@ def test_switch_power_in_button():
     w = byent["switch.living_plug"]
     assert w["type"] == "custom:yadash-graph-bg" and w["graph"] == "sensor.living_plug_power" and w["hours"] == 12   # a faint power graph behind the button (on by default)
     t = w["card"]
-    assert t["type"] == "custom:mushroom-template-card" and "states('sensor.living_plug_power')" in t["secondary"]
+    assert t["type"] == "custom:bubble-card" and "states('sensor.living_plug_power')" in t["state_content"]
     assert t["hold_action"] == {"action": "toggle"} and t["tap_action"] == {"action": "more-info"}
     assert "state_attr(entity,'icon')" in t["icon"] and "mdi:toggle-switch-off" in t["icon"] and "mdi:power-plug" in t["icon"]   # a template card has no icon of its own: it needs one
 
@@ -593,7 +593,7 @@ def test_home_power_derived_from_energy():
     for x in ("sensor.p_in", "sensor.p_out", "sensor.solar", "sensor.b_out", "sensor.b_in", "sensor.price"): s["states"][x] = S("1")
     out = generator.generate(s, options.resolve(s, {}, e))
     txt = json.dumps(out["config"])
-    assert "custom:power-flow-card-plus" in txt and '"#power"' in txt
+    assert '"energy-distribution"' in txt and '"#power"' in txt
     assert "states('sensor.p_in') | float(0) - states('sensor.p_out') | float(0) + states('sensor.solar') | float(0) + states('sensor.b_out') | float(0) - states('sensor.b_in') | float(0)" in txt
     s["states"]["sensor.home"] = S("1")
     out2 = generator.generate(s, options.resolve(s, {"home": {"power": {"home_power": "sensor.home"}}}, e))
@@ -690,7 +690,7 @@ def test_more_room_categories():
                    "valve.living_water": S("open"), "sensor.living_co2": S("600", device_class="carbon_dioxide"), "humidifier.living": S("on")}.items():
         s["states"][e] = st_; s["entities"].append({"entity_id": e, "area_id": "living", "device_id": None, "hidden_by": None, "disabled_by": None, "entity_category": None, "platform": "x"})
     j = json.dumps(gen(s=s)["config"])
-    assert '"perform_action": "scene.turn_on"' in j and "binary_sensor.living_leak" in j and "valve.living_water" in j and "sensor.living_co2" in j and "mushroom-humidifier-card" in j
+    assert '"perform_action": "scene.turn_on"' in j and "binary_sensor.living_leak" in j and "valve.living_water" in j and "sensor.living_co2" in j and '"card_type": "climate", "entity": "humidifier.' in j
 
 
 def test_climate_main_is_the_thermostat_and_only_acs_get_home_tiles():
@@ -722,7 +722,7 @@ def test_single_group_heading_says_rooms():   # a one-floor house (no floors in 
         found = []
         def walk(x):
             if isinstance(x, dict):
-                if x.get("type") == "custom:mushroom-chips-card":
+                if x.get("type") in ("custom:mushroom-chips-card", "custom:yadash-chips-card"):
                     ch = (x.get("chips") or [{}])[0]; ta = ch.get("tap_action") or {}
                     if "yadash_fold" in ta: found.append((ch.get("content"), ta.get("yadash_group"), ch.get("icon")))
                 for v in x.values(): walk(v)

@@ -6,7 +6,7 @@
 let offs = [], on = false, sw = 0;
 const seen = new Set();   // module level: the mushroom patch (made once) keeps adding to it
 export function start(api) {
-  const TAG = "mushroom-chips-card";
+  const TAGS = ["yadash-chips-card", "mushroom-chips-card"];   // our own chips card (frontend/yadash-chips.js) and Mushroom's
   const hostBlock = el => {
     const cfg = el._config || el.config || {}, cm = cfg.card_mod, sy = cfg.styles;   // card_mod or card_styles' `styles` (string, or "." / "" for this level)
     const st = sy ? (typeof sy === "string" ? sy : sy["."] || sy[""]) : cm && (typeof cm.style === "string" ? cm.style : cm.style && (cm.style["."] || cm.style[""]));
@@ -31,7 +31,7 @@ export function start(api) {
     if (a && (want === "fixed" || a.getBoundingClientRect().height > 40) || Date.now() - el.__chipT > 5000) show(el);
   };
   const sweep = () => { for (const r of seen) { const el = r.deref(); if (!el) seen.delete(r); else fix(el); } };
-  const patch = () => {
+  const patch = TAG => {
     const C = customElements.get(TAG); if (!C || C.prototype.__chipPlacement) return;
     C.prototype.__chipPlacement = true;
     const orig = C.prototype.setConfig;
@@ -48,7 +48,7 @@ export function start(api) {
       return r;
     };
   };
-  on = true; customElements.whenDefined(TAG).then(patch);
+  on = true; for (const TAG of TAGS) customElements.whenDefined(TAG).then(() => patch(TAG));
   const vis = () => { if (!document.hidden) { sweep(); setTimeout(sweep, 500); } }, ps = () => { sweep(); setTimeout(sweep, 500); };
   document.addEventListener("visibilitychange", vis); window.addEventListener("pageshow", ps);
   offs.push(() => { on = false; clearInterval(sw); sw = 0; document.removeEventListener("visibilitychange", vis); window.removeEventListener("pageshow", ps); for (const r of seen) { const el = r.deref(); if (el) show(el); } seen.clear(); });

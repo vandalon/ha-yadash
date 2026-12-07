@@ -94,15 +94,21 @@
   // A flat box as big as the real card was, with its icon, name and kind: no state updates, no timers, no animations, no service calls.
   // Its config is { type: PH, config: <the real card>, ph: { h, w, grid, player } }; cfgOf() hands the real config to the editor, so a
   // placeholder is the same edit item as its card. A carousel's placeholder shows its visible player (_slides / _cur as media-carousel has).
+  const CHIPS_T = new Set(["custom:mushroom-chips-card", "custom:yadash-chips-card"]);   // a chips row: Mushroom's, or our own (frontend/yadash-chips.js)
   const KIND_LABELS = { "custom:tts-pill": "Announce field", "picture-entity": "Camera", "picture-glance": "Camera", "picture-elements": "Picture", "entities": "List", "entity": "Entity", "glance": "Overview", "history-graph": "Graph", "statistics-graph": "Graph", "weather-forecast": "Weather", "media-control": "Media player", "todo-list": "To-do list", "markdown": "Text", "vertical-stack": "Group of cards", "horizontal-stack": "Group of cards", "grid": "Group of cards",
-    "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:yadash-graph-card": "Graph", "custom:yadash-graph-bg": "Button", "custom:yadash-light-slider": "Light", "custom:popup-card": "Pop-up", "custom:shortcut": "Button",
-    "custom:power-flow-card-plus": "Power flow", "custom:yadash-ev-cars-card": "Cars", "custom:yadash-ev-card": "Car", "custom:yadash-ev-plan-card": "Charge plan", "custom:yadash-ev-control-card": "Car charging",
+    "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:yadash-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:yadash-graph-card": "Graph", "custom:yadash-graph-bg": "Button", "custom:yadash-light-slider": "Light", "custom:popup-card": "Pop-up", "custom:shortcut": "Button",
+    "custom:power-flow-card-plus": "Power flow", "energy-distribution": "Energy flow", "custom:yadash-ev-cars-card": "Cars", "custom:yadash-ev-card": "Car", "custom:yadash-ev-plan-card": "Charge plan", "custom:yadash-ev-control-card": "Car charging",
     "custom:yadash-vacuum-card": "Robot vacuum", "custom:mushroom-vacuum-card": "Robot vacuum", "custom:xiaomi-vacuum-map-card": "Vacuum map", "custom:vacuum-rooms": "Vacuum rooms", "custom:yadash-room-tile": "Room",
     "custom:advanced-media-card": "Media player", "custom:sonos-favorites": "Favorites", "custom:sonos-station": "Radio station", "custom:sonos-radio-banner": "Radio", "custom:price-bars": "Energy prices", "custom:yadash-top-power": "Top consumers",
     "custom:alert-list": "Alerts", "custom:alert-glance": "Alerts", "custom:camera-snapshot-card": "Camera", "custom:atv-touchpad": "Apple TV remote", "custom:webos-touchpad": "TV remote", "custom:tv-remote-card": "TV remote",
     "custom:weather-panel": "Weather", "custom:weather-icon": "Weather", "custom:blind-panels-card": "Blinds", "custom:blind-dual-card": "Blinds", "custom:chat-assistant": "Assistant", "custom:mushroom-person-card": "Person",
     "custom:mushroom-select-card": "Choice", "custom:mushroom-humidifier-card": "Humidifier", "custom:mhi-ac-card": "Air conditioner", "custom:trail-map-card": "Map", "custom:ha-bambulab-ams-card": "3D printer" };   // a plain name for the edit overlay when a card has no name of its own (never the raw type)
-  const phKind = (c) => { if (c && c.type === "custom:yadash-graph-card" && c.total) return String(c.total); const t = String((c && c.type) || "card"); return KIND_LABELS[t] || t.replace(/^custom:/, "").replace(/^(mushroom|yadash)-/, "").replace(/-card$/, "").replace(/-/g, " ").replace(/^./, (x) => x.toUpperCase()); };
+  const subsOf = (c) => { const sb = c && c.type === "custom:bubble-card" ? c.sub_button : null; return Array.isArray(sb) ? sb : sb && typeof sb === "object" ? [...(sb.main || []), ...(sb.bottom || [])].flatMap((g) => (g && Array.isArray(g.group) ? g.group : g ? [g] : [])) : []; };   // Bubble Card sub-buttons (old list form, or main / bottom groups)
+  const chipsOf = (c) => (Array.isArray(c && c.chips) ? c.chips : c && c.type === "custom:bubble-card" && c.card_type === "sub-buttons" ? subsOf(c) : []);   // a chips row: Mushroom chips, or a Bubble sub-buttons card
+  const bubbleKind = (c) => { const d = String(c.entity || "").split(".")[0], ct = c.card_type || "button";   // a plain name for a Bubble card by what it shows
+    if (ct === "sub-buttons") return "Chips"; if (ct === "climate") return d === "humidifier" ? "Humidifier" : "Climate"; if (ct === "select") return "Choice"; if (ct === "separator") return "Heading";
+    return { light: "Light", fan: "Fan", vacuum: "Robot vacuum", person: "Person", binary_sensor: "Info", sensor: "Info" }[d] || "Button"; };
+  const phKind = (c) => { if (c && c.type === "custom:bubble-card") return bubbleKind(c); if (c && c.type === "custom:yadash-graph-card" && c.total) return String(c.total); const t = String((c && c.type) || "card"); return KIND_LABELS[t] || t.replace(/^custom:/, "").replace(/^(mushroom|yadash)-/, "").replace(/-card$/, "").replace(/-/g, " ").replace(/^./, (x) => x.toUpperCase()); };
   const phLit = (x) => {   // plain text, or the literal words before a template ("Living room{{ ... }}" -> "Living room")
     if (typeof x !== "string") return ""; const i = x.search(/\{\{|\{%|\[\[\[/); const t = (i < 0 ? x : x.slice(0, i)).trim();
     return i < 0 || t.length >= 2 ? t : "";
@@ -150,7 +156,7 @@
         + (p.fit && w ? `;width:${w}px;margin-left:${p.x || 0}px` : "")   // a chips card: only as big as its chips were, where they were (a card next to it may reach into its cell)
         + (p.fit && w && p.ch ? `;height:${p.ch}px;margin-top:${p.y}px;margin-bottom:${Math.max(0, Math.round(h - p.y - p.ch))}px;border-radius:${Math.round(p.ch / 2)}px` : "");
       this.title = name + " (" + kind + ")"; this.setAttribute("aria-label", name);
-      let icon; const ch0 = (Array.isArray(c.chips) ? c.chips : []).find((x) => x && (phIcon(x) || typeof x.entity === "string")) || {};   // a chips card: its first chip is the icon
+      let icon; const ch0 = chipsOf(c).find((x) => x && (phIcon(x) || typeof x.entity === "string")) || {};   // a chips card: its first chip is the icon
       const ic = phIcon(c) || phIcon(ch0);   // its own icon (also the first one named in a template icon), else the first chip's, else the entity's, else a plain one
       const nv = phNav(c);
       const ent2 = ent || (typeof ch0.entity === "string" ? ch0.entity : "") || firstEntity(c) || "", st2 = !car && ent2 && hs && hs.states ? hs.states[ent2] : st;   // the entity of the card / first chip: its own state icon (device class, domain)
@@ -159,8 +165,8 @@
       icon.style.cssText = `--mdc-icon-size:${iconOnly ? 20 : small ? 22 : 28}px;flex:none;opacity:.8`;
       const box = document.createElement("div");
       box.style.cssText = `display:flex;height:100%;box-sizing:border-box;padding:4px ${small ? "12px" : "4px"};gap:${small ? 8 : 4}px;align-items:center;justify-content:${small ? "flex-start" : "center"};flex-direction:${small ? "row" : "column"}`;
-      const ch = Array.isArray(c.chips) ? c.chips : [];
-      const heading = c.type === "heading" || (c.type === "custom:mushroom-chips-card" && ch.length === 1 && ch[0] && ((ch[0].tap_action || {}).action === "none"));   // a section / group heading: its text only
+      const ch = chipsOf(c);
+      const heading = c.type === "heading" || (CHIPS_T.has(c.type) && ch.length === 1 && ch[0] && ((ch[0].tap_action || {}).action === "none"));   // a section / group heading: its text only
       if (!heading || iconOnly) box.append(icon);
       if (!iconOnly) {   // small boxes: the icon only (the name is the title / aria-label)
         const txt = (t, css) => { const e = document.createElement("span"); e.textContent = t; e.style.cssText = "max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" + css; return e; };
@@ -170,7 +176,7 @@
         box.append(words);
         if (heading) { box.style.padding = "0 14px"; box.style.flexDirection = "row"; box.style.justifyContent = "flex-start"; box.style.alignItems = "center"; words.style.alignItems = "flex-start"; }   // a heading: its text centred in the box height, left with a little room
       }
-      if (c.type === "custom:mushroom-chips-card" && !heading && ch.length && !iconOnly) {   // a chips row (scenes, ...): every chip as a small pill with its icon and name, not just the first
+      if ((CHIPS_T.has(c.type) || (c.type === "custom:bubble-card" && c.card_type === "sub-buttons")) && !heading && ch.length && !iconOnly) {   // a chips row (scenes, ...): every chip as a small pill with its icon and name, not just the first
         const row = document.createElement("div"); row.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;align-content:center;height:100%;box-sizing:border-box;padding:4px 8px;overflow:hidden";
         for (const x of ch) {
           if (!x) continue; const e = typeof x.entity === "string" ? x.entity : "", so = e && hs && hs.states ? hs.states[e] : null;
@@ -495,7 +501,7 @@
     if (c && c.type === "conditional" && c.card) c = c.card;
     let e = c && c.entity;
     if (typeof e !== "string") { const es = c && c.entities; e = Array.isArray(es) && es.length ? (typeof es[0] === "object" ? es[0].entity : es[0]) : ""; }
-    return (c && c.type || "") + "|" + (typeof e === "string" ? e : "");
+    return (c && (c.yadash_type || c.type) || "") + "|" + (typeof e === "string" ? e : "");   // yadash_type: the type a Bubble card replaced (saved sizes keep their key)
   }
 
   function findPopup(room) {
@@ -548,8 +554,8 @@
     const nav = (c.tap_action && c.tap_action.navigation_path) || "", p = nav;
     if (p && p.startsWith("#room-") && S.info.rooms[p.slice(1)]) return { kind: "room", key: p, area: S.info.rooms[p.slice(1)].area_id, slug: p.slice(1), node: n };
     if (typeof c.entity === "string" && pmap[c.entity]) return { kind: "player", key: "p" + pmap[c.entity], entity: pmap[c.entity], node: n };
-    const head = c.type === "heading" ? c.heading : c.type === "custom:mushroom-chips-card" && inRoomsSection(n) ? (((c.chips || [])[0] || {}).tap_action || {}).yadash_group || ((c.chips || [])[0] || {}).content : undefined;   // yadash_group: the group name when the heading shows another text (Other shown as Rooms)
-    if (c.type === "heading" || (c.type === "custom:mushroom-chips-card" && inRoomsSection(n))) {   // a Home group heading (a room group or the Outside group); a group a Home section makes opens that section
+    const head = c.type === "heading" ? c.heading : CHIPS_T.has(c.type) && inRoomsSection(n) ? (((c.chips || [])[0] || {}).tap_action || {}).yadash_group || ((c.chips || [])[0] || {}).content : undefined;   // yadash_group: the group name when the heading shows another text (Other shown as Rooms)
+    if (c.type === "heading" || (CHIPS_T.has(c.type) && inRoomsSection(n))) {   // a Home group heading (a room group or the Outside group); a group a Home section makes opens that section
       const secs = (((S.info.home_units || {}).sections || {}).items) || {}; const section = Object.keys(secs).find((k) => (secs[k] || []).includes("group:" + head));
       return { kind: "floors", key: "h" + keyOf(c), floor: head || null, ...(section ? { section } : {}), node: n };
     }
@@ -572,13 +578,13 @@
     if (c.type === "custom:tts-pill") return "talk";
     if (j.includes('"#assistant"') || c.type === "custom:chat-assistant") return "assist";
     if (j.includes('"#alerts"') || c.type === "custom:alert-glance" || /alerts_(errors|warnings)/.test(j)) return "alerts";
-    if (c.type === "custom:power-flow-card-plus" || c.type === "custom:apexcharts-card" || c.type === "custom:yadash-graph-card" || c.type === "custom:price-bars") return "power";
+    if (c.type === "custom:power-flow-card-plus" || c.type === "energy-distribution" || c.type === "custom:apexcharts-card" || c.type === "custom:yadash-graph-card" || c.type === "custom:price-bars") return "power";
     return null;
   }
 
   function headBox(n) {   // a group heading: outline only its own line (the first chip / heading text), not the section around it
     let box = null;
-    walk(n, (x) => { if (box) return false; if (x !== n && x.localName && /^(mushroom-template-chip|mushroom-chip|hui-heading-card|ha-card|yadash-placeholder)$/.test(x.localName)) { box = x; return false; } });
+    walk(n, (x) => { if (box) return false; if (x !== n && x.localName && /^(mushroom-template-chip|mushroom-chip|yadash-template-chip|yadash-chip|hui-heading-card|ha-card|yadash-placeholder)$/.test(x.localName)) { box = x; return false; } });
     return box && box.getBoundingClientRect().height > 0 ? box : null;
   }
 
@@ -624,7 +630,7 @@
       const c = cfgOf(n);
       if (c && c.type && n.localName === "hui-card" && !holdsPopup(c)) inertOn(n);   // not a pop-up's own host: its handle (swipe down to close), X and backdrop keep working; the cards inside it are inert themselves
       if (c && c.type === "custom:popup-card" && c.hash !== location.hash && !idOf(c)) return false;   // other pop-ups (a pop-up card you added is a card of your own: it gets its frame)
-      const t = lr ? (c && /^custom:(mushroom-light-card|yadash-light-slider)$/.test(c.type) && c.entity ? { kind: "card", key: "e" + c.entity, area: lr.area_id, entity: c.entity, node: n, fixed: true } : null) : classify(n, room);
+      const t = lr ? (c && (/^custom:(mushroom-light-card|yadash-light-slider)$/.test(c.type) || (c.type === "custom:bubble-card" && c.button_type === "slider")) && c.entity ? { kind: "card", key: "e" + c.entity, area: lr.area_id, entity: c.entity, node: n, fixed: true } : null) : classify(n, room);
       if (!t) { if (idOf(c) && n.localName === "hui-card") noFrame(c); return; }
       if (keys.has(t.key) && t.kind === "room" && !room) { const b = n.getBoundingClientRect().width < 1 ? sizedBox(n) : null; const r = (b || n).getBoundingClientRect(); if (r.width >= 30 && r.height >= 20) (dupRooms[t.key] = dupRooms[t.key] || []).push({ ...t, box: b, rect: r }); return false; }   // the same room opened from elsewhere (a top tile): kept aside, the group's own tile is chosen below
       if (!keys.has(t.key)) {
@@ -1094,7 +1100,7 @@
     if (t.home) { const id = (u.extra || [])[t.index]; return id ? { kind: "items", id } : null; }   // an added card: its unit (a group: the heading + its cards)
     const bar = cfgOf(t.node) || {};   // the talk bar: its two cards only change places with each other. Not by id: the assist button's chips id is also a media player chips row's
     if (bar.type === "custom:tts-pill") return { kind: "bar", id: "talk" };
-    if (bar.type === "custom:mushroom-chips-card" && JSON.stringify(bar).includes('"#assistant"')) return { kind: "bar", id: "assist" };
+    if (CHIPS_T.has(bar.type) && JSON.stringify(bar).includes('"#assistant"')) return { kind: "bar", id: "assist" };
     const id = uidOf(cfgOf(t.node));
     if ((u.tiles || []).includes(id)) return { kind: "tiles", id };   // before the map: the map also holds every top tile (-> its unit, e.g. the "top-tiles" stack of five or more): a tile moves within the row
     if (u.map[id]) return { kind: "items", id: u.map[id] };
@@ -1948,7 +1954,7 @@
     const room = openRoom(); const pop = !room && openPop();
     if (room && t.kind === "custom" && t.index !== undefined && !t.home) {   // an own card of a room pop-up (also a camera card): its grid_options in the room's extra cards
       const cf = (S.roomCards[room.area_id] || [])[t.index] || cfgOf(t.node) || {}; const g = cf.grid_options || {}; const c = g.columns === undefined || g.columns === "full" ? 12 : parseInt(g.columns, 10) || 12;
-      const fixed = /^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card)$/.test(cf.type || "") && !(cf.features && cf.features.length);
+      const fixed = /^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-chips-card|custom:bubble-card)$/.test(cf.type || "") && !(cf.features && cf.features.length);
       return { cur: Math.max(1, Math.min(12, c)), min: 1, max: 12, step: 1, rows: !fixed, curRows: typeof g.rows === "number" ? g.rows : null };
     }
     if (room && t.kind !== "custom") {   // a generated card of a room pop-up (entity), the carousel, a media player: width only, rooms.<r>.sizes[key] (columns of 12, steps of 4 = a third; the pop-up grid has 3 columns). On a phone the drawn share counts, not the stored one (the stored size is a wide-screen size: a stored 12 on a half-width tile made the drag to 12 look like no change and it snapped back)
@@ -1966,7 +1972,7 @@
     }
     if (room || foreignPop()) return null;
     const hu = !pop && homeUnit(t);
-    if (hu && /^custom:(mushroom-chips-card|tts-pill)$/.test((cfgOf(t.node) || {}).type || "")) return null;   // the assist button and the talk field: no resize handle (their width is not a setting)
+    if (hu && /^custom:(mushroom-chips-card|yadash-chips-card|tts-pill)$/.test((cfgOf(t.node) || {}).type || "")) return null;   // the assist button and the talk field: no resize handle (their width is not a setting)
     const cam = !pop && t.home && t.index !== undefined && /^custom:camera-snapshot-card$/.test((homeCards()[t.index] || {}).type || "");
     if (!pop && t.home && t.index !== undefined && homeCards()[t.index] && (cam || !hu) && (homeCards()[t.index] || {}).type !== "heading") {   // a camera card added to Home (width and height), or a card added in this edit session (no Home unit until Done): its own grid_options
       const g = (homeCards()[t.index] || {}).grid_options || {}, cw = homeGridW(t);
@@ -1981,7 +1987,7 @@
     if (pop && (t.kind === "card" && t.pkey || t.kind === "custom")) {
       const cf = cfgOf(t.node) || {}; const g = cf.grid_options || {}; const c = g.columns === undefined || g.columns === "full" ? 12 : parseInt(g.columns, 10) || 12;
       // a height only for cards whose height can change (features, media, stacks, text, graphs...); fixed one-line tiles and buttons have none
-      const fixed = /^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-room-tile)$/.test(cf.type || "") && !(cf.features && cf.features.length);
+      const fixed = /^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-chips-card|custom:bubble-card|custom:yadash-room-tile)$/.test(cf.type || "") && !(cf.features && cf.features.length);
       return { cur: Math.max(1, Math.min(12, c)), min: 1, max: 12, step: 1, rows: !fixed, curRows: typeof g.rows === "number" ? g.rows : null };
     }
     return null;
@@ -2135,7 +2141,7 @@
   const hasPh = (n) => { let f = false; if (n) walk(n, (x) => { if (x.localName === "yadash-placeholder") { f = true; return false; } }, 400); return f; };   // is this card already a placeholder (the pop-ups' cards are not swapped)
   const maskable = (t) => (!S.ph || !hasPh(t.node)) && !["part", "floors", "talk"].includes(t.kind) && !!maskLabel(t);   // every outlined element hides its real content behind an opaque stand-in (group headings and the talk field are text only)   // placeholders already show only icon + name
   function maskEl(t) {
-    const c = cfgOf(t.node) || {}; const ch0 = (Array.isArray(c.chips) ? c.chips : []).find((x) => x && (phIcon(x) || typeof x.entity === "string")) || {};
+    const c = cfgOf(t.node) || {}; const ch0 = chipsOf(c).find((x) => x && (phIcon(x) || typeof x.entity === "string")) || {};
     const ent = t.kind === "card" ? t.entity : typeof c.entity === "string" ? c.entity : typeof ch0.entity === "string" ? ch0.entity : firstEntity(c) || null;   // the card's entity, else its first chip's
     const st = ent && hass() && hass().states[ent]; let icon;
     if (t.kind === "room") icon = el("ha-icon", { icon: "mdi:door" });
@@ -2408,7 +2414,7 @@
     });
     { const ty = (x) => (cfgOf(x.t.node) || {}).type, shown = (x) => x.outline.style.display !== "none";   // the talk field is pulled over the assist button's cell: two separate boxes, the assist one ends where the talk one starts
       const pill = S.items.find((x) => shown(x) && (x.t.kind === "talk" || ty(x) === "custom:tts-pill"));
-      for (const cx of S.items) { if (!pill || cx === pill || !shown(cx) || !(cx.t.kind === "assist" || ty(cx) === "custom:mushroom-chips-card")) continue;
+      for (const cx of S.items) { if (!pill || cx === pill || !shown(cx) || !(cx.t.kind === "assist" || CHIPS_T.has(ty(cx)))) continue;
         const a = cx.outline.getBoundingClientRect(), b = pill.outline.getBoundingClientRect();
         if (!(a.right > b.left - 30 && a.left < b.right + 30 && a.top < b.bottom && b.top < a.bottom && a.width < b.width)) continue;
         const after = a.left + a.width / 2 > b.left + b.width / 2;   // swapped: the assist button sits right of the talk field
@@ -2803,7 +2809,7 @@
     else if (r.width < 1 || r.height < 1) { if (!ce.getClientRects || !ce.getClientRects().length) return; rec = { h: 0, w: 0, hide: true }; }   // not rendered (a conditional that is off): no size; rendered but empty: none
     if (rec) { (S.phObj = S.phObj || new WeakMap()).set(c, rec); try { phCache()[phHash(JSON.stringify(c))] = rec; } catch (err) { /* odd config */ } return "0"; }
     rec = { h: Math.round(r.height * 10) / 10, w: Math.round(r.width) };
-    if (c.type === "custom:mushroom-chips-card") {   // the chips themselves, not the full-width host
+    if (CHIPS_T.has(c.type)) {   // the chips themselves, not the full-width host
       let l = 1e9, rt = -1e9, tp = 1e9, bt = -1e9; walk(e, (m) => { if (m.localName && /-chip$/.test(m.localName)) { const q = m.getBoundingClientRect(); if (q.width >= 1) { l = Math.min(l, q.left); rt = Math.max(rt, q.right); tp = Math.min(tp, q.top); bt = Math.max(bt, q.bottom); } return false; } });
       if (rt > l && rt - l < r.width - 4) { rec.w = Math.round(rt - l); rec.x = Math.round(l - r.left); rec.fit = true; rec.ch = Math.round(bt - tp); rec.y = Math.max(0, Math.round(tp - r.top)); }   // the chips' own box inside the card
     }
@@ -2838,7 +2844,8 @@
     const g = c.grid_options || {}; if (typeof g.rows === "number") return g.rows * ROW_PX + (g.rows - 1) * ROW_GAP;
     const t = c.type || "";
     if (t === "heading") return 32;
-    if (t === "custom:mushroom-chips-card") return 36;
+    if (CHIPS_T.has(t)) return 36;
+    if (t === "custom:bubble-card") return c.card_type === "sub-buttons" ? 44 : c.card_layout === "large-2-rows" ? 120 : 56;
     if (t === "entities" || t === "glance") return 56 + 40 * Math.max(1, (c.entities || []).length);
     if (/^(tile|button|entity)$|^custom:(mushroom-[a-z-]+-card|yadash-light-slider|yadash-room-tile)$/.test(t)) return 56 + 48 * ((c.features || []).length);
     if (t === "vertical-stack") return (c.cards || []).reduce((s, x) => s + (x && typeof x === "object" ? phGuess(x) + 8 : 0), 0) || 120;
@@ -2866,7 +2873,7 @@
     const o = { ...conf, views: (conf.views || []).map((v, vi) => {
       if (!v || typeof v !== "object" || vi > 0) return v;   // stand-ins on the main Home tab only
       const w = { ...v }; if (Array.isArray(v.cards)) w.cards = v.cards.map((x) => phCard(x));
-      const talkRow = (x, i, a) => !!x && x.type === "custom:mushroom-chips-card" && (!!a[i + 1] && a[i + 1].type === "custom:tts-pill" || !!a[i - 1] && a[i - 1].type === "custom:tts-pill" && JSON.stringify(x).includes('"#assistant"'));   // the chip beside the talk field, either side: the field reaches into its cell (negative margins), both stay real
+      const talkRow = (x, i, a) => !!x && CHIPS_T.has(x.type) && (!!a[i + 1] && a[i + 1].type === "custom:tts-pill" || !!a[i - 1] && a[i - 1].type === "custom:tts-pill" && JSON.stringify(x).includes('"#assistant"'));   // the chip beside the talk field, either side: the field reaches into its cell (negative margins), both stay real
       if (Array.isArray(v.sections)) w.sections = v.sections.map((s) => (s && Array.isArray(s.cards) ? { ...s, cards: s.cards.map((x, i, a) => (talkRow(x, i, a) ? x : phCard(x))) } : s));
       return w;
     }) };

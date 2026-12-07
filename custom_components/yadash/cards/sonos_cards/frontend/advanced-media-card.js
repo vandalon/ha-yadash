@@ -92,19 +92,20 @@ const artRows = (url, cb) => {
   im.onerror = () => { ROWS.set(ak, null); cb(null); };
   im.src = url;
 };
-const cropY = (E, ratio) => {   // ratio = band height / cover height (< 1); returns background-position-y in %
+const cropY = (E, ratio, cov) => {   // ratio = band height / cover height (< 1); cov(f) = share of the band row at f (0 top .. 1 bottom) behind chips; returns background-position-y in %
   const N = E.length, span = Math.max(1, Math.round(ratio * N)), max = N - span; if (max <= 0) return 50;
   const mean = E.reduce((a, b) => a + b, 0) / N || 1, med = [...E].sort((a, b) => a - b)[N >> 1] || 1;
   const peaks = E.map((e, i) => e > 2 * med ? i : -1).filter(i => i >= 0);   // rows far busier than the cover's norm: usually its text (letters on a calm image)
   const zone = r => { let t = 0; for (let j = -2; j < 2; j++) if (r + j >= 0 && r + j < N) t += E[r + j]; return t; };
   const tot = E.reduce((a, b) => a + b, 0) || 1, cog = E.reduce((a, e, i) => a + e * (i + .5), 0) / tot;   // where the cover's detail sits (its centre of gravity)
-  const aim = Math.min(max, Math.max(0, cog - span / 2));
+  const aim = Math.min(max, Math.max(0, cog - span / 2)), hot = ratio < .9 ? E.reduce((a, e) => a + Math.max(0, e / med - 2), 0) : 0;   // chips only count when the band can move (the cover is clearly taller than the band)
   let best = Math.round(aim), bc = Infinity;
   for (let o = 0; o <= max; o++) {
     const over = r => Math.max(0, zone(r) / (4 * med) - 1.2);   // only detail well above the cover's norm (text, a face) makes a cut costly; plain texture does not
     const cut = (o > 0 ? over(o) : 0) + (o + span < N ? over(o + span) : 0);   // no cut at the cover's own edge
-    const inc = peaks.length ? peaks.filter(p => p >= o && p < o + span).length / peaks.length : 0;   // share of the text rows kept in view
-    const c = cut + Math.abs(o - aim) / (max / 2) - inc;   // + a pull to the band centred on the detail, - a bonus for keeping the text
+    const inc = peaks.length ? peaks.filter(p => p >= o && p < o + span).reduce((a, p) => a + 1 - (cov && hot ? cov((p - o + .5) / span) : 0), 0) / peaks.length : 0;   // share of the text rows kept in view (a row behind a chip is not)
+    let hid = 0; if (cov && hot) for (let j = 0; j < span; j++) hid += Math.max(0, E[o + j] / med - 2) * cov((j + .5) / span);   // busy rows (text) right behind a chip
+    const c = cut + Math.abs(o - aim) / (max / 2) - inc + (hot ? 4 * hid / hot : 0);   // + a pull to the band centred on the detail, - a bonus for keeping the text, + a cost for text behind the chips
     if (c < bc) { bc = c; best = o; }
   }
   return Math.round(best / max * 100);
@@ -551,7 +552,20 @@ class AdvancedMediaCard extends HTMLElement {
     w.style.setProperty("--shb", bottom * 100 + "%");
   }
 
-  _crop(pic) {   // move the visible band of the cover so the cut lines miss its text (see cropY), and zoom past flat scan borders
+  _chipCover(el, w, h) {   // where chips cover the art band (the source chip, the speaker / input chips below, the volume chip at the top right): per band row, the share covered; null if none
+    const R = 24, X = 9, rc = el.getBoundingClientRect(), sr = this.shadowRoot, row = new Array(R).fill(0);
+    if (!rc.width || rc.bottom < 0 || rc.top > innerHeight) return null;
+    const deep = (x, y) => { let rt = document, e = null; for (;;) { const t = rt.elementFromPoint(x, y); if (!t || t === e) break; e = t; if (!t.shadowRoot) break; rt = t.shadowRoot; } return e; };   // the top element, through every shadow root (Home Assistant's page is all shadow DOM)
+    const inCard = e => { for (let n = e; n; n = n.parentNode || n.host) if (n === this) return true; return false; };
+    const sc = sr && sr.querySelector(".src"), sb = sc && sc.getBoundingClientRect().width ? sc.getBoundingClientRect() : null;   // the card's own source chip, by its box (it may let taps through)
+    for (let j = 0; j < R; j++) for (let i = 0; i < X; i++) {
+      const x = rc.left + (i + .5) / X * w, y = rc.top + (j + .5) / R * h; if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+      const e = deep(x, y), over = !!e && !inCard(e), own = !!sb && x >= sb.left && x <= sb.right && y >= sb.top && y <= sb.bottom;   // a chip or card laid over this card, or its own source chip
+      if (over || own) row[j] += 1 / X;
+    }
+    return row.some(v => v > 0) ? f => row[Math.min(R - 1, Math.floor(f * R))] : null;
+  }
+  _crop(pic, again) {   // move the visible band of the cover so the cut lines miss its text (see cropY), and zoom past flat scan borders
     const el = this._art; this._cropPic = pic; el.style.backgroundPosition = ""; el.style.backgroundSize = "";
     artRows(pic, A => requestAnimationFrame(() => {
       if (!A || el.style.backgroundImage.indexOf(pic) < 0) return;
@@ -562,9 +576,10 @@ class AdvancedMediaCard extends HTMLElement {
       const posX = bl + br > 0 ? bl / (bl + br) * 100 : 50;
       const use = imgH * (1 - bt - bb), Et = A.E.slice(Math.round(bt * N), N - Math.round(bb * N));
       let top = bt * imgH + Math.max(0, use - h) / 2;
-      if (h < use && Et.length > 2) top = bt * imgH + cropY(Et, h / use) / 100 * (use - h);
+      if (h < use && Et.length > 2) top = bt * imgH + cropY(Et, h / use, this._chipCover(el, w, h)) / 100 * (use - h);
       const posY = imgH > h ? Math.min(100, Math.max(0, top / (imgH - h) * 100)) : 50;
       el.style.backgroundSize = `${imgW}px ${imgH}px`; el.style.backgroundPosition = `${posX}% ${posY}%`;
+      if (!again) setTimeout(() => { if (this._cropPic === pic) this._crop(pic, true); }, 900);   // once more when the chips around the card are drawn
     }));
   }
 
@@ -661,7 +676,7 @@ class AdvancedMediaCard extends HTMLElement {
       });
       this._xbRo.observe(card);
       // the same gap to the volume chip as between the buttons: its width changes with the number, so it is measured
-      const find = n => { if (!n) return null; if (n.localName === "mushroom-template-chip") return n; for (const k of [...(n.shadowRoot?.children || []), ...n.children]) { const f = find(k); if (f) return f; } return null; };
+      const find = n => { if (!n) return null; if (n.localName === "yadash-template-chip" || n.localName === "mushroom-template-chip") return n; for (const k of [...(n.shadowRoot?.children || []), ...n.children]) { const f = find(k); if (f) return f; } return null; };
       const place = () => {
         let n = this; while (n && n.localName !== "hui-vertical-stack-card") n = n.parentNode || n.host;
         const chip = find(n), c = card.getBoundingClientRect(), v = chip?.getBoundingClientRect();

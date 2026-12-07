@@ -5,7 +5,7 @@
 # Card surface: ha-card-background (+ border width 0, 18px corners), soft shadow: ha-card-box-shadow.
 # Rim (light edge, clearest along the top/bottom, fading into the corners): glass-rim-edge / -mid / -faint, glass-rim-display (none = no rim).
 # Buttons/sliders inside cards: glass-control-bg/-fill/-rim/-flat-rim/-hover, glass-slider-fill-opacity.
-# Pop-ups (custom:popup-card): popup-card-background, -blur, -card-background. Top bar: app-header-background-color.
+# Pop-ups (custom:popup-card): popup-card-background, -blur (outside the window), -panel-filter (the window's own blur), -rim-display (its light edge), -card-background. Top bar: app-header-background-color.
 # Others used by our cards: glass-media-opacity/-fallback, glass-player-idle-bg, glass-menu-bg/-shadow, sonos-ph-*, map-card-*, glass-go-bg,
 # YADASH light slider: yadash-slider-background, -radius, -shadow.
 # card-background-color stays solid on purpose: menus, sheets and pickers use it and must stay opaque. Apply per view (views[].theme: glass)
@@ -19,6 +19,9 @@ glass:
       ha-card-border-color: "transparent"
       ha-card-border-width: "0px"
       ha-card-box-shadow: "0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 4px 14px rgba(0, 0, 0, 0.06)"
+      bubble-main-background-color: "var(--ha-card-background)"   # Bubble Card (PLAN-bubble-card.md): the same glass surface as the other cards
+      bubble-border-radius: "var(--ha-card-border-radius)"
+      bubble-box-shadow: "var(--ha-card-box-shadow)"   # the shadow of the other cards; glass.js adds the light edge (rim) and gives the light sliders --yadash-slider-shadow
       glass-rim-edge: "rgba(255, 255, 255, 1)"
       glass-rim-mid: "rgba(255, 255, 255, 0.55)"
       glass-rim-faint: "rgba(255, 255, 255, 0.2)"
@@ -44,8 +47,10 @@ glass:
       map-card-zoomer-background: "transparent"
       map-card-tertiary-color: "rgba(0, 0, 0, 0.05)"
       glass-go-bg: "rgba(34, 197, 94, 0.75)"
-      popup-card-background: "rgba(252, 252, 254, 0.8)"
-      popup-card-blur: "14px"
+      popup-card-background: "rgba(252, 252, 254, 0.45)"
+      popup-card-panel-filter: "blur(24px) saturate(160%)"   # the window itself is glass: the dashboard behind it shows blurred
+      popup-card-rim-display: "block"
+      popup-card-blur: "4px"   # light blur outside the window, so that the glass window itself stands out
       popup-card-backdrop: "rgba(0, 0, 0, 0.12)"
       popup-card-shadow: "inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 12px 48px rgba(0, 0, 0, 0.25)"
       popup-card-card-background: "rgba(255, 255, 255, 0.85)"
@@ -59,6 +64,9 @@ glass:
       ha-card-border-color: "transparent"
       ha-card-border-width: "0px"
       ha-card-box-shadow: "0 6px 18px rgba(0, 0, 0, 0.35)"
+      bubble-main-background-color: "var(--ha-card-background)"   # Bubble Card (PLAN-bubble-card.md): the same glass surface as the other cards
+      bubble-border-radius: "var(--ha-card-border-radius)"
+      bubble-box-shadow: "var(--ha-card-box-shadow)"   # the shadow of the other cards; glass.js adds the light edge (rim) and gives the light sliders --yadash-slider-shadow
       glass-rim-edge: "rgba(255, 255, 255, 0.22)"
       glass-rim-mid: "rgba(255, 255, 255, 0.08)"
       glass-rim-faint: "rgba(255, 255, 255, 0.03)"
@@ -84,8 +92,10 @@ glass:
       map-card-zoomer-background: "transparent"
       map-card-tertiary-color: "rgba(255, 255, 255, 0.09)"
       glass-go-bg: "rgba(34, 197, 94, 0.55)"
-      popup-card-background: "rgba(32, 35, 43, 0.6)"
-      popup-card-blur: "14px"
+      popup-card-background: "rgba(32, 35, 43, 0.35)"
+      popup-card-panel-filter: "blur(24px) saturate(160%)"
+      popup-card-rim-display: "block"
+      popup-card-blur: "4px"   # light blur outside the window, so that the glass window itself stands out
       popup-card-backdrop: "rgba(0, 0, 0, 0.22)"
       popup-card-shadow: "inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 48px rgba(0, 0, 0, 0.5)"
       popup-card-card-background: "rgba(46, 51, 60, 0.6)"   # the same as ha-card-background: a tile looks the same in a pop-up as on Home

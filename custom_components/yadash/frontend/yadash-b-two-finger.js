@@ -14,7 +14,7 @@ export function start(api) {
   const hass = api.hass;
 
   // The player the dial turns: the player card visible on screen (an open room pop-up first), else the open room's dial player, else Home's.
-  const CARDS = ["advanced-media-card", "mushroom-media-player-card", "mushroom-template-card", "sonos-radio-banner", "sonos-favorites", "tv-remote-card", "tv-touchpad", "mushroom-light-card"];   // cards that carry a media player (room pop-ups, Home view, remotes)
+  const CARDS = ["advanced-media-card", "mushroom-media-player-card", "mushroom-template-card", "sonos-radio-banner", "sonos-favorites", "tv-remote-card", "tv-touchpad", "mushroom-light-card", "bubble-card"];   // cards that carry a media player (room pop-ups, Home view, remotes)
   const areaLight = rid => {
     const h = hass(); let best = null, n = -1;
     for (const [id, e] of Object.entries(h.entities || {})) {

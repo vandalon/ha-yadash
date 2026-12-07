@@ -127,6 +127,8 @@ window.__yadashDialogs = function (X) {
     const start = JSON.stringify(list);
     const det = (e) => d.detected.find((x) => x.entity === e) || {};
     const fname = (e) => ((hass().states[e] || {}).attributes || {}).friendly_name || e;
+    const types = d.types || [];   // the type decides icon, color and power threshold (an older backend: no Type field)
+    const tOf = (v) => types.find((t) => t.value === v) || {};
     const box = el("div", {});
     const addF = document.createElement("ha-form");
     addF.hass = hass(); addF.computeLabel = () => "Add an appliance";
@@ -137,13 +139,18 @@ window.__yadashDialogs = function (X) {
       const a = list[i]; const D = det(a.entity);
       const f = document.createElement("ha-form"); f.hass = hass();
       const S_ = [["name", "Name", { text: {} }], ["entity", "Sensor that is on while it runs", { entity: { domain: ["binary_sensor", "sensor"] } }], ["remaining", "Remaining time sensor", { entity: { domain: "sensor" } }],
-        ["finish", "Finish time sensor", { entity: { domain: "sensor" } }], ["progress", "Progress sensor", { entity: { domain: "sensor" } }], ["icon", "Icon", { icon: {} }],
+        ["finish", "Finish time sensor", { entity: { domain: "sensor" } }], ["progress", "Progress sensor", { entity: { domain: "sensor" } }],
+        ...(types.length ? [["type", "Type", { select: { mode: "dropdown", options: types.map((t) => ({ value: t.value, label: t.label })) } }]] : []), ["icon", "Icon", { icon: {} }],
         ["card", "Card in the pop-up", { select: { mode: "dropdown", options: [{ value: "compact", label: "Compact row (icon, name, state)" }, { value: "tile", label: "Tile card" }] } }]];
-      const dflt = { ...D, card: "compact", name: D.name || fname(a.entity) };
+      const dflt = { ...D, card: "compact", name: D.name || fname(a.entity), type: tOf(D.type).label, icon: (a.type && tOf(a.type).icon) || (a.type === "other" ? "the device's own icon" : D.icon) };
       f.schema = S_.map(([n, , sel]) => ({ name: n, selector: sel })); f.data = { card: "compact", ...a };
       f.computeLabel = (x) => (S_.find((y) => y[0] === x.name) || [])[1] || x.name;
       f.computeHelper = (x) => "Default: " + (dflt[x.name] ? (x.name === "card" ? (dflt.card === "tile" ? "Tile card" : "Compact row") : dflt[x.name]) : "None") + ".";
-      f.addEventListener("value-changed", (e) => { list[i] = { ...list[i], ...e.detail.value }; back = false; });
+      f.addEventListener("value-changed", (e) => {
+        const v = e.detail.value, retype = types.length && v.type !== list[i].type;
+        list[i] = { ...list[i], ...v }; back = false;
+        if (retype) { delete list[i].icon; delete list[i].color; draw(); }   // a new type: its own icon and color
+      });
       return el("div", { style: "border-left:2px solid var(--divider-color);padding-left:10px;margin:4px 0 8px" }, [f,
         el("div", { style: "display:flex;gap:12px;flex-wrap:wrap" }, [
           d.detected.some((x) => x.entity === a.entity) ? el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list[i] = { ...D, shown: a.shown, detected: true }; draw(); } }, "Reset to automatic: " + (a.name || fname(a.entity))) : null,
@@ -153,7 +160,7 @@ window.__yadashDialogs = function (X) {
       box.replaceChildren(
         !d.detect ? el("div", { class: "hd-sub" }, "Appliance detection is off (Settings > General).") : list.length ? el("div", { class: "hd-sub" }, "Tap to show or hide.") : "",
         el("div", { class: "hd-chips" }, list.length ? list.map((a, i) => el("span", { class: "hd-chip" + (a.shown ? " on" : "") }, [
-          el("button", { title: a.shown ? "Shown: tap to hide" : "Hidden: tap to show", "aria-pressed": a.shown ? "true" : "false", onclick: () => { a.shown = !a.shown; back = false; draw(); } }, [el("ha-icon", { icon: a.shown ? (a.icon || det(a.entity).icon || "mdi:washing-machine") : "mdi:eye-off-outline" }), a.name || fname(a.entity), a.shown ? el("ha-icon", { icon: "mdi:check", class: "hd-tick" }) : null]),
+          el("button", { title: a.shown ? "Shown: tap to hide" : "Hidden: tap to show", "aria-pressed": a.shown ? "true" : "false", onclick: () => { a.shown = !a.shown; back = false; draw(); } }, [el("ha-icon", { icon: a.shown ? (a.icon || tOf(a.type).icon || det(a.entity).icon || "mdi:power-plug") : "mdi:eye-off-outline" }), a.name || fname(a.entity), a.shown ? el("ha-icon", { icon: "mdi:check", class: "hd-tick" }) : null]),
           el("button", { title: "Settings of this appliance", "aria-label": "Settings", onclick: () => { open = open === i ? -1 : i; draw(); } }, el("ha-icon", { icon: "mdi:cog-outline" }))])) : [el("span", { class: "hd-sub" }, "None found in this room.")]),
         ...(open >= 0 && list[open] ? [settings(open)] : []), addF,
         (d.customised && !back) || JSON.stringify(list) !== start ? el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list = d.detected.map((a) => ({ ...a, shown: true, detected: true })); back = d.customised; open = -1; draw(); } }, "Reset to automatic") : "");

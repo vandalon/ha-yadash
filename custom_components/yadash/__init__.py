@@ -187,9 +187,6 @@ async def missing_cards(hass: HomeAssistant, profile: dict | None = None, config
     for prefix, (name, words) in HACS_CARDS.items():
         if any(t.startswith(prefix) for t in used) and not any(w in u for u in urls for w in words):
             out.append(name)
-    from homeassistant.helpers import area_registry as ar_
-    if any((a.icon or "").startswith("hue:") for a in ar_.async_get(hass).async_list_areas()) and not any(w in u for u in urls for w in HUE_ICONS_URL):
-        out.append("Hue icons")   # optional: without it hue: icons fall back to mdi ones
     return out
 
 
@@ -480,7 +477,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ws_register(hass)
         from .frontend_serve import async_serve
         fdir = Path(__file__).parent / "frontend"
-        await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-light-slider.js", "yadash-master.js", "yadash-graph.js", "yadash-behaviour.js", "yadash-switch.js", "yadash-icons.js")])
+        await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-light-slider.js", "yadash-master.js", "yadash-graph.js", "yadash-behaviour.js", "yadash-switch.js", "yadash-icons.js", "yadash-chips.js")])
         beh = await hass.async_add_executor_job(lambda: sorted(fdir.glob("yadash-b-*.js")))   # Dashboard behaviour: imported by yadash-behaviour.js when switched on
         await async_serve(hass, [(f"/{DOMAIN}/{p.name}", p) for p in beh], {p.name for p in beh})
         hass.data[EDIT_KEY] = True

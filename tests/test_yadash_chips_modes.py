@@ -42,7 +42,7 @@ def _bar(s, chips=None):
     cfg = T.generator.generate(s, O.resolve(s, {"general": g} if g else {}))["config"]
     def walk(x):
         if isinstance(x, dict):
-            if x.get("type") == "custom:mushroom-chips-card" and "position: fixed" in json.dumps([x.get("card_mod"), x.get("styles")]): yield x
+            if x.get("type") in ("custom:mushroom-chips-card", "custom:yadash-chips-card") and "position: fixed" in json.dumps([x.get("card_mod"), x.get("styles")]): yield x
             for v in x.values(): yield from walk(v)
         elif isinstance(x, list):
             for v in x: yield from walk(v)

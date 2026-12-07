@@ -3,6 +3,7 @@ import asyncio
 import importlib.util
 import sys
 import types
+from unittest import mock
 from pathlib import Path
 
 for n in ("homeassistant", "homeassistant.core"):
@@ -21,15 +22,17 @@ class FakeResources:
 
 
 def store_list(installed=()):
-    return [{"id": "1", "full_name": "piitaya/lovelace-mushroom", "installed": "Mushroom" in installed, "available_version": "v5", "local_path": "/config/www/community/lovelace-mushroom", "file_name": "mushroom.js", "installed_version": "v5"},
-            {"id": "2", "full_name": "RomRider/apexcharts-card", "installed": False, "available_version": "v3", "local_path": "/config/www/community/apexcharts-card", "file_name": "apexcharts-card.js", "installed_version": "v3"}]
+    return [{"id": "1", "full_name": "Clooos/Bubble-Card", "installed": "Bubble Card" in installed, "available_version": "v5", "local_path": "/config/www/community/Bubble-Card", "file_name": "bubble-card.js", "installed_version": "v5"},
+            {"id": "2", "full_name": "someone/other-card", "installed": False, "available_version": "v1", "local_path": "/config/www/community/other-card", "file_name": "other-card.js", "installed_version": "v1"}]
 
 
 def test_links_defaults_urls():
-    assert ci.my_link("ApexCharts Card") == "https://my.home-assistant.io/redirect/hacs_repository/?owner=RomRider&repository=apexcharts-card&category=plugin"
-    assert ci.default_pick(["Mushroom", "Hue icons", "ApexCharts Card"]) == ["Mushroom"]   # optional unticked (ApexCharts: no longer used by YADASH)
+    assert ci.my_link("Bubble Card") == "https://my.home-assistant.io/redirect/hacs_repository/?owner=Clooos&repository=Bubble-Card&category=plugin"
+    with mock.patch.dict(ci.REPOS, {"Other card": ("someone/other-card", False)}):   # Bubble Card is the only card YADASH offers: a made-up optional one
+        assert ci.default_pick(["Bubble Card", "Other card"]) == ["Bubble Card"]   # optional unticked
+    assert list(ci.REPOS) == ["Bubble Card"]
     assert not any(w in "".join(ci.REPOS) for w in ("Scrypted", "Vehicle", "Xiaomi"))   # custom-only cards of this house are never offered
-    assert ci.resource_url("/config/www/community/apexcharts-card", "apexcharts-card.js") == "/local/community/apexcharts-card/apexcharts-card.js"
+    assert ci.resource_url("/config/www/community/Bubble-Card", "bubble-card.js") == "/local/community/Bubble-Card/bubble-card.js"
     assert ci.resource_url("", "x.js") is None
 
 
@@ -40,20 +43,21 @@ def test_install_dry_run():
         if cmd.endswith("/list"): return store_list()
         if kw.get("repository") == "2": raise RuntimeError("download failed")
         return None
-    res = FakeResources(["/local/community/lovelace-mushroom/mushroom.js?v=1"])   # the store registered Mushroom itself
+    res = FakeResources(["/local/community/Bubble-Card/bubble-card.js?v=1"])   # the store registered Bubble Card itself
     hass = types.SimpleNamespace(data={"lovelace": types.SimpleNamespace(resources=res)})
     sys.modules.setdefault("homeassistant.components", types.ModuleType("homeassistant.components"))
     lc = types.ModuleType("homeassistant.components.lovelace"); lcc = types.ModuleType("homeassistant.components.lovelace.const"); lcc.LOVELACE_DATA = "lovelace"
     sys.modules["homeassistant.components.lovelace"] = lc; sys.modules["homeassistant.components.lovelace.const"] = lcc
-    out = asyncio.run(ci.async_install(hass, ["Mushroom", "ApexCharts Card"], call=call, prefix="marketplace"))
-    assert out["Mushroom"] == "installed" and out["ApexCharts Card"].startswith("failed")
+    with mock.patch.dict(ci.REPOS, {"Other card": ("someone/other-card", False)}):
+        out = asyncio.run(ci.async_install(hass, ["Bubble Card", "Other card"], call=call, prefix="marketplace"))
+    assert out["Bubble Card"] == "installed" and out["Other card"].startswith("failed")
     assert ("marketplace/repository/install", {"repository": "1", "version": "v5"}) in calls
-    assert res.created == []   # Mushroom's resource already there: no duplicate
+    assert res.created == []   # Bubble Card's resource already there: no duplicate
     res2 = FakeResources([]); hass.data["lovelace"].resources = res2
-    asyncio.run(ci.async_install(hass, ["Mushroom"], call=call, prefix="marketplace"))
-    assert res2.created == ["/local/community/lovelace-mushroom/mushroom.js?v=v5"]   # missing resource added once
-    already = asyncio.run(ci.async_install(hass, ["Mushroom"], call=lambda h, c, **k: _ret(store_list(("Mushroom",))) if c.endswith("/list") else _boom(), prefix="marketplace"))
-    assert already == {"Mushroom": "installed"}   # nothing to do when already installed
+    asyncio.run(ci.async_install(hass, ["Bubble Card"], call=call, prefix="marketplace"))
+    assert res2.created == ["/local/community/Bubble-Card/bubble-card.js?v=v5"]   # missing resource added once
+    already = asyncio.run(ci.async_install(hass, ["Bubble Card"], call=lambda h, c, **k: _ret(store_list(("Bubble Card",))) if c.endswith("/list") else _boom(), prefix="marketplace"))
+    assert already == {"Bubble Card": "installed"}   # nothing to do when already installed
 
 
 async def _ret(v): return v
@@ -63,7 +67,7 @@ async def _boom(): raise AssertionError("must not install")
 def test_no_store():
     hass = types.SimpleNamespace(data={"websocket_api": {}})
     assert ci.store(hass) is None
-    assert asyncio.run(ci.async_install(hass, ["Mushroom"])) == {"Mushroom": "not installed: HACS is not set up"}
+    assert asyncio.run(ci.async_install(hass, ["Bubble Card"])) == {"Bubble Card": "not installed: HACS is not set up"}
     hass.data["websocket_api"] = {"marketplace/repositories/list": 1, "marketplace/repository/install": 1}
     assert ci.store(hass) == "marketplace"
 
@@ -90,8 +94,8 @@ def test_store_commands_are_looked_up_defensively():
     for cmd in ("hacs/repository/download", "hacs/other"):
         try: asyncio.run(ci.ws_call(hass, cmd)); assert False
         except RuntimeError as e: assert "cannot install cards" in str(e)
-    out = asyncio.run(ci.async_install(types.SimpleNamespace(data={"websocket_api": {}}), ["Mushroom"], prefix="hacs"))
-    assert out["Mushroom"].startswith("failed: ") and "cannot install cards" in out["Mushroom"]   # no exception, a message per card (the wizard shows the manual link)
+    out = asyncio.run(ci.async_install(types.SimpleNamespace(data={"websocket_api": {}}), ["Bubble Card"], prefix="hacs"))
+    assert out["Bubble Card"].startswith("failed: ") and "cannot install cards" in out["Bubble Card"]   # no exception, a message per card (the wizard shows the manual link)
 
 
 def test_installer_user():

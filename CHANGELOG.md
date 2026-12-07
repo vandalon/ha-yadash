@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- BUG: a room tile no longer shows a washing machine for a device that is not one, for example a plug that you renamed from "washing machine" to "EV charger". The tile can now show any mdi icon.
+- FEATURE: every appliance has a type: washing machine, dryer, dishwasher, oven, microwave, EV charger, heat pump, boiler or other. YADASH finds the type by itself. To change it, open the room settings, then Appliances, then the cog of the appliance. The type sets the icon, the color and the power at which the appliance counts as running. "Other" shows the icon of the device itself.
+- FEATURE: in the player card, a tall cover now moves so that its title does not sit behind the chips at the bottom or behind the volume chip. A cover that shows almost whole stays as before.
+- FEATURE: YADASH now uses Bubble Card (3.4.3 or later) for buttons, switches, lights, people, climate, the robot vacuum and scenes. If you do not have Bubble Card, a Repairs message offers a one-click install. The cards look and act as before: tap and hold do the same things, and the sizes you set stay.
+- FEATURE: lights use a Bubble slider with a power button and a color button. Drag the slider to set the brightness. Tap the power button to switch the light on or off.
+- FEATURE: the Energy pop-up shows the energy flow card of Home Assistant itself (today, in kWh, from the Energy dashboard). Power Flow Card Plus is no longer needed.
+- FEATURE: the glass theme gives Bubble cards the glass background, round corners, the thin light edge and the shadow of the other cards, in light and dark mode. A row of small buttons (sub-buttons) gets no edge, as before.
+- FEATURE: the room tiles on Home get the thin light edge of the glass theme, like the other cards.
+- FEATURE: the top bar, the group headings and the small buttons on the music cards (volume, speaker group, input and player switch) use a new chips card that comes with YADASH (`custom:yadash-chips-card`). They look and work as before.
+- FEATURE: with the glass theme, a pop-up window is glass too. You see the dashboard through it, blurred, and it has the thin light edge of the cards. Outside the window, the dashboard is less blurred than before.
+- BUG: a hold on the Alerts button on Home no longer opens an empty dialog. If a button has no hold action, a hold now does nothing. Before, a hold did the same as a tap.
+- BUG: an icon with a hex color (for example the washing machine while it runs) shows that color again. Before, the icon stayed gray.
+- BUG: with a mouse, the first click on the power button of a light now works right after you drag its slider. Before, a fast click did nothing.
+- CHORE: YADASH no longer needs Mushroom, Power Flow Card Plus or ApexCharts Card. If no card of your own uses them, you can remove them.
+- CHORE: the setup and Repairs no longer offer Hue icons. Bubble Card is the only card that YADASH installs. If you have Hue icons, YADASH still uses the `hue:` icons. Without it, YADASH uses mdi icons.
+
 ## 0.3.19
 
 - FEATURE: a new sensor, "YADASH EV charge cost today", shows what charging the car costs. For each quarter hour (or hour), it takes the energy of the car times the electricity price. Solar power is free: the car gets the same share of solar power as the whole house. The car card shows the cost of the current or last session, today and this month. The sensor needs a price sensor and an energy meter on the charger.

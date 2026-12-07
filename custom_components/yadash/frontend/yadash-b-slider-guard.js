@@ -13,13 +13,13 @@
 let offs = [];
 export function start(api) {
   const O = () => window.SLIDER_GUARD || {};
-  const BUTTONS = "button, ha-icon-button, mwc-icon-button";
+  const BUTTONS = "button, ha-icon-button, mwc-icon-button, .bubble-sub-button";   // .bubble-sub-button: the power / palette buttons on a Bubble Card slider
   const vertical = n => (n.classList && (n.classList.contains("fill-orientation-top") || n.classList.contains("fill-orientation-bottom")))
     || n.vertical === true || (n.hasAttribute && n.hasAttribute("vertical"));
   const isSlider = n => {
     if (!n || n.nodeType !== 1) return false;
     if (n.localName === "mushroom-slider" || n.localName === "ha-control-slider") return true;
-    if (n.classList.contains("slider-container") || n.classList.contains("yd-slider")) return true;   // yd-slider: the YADASH light slider pill (also its icon)
+    if (n.classList.contains("slider-container") || n.classList.contains("yd-slider") || n.classList.contains("bubble-range-slider")) return true;   // bubble-range-slider: a Bubble Card slider button   // yd-slider: the YADASH light slider pill (also its icon)
     const extra = O().selectors;
     return Array.isArray(extra) && extra.some(s => { try { return n.matches(s); } catch (e) { return false; } });
   };

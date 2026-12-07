@@ -14,7 +14,7 @@ mkdir -p "$DEMO_DIR/config/custom_components"; cp -R "$SRC_DIR"/template/custom_
 # ApexCharts card (MIT, 1.6 MB: downloaded once, not kept in the repo); the dashboard uses it for the room graphs
 APEX="$DEMO_DIR/config/www/community/apexcharts-card/apexcharts-card.js"
 [ -f "$APEX" ] || { [ -f "$YADASH_BASE/config/www/community/apexcharts-card/apexcharts-card.js" ] && mkdir -p "$(dirname "$APEX")" && cp "$YADASH_BASE/config/www/community/apexcharts-card/apexcharts-card.js" "$APEX"; } || { mkdir -p "$(dirname "$APEX")"; curl -fsSL -o "$APEX" https://github.com/RomRider/apexcharts-card/releases/latest/download/apexcharts-card.js || { rm -f "$APEX"; echo "warning: could not download apexcharts-card"; }; }
-"$SRC_DIR/cards.sh"   # the other cards of the YADASH install list (Mushroom, Power Flow Card Plus, Hue icons ...)
+"$SRC_DIR/cards.sh"   # the cards of the YADASH install list (Bubble Card)
 NO_FETCH="${NO_FETCH:-0}" "$SRC_DIR/update.sh" "${YADASH_REF:-origin/main}"
 run_ha; start_ma
 for i in $(seq 1 90); do curl -sf -m3 -o /dev/null "http://localhost:$PORT/api/onboarding" && break; sleep 3; done

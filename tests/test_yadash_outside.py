@@ -12,7 +12,7 @@ def heads(out):
     res = []
     for c in out["config"]["views"][0]["sections"][1]["cards"]:
         c = c.get("card") or c
-        if c.get("type") == "custom:mushroom-chips-card": res.append(c["chips"][0].get("content"))
+        if c.get("type") in ("custom:mushroom-chips-card", "custom:yadash-chips-card"): res.append(c["chips"][0].get("content"))
     return res
 
 

@@ -23,6 +23,7 @@ from homeassistant.helpers import selector as sel
 
 from .cards_install import CardsFlowMixin
 from .const import DOMAIN
+from .engine.appliances import TYPES as APPLIANCE_TYPES
 from .engine.backgrounds import PRESETS
 from .engine.climate import found as climate_found, resolve as climate_resolve, default_card as climate_default_card, default_main as climate_default_main, default_acs as climate_default_acs
 from .engine.ev import charge_setups, detect_cars, detect_chargers, home_car_climates
@@ -364,7 +365,7 @@ def talk_apply(r, u: dict | None) -> dict:
     return r
 
 
-APPLIANCE_KEYS = ("entity", "name", "icon", "color", "card", "hidden", "mode", "on_states", "threshold", "remaining", "finish", "progress")
+APPLIANCE_KEYS = ("entity", "name", "type", "icon", "color", "card", "hidden", "mode", "on_states", "threshold", "remaining", "finish", "progress")
 
 
 def appliances_view(r, detected: list[dict]) -> list[dict]:
@@ -388,6 +389,9 @@ def appliances_apply(r, items: list | None) -> dict:
         x = {k: a[k] for k in APPLIANCE_KEYS if k in a and a[k] not in EMPTY and k != "hidden"}
         if a.get("shown") is False or a.get("hidden"): x["hidden"] = True
         if x.get("card") == "compact": x.pop("card")
+        T = APPLIANCE_TYPES.get(x.get("type"))
+        if T and T[1] and x.get("icon") == T[1]: x.pop("icon")   # the type's own icon and color are not stored: the type decides (Other has no icon of its own)
+        if T and x.get("color") == T[2]: x.pop("color")
         out.append(x)
     r["appliances"] = out   # also [] (none): a choice, not detection
     return r
