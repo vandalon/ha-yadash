@@ -119,7 +119,7 @@
     // power sensors in W and kW: one scale (W), shown in kW from 1000 W
     _scale(e) { const u = ((this._hass && this._hass.states[e]) || { attributes: {} }).attributes.unit_of_measurement; return u === "kW" ? 1000 : u === "MW" ? 1e6 : 1; }
     _isPower() { return !this._c.unit && this._c.series.every((s) => ["W", "kW", "MW"].includes(((this._hass.states[s.entity] || { attributes: {} }).attributes.unit_of_measurement))); }
-    _unit() { if (this._c.unit != null) return this._c.unit; const st = this._hass.states[this._c.series[0].entity]; return (st && st.attributes.unit_of_measurement) || ""; }
+    _unit() { if (this._c.unit != null) return this._c.unit; const st = this._hass.states[this._c.series[0].entity]; const u = (st && st.attributes.unit_of_measurement) || ""; return u.replace(/\b[A-Z]{3}\b/g, (k) => { try { return new Intl.NumberFormat(this._hass.locale && this._hass.locale.language, { style: "currency", currency: k }).formatToParts(0).find((p) => p.type === "currency").value; } catch (x) { return k; } }); }   // EUR/kWh -> €/kWh
     _fmt(v, kw) {
       const d = this._c.decimals != null ? this._c.decimals : 1;
       if (this._isPower()) return kw || Math.abs(v) >= 1000 ? num(this._hass, v / 1000, Math.max(d, 1)) + " kW" : num(this._hass, v, 0) + " W";

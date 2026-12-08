@@ -43,7 +43,9 @@ LIGHT_CSS = (".bubble-sub-button { width: 36px !important; min-width: 36px !impo
              # a card drawn with tap_to_slide off keeps Bubble's "hold to slide" class after a live config change: it fades the name, state and icon on every slide
              ".slider-container.slider-hold-focus > :not(.bubble-range-slider):not(style) { opacity: 1 !important; pointer-events: auto !important; }\n.slider-hold-focus .bubble-range-value { display: none !important; }\n"
              # a light that is off: Bubble draws the slide in a pale off color (white text on it is hard to read) until the light reports on; a warm light color in its place
-             "${state === 'on' ? '' : '.bubble-range-fill { background-color: rgb(214, 138, 69) !important; }'}\n")
+             "${state === 'on' ? '' : '.bubble-range-fill { background-color: rgb(214, 138, 69) !important; }'}\n"
+             # the glass rim reflects the light colour, only along the part the slider fill covers (glass.js RIM_CSS; light mode only). the text has no ::before in one piece: glass.js (ownBefore) leaves out its rim on a card whose styles contain it
+             "${(function(){var a=hass.states[entity].attributes,c=a.rgb_color||[];if(state!=='on'||c.length!==3)return '';var P=Math.max(0,Math.min(100,Math.round((a.brightness||0)/2.55))),t='rgba('+c.join(',')+',.25)',k=['faint','mid','edge','edge','mid','faint'],at=[0,7,20,80,93,100];var m=function(n){return 'color-mix(in srgb,'+t+' var(--glass-tint-rim-'+n+',0%),var(--glass-rim-'+n+'))'};var n=function(i){return 'var(--glass-rim-'+k[i]+') '+at[i]+'%'};var st=[],last=m(k[0]);for(var i=0;i<6;i++){if(at[i]<=P){last=m(k[i]);st.push(last+' '+at[i]+'%')}}st.push(last+' '+P+'%','transparent '+P+'%');return 'ha-card:not(#yd):'+':before{background:linear-gradient(90deg,'+st.join(',')+'),linear-gradient(90deg,transparent '+P+'%,'+[0,1,2,3,4,5].map(n).join(',')+') !important}'})()}\n")
 
 
 ROUND_SUBS = (".bubble-sub-button { width: 36px !important; min-width: 36px !important; height: 36px !important; padding: 0 !important; justify-content: center !important; border-radius: 50% !important;"
@@ -222,6 +224,7 @@ def from_template(t: dict) -> dict:
     if t.get("badge_icon") or t.get("badge_text"): css += badge_css(t.get("badge_icon"), t.get("badge_color"), t.get("badge_text"))
     text = t.get("primary") or t.get("secondary")
     if t.get("layout") == "vertical" and not text: css += ICON_ONLY_CSS
+    if t.get("yadash_one_line"): css += ".bubble-name, .bubble-state { -webkit-line-clamp: 1 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; display: block !important; }\n.bubble-container { container: yd-one / inline-size; }\n@container yd-one (max-width: 150px) { .bubble-name { font-size: 13px !important; } .bubble-state { font-size: 11px !important; } }\n"   # one line each, cut with … when too long; a smaller font on a narrow tile (three in a row)
     if t.get("yadash_state_prefix"): css += PREFIX_CSS % json.dumps(t["yadash_state_prefix"])
     old = json.dumps([t.get("card_mod"), t.get("styles")])
     c = button(t.get("entity"), t.get("primary") or ("" if t.get("layout") == "vertical" and not text else None), t.get("icon"), _text(t.get("secondary")) or None, t.get("icon_color"),

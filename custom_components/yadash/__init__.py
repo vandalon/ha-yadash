@@ -481,7 +481,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ws_register(hass); await hass.async_add_executor_job(own_card_types)   # read the own card types once, off the event loop (edit/info sends them)
         from .frontend_serve import async_serve
         fdir = Path(__file__).parent / "frontend"
-        await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-light-slider.js", "yadash-master.js", "yadash-graph.js", "yadash-behaviour.js", "yadash-switch.js", "yadash-icons.js", "yadash-chips.js")])
+        await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-light-slider.js", "yadash-vacuum-feature.js", "yadash-master.js", "yadash-graph.js", "yadash-behaviour.js", "yadash-switch.js", "yadash-icons.js", "yadash-chips.js")])
         beh = await hass.async_add_executor_job(lambda: sorted(fdir.glob("yadash-b-*.js")))   # Dashboard behaviour: imported by yadash-behaviour.js when switched on
         await async_serve(hass, [(f"/{DOMAIN}/{p.name}", p) for p in beh], {p.name for p in beh})
         hass.data[EDIT_KEY] = True

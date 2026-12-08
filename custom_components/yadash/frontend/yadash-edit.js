@@ -118,6 +118,7 @@
   function phName(c, hs) {   // what the card is: its own name, its entity, the room it opens, its icon; the card type only as the last resort
     const fn = (e) => { const st = typeof e === "string" && hs && hs.states ? hs.states[e] : null; return (st && st.attributes && st.attributes.friendly_name) || ""; };
     if (c.type === "custom:yadash-graph-card" && c.total) return String(c.total);   // the room's Total graph: "Total", not its first sensor
+    if (typeof c.yadash_label === "string" && c.yadash_label) return c.yadash_label;   // a tile whose texts are all templates (the cost tiles): the generator's plain name
     for (const k of ["name", "title", "heading", "label", "primary"]) { const t = phLit(c[k]); if (t) return t; }
     if (phNav(c)) return phNav(c)[0];
     if (fn(c.entity)) return fn(c.entity);

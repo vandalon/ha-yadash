@@ -96,7 +96,7 @@ def _power(extra=None, energy=PREFS, states=None):
 def test_tile_and_popup_use_energy_today_sensor_without_meters():
     prof, j = _power()
     assert prof["home"]["power"]["energy_today"] == "sensor.yadash_energy_today"
-    assert j.count("sensor.yadash_energy_today") >= 5 and "electricity_cost" in j and "gas_cost" in j and '{% raw %}Total today{% endraw %}' in j   # a plain second line: a template, or Bubble shows the entity state
+    assert j.count("sensor.yadash_energy_today") >= 5 and "electricity_cost" in j and "gas_cost" in j and '{% raw %}Total{% endraw %}' in j   # a plain second line: a template, or Bubble shows the entity state
 
 
 def test_explicit_options_win_over_energy_today():

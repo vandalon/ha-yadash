@@ -15,7 +15,8 @@
 const pbLoc = h => { const nf = h && h.locale && h.locale.number_format; return nf === "comma_decimal" ? "en-US" : nf === "decimal_comma" ? "de-DE" : nf === "space_comma" ? "fr-FR" : (h && h.locale && h.locale.language) || (h && h.language) || navigator.language; };
 const pbNum = (h, x, d) => { try { return x.toLocaleString(pbLoc(h), { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false }); } catch (e) { return x.toFixed(d); } };
 const pbHour = (h, t) => { const tf = h && h.locale && h.locale.time_format; try { return new Date(t).toLocaleTimeString((h && h.locale && h.locale.language) || navigator.language, { hour: "2-digit", minute: "2-digit", ...(tf === "12" ? { hour12: true } : tf === "24" ? { hour12: false, hourCycle: "h23" } : {}) }); } catch (e) { return String(new Date(t).getHours()).padStart(2, "0") + ":00"; } };
-const pbUnit = (h, e) => { const u = ((h && h.states[e]) || { attributes: {} }).attributes.unit_of_measurement; if (u) return u; const c = h && h.config && h.config.currency; try { return c ? new Intl.NumberFormat(pbLoc(h), { style: "currency", currency: c }).formatToParts(0).find(p => p.type === "currency").value + "/kWh" : "/kWh"; } catch (x) { return c + "/kWh"; } };
+const pbSym = (h, u) => String(u).replace(/\b[A-Z]{3}\b/g, (k) => { try { return new Intl.NumberFormat(pbLoc(h), { style: "currency", currency: k }).formatToParts(0).find(p => p.type === "currency").value; } catch (x) { return k; } });   // EUR/kWh -> €/kWh: the sign, not the code
+const pbUnit = (h, e) => { const u = ((h && h.states[e]) || { attributes: {} }).attributes.unit_of_measurement; if (u) return pbSym(h, u); const c = h && h.config && h.config.currency; try { return c ? new Intl.NumberFormat(pbLoc(h), { style: "currency", currency: c }).formatToParts(0).find(p => p.type === "currency").value + "/kWh" : "/kWh"; } catch (x) { return c + "/kWh"; } };
 // Tomorrow's price from a list of market prices: tomorrow's market price (the one at or before 12:00, from 06:00: a gas day starts at 06:00) plus
 // today's extra (the all-in price now minus the market price now: taxes and costs). null when tomorrow's price is not known yet.
 function pbTomorrow(prices, allIn, now) {
@@ -209,6 +210,8 @@ class PriceBars extends HTMLElement {
     w.innerHTML = d.map((p) => `<div class="b${p[2] ? " tm" : ""}" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 100))}%;background:${p[1] < lo ? "#93c5fd" : p[1] > hi ? "#2563eb" : "#60a5fa"}"></div>`).join("") + (c.title || c.labels ? this._useSvg(h, c, d, "day") : "");
     const lab = R.querySelector(".lab");
     const last = tmw ? d.length - 2 : d.length - 1;   // today; with tomorrow: today's date makes room for "tomorrow"
+    const tu = this._U && d[last] ? this._U.get(d[last][0]) : null;   // today's use so far, after the price in the use colour: "1,71 €/m³ (3,2 m³)"
+    if (pe && tu != null && !isNaN(cur)) pe.insertAdjacentHTML("beforeend", ` <span style="color:${c.usage_color || "#fdba74"}">(${pbNum(h, tu, tu < 10 ? 1 : 0)} ${this._uu || ""})</span>`);
     if (lab) lab.innerHTML = d.map((p, i) => p[2] ? `<span class="tm">tomorrow</span>` : i <= last && (last - i) % 7 === 0 && !(tmw && i === last) ? `<span style="left:${((i + 0.5) / d.length * 100).toFixed(2)}%">${pbDay(h, p[0])}</span>` : "").join("");
     const y = R.querySelector(".y"); if (y) y.innerHTML = `<span>${f(v[v.length - 1])}</span><span>${f(v[0])}</span>`;
   }

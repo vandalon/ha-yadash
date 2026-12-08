@@ -68,20 +68,25 @@ class MhiAcCard extends HTMLElement {
       .top{display:flex;align-items:center;justify-content:space-between;gap:10px}
       .cur{font-size:44px;font-weight:300;line-height:1;letter-spacing:-1px}.cur small{font-size:20px;opacity:.6;margin-left:1px}
       .lbl{font-size:12px;opacity:.6;margin-top:4px}
-      .set{display:flex;align-items:center;gap:10px}
-      .set .t{min-width:62px;text-align:center;font-size:22px;font-weight:600;color:var(--ac)}.set .t small{display:block;font-size:10px;font-weight:500;opacity:.6;color:var(--primary-text-color)}
+      /* the flat track of the glass theme (glass.yaml glass-track-*; other themes: a soft grey track): − value + is one track, the modes, fan speed and airflow too */
+      .set{display:flex;align-items:center;gap:0;background:var(--glass-track-sheen,none),var(--glass-track-fill,rgba(127,127,127,.12));box-shadow:var(--glass-track-rim,none);border-radius:var(--glass-track-radius,12px);-webkit-backdrop-filter:var(--glass-track-blur,none);backdrop-filter:var(--glass-track-blur,none)}
+      .set .t{min-width:64px;text-align:center;font-size:22px;font-weight:600;color:var(--ac)}.set .t small{display:block;font-size:10px;font-weight:500;opacity:.6;color:var(--primary-text-color)}
       button{font:inherit;color:inherit;border:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
-      .rb{width:42px;height:42px;border-radius:50%;background:rgba(127,127,127,.14);display:flex;align-items:center;justify-content:center;--mdc-icon-size:22px}
-      .rb:active{background:rgba(127,127,127,.26)}
+      .rb{width:48px;height:48px;border-radius:var(--glass-track-radius,12px);background:transparent;display:flex;align-items:center;justify-content:center;--mdc-icon-size:22px}
+      .rb:active{background:var(--glass-track-pressed,rgba(127,127,127,.26))}
       @media (hover:hover) and (pointer:fine){.card button:not(:disabled):hover{background-image:linear-gradient(var(--glass-control-hover,rgba(var(--rgb-primary-text-color,128,128,128),.05)),var(--glass-control-hover,rgba(var(--rgb-primary-text-color,128,128,128),.05)))}}
-      .modes{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:14px}
-      .m{height:46px;border-radius:14px;background:rgba(127,127,127,.12);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:10px;opacity:.85;--mdc-icon-size:20px}
-      .m.on{background:var(--mc);color:#fff;opacity:1;box-shadow:0 2px 10px color-mix(in srgb,var(--mc) 45%,transparent)}
+      .modes{display:grid;grid-template-columns:repeat(6,1fr);gap:0;margin-top:14px;background:var(--glass-track-sheen,none),var(--glass-track-fill,rgba(127,127,127,.12));box-shadow:var(--glass-track-rim,none);border-radius:var(--glass-track-radius,12px);-webkit-backdrop-filter:var(--glass-track-blur,none);backdrop-filter:var(--glass-track-blur,none)}
+      .m{position:relative;height:46px;border-radius:var(--glass-track-radius,12px);background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:10px;opacity:.85;--mdc-icon-size:20px}
+      .m.on{z-index:1;background:var(--mc);color:#fff;opacity:1}   /* a mode that runs: its own colour */
+      .m.on[data-m=off]{background:var(--glass-track-lit,rgba(127,127,127,.3));color:var(--glass-track-lit-text,var(--primary-text-color))}   /* off: the lit (state) block */
+      .m:not(.on):active,.seg button:not(.on):active{background:var(--glass-track-pressed,rgba(127,127,127,.2))}
+      .m.on+.m:active,.seg button.on+button:active{margin-left:-12px;padding-left:12px;border-radius:0 12px 12px 0}   /* a pressed neighbour tucks under the lit block: no wedge */
+      .m:active:has(+.m.on),.seg button:active:has(+button.on){margin-right:-12px;padding-right:12px;border-radius:12px 0 0 12px}
       h4{margin:14px 2px 6px;font-size:11px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;color:color-mix(in srgb,var(--primary-text-color) 55%,transparent);display:flex;align-items:center;gap:8px}
       h4 .sp{flex:1}
-      .seg{display:flex;gap:4px;background:rgba(127,127,127,.12);border-radius:12px;padding:3px}
-      .seg button{flex:1;min-width:0;height:32px;border-radius:9px;background:transparent;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:clip;padding:0 2px;--mdc-icon-size:16px}
-      .seg button.on{background:var(--ac);color:#fff;font-weight:600}
+      .seg{display:flex;gap:0;padding:0;background:var(--glass-track-sheen,none),var(--glass-track-fill,rgba(127,127,127,.12));box-shadow:var(--glass-track-rim,none);border-radius:var(--glass-track-radius,12px);-webkit-backdrop-filter:var(--glass-track-blur,none);backdrop-filter:var(--glass-track-blur,none)}
+      .seg button{position:relative;flex:1;min-width:0;height:36px;border-radius:var(--glass-track-radius,12px);background:transparent;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:clip;padding:0 2px;--mdc-icon-size:16px}
+      .seg button.on{z-index:1;background:var(--glass-track-lit,var(--ac));color:var(--glass-track-lit-text,#fff);font-weight:600}
       .air.off{opacity:.35;pointer-events:none}
       .d3{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 11px 0 8px;border-radius:13px;background:rgba(127,127,127,.14);font-size:11px;font-weight:600;letter-spacing:.3px;text-transform:none;color:var(--primary-text-color);--mdc-icon-size:16px}
       .d3.on{background:var(--ac);color:#fff}

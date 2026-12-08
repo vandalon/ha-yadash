@@ -32,27 +32,59 @@
   const TINT = `background-image:linear-gradient(${HV},${HV})`;   // over the control's own background colour
   const hover = css => `@media (hover:hover) and (pointer:fine){${css}}`;
   const CARD = hover(`ha-card:hover{${TINT}}`);   // Mushroom tiles/chips: tint on top of the card colour
+  // THE track (owner's final button design): every group of buttons on a tile is one flat glass track with 12px corners and bare icons.
+  // The current state is a solid lit block (glass-track-lit); an action that runs (cool, closing, cleaning, unlocked) is a block in the
+  // domain colour with a white icon; a pressed button (glass-track-pressed) tucks 12px under a lit neighbour. Tiles: 36px high, 48px slots.
+  // Theme variables (glass.yaml): glass-track-fill / -sheen / -rim / -blur / -opacity / -radius / -gap / -lit / -lit-text / -pressed /
+  // -run-text / -clear / -none / -slot / -fit / -push / -num / -num-button / -thermo / -thermo-flex. Without them (another theme) HA's own look.
+  // Each value has HA's own as its fallback; a custom property that refers to a missing token is unset, so HA's value is used.
+  const T = (n, fb) => `var(--glass-track-${n}${fb === undefined ? "" : "," + fb})`;
+  // the track tokens fed into the glass button variables that the controls below already read (BF, BO, BR, SH, BL)
+  const TRACK_VARS = "--glass-feat-fill:var(--glass-track-fill);--glass-feat-sheen:var(--glass-track-sheen);--glass-feat-rim:var(--glass-track-rim);--glass-feat-blur:var(--glass-track-blur);--glass-feat-opacity:var(--glass-track-opacity)";
+  const CLEAR_VARS = "--glass-feat-fill:var(--glass-track-clear);--glass-feat-sheen:var(--glass-track-none);--glass-feat-rim:var(--glass-track-none);--glass-feat-blur:var(--glass-track-none);--glass-feat-opacity:var(--glass-track-clear-opacity)";
+  // a pressed button next to a lit block: square on that side, 12px under it (the lit block is on top), so no wedge shows
+  const LIT = ":is([glass-lit],[glass-run])";
+  const TUCK = `ha-control-button-group>ha-control-button{flex:${T("tile-flex","1 1 20px")};min-width:${T("tile-slot","0px")};--glass-feat-rim:none !important}   /* HA: flex 1, flex-basis 20px; a tile: 48px slots (min-width too: WebKit sizes the group by content, not flex-basis) */
+    ha-control-button${LIT}+ha-control-button:not([disabled]):active{margin-inline-start:calc(-1 * ${T("radius")});flex-basis:calc(${T("slot")} + ${T("radius")});--glass-tuck-s:${T("radius")};--glass-btn-radius:0 ${T("radius")} ${T("radius")} 0}
+    ha-control-button:not([disabled]):active:has(+ha-control-button${LIT}){margin-inline-end:calc(-1 * ${T("radius")}) !important;flex-basis:calc(${T("slot")} + ${T("radius")});--glass-tuck-e:${T("radius")};--glass-btn-radius:${T("radius")} 0 0 ${T("radius")}}`;
   const CSS = {
     "hui-root": `.header:has(~ hui-view-container[style*="--glass-tab-fade"]) ha-tab-group::part(scroll-button){background:none}`,   // tab bar arrows: HA fades from the top bar colour of the user's own theme, a dark block over a glass view (its theme sits on hui-view-container)
     "ha-control-button": `:host{--control-button-background-color:${BF};--control-button-background-opacity:${BO}}
       .button:not(:focus-visible){box-shadow:${BR}} .button:not(:disabled){color:${BT('var(--control-button-icon-color)')}} .button{isolation:isolate} .button::before{background-image:${SH};z-index:-1} ${GLASSY('.button')}
-      ${hover(`.button:not(:disabled):hover::before{opacity:calc(var(--control-button-background-opacity) + .08)}`)}`,
+      ${hover(`.button:not(:disabled):hover::before{opacity:calc(var(--control-button-background-opacity) + .08)}`)}
+      .button{border-radius:var(--glass-btn-radius,var(--control-button-border-radius));padding-inline-start:calc(var(--control-button-padding) + var(--glass-tuck-s,0px));padding-inline-end:calc(var(--control-button-padding) + var(--glass-tuck-e,0px))}
+      :host{position:relative} :host(${LIT}){z-index:1}
+      :host([glass-lit]) .button,:host([glass-lit]) .button:disabled{--control-button-background-color:${T("lit")};--control-button-background-opacity:${T("opacity")};--control-button-icon-color:${T("lit-text")};color:${T("lit-text")};cursor:default}
+      :host([glass-run]) .button,:host([glass-run]) .button:disabled{--control-button-background-color:var(--glass-track-run,var(--feature-color));--control-button-background-opacity:${T("opacity")};--control-button-icon-color:${T("run-text")};color:${T("run-text")}}
+      :host(:not(${LIT})) .button:not(:disabled):active{--control-button-background-color:${T("pressed")};--control-button-background-opacity:${T("opacity")}}`,   // lit / run: marked by markTrack() below; tuck: TUCK
+    // a row of buttons (tile features: lock, vacuum, cover open / close; target temperature holds the number buttons): one track, no gaps
+    "ha-control-button-group": `:host{--control-button-group-spacing:${T("gap","12px")};width:${T("tile-w","auto")};margin-inline-start:${T("tile-ms","0")}}
+      .container{border-radius:${T("radius","0")};background:var(--glass-group-bg,var(--glass-track-sheen),var(--glass-track-fill));box-shadow:var(--glass-group-rim,${T("rim","none")});-webkit-backdrop-filter:var(--glass-group-blur,${T("blur","none")});backdrop-filter:var(--glass-group-blur,${T("blur","none")})}
+      ::slotted(ha-control-button){flex:${T("tile-flex","1")};--control-button-border-radius:${T("radius","var(--ha-border-radius-md)")};${CLEAR_VARS}}`,
     "ha-control-slider": `:host{--control-slider-background:var(--glass-control-bg,var(--disabled-color));--control-slider-inset-shadow:${RIM}}
       .slider .slider-track-bar{opacity:var(--glass-slider-fill-opacity,1)}`,   // HA draws this inset shadow in .slider::after, above the track
-    "ha-control-select-menu": `:host{--control-select-menu-background-color:${BF};--control-select-menu-background-opacity:${BO}}
+    "ha-control-select-menu": `:host{${TRACK_VARS};--control-select-menu-border-radius:${T("radius","var(--ha-border-radius-lg)")};--control-select-menu-height:${T("tile-h","48px")};margin-inline-start:${T("tile-ms","0")}}
+      :host{--control-select-menu-background-color:${BF};--control-select-menu-background-opacity:${BO}}
+      .select-anchor{box-shadow:none}
+      .select-anchor::before{border-radius:inherit;background:${T("sheen","none")},${T("fill","var(--control-select-menu-background-color)")};opacity:${T("opacity","var(--control-select-menu-background-opacity)")};box-shadow:${T("rim","none")};-webkit-backdrop-filter:${T("blur","none")};backdrop-filter:${T("blur","none")}}
       .select-anchor:not(.select-disabled){color:${BT('var(--primary-text-color)')}} .select-anchor::before{z-index:-1;background-image:${SH}} ${GLASSY('.select-anchor')}   /* the fill goes behind the text */
       .select-anchor:not(:focus-visible){box-shadow:${BR}}`,   // dropdowns (tile select feature, Mushroom select card)
     // mode bars (ha-control-select: hvac / fan / preset modes) keep Home Assistant's own look: one track with a coloured selection (owner's choice)
     // ... with one change (owner's option 2, as drawn): no inner padding, so the selected block touches the track edge; track and block both have
     // 12px round corners on all sides. Colours stay HA's.
-    "ha-control-select": `:host{--control-select-padding:0px !important;--control-select-border-radius:12px !important;--control-select-button-border-radius:12px !important}
-      .option.selected{z-index:1}
-      :host(:not([vertical])) .option.selected+.option:hover::before{border-start-start-radius:0;border-end-start-radius:0;inset-inline-start:-12px;width:calc(100% + 12px)}
-      :host(:not([vertical])) .option:hover:has(+.option.selected)::before{border-start-end-radius:0;border-end-end-radius:0;width:calc(100% + 12px)}`,   // the selected pill stays round and on top; a hovered neighbour is square on that side and reaches under it, so its colour (not the track) fills the corners: no wedge, no seam
+    "ha-control-select": `:host{--control-select-padding:0px !important;--control-select-border-radius:${T("radius","12px")} !important;--control-select-button-border-radius:${T("radius","12px")} !important;
+        width:${T("tile-w","100%")};margin-inline-start:${T("tile-ms","0")}}
+      .container::before{background:${T("sheen","none")},${T("fill","var(--control-select-background)")};opacity:${T("opacity","var(--control-select-background-opacity)")};box-shadow:${T("rim","none")};-webkit-backdrop-filter:${T("blur","none")};backdrop-filter:${T("blur","none")}}
+      .option{flex:${T("tile-flex","1")}} .option.selected{z-index:1;color:var(--glass-select-text,#fff)}
+      .option:not(.selected):active::before{background-color:${T("pressed","var(--control-select-color)")};opacity:${T("opacity","var(--control-select-focused-opacity)")}}
+      :host(:not([vertical])) .option.selected+.option:is(:hover,:active)::before{border-start-start-radius:0;border-end-start-radius:0;inset-inline-start:-12px;width:calc(100% + 12px)}
+      :host(:not([vertical])) .option:is(:hover,:active):has(+.option.selected)::before{border-start-end-radius:0;border-end-end-radius:0;width:calc(100% + 12px)}`,   // the selected pill stays round and on top; a hovered neighbour is square on that side and reaches under it, so its colour (not the track) fills the corners: no wedge, no seam
     "ha-control-circular-slider": `:host{--control-circular-slider-background:var(--glass-control-bg,var(--disabled-color))}`,   // thermostat / humidifier ring track
-    "ha-outlined-icon-button": `:host{border-radius:50%;background:${SH},${BFILL};box-shadow:${BR};-webkit-backdrop-filter:${BL};backdrop-filter:${BL}}
+    "ha-outlined-icon-button": `:host{border-radius:var(--ha-icon-button-border-radius,50%);background:${SH},${BFILL};box-shadow:${BR};-webkit-backdrop-filter:${BL};backdrop-filter:${BL}}
       ${hover(`:host(:not([disabled]):hover){${TINT}}`)}`,   // thermostat card +/- (outline colour stays: HA sets it per mode)
-    "ha-control-number-buttons": `:host{--control-number-buttons-background-color:${BF};--control-number-buttons-background-opacity:${BO}}
+    "ha-control-number-buttons": `:host{${TRACK_VARS};--control-number-buttons-border-radius:${T("radius","var(--ha-border-radius-md)")};width:${T("tile-num","100%")};margin-inline-start:${T("tile-ms","0")}}
+      .container{background:var(--glass-track-sheen,none),var(--glass-track-fill,transparent);box-shadow:${T("rim","none")};-webkit-backdrop-filter:${T("blur","none")};backdrop-filter:${T("blur","none")};--control-number-buttons-background-opacity:0}
+      :host{--control-number-buttons-background-color:${BF};--control-number-buttons-background-opacity:${BO}} .button{width:${T("tile-num-button","35px")}}
       :host(:not([disabled])){color:${BT('var(--primary-text-color)')}}
       .value::before{z-index:-1;background-image:${SH}} ${GLASSY('.value')}   /* HA draws the fill over the number (fine at 20%): a solid fill goes behind it */
       .container{box-shadow:${BR};border-radius:var(--control-number-buttons-border-radius)}
@@ -76,12 +108,25 @@
     "yadash-vacuum-card": `button:not(.p){${OWN("var(--secondary-background-color)")}}`,
     "chat-assistant": `.chip{${OWN("transparent")};border-color:var(--glass-button-border,var(--divider-color,rgba(127,127,127,.35)))}`,
     "sonos-favorites": `.chip:not(.on){${OWN("var(--glass-control-fill,var(--secondary-background-color))")}}`,
-    "mhi-ac-card": `.rb,.m:not(.on),.d3:not(.on){${OWN("rgba(127,127,127,.14)")}}`,
+    "mhi-ac-card": `.d3:not(.on){${OWN("rgba(127,127,127,.14)")}}`,   // − + and the modes are in the card's own tracks (glass-track-*)
     "xvmc-icons-wrapper": `.icons-list{background:none !important;overflow:visible;gap:8px}
       xvmc-icon{display:block;background:${BFILL};box-shadow:${BR};border-radius:var(--glass-control-radius,14px);overflow:hidden}
       ${hover(`xvmc-icon:hover{${TINT}}`)}`,   // vacuum map card: separate glass buttons instead of one shared bar
     // whole Mushroom tiles and chips (hover tint only; not glass surfaces, see nested())
-    "mushroom-template-card": CARD, "mushroom-entity-card": CARD, "mushroom-person-card": CARD, "mushroom-chip": CARD, "yadash-chip": CARD,
+    "hui-cover-open-close-card-feature": TUCK, "hui-lock-commands-card-feature": TUCK, "hui-vacuum-commands-card-feature": TUCK, "yadash-vacuum-feature": TUCK,
+    "hui-target-temperature-card-feature": `ha-control-button-group{--glass-group-bg:none;--glass-group-rim:none;--glass-group-blur:none} ha-control-number-buttons{flex:${T("tile-num-flex","1")};width:${T("tile-num","100%")}}`,
+    "hui-climate-preset-modes-card-feature": `ha-control-select{--control-select-color:${T("lit","var(--primary-color)")};--glass-select-text:${T("lit-text","#fff")}}`,
+    // a tile: its inline track sits on the right at its own width (48px slots), 36px high
+    // and no buttons on a tile of half width or less (--column-size: HA's grid; glass-track-hide-columns: 6)
+    // a tile that is on: a soft tint of its state colour over the card and a stronger icon box in it (glass-tint-*; set by tintTile() below)
+    "hui-tile-card": `:host([glass-tint]) ha-card{--tile-color:var(--glass-tint) !important;
+        background:linear-gradient(color-mix(in srgb,var(--glass-tint) var(--glass-tint-fill),transparent),color-mix(in srgb,var(--glass-tint) var(--glass-tint-fill),transparent)),var(--ha-card-background,var(--card-background-color));
+}   /* the rim stays the normal glass rim (owner: no coloured border) */
+      :host([glass-tint]){--glass-rim-tint:color-mix(in srgb,var(--glass-tint) 25%,transparent)}   /* the rim reflects the tint (RIM_CSS; glass-tint-rim-*: light mode only) */
+      :host([glass-tint]) ha-tile-icon{--tile-icon-opacity:var(--glass-tint-icon)}
+      hui-card-features[slot=features-inline]{max-width:max(0px,calc((var(--column-size,12) - var(--glass-track-hide-columns,0)) * 9999px));clip-path:inset(0 0 0 max(0px,calc((var(--glass-track-hide-columns,0) + 1 - var(--column-size,12)) * 9999px)))}
+      hui-card-features{--glass-track-fill:var(--glass-track-tile-fill);--feature-button-spacing:var(--glass-track-gap);--feature-border-radius:var(--glass-track-radius);--glass-track-tile-num-flex:0 0 var(--glass-track-num);--glass-track-tile-w:var(--glass-track-fit);--glass-track-tile-ms:var(--glass-track-push);--glass-track-tile-flex:0 0 var(--glass-track-slot);--glass-track-tile-slot:var(--glass-track-slot);--glass-track-tile-num:var(--glass-track-num);--glass-track-tile-num-button:var(--glass-track-num-button);--glass-track-tile-h:var(--glass-track-height)}`,
+    "mushroom-template-card": CARD, "mushroom-entity-card": CARD, "mushroom-person-card": CARD, "mushroom-chip": CARD, "yadash-chip": CARD + `ha-card{background:${T("sheen","none")},${T("fill","transparent")} !important;box-shadow:${T("rim","none")} !important;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}`,   // chips: the glass button look of the tile tracks
     // Bubble Card: the rim follows the corners of its surface (.bubble-container), and a light slider keeps the edge of our own slider
     "bubble-card": `ha-card{position:relative;border-radius:var(--bubble-border-radius,var(--ha-card-border-radius,18px)) !important}
       .bubble-button-slider-container{box-shadow:var(--yadash-slider-shadow,var(--bubble-box-shadow,none)) !important}
@@ -97,8 +142,9 @@
     "mushroom-fan-card", "mushroom-select-card", "mushroom-cover-card", "mushroom-media-player-card", "hui-area-card", "hui-shortcut-card", "hui-entities-card",
     "hui-thermostat-card", "hui-markdown-card", "apexcharts-card", "yadash-graph-card", "mhi-ac-card", "blind-dual-card", "price-bars", "alert-glance", "camera-snapshot-card",
     "advanced-media-card", "power-flow-card-plus", "hui-energy-distribution-card", "bubble-card", "weather-icon", "xiaomi-vacuum-map-card"];
+  // the rim reflects a colour when the card sets --glass-rim-tint (a tinted tile, a room tile with lights on, a light slider); glass-tint-rim-* say how much (0% in dark mode)
   const RIM_CSS = `ha-card::before{content:"";display:var(--glass-rim-display,none);position:absolute;inset:calc(-1 * var(--ha-card-border-width, 1px));border-radius:inherit;padding:1px;pointer-events:none;z-index:1;
-    background:linear-gradient(90deg,var(--glass-rim-faint) 0%,var(--glass-rim-mid) 7%,var(--glass-rim-edge) 20%,var(--glass-rim-edge) 80%,var(--glass-rim-mid) 93%,var(--glass-rim-faint) 100%);
+    background:linear-gradient(90deg,color-mix(in srgb,var(--glass-rim-tint,var(--glass-rim-faint)) var(--glass-tint-rim-faint,0%),var(--glass-rim-faint)) 0%,color-mix(in srgb,var(--glass-rim-tint,var(--glass-rim-mid)) var(--glass-tint-rim-mid,0%),var(--glass-rim-mid)) 7%,color-mix(in srgb,var(--glass-rim-tint,var(--glass-rim-edge)) var(--glass-tint-rim-edge,0%),var(--glass-rim-edge)) 20%,color-mix(in srgb,var(--glass-rim-tint,var(--glass-rim-edge)) var(--glass-tint-rim-edge,0%),var(--glass-rim-edge)) 80%,color-mix(in srgb,var(--glass-rim-tint,var(--glass-rim-mid)) var(--glass-tint-rim-mid,0%),var(--glass-rim-mid)) 93%,color-mix(in srgb,var(--glass-rim-tint,var(--glass-rim-faint)) var(--glass-tint-rim-faint,0%),var(--glass-rim-faint)) 100%);
     -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}`;
   const RIMS = new Set(CARD_RIM);
   // a card whose own styles (card_mod / styles) draw ha-card::before (e.g. an idle player tile's rings) keeps it: no rim there
@@ -114,11 +160,12 @@
   const sheet = tag => { if (!sheets[tag]) { const s = new CSSStyleSheet(); s.replaceSync(tag === "\u0000rim" ? RIM_CSS : CSS[tag]); sheets[tag] = s; } return sheets[tag]; };
   // no glass inside glass: a control inside another glass control or a glass bar (e.g. a text bar with buttons) stays flat
   const SURF = () => (window.GLASS_CONTROLS && window.GLASS_CONTROLS.surfaces) || [];   // extra CSS selectors of glass bars/surfaces
+  const NOT_BAR = new Set(["hui-root", "ha-control-button-group", "ha-state-control-climate-temperature"]);
   const nested = el => {
     const extra = SURF();
     for (let n = el.parentNode || el.host; n; n = n.parentNode || n.host) {
       if (n.nodeType !== 1) continue;
-      if ((CSS[n.localName] && !CARDS.has(n.localName) && n.localName !== "hui-root") ||   /* hui-root has CSS for its tab arrows only: not a glass bar */ n.hasAttribute("glass-surface") || (extra.length && extra.some(q => { try { return n.matches(q); } catch (e) { return false; } }))) return true;
+      if ((CSS[n.localName] && !CARDS.has(n.localName) && !NOT_BAR.has(n.localName)) ||   /* hui-root has CSS for its tab arrows only; a track clears its own buttons (::slotted): not glass bars */ n.hasAttribute("glass-surface") || (extra.length && extra.some(q => { try { return n.matches(q); } catch (e) { return false; } }))) return true;
     }
     return false;
   };
@@ -175,4 +222,49 @@
     sidebar();
   });
   window.addEventListener("location-changed", sidebar); window.addEventListener("popstate", sidebar);
+  // the track: which button is the state (glass-lit) and which is a running action (glass-run, the domain colour). HA's tile features do not
+  // say it, so after each update the feature's own state decides. Only attributes: the look comes from the track tokens (no glass theme: none).
+  const PAUSE = "M14,19H18V5H14M6,19H10V5H6V19Z", DOCK = "M15 13L11 17V14H2V";   // mdi:pause, mdi:home-import-outline (start of the path)
+  const path = b => { const i = b.querySelector("ha-svg-icon"); return (i && i.path) || ""; };
+  const MARK = {
+    "hui-cover-open-close-card-feature": (so, bs) => {   // [open, stop, close] (stop only when the cover has it)
+      const k = bs.length === 2 ? ["open", "close"] : ["open", "stop", "close"], st = so.state, p = so.attributes.current_position;
+      const want = st === "opening" ? ["open", "run"] : st === "closing" ? ["close", "run"] : st === "closed" ? ["close", "lit"] : st === "open" && (p == null || p >= 100) ? ["open", "lit"] : [];
+      return bs.map((b, i) => k[i] === want[0] ? want[1] : "");
+    },
+    "hui-lock-commands-card-feature": (so, bs) => bs.map(b => { const v = b.dataset.service, st = so.state;
+      return v === "lock" ? (st === "locked" ? "lit" : st === "locking" ? "run" : "") : v === "unlock" ? (["unlocked", "unlocking", "open", "opening"].includes(st) ? "run" : "") : ""; }),
+    "hui-vacuum-commands-card-feature": (so, bs) => bs.map(b => { const d = path(b), st = so.state;
+      return d === PAUSE && st === "cleaning" ? "run" : d.startsWith(DOCK) ? (st === "returning" ? "run" : "") : ""; }),
+  };
+  const markTrack = (el, fn) => {
+    const so = el.stateObj || el._stateObj, r = el.shadowRoot; if (!so || !r) return;
+    const bs = [...r.querySelectorAll("ha-control-button")], m = fn(so, bs);
+    bs.forEach((b, i) => { b.toggleAttribute("glass-lit", m[i] === "lit"); b.toggleAttribute("glass-run", m[i] === "run"); });
+  };
+  // the tint of a tile that is on (owner's design). Only these domains (not media players, sensors, doors or covers); only with the glass
+  // theme (its glass-tint-fill token is there). Climate follows what it does now (hvac_action), not its mode; mode off: no tint.
+  const TINT_DOMAINS = new Set(["switch", "input_boolean", "light", "fan", "lock", "climate", "vacuum", "humidifier", "water_heater", "siren", "valve"]);
+  const ACTION = { heating: "var(--state-climate-heat-color,#ff8100)", preheating: "var(--state-climate-heat-color,#ff8100)", defrosting: "var(--state-climate-heat-color,#ff8100)",
+    cooling: "var(--state-climate-cool-color,#2b9af9)", idle: "#ffc107", drying: "var(--state-climate-dry-color,#efbd07)", fan: "#00bcd4" };
+  const tintTile = el => {
+    const c = el._config, h = el.hass, so = c && h && typeof c.entity === "string" && h.states[c.entity], card = el.shadowRoot && el.shadowRoot.querySelector("ha-card");
+    let col = "";
+    if (so && card && TINT_DOMAINS.has(c.entity.split(".")[0]) && getComputedStyle(el).getPropertyValue("--glass-tint-fill").trim()) {
+      if (c.entity.startsWith("climate.")) { const a = so.attributes.hvac_action; col = so.state === "off" || so.state === "unavailable" ? "" : ACTION[a] || (card.classList.contains("active") ? "var(--tile-color)" : ""); }
+      else if (card.classList.contains("active")) col = card.style.getPropertyValue("--tile-color") || "var(--state-icon-color)";
+    }
+    if (col.includes("--tile-color")) col = card.style.getPropertyValue("--tile-color") || "var(--state-icon-color)";   // its own colour, read before the tint replaces it
+    el.toggleAttribute("glass-tint", !!col); if (col) el.style.setProperty("--glass-tint", col); else el.style.removeProperty("--glass-tint");
+  };
+  customElements.whenDefined("hui-tile-card").then(() => {
+    const p = customElements.get("hui-tile-card").prototype; if (p.__glassTint) return; p.__glassTint = true;
+    const u = p.updated;
+    p.updated = function () { const r = u ? u.apply(this, arguments) : undefined; try { tintTile(this); } catch (e) { /* the tint only */ } return r; };
+  });
+  Object.entries(MARK).forEach(([tag, fn]) => customElements.whenDefined(tag).then(() => {
+    const p = customElements.get(tag).prototype; if (p.__glassMark) return; p.__glassMark = true;
+    const u = p.updated;
+    p.updated = function () { const r = u ? u.apply(this, arguments) : undefined; try { markTrack(this, fn); } catch (e) { /* the track only */ } return r; };
+  }));
 })();

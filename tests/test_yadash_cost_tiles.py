@@ -39,8 +39,8 @@ def test_gas_word_left_out_when_narrow():
 
 def test_total_has_two_decimals_and_its_label():
     t = tiles()["mdi:cash-multiple"]
-    assert "'%.2f'|format(" in t["name"] and "replace" not in t["name"] and t["name"].startswith("€ ")
-    assert t["state_content"] == "{% raw %}Total today{% endraw %}"   # a plain text: a template, or Bubble shows the entity's raw state
+    assert "'%.2f'|format(" in t["name"] and "replace" not in t["name"] and t["name"].startswith("€\u00a0")
+    assert t["state_content"] == "{% raw %}Total{% endraw %}"   # a plain text: a template, or Bubble shows the entity's raw state
     nl = tiles("nl")["mdi:cash-multiple"]
     assert "|replace('.', ',')" in nl["name"]   # Dutch: 6,70
 

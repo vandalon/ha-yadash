@@ -418,16 +418,10 @@ def test_card_order():
     assert options.set_card_order_to(s, "living", r, "switch.living_plug", "light.living", True) == r   # another kind: unchanged
 
 
-def test_cover_card_follows_what_the_cover_supports():
-    s = snap()
-    s["states"]["cover.bed_blind"]["attributes"].update(supported_features=15 | 128, current_tilt_position=50)   # open / close / stop / position + tilt
-    out = json.dumps(gen({"rooms": {"bedroom": {"extra": ["cover.garden_blind"]}}}, s)["config"])
-    assert '"cover-position"' in out and '"cover-tilt-position"' in out
-    s["states"]["cover.bed_blind"]["attributes"].update(supported_features=3)   # open / close only: simple buttons
-    out2 = json.dumps(gen({}, s)["config"])
-    assert '"cover-position"' not in out2.split('"cover.bed_blind"')[1].split('"grid_options"')[0]
-    out3 = json.dumps(gen({"rooms": {"bedroom": {"simple_covers": ["cover.bed_blind"]}}}, snap())["config"])   # a stored legacy choice still wins
-    assert '"cover-position"' not in out3.split('"cover.bed_blind"')[1].split('"grid_options"')[0]
+def test_cover_is_a_tile_with_buttons_only():
+    out = json.dumps(gen({}, snap())["config"])   # no slider (owner): up / stop / down, the position in the text
+    card = out.split('"entity": "cover.bed_blind"')[1].split('"grid_options"')[0]
+    assert '"cover-open-close"' in card and '"cover-position"' not in card and '"current_position"' in card
 
 
 def test_room_with_cards_of_its_own_is_shown():

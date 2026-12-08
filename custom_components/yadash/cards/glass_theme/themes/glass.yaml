@@ -80,6 +80,35 @@ glass:
       glass-button-text: "#1c1f26"
       glass-button-opacity: "1"   # tile card features (target temperature, lock and cover buttons, mode bars) use the fill at full strength, like Bubble
       glass-slider-fill-opacity: "0.6"
+      glass-track-fill: "rgba(242, 244, 248, 0.35)"   # THE track (glass.js T): every group of buttons on a tile, the mode bars, the climate − +. Flat glass
+      glass-track-tile-fill: "rgba(242, 244, 248, 0.35)"   # the track on a tile (the climate window and the MHI card keep glass-track-fill)
+      glass-track-sheen: "radial-gradient(closest-side, rgba(255, 255, 255, 0.03) 60%, rgba(255, 255, 255, 0.45) 130%), radial-gradient(120% 140% at 50% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 70%)"   # option E/G: clear middle, frosted edges
+      glass-track-rim: "inset 0 0 0 1px rgba(255, 255, 255, 0.9), inset 0 0 6px 1px rgba(255, 255, 255, 0.75), 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06)"
+      glass-track-blur: "blur(12px)"
+      glass-track-lit: "rgb(200, 205, 214)"   # the current state: a solid block
+      glass-track-pressed: "rgb(210, 214, 222)"   # a pressed button
+      glass-track-opacity: "1"
+      glass-track-radius: "12px"
+      glass-track-gap: "0px"   # the buttons of one group touch: one track
+      glass-track-lit-text: "var(--primary-text-color)"
+      glass-track-run-text: "#fff"
+      glass-track-clear: "transparent"   # a button inside the track has no box of its own
+      glass-track-clear-opacity: "0"
+      glass-track-none: "none"
+      glass-track-height: "36px"   # in a tile
+      glass-track-slot: "48px"   # each button in a tile
+      glass-track-fit: "max-content"
+      glass-track-push: "auto"   # the track sits on the right of the tile
+      glass-track-num: "160px"   # number input in a tile: − value +
+      glass-track-num-button: "48px"
+      glass-track-thermo: "128px"   # climate card and window: − and + in one track of 128 x 48
+      glass-track-thermo-flex: "1"
+      glass-track-hide-columns: "6"   # a tile of 6 columns (half width) or less shows no buttons
+      glass-tint-fill: "16%"   # a tile that is on (glass.js tintTile): this much of its state colour over the card
+      glass-tint-rim-edge: "30%"   # a tile that is on: the rim reflects its colour (light mode only; owner)
+      glass-tint-rim-mid: "18%"
+      glass-tint-rim-faint: "8%"
+      glass-tint-icon: "0.28"   # the icon box
       glass-media-opacity: "0.8"
       glass-media-fallback: "transparent"
       glass-player-idle-bg: "rgba(250, 250, 252, 0.7)"
@@ -134,6 +163,35 @@ glass:
       mush-chip-border-width: "0px"
       glass-button-text: "#fff"
       glass-button-opacity: "1"
+      glass-track-fill: "rgba(70, 76, 90, 0.3)"   # THE track (glass.js T), flat glass
+      glass-track-tile-fill: "rgba(70, 76, 90, 0.3)"   # the track on a tile (the climate window and the MHI card keep glass-track-fill)
+      glass-track-sheen: "radial-gradient(closest-side, rgba(255, 255, 255, 0) 60%, rgba(255, 255, 255, 0.08) 130%), radial-gradient(120% 140% at 50% 0%, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 70%)"   # option E/G: clear middle, frosted edges
+      glass-track-rim: "inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 0 6px 1px rgba(255, 255, 255, 0.07), 0 0 0 0.5px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.25)"
+      glass-track-blur: "blur(12px)"
+      glass-track-lit: "rgb(100, 106, 120)"
+      glass-track-pressed: "rgb(89, 95, 108)"
+      glass-track-opacity: "1"
+      glass-track-radius: "12px"
+      glass-track-gap: "0px"   # the buttons of one group touch: one track
+      glass-track-lit-text: "var(--primary-text-color)"
+      glass-track-run-text: "#fff"
+      glass-track-clear: "transparent"   # a button inside the track has no box of its own
+      glass-track-clear-opacity: "0"
+      glass-track-none: "none"
+      glass-track-height: "36px"   # in a tile
+      glass-track-slot: "48px"   # each button in a tile
+      glass-track-fit: "max-content"   # max-content: WebKit (iPhone) shrank fit-content to 60px and the buttons spilled out
+      glass-track-push: "auto"   # the track sits on the right of the tile
+      glass-track-num: "160px"   # number input in a tile: − value +
+      glass-track-num-button: "48px"
+      glass-track-thermo: "128px"   # climate card and window: − and + in one track of 128 x 48
+      glass-track-thermo-flex: "1"
+      glass-track-hide-columns: "6"   # a tile of 6 columns (half width) or less shows no buttons
+      glass-tint-fill: "16%"   # a tile that is on (glass.js tintTile): this much of its state colour over the card
+      glass-tint-rim-edge: "0%"   # dark mode: the normal white rim on a tile that is on (owner)
+      glass-tint-rim-mid: "0%"
+      glass-tint-rim-faint: "0%"
+      glass-tint-icon: "0.28"   # the icon box
       glass-color-bg-opacity: "0.45"   # a Bubble climate card that is on: its mode colour blends with the dark card, so white text on it is readable
       glass-card-name-color: "#fff"   # Bubble card name and state: full white, the state a little softer
       glass-card-state-opacity: "0.85"

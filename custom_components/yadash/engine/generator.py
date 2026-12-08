@@ -104,6 +104,11 @@ def strip_short_tile_features(node, inherit=None) -> None:
         else: strip_short_tile_features(v)
 
 
+def vac_mode_kind(o):   # an option of a vacuum's cleaning mode select: "vac", "both", "mop" or None (frontend/yadash-vacuum-feature.js has the same words)
+    t = str(o).lower(); m = bool(re.search(r"mop|wet|water|scrub", t)); v = bool(re.search(r"vac|sweep|suction|dust", t))
+    return "both" if (m and v) or "both" in t else "mop" if m else "vac" if v else None
+
+
 def jstr(s) -> str:
     """A text as a Jinja string literal (quotes, backslashes and braces in it are safe)."""
     return json.dumps(str(s), ensure_ascii=False)
@@ -145,7 +150,8 @@ def lst(x): return "[" + ",".join("'%s'" % i for i in x) + "]"
 # (live, so grid_options edits in the editor and any device width are followed); otherwise the buttons are hidden.
 NO_WATER_CSS = (".circle-container.water { visibility: hidden !important; }\n"   # energy-distribution without water: the slot stays (HA's own spacer has the same width)
                 ".row:has(> .circle-container.water:not(.bottom)):not(:has(> .circle-container.solar)) { display: none !important; }\n"   # water was the only top circle: no empty top row
-                ".row:has(> .circle-container.water.bottom):not(:has(> .circle-container.battery)) { display: none !important; }\n")   # water was the only bottom circle (with gas): no empty bottom row
+                ".row:has(> .circle-container.water.bottom):not(:has(> .circle-container.battery)) { display: none !important; }\n"   # water was the only bottom circle (with gas): no empty bottom row
+                ".card-content:not(:has(.circle-container.battery)) .lines.high { bottom: 0 !important; height: 146px !important; }\n")   # HA raises the lines for gas + water; with that bottom row hidden they go back down
 AC_CONTROLS_CSS = ":host(:not([data-full-row])) hui-card-features { display: none; }\n"
 OFFLINE_RATE = 30   # s: the offline-devices part of the errors alert sensor renders at most this often
 FOLD_CSS = ":host { display: var(--yadash-fold-%s, block) !important; }\n"   # (the browser also hides the card's grid cell, yadash-fold.js)
@@ -242,7 +248,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     LOC = snap.get("locale") or {}
     CUR = G.get("currency") or CURRENCY.get(LOC.get("currency") or "", LOC.get("currency") or "")   # the HA currency unless set in the options
     COMMA = str(LOC.get("language") or "en").split("-")[0].lower() not in DOT_DECIMAL_LANGS   # the decimal mark of Home Assistant's language (a template is rendered on the server: no per-user format)
-    def money(x): return (CUR + " " if CUR else "") + "{{ '%.2f'|format(" + x + ")" + ("|replace('.', ',')" if COMMA else "") + " }}"   # an amount: the currency, always 2 decimals, the language's decimal mark
+    def money(x): return (CUR + "\u00a0" if CUR else "") + "{{ '%.2f'|format(" + x + ")" + ("|replace('.', ',')" if COMMA else "") + " }}"   # an amount: the currency, always 2 decimals, the language's decimal mark
     R = P["rooms"]   # area_id -> resolved room options
     HID = set(M.get("hidden_players") or [])   # players hidden in their settings
     MP_ALL = {}   # area_id -> its media players with the hidden ones: a room with two or more players keeps its carousel (room_carousel filters the hidden ones)
@@ -1153,15 +1159,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         COLOR_POPS.setdefault(rid, {}).setdefault(h, color_popup(rid, e, hash_=h, name=strip_room(rid, fname(e)) or fname(e), back=back))
         return {"action": "navigate", "navigation_path": h}
 
-    def cover_features(c, rid=None):   # from what the cover itself supports; a stored legacy simple_covers (open / close only) still wins
-        a = st.get(c, {}).get("attributes", {})
-        if rid and c in (R[rid].get("simple_covers") or []): return [{"type": "cover-open-close"}]
-        f = int(a.get("supported_features", 0) or 0)
-        pos = "current_position" in a and not (f and not f & 4)   # set_position, or unknown
-        out = [{"type": "cover-open-close"}] + ([{"type": "cover-position"}] if pos else [])
-        if f & 128 and "current_tilt_position" in a: out.append({"type": "cover-tilt-position"})   # tilt
-        return out
-
     def room_cards(rid):
         r = rooms[rid]; RO = R[rid]; cards = []
         L = r["light"]; Gs = r["light_group"]; master = master_of(rid)
@@ -1196,7 +1193,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for c in r["cover"]:
             if c in blind_covers: continue
             fn = fname(c)
-            cards.append({"type": "tile", "entity": c, "name": (rname(rid) + " " + G["text_blind"] if fn == "Position" else fn), "features": cover_features(c, rid), "features_position": "inline", "grid_options": {"columns": 12}})
+            cards.append({"type": "tile", "entity": c, "name": (rname(rid) + " " + G["text_blind"] if fn == "Position" else fn), "state_content": ["state", "current_position"],
+                          "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"}, "features": [{"type": "cover-open-close"}], "features_position": "inline", "grid_options": {"columns": 12}})   # no slider (owner): the position is in the text, up / stop / down in one track (glass.js)
         for c in [x for x in r["climate"] if x not in (CAR_CLIMATE if G.get("home_items_in_rooms") else HOME_CLIMATE)]: cards.append(dict(BB.climate(c), grid_options={"columns": 12}))
         rank = {p["entity"]: i for i, p in enumerate(M["players"])}
         car = room_carousel(M, HOMEC, MP_ALL.get(rid, r["media_player"]), RO.get("carousel")); done = False
@@ -1225,7 +1223,12 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 cards += rtts(c, G["text_say_to"].format(name=pname_(c))) + [homepod_card(c)]; continue
             cards.append(media_card(c))
         if car and not done: cards += car_cards()
-        for c in r["vacuum"]: cards.append(dict(BB.vacuum(c, st.get(c, {}).get("attributes")), grid_options={"columns": 12}))
+        for c in r["vacuum"]:   # a tile with one track: play / pause, dock, and the cleaning mode list when the vacuum has a mode select on its device (else locate)
+            dv = EDEV.get(c)
+            mode = next((e for e, d in EDEV.items() if dv and d == dv and e.startswith("select.") and e in st
+                         and len({vac_mode_kind(o) for o in st[e].get("attributes", {}).get("options") or []} - {None}) >= 2), None)
+            cards.append({"type": "tile", "entity": c, "state_content": ["state", "battery_level"], "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"},
+                          "features": [{"type": "custom:yadash-vacuum-feature", **({"mode_entity": mode} if mode else {})}], "features_position": "inline", "grid_options": {"columns": 12}})
         for c in r["lock"]: cards.append({"type": "tile", "entity": c, "name": fname(c), "features": [{"type": "lock-commands"}], "tap_action": {"action": "more-info"}, "grid_options": {"columns": 12}})   # a full-width tile: a half-width mushroom lock card cut the name to one letter
         for c in r["fan"]: cards.append(dict(BB.fan_slider(c), grid_options={"columns": 6}))
         for c in r["humidifier"]: cards.append(dict(BB.climate(c), grid_options={"columns": 12}))
@@ -1588,7 +1591,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         ser = ([(e, "Home", "#ff9f43", None)] if e and not stk else []) + ([(PW["solar_power"], "Solar", "#ffd43b", None)] if PW.get("solar_power") else []) + ([(PW["grid_import_power"], "Grid", "#4d9fff", gx)] if PW.get("grid_import_power") else [])
         gr = {"type": "custom:yadash-graph-card", "chart": "bar", "hours": int(PW.get("graph_hours") or 24), "step": 60, "height": 170, **({"stacked": True} if stk else {}),
               "series": [{"entity": x, "name": n, "color": c, **({"minus": m} if m else {})} for x, n, c, m in ser]}   # hourly averages, stacked (solar and grid) or side by side
-        def tpl(n, prim, ic, col, ent): return {"type": "custom:mushroom-template-card", "layout": "vertical", "primary": prim, "secondary": n, "icon": ic, "icon_color": col, "entity": ent}
+        def tpl(n, prim, ic, col, ent): return {"type": "custom:mushroom-template-card", "layout": "vertical", "primary": prim, "secondary": n, "icon": ic, "icon_color": col, "entity": ent, "yadash_one_line": True, "yadash_label": {"mdi:fire": "Gas", "mdi:cash-multiple": "Total"}.get(ic) or PW.get("cost_name") or "Electricity"}   # one line each: the amount and its unit never break apart
         GAS_ = {"yadash_state_prefix": "Gas · "}   # "Gas · " before the amount, left out when the tile is too narrow for it (bubble.py PREFIX_CSS)
         cb = []
         if gas and gp: cb.append({**tpl("{{ states('%s')|float(0)|round(1) }} {{ state_attr('%s','unit_of_measurement') or '' }}" % (gas, gas), money("states('%s')|float(0) * states('%s')|float(0)" % (gas, gp)), "mdi:fire", "red", gas), **GAS_})
@@ -1596,7 +1599,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for x in PW.get("cost_entities") or []: cb.append(tpl(PW.get("cost_name") or "Electricity", money("states('%s')|float(0)" % x), "mdi:cash", "green", x))
         if et_gas: cb.append({**tpl("{{ state_attr('%s','gas_amount')|float(0)|round(1) }} {{ state_attr('%s','gas_unit') or '' }}" % (et, et), "{% if " + et_ok[:-5] + " %}" + money(eta("gas_cost")) + "{% endif %}", "mdi:fire", "red", et), **GAS_})
         if et_grid: cb.append(tpl("{{ state_attr('%s','import_kwh')|float(0)|round(1) }} kWh" % et, "{% if " + et_ok[:-5] + " %}" + money(eta("electricity_cost")) + "{% endif %}", "mdi:cash", "green", et))
-        if len(cost_parts) > 1: cb.append(tpl("Total today", money("(" + " + ".join(cost_parts) + ")"), "mdi:cash-multiple", "orange", (PW.get("cost_entities") or [gas or et])[0]))
+        if len(cost_parts) > 1: cb.append(tpl("Total", money("(" + " + ".join(cost_parts) + ")"), "mdi:cash-multiple", "orange", (PW.get("cost_entities") or [gas or et])[0]))
         costs = {"type": "horizontal-stack", "cards": cb}
         pr = {"type": "custom:price-bars", "entity": price, "before": 2, "after": int(PW.get("price_hours") or 24), "title": PW.get("price_title") or "Price", "labels": True} if price else None   # prices only (no kWh use: the owner removed it)
         pe_ = snap.get("price_entries") or {}

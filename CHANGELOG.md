@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.2
+
+- FEATURE: new button look in the glass theme. The buttons of a tile are in one flat glass track with round corners and bare icons. This applies to the temperature − and +, the mode bars, the presets, the lock, the shutter, the alarm, number inputs and select menus. The climate window has − and + in one track. The current state is a gray block. An action that runs (for example cooling, closing, cleaning or unlocked) is a block in its own color. A tile at half width or smaller shows no buttons.
+- FEATURE: the shutter tile in the room pop-ups has no position bar. It shows the position in the text (for example "Open · 70%") and up, stop and down on the right. Tap the tile for more options.
+- FEATURE: the vacuum tile in the room pop-ups has play or pause, dock, and a cleaning mode button. The mode button opens a list: Vacuum, Vacuum and mop, Mop only. It shows only when the vacuum has a mode setting that YADASH can read. Otherwise the third button finds the vacuum (locate).
+- FEATURE: the air conditioner card (MHI) uses the same flat tracks. − target + is one track, and the six modes are one track with the label under each icon. The current mode is a block: gray for Off, or the mode color with a white icon. Fan speed and airflow use the flat tracks with a gray block.
+- FEATURE: a tile that is on gets a soft tint in its state color over the whole card, with a colored rim and icon. A climate tile has the color of what it does now: orange when it heats, blue when it cools, amber when it is on but idle, cyan for fan only. Off tiles and tiles with a slider fill (lights) do not change. Light and dark mode.
+- FEATURE: the buttons have a flatter glass look: a clear inside, a bright rim and a soft sheen at the edges, in light and dark mode. The chips (for example the source and volume buttons of the media player) have this look too.
+- FEATURE: in light mode, the rim of a colored tile reflects its color softly, like the room tiles. On a light slider only the filled part has the colored rim, and the rest stays white. Dark mode keeps the white rim.
+- FEATURE: the dropdowns of a tile (for example the climate mode) have the same glass look as the other buttons. The − and + in the climate window keep the Home Assistant look.
+- BUG: on iPhone and iPad (Safari), the buttons in a room pop-up no longer get too small or overlap.
+- BUG: the dock button of the vacuum is lit only while the vacuum goes back to its dock. When it is docked, the button is plain.
+- BUG: the energy flow card draws its lines in the right place again when the water row is hidden.
+- BUG: the gas price graph shows today's gas use again, in yellow next to the price ("price (2.3 m³)").
+- BUG: money shows the currency sign (for example €) everywhere, in place of the code (EUR).
+- BUG: the cost tiles show each line on one line. "Total today" is now "Total". A narrow tile uses a smaller font and whole numbers, and a wide tile shows one decimal. In edit mode the tiles are named Gas, Electricity and Total.
+
 ## 0.4.1
 
 - BUG: in edit mode, in light mode, the dashed frame round a group (a floor on the main screen, a group in a room pop-up) is darker and thicker, so you can see it clearly. Dark mode is unchanged.

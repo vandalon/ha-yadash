@@ -133,7 +133,8 @@
       const txt = typeof v.state === "string" && v.state ? v.state : (c.subtitle || "");
       e.s.replaceChildren(...txt.split(/(mdi:[a-z0-9-]+)/).map((t, i) => { if (i % 2 === 0) return document.createTextNode(t); const ic = document.createElement("ha-icon"); ic.setAttribute("icon", t); return ic; }));   // an "mdi:name" token in the status text becomes a small grey icon
       e.ic.style.setProperty("--ic", colour(v.color));
-      const bg = typeof v.bg === "string" ? v.bg : ""; if (bg) this.style.setProperty("--room-bg", /^rgba?\(/.test(bg) ? "color-mix(in oklab, " + bg + " var(--yadash-soft-mix, 100%), white)" : bg);   // a tint from the lights: pastel in light mode (glass.yaml) else this.style.removeProperty("--room-bg");
+      const bg = typeof v.bg === "string" ? v.bg : ""; this.style.setProperty("--glass-rim-tint", /^rgba?\(/.test(bg) ? bg : "");   // the glass rim reflects the light colour (glass.js RIM_CSS)
+      if (bg) this.style.setProperty("--room-bg", /^rgba?\(/.test(bg) ? "color-mix(in oklab, " + bg + " var(--yadash-soft-mix, 100%), white)" : bg);   // a tint from the lights: pastel in light mode (glass.yaml) else this.style.removeProperty("--room-bg");
       const al = String(v.alert == null ? "0" : v.alert); this.style.setProperty("--room-alert", al === "0" || al === "" ? "none" : "block");
       const motion = truthy(v.motion), pet = truthy(v.pet);
       let bi = "", bc = "var(--info-color, #2196f3)";
