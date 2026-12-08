@@ -400,6 +400,7 @@ const weatherSvg = t => `
       let i = this._iconEl; if (!i) { i = this._iconEl = document.createElement("ha-state-icon"); }
       i.hass = this._hass; i.icon = icon || undefined; if (stateObj) i.stateObj = stateObj;
       if (color) i.style.setProperty("--color", `rgb(${rgb(color)})`); else i.style.removeProperty("--color");
+      this.toggleAttribute("colored", !!color);   // the theme can mark a coloured (active) chip as a whole (glass.js: the media player chips)
       i.classList.toggle("inactive", !active);
       return i;
     }

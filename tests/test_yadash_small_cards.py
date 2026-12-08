@@ -57,11 +57,11 @@ def test_generator_keeps_controls(kind, cols):   # the page decides by the real 
     assert controls(strip(CARDS[kind](), cols))
 
 
-def test_mhi_air_conditioner_on_home():   # the owner's case: an air conditioner with the MHI card is a half-width Bubble climate card on Home
+def test_mhi_air_conditioner_on_home():   # the owner's case: an air conditioner with the MHI card is the same core tile as the others on Home (tint, - and +)
     s = TC.with_climate("climate.a", "climate.airco_x_mhi_air_conditioner")
     o = {"home": {"climate": {"main": "climate.a", "acs": [{"entity": "climate.airco_x_mhi_air_conditioner", "card": "mhi", "name": "Bedroom"}]}}}
-    cs = [c for c in TC.climate_cards(T.gen(o, s)) if c["entity"] == "climate.airco_x_mhi_air_conditioner" and c.get("type") == BB.BUBBLE]
-    assert cs and all(BB.NARROW_CSS in c.get("styles", "") for c in cs)
+    cs = [c for c in TC.climate_cards(T.gen(o, s)) if c["entity"] == "climate.airco_x_mhi_air_conditioner" and c.get("type") == "tile"]
+    assert cs and cs[0]["icon"] == "mdi:power"
 
 
 def test_narrow_behaviour_is_always_on():

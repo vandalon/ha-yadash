@@ -96,6 +96,7 @@ def climate(e, name=None, modes=True, **extra) -> dict:
     return c
 
 
+
 # HA formats a vacuum's battery_level without its unit ("80"): a template part adds the % ("Docked • 80%"), nothing when there is no battery
 BATTERY_PCT = "{% set b = state_attr(entity, 'battery_level') %}{{ (b | string) ~ '%' if b is not none else '' }}"
 

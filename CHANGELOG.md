@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.3
+
+- BUG: the floor headers on the main screen (for example Ground floor) have no glass button look any more. Only the chips of the media player have it.
+- BUG: the chips of the media player are easier to read on any album art. They are thick dark glass with a strong blur and white icons, in light and dark mode. This includes the volume chip, the round button at the top and the source label. A chip that is on (for example the active speaker) is blue glass with a white icon. The chips get lighter under the mouse.
+- FEATURE: the album art on the media player is a little darker (80%), so the text and the chips stand out.
+- FEATURE: a track button under the mouse looks like thick glass, with a bright top edge, a dark bottom edge and a small shadow, in light and dark mode. Before, it got a faint gray tint.
+- BUG: an MHI air conditioner on the main screen has the same tile as the other air conditioners: − and +, the power icon, the mode badge and the tint in the color of what it does. Its pop-up keeps the MHI card.
+- BUG: the vacuum tile on the main screen has the same buttons as in the room pop-ups: play or pause, dock, and the cleaning mode button (or locate).
+- BUG: after you tap a card to open its more-info window and close it, the card no longer keeps a colored border. With the keyboard the focus border stays.
+- BUG: the tint of tiles that are on no longer makes the page do extra work on every state change, so the page (for example the search in the music player) is faster.
+
 ## 0.4.2
 
 - FEATURE: new button look in the glass theme. The buttons of a tile are in one flat glass track with round corners and bare icons. This applies to the temperature − and +, the mode bars, the presets, the lock, the shutter, the alarm, number inputs and select menus. The climate window has − and + in one track. The current state is a gray block. An action that runs (for example cooling, closing, cleaning or unlocked) is a block in its own color. A tile at half width or smaller shows no buttons.

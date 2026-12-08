@@ -290,6 +290,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def rname(rid): return R[rid]["name"] or areas.get(rid, {}).get("name", rid)
     def icon(rid): return R[rid]["icon"] or areas.get(rid, {}).get("icon") or room_icon_guess(rname(rid)) or "mdi:door"   # YADASH icon, then HA area icon, then a guess from the room name
     def fname(e): return st.get(e, {}).get("attributes", {}).get("friendly_name", e)
+    def vac_mode_entity(v):   # a vacuum's cleaning mode select on its device, when its options name at least two of the three modes
+        dv = EDEV.get(v)
+        return next((e for e, d in EDEV.items() if dv and d == dv and e.startswith("select.") and e in st
+                     and len({vac_mode_kind(o) for o in st[e].get("attributes", {}).get("options") or []} - {None}) >= 2), None)
 
     def leafs(g):
         out = []
@@ -654,14 +658,15 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         out = []
         V = H.get("vacuum") or {}
         if V.get("entity"):
-            out.append({"type": "tile", "entity": V["entity"], "name": V.get("name") or "Vacuum", "features": [{"type": "vacuum-commands", "commands": ["start_pause", "return_home"]}], "features_position": "inline", "tap_action": {"action": "navigate", "navigation_path": "#vacuum"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12, "rows": 1}})
+            vm = vac_mode_entity(V["entity"])   # the same track as in the room pop-ups: play / pause, dock, and the cleaning mode list (else locate)
+            out.append({"type": "tile", "entity": V["entity"], "name": V.get("name") or "Vacuum", "features": [{"type": "custom:yadash-vacuum-feature", **({"mode_entity": vm} if vm else {})}], "features_position": "inline", "tap_action": {"action": "navigate", "navigation_path": "#vacuum"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12, "rows": 1}})
         cl = []
         if CLIM.get("main"):
             e = CLIM["main"]
             cl.append({"type": "tile", "entity": e, "name": CLIM.get("main_name") or fname(e), "features": [{"type": "target-temperature", "style": "icons"}], "features_position": "inline", "tap_action": {"action": "navigate", "navigation_path": chash(e)}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12, "rows": 1}})
         for a in CLIM.get("acs") or []:
             e = a["entity"]
-            if (a.get("card") or climate_default_card(snap, e)) != "mhi":   # a core tile as the HeatPump one (- and + in its row, the mode as text and as the badge); its icon is a power button (climate toggle: off, or back to the last mode); every mode is in its pop-up. A core tile (no community card); the personal mushroom tile stays for a stored custom AC card
+            if True:   # every air conditioner (MHI too: its MHI card is in the pop-up) gets the core tile as the HeatPump one (- and + in its row, the mode as text and as the badge); its icon is a power button (climate toggle: off, or back to the last mode); every mode is in its pop-up. A core tile (no community card); the personal mushroom tile stays for a stored custom AC card
                 cl.append({"type": "tile", "entity": e, "name": a.get("name") or fname(e), "icon": "mdi:power", "yadash_short": True, "state_content": ["state", "current_temperature"], "features": [{"type": "target-temperature", "style": "icons"}], "features_position": "inline", "tap_action": {"action": "navigate", "navigation_path": chash(e)}, "hold_action": {"action": "more-info"}, "icon_tap_action": {"action": "toggle"}, "grid_options": {"columns": 6}, "style_vars": BB.climate_mode_badge(e)[0], "card_mod": {"style": AC_CONTROLS_CSS + BB.climate_mode_badge(e)[1]}})
                 continue
             cl.append(dict(BB.climate(e, a.get("name") or fname(e), tap_action={"action": "toggle"}, button_action={"tap_action": {"action": "navigate", "navigation_path": chash(e)}, "hold_action": {"action": "more-info"}}), grid_options={"columns": 6}))
@@ -1224,9 +1229,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             cards.append(media_card(c))
         if car and not done: cards += car_cards()
         for c in r["vacuum"]:   # a tile with one track: play / pause, dock, and the cleaning mode list when the vacuum has a mode select on its device (else locate)
-            dv = EDEV.get(c)
-            mode = next((e for e, d in EDEV.items() if dv and d == dv and e.startswith("select.") and e in st
-                         and len({vac_mode_kind(o) for o in st[e].get("attributes", {}).get("options") or []} - {None}) >= 2), None)
+            mode = vac_mode_entity(c)
             cards.append({"type": "tile", "entity": c, "state_content": ["state", "battery_level"], "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"},
                           "features": [{"type": "custom:yadash-vacuum-feature", **({"mode_entity": mode} if mode else {})}], "features_position": "inline", "grid_options": {"columns": 12}})
         for c in r["lock"]: cards.append({"type": "tile", "entity": c, "name": fname(c), "features": [{"type": "lock-commands"}], "tap_action": {"action": "more-info"}, "grid_options": {"columns": 12}})   # a full-width tile: a half-width mushroom lock card cut the name to one letter
