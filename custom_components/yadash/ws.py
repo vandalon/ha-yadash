@@ -1485,7 +1485,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg: dict[str, Any]) 
     from .config_flow import SETTINGS, settings_fields
     o = _opts(_mgr(hass)); themes = sorted((hass.data.get("frontend_themes") or {}).keys())
     from .engine.options import GENERAL
-    connection.send_result(msg["id"], {"sections": [{"key": k, "title": t, **_form(settings_fields(o, k, themes, edit=True), {**GENERAL, "background_preset": "", "theme": ""})} for k, t in SETTINGS]})
+    connection.send_result(msg["id"], {"sections": [{"key": k, "title": t, **_form(settings_fields(o, k, themes, edit=True), {**GENERAL, "background_preset": "", "background_dark_preset": "", "theme": ""})} for k, t in SETTINGS]})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/settings/set", vol.Required("data"): dict})

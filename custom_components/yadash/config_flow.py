@@ -24,7 +24,7 @@ from homeassistant.helpers import selector as sel
 from .cards_install import CardsFlowMixin
 from .const import DOMAIN
 from .engine.appliances import TYPES as APPLIANCE_TYPES
-from .engine.backgrounds import PRESETS
+from .engine.backgrounds import PRESETS, current, LIGHT_ONLY, DARK_ONLY
 from .engine.climate import found as climate_found, resolve as climate_resolve, default_card as climate_default_card, default_main as climate_default_main, default_acs as climate_default_acs
 from .engine.ev import charge_setups, detect_cars, detect_chargers, home_car_climates
 from .engine.discovery import HIDDEN_NOTE, area_warning, candidates, link_how, ma_in_use, ma_twin, sonos_link, speaker_link, default_hidden, device_groups, registry_map_cached, room_entities
@@ -776,11 +776,14 @@ def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-m
             vol.Optional("haptics", default=bool(G["haptics"])): BOOL,   # one switch, shown here (it is still a behaviour key read by frontend/yadash-behaviour.js, stored in general.haptics)
         }
     if sec == "style":
-        preset = next((k for k, v in BG_CSS.items() if v == G.get("background")), "custom" if G.get("background") not in ("", "none") else "none")
+        preset = next((k for k, v in BG_CSS.items() if v == current(G.get("background"))), "custom" if G.get("background") not in ("", "none") else "none")
         bgs = BACKGROUNDS + ([("custom", "Custom")] if preset == "custom" else [])
+        dk = G.get("background_dark") or ""
+        dpreset = "same" if not dk else next((k for k, v in BG_CSS.items() if v == current(dk)), "none" if dk == "none" else "custom")
         return {
             _opt("theme", G["theme"]): choice([("none", "None (each user's own theme)")] + [(t, t) for t in themes], custom=True),
-            vol.Optional("background_preset", default=preset): choice(bgs),
+            vol.Optional("background_preset", default=preset): choice([b for b in bgs if b[0] not in DARK_ONLY or b[0] == preset]),   # each picker lists what suits its mode (the one in use always shows)
+            vol.Optional("background_dark_preset", default=dpreset): choice([("same", "Same as light mode")] + [b for b in bgs if b[0] not in LIGHT_ONLY or b[0] == dpreset]),
             vol.Optional("autohide_header", default=G["autohide_header"]): BOOL,
             vol.Optional("max_columns", default=G["max_columns"]): num(1, 4), vol.Optional("tile_columns", default=G["tile_columns"]): num(3, 12, 3),   # Home-level; the pop-up width is per room
         }
@@ -803,7 +806,10 @@ def settings_apply(o, sec, u, themes=()) -> dict:
     u = {k: u.get(k) for k in keys if k in u}
     if "background_preset" in u:
         bg = u.pop("background_preset")
-        u["background"] = G.get("background") if bg == "custom" else BG_CSS.get(bg or "", "none")   # "none" is stored: an empty value would bring back the default (Ocean)
+        u["background"] = G.get("background") if bg == "custom" else BG_CSS.get(bg or "", "none")   # "none" is stored: an empty value would bring back the default (Light beam)
+    if "background_dark_preset" in u:
+        bg = u.pop("background_dark_preset")
+        u["background_dark"] = "" if bg == "same" else G.get("background_dark") if bg == "custom" else BG_CSS.get(bg or "", "none")
     g = _store(g, u, GENERAL)
     if g: o["general"] = g
     else: o.pop("general", None)

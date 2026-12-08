@@ -38,8 +38,7 @@ class PriceBars extends HTMLElement {
       .w{position:relative;display:flex;align-items:flex-end;gap:1px;height:100%;min-height:24px;box-sizing:border-box;padding:6px 6px 0 0}
       .b{flex:1;min-width:0;border-radius:2px 2px 0 0;opacity:var(--yadash-soft-alpha,1)}
       .b.past{opacity:.28}
-      .now{position:absolute;top:2px;bottom:0;width:0;border-left:1.5px solid var(--primary-text-color,#fff)}
-      .now::before{content:'';position:absolute;top:-2px;left:-4px;width:6.5px;height:6.5px;border-radius:50%;background:var(--primary-text-color,#fff)}
+      .now{position:absolute;top:2px;bottom:0;width:0;border-left:1.5px solid color-mix(in srgb,var(--primary-text-color,#fff) 45%,transparent)}
       ha-card{padding:12px 12px 10px}
       .hd{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;font-size:14px;color:var(--secondary-text-color)}
       .hd b{font-size:16px;font-weight:500;color:var(--primary-text-color)}

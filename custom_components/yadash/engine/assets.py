@@ -72,8 +72,9 @@ def styles_pass(node):   # card_mod -> `styles` (custom_components/card_styles, 
     for v in node.values(): styles_pass(v)
 APPLIANCE_CSS=("ha-card { container-type: inline-size; }\n"   # 100cqw = the tile width, for hiding the time when it does not fit
   "ha-card::after { content: var(--app-text, ''); position: absolute; right: 12px; top: 11px; height: 18px; pointer-events: none; box-sizing: border-box;"
-  " min-width: var(--app-w, 0px); padding-left: min(var(--app-pad, 0px), calc(var(--app-w, 0px) + clamp(0px, (100cqw - var(--app-need, 0px)) * 1000, 5px))); display: var(--app-display, none); font-size: clamp(0px, (100cqw - var(--app-need, 0px)) * 1000, 12px); font-weight: 600; line-height: 18px;"
+  " width: min(var(--app-w, 0px), round(down, max((100cqw - 46px) / 2, 100cqw - 54px - var(--app-name, 0px)) + 3px, 21px)); overflow: hidden; padding-left: min(var(--app-pad, 0px), calc(var(--app-w, 0px) + clamp(0px, (100cqw - var(--app-need, 0px)) * 1000, 5px))); display: var(--app-display, none); font-size: clamp(0px, (100cqw - var(--app-need, 0px)) * 1000, 12px); font-weight: 600; line-height: 18px;"
   " white-space: nowrap; color: var(--secondary-text-color); animation: var(--app-anim, none); background: no-repeat left center / var(--app-w, 0px) 18px var(--app-art, none); }\n"
+  ".l1 { padding-right: calc(min(var(--app-w, 0px), round(down, max((100cqw - 46px) / 2, 100cqw - 54px - var(--app-name, 0px)) + 3px, 21px)) + 6px); }\n"   # icons use the room the name leaves free, and at least half the line: icons that do not fit drop off from the right (the window first, then the door), whole icons only (21 px each)
   "@keyframes appliance-pulse { 50% { opacity: .55; } }\n")   # appliance icons (+ time left) on the name line, values from the room sensor (appliance_attrs)
 MEDIA_KIND=("{% set k = namespace(v=0,m=0,t=0) %}{% set VID = ['video','movie','tvshow','episode','channel'] %}{% for p in P %}{% set st = states(p) %}{% set dc = state_attr(p,'device_class') %}{% set ct = state_attr(p,'media_content_type') %}"
             "{% set src = [state_attr(p,'source'), state_attr(p | replace('media_player.ma_','media_player.'),'source')] %}"

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .backgrounds import current, view_background
 from .discovery import area_entities_cached, registry_map_cached
 
 # domain -> (tab title, icon), in the default tab order
@@ -114,7 +115,8 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
                          if power(e) else {"type": "tile", "entity": e}), **({"styles": HIDDEN_STYLE} if e in hidden else {})} for e in groups[g]]
             secs.append({"type": "grid", "cards": [head, *tiles]})
         view = {"type": "sections", "title": title, "path": "d-" + dom.replace("_", "-"), "icon": icon, "max_columns": G["max_columns"], "sections": secs}
-        if G.get("background") and G["background"] != "none": view["background"] = G["background"]
+        bg, bg_modes = view_background(G)   # an old preset gets its new look; a second one for dark mode
+        if bg: view["background"] = bg
         if G.get("theme") and G["theme"] != "none": view["theme"] = G["theme"]
         views.append(view)
     return views

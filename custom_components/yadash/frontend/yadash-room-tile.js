@@ -130,6 +130,8 @@
       const mark = v.playing === "music" ? " ♫" : v.playing === "video" ? " 🎬" : "";
       const key = JSON.stringify(v); if (key === this._key) return; this._key = key;
       e.p.textContent = (c.name || c.room) + mark;
+      { const cx = (YadashRoomTile.cv = YadashRoomTile.cv || document.createElement("canvas")).getContext("2d"); cx.font = "500 14px " + (getComputedStyle(e.p).fontFamily || "sans-serif");
+        this.style.setProperty("--app-name", Math.ceil(cx.measureText(e.p.textContent).width) + "px"); }   // the name's full width: the appliance icons may use the rest of the line (assets.py APPLIANCE_CSS)
       const txt = typeof v.state === "string" && v.state ? v.state : (c.subtitle || "");
       e.s.replaceChildren(...txt.split(/(mdi:[a-z0-9-]+)/).map((t, i) => { if (i % 2 === 0) return document.createTextNode(t); const ic = document.createElement("ha-icon"); ic.setAttribute("icon", t); return ic; }));   // an "mdi:name" token in the status text becomes a small grey icon
       e.ic.style.setProperty("--ic", colour(v.color));

@@ -771,6 +771,10 @@ window.__yadashDialogs = function (X) {
     for (const [si, sec] of d.sections.entries()) {
       const f = built[si]; forms[sec.key] = f; starts[sec.key] = JSON.stringify(f.data);
       let extra = null;
+      if (sec.key === "style") {   // one Background field: the one of the mode this screen is in now (the other mode's choice stays as it is)
+        const dark = !!(hass() && hass().themes && hass().themes.darkMode), drop = dark ? "background_preset" : "background_dark_preset", keep = dark ? "background_dark_preset" : "background_preset";
+        f.schema = f.schema.filter((x) => x.name !== drop); const lab = f.computeLabel; f.computeLabel = (x) => x.name === keep ? "Background" : lab(x);
+      }
       if (sec.key === "tabs" && f.schema.some((sc) => sc.name === "tab_domains")) {   // domain tabs: one drag list of every domain, a tick = it gets a tab; ticked ones in list order = tab order
         const sc = f.schema.find((x) => x.name === "tab_domains"); f.schema = f.schema.filter((x) => x !== sc);
         const opts = ((sc.selector && sc.selector.select && sc.selector.select.options) || []).map((o) => typeof o === "string" ? { value: o, label: o } : o);

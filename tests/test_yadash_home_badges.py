@@ -29,7 +29,7 @@ def uri(icon): return BB._badge_uri(BB.BADGE_ICONS[icon])
 
 def test_badge_css_icon_text_and_dot():
     css = BB.badge_css("{{ 'mdi:lightning-bolt' if x else '' }}", "green")
-    assert uri("mdi:lightning-bolt") in css and "{{ 'block' if b | trim else 'none' }}" in css and "width: 16px" in css
+    assert uri("mdi:lightning-bolt") in css and "{{ 'block' if b | trim else 'none' }}" in css and "width: 20px" in css
     assert "url(" not in BB.badge_css("mdi:numeric-3", "red")   # an icon without a badge picture: a plain dot, as before
     assert 'content: "3"' in BB.badge_css("x", "blue", "3")
 

@@ -6,7 +6,7 @@
    A narrow slider works as an on / off button: a tap toggles the light or fan, the icon and a hold keep their own actions. */
 let offs = [], ro = null;
 const NARROW_PX = 240, SHARE = 0.6;
-const ours = c => !!c && (!!c.yadash_one_line || c.card_type === "climate" || (c.card_type === "button" && (c.button_type === "slider" || String(c.entity || "").startsWith("vacuum."))));
+const ours = c => !!c && (!!c.yadash_one_line || !!c.yadash_glide || c.card_type === "climate" || (c.card_type === "button" && (c.button_type === "slider" || String(c.entity || "").startsWith("vacuum."))));
 const rowOf = el => { for (let p = el, i = 0; i < 14; i++) { p = p.parentElement || (p.parentNode && p.parentNode.host); if (!p) break;
   const d = getComputedStyle(p).display; if (d === "grid" || d === "inline-grid") return p; } return null; };
 const whole = el => {   // a one-line tile (engine/generator.py cost tiles, yadash_one_line): narrow -> its amount as a whole number ("16.8 kWh" -> "17 kWh"), wide -> as sent
@@ -16,11 +16,32 @@ const whole = el => {   // a one-line tile (engine/generator.py cost tiles, yada
   s.__ydShown = t; if (s.textContent !== t) s.textContent = t;
   if (!s.__ydMo) { s.__ydMo = new MutationObserver(() => whole(el)); s.__ydMo.observe(s, { childList: true, characterData: true, subtree: true }); }
 };
+const glide = el => {   // a one-line name that is cut off: when the card comes into view, scroll it to the end and back, once each time
+  const n = (el.shadowRoot || el).querySelector(".bubble-name"); if (!n || n.__ydGlide) return;
+  const cs = getComputedStyle(n), cx = (glide.cv = glide.cv || document.createElement("canvas")).getContext("2d"); cx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const max = Math.ceil(cx.measureText(n.textContent.trim()).width + (parseFloat(cs.letterSpacing) || 0) * n.textContent.trim().length - n.clientWidth); if (max <= 0) return;   // the full text width (the box itself reports only what shows)
+  n.__ydGlide = true; const ms = Math.max(1200, max * 25), t0 = performance.now(); n.style.setProperty("text-overflow", "clip", "important");
+  const step = now => { const t = now - t0, go = ms, hold = 700;   // to the end, a short stop, back
+    n.style.textIndent = -(t < go ? max * ease(t / go) : t < go + hold ? max : t < 2 * go + hold ? max * (1 - ease((t - go - hold) / go)) : 0) + "px";
+    if (t < 2 * go + hold) requestAnimationFrame(step); else { n.style.textIndent = ""; n.style.removeProperty("text-overflow"); n.__ydGlide = false; } };
+  requestAnimationFrame(step);
+};
+const fit = el => {   // a name that is too long first gets a smaller font, down to 85 %; the scroll is for what still does not fit
+  const n = (el.shadowRoot || el).querySelector(".bubble-name"); if (!n || n.__ydGlide || !n.clientWidth) return;
+  n.style.removeProperty("font-size"); const cs = getComputedStyle(n), fs = parseFloat(cs.fontSize), txt = n.textContent.trim();
+  const cx = (glide.cv = glide.cv || document.createElement("canvas")).getContext("2d"); cx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const w = cx.measureText(txt).width + (parseFloat(cs.letterSpacing) || 0) * txt.length; if (w <= n.clientWidth) return;
+  n.style.setProperty("font-size", Math.max(.85, n.clientWidth / w) * fs + "px", "important");
+};
+const ease = x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+const seenIn = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) setTimeout(() => { fit(e.target); glide(e.target); }, 300); }), { threshold: 0.9 });
 const measure = el => {
   const w = el.offsetWidth; if (!w) return;   // hidden (a closed pop-up): measured when it shows
   const row = rowOf(el), rw = row ? row.clientWidth : 0;
   el.toggleAttribute("yadash-narrow", w < NARROW_PX || (rw > 0 && w < rw * SHARE));
   if (el.config && el.config.yadash_one_line) whole(el);
+  if (el.config && el.config.yadash_glide) fit(el);
+  if (el.config && (el.config.yadash_one_line || el.config.yadash_glide) && !el.__ydSeen) { el.__ydSeen = true; seenIn.observe(el); }
 };
 export function start(api) {
   const seen = new WeakSet(), inRow = new Map();   // row element -> the cards measured against it

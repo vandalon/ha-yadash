@@ -10,6 +10,8 @@ import re
 import json
 from typing import Any
 
+from .climate_action import action_sensor_id, needs_estimate
+from .backgrounds import current, view_background
 from .assets import (APPLIANCE_CSS, mdi_path, APP_BG, ATV_BG, ATV_BG_LIGHT, ATV_PATH, CHEV, MDI_PATH, MEDIA_KIND, NOGAP,
                      PERSON_MAP_LAND, PERSON_PIC_LAND, PET_TPL, POPUP_PERSON_LAND,
                      TV_BG, TV_BG_LIGHT, styles_pass, ASSIST_CHIP_CSS, VACUUM_POPUP_CSS)
@@ -593,7 +595,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#openings", "name": G["text_openings"], "icon": "mdi:door-open", "full_width_on_mobile": True, "cards": cards, "grid_options": {"columns": 12}}
 
     def locks_popup():
-        cards = [{"type": "tile", "entity": e, "name": fname(e), "features": [{"type": "lock-commands"}], "tap_action": {"action": "more-info"}, "grid_options": {"columns": 12}} for e in LOCKS]
+        cards = [{"type": "tile", "entity": e, "name": fname(e), "features": [{"type": "lock-commands"}], "features_position": "inline", "tap_action": {"action": "more-info"}, "grid_options": {"columns": 12}} for e in LOCKS]
         return {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#locks", "name": "Locks", "icon": "mdi:lock", "full_width_on_mobile": True, "cards": cards, "grid_options": {"columns": 12}}
 
     WALERTS = weather_alerts(snap)
@@ -664,10 +666,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if CLIM.get("main"):
             e = CLIM["main"]
             cl.append({"type": "tile", "entity": e, "name": CLIM.get("main_name") or fname(e), "features": [{"type": "target-temperature", "style": "icons"}], "features_position": "inline", "tap_action": {"action": "navigate", "navigation_path": chash(e)}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12, "rows": 1}})
+        est = lambda e: action_sensor_id(e) if needs_estimate((snap["states"].get(e) or {}).get("attributes")) else None   # heat or cool in auto mode (sensor.py ClimateActionSensor)
         for a in CLIM.get("acs") or []:
             e = a["entity"]
             if True:   # every air conditioner (MHI too: its MHI card is in the pop-up) gets the core tile as the HeatPump one (- and + in its row, the mode as text and as the badge); its icon is a power button (climate toggle: off, or back to the last mode); every mode is in its pop-up. A core tile (no community card); the personal mushroom tile stays for a stored custom AC card
-                cl.append({"type": "tile", "entity": e, "name": a.get("name") or fname(e), "icon": "mdi:power", "yadash_short": True, "state_content": ["state", "current_temperature"], "features": [{"type": "target-temperature", "style": "icons"}], "features_position": "inline", "tap_action": {"action": "navigate", "navigation_path": chash(e)}, "hold_action": {"action": "more-info"}, "icon_tap_action": {"action": "toggle"}, "grid_options": {"columns": 6}, "style_vars": BB.climate_mode_badge(e)[0], "card_mod": {"style": AC_CONTROLS_CSS + BB.climate_mode_badge(e)[1]}})
+                cl.append({"type": "tile", "entity": e, "name": a.get("name") or fname(e), "icon": "mdi:power", "yadash_short": True, "state_content": ["state", "current_temperature"], "features": [{"type": "target-temperature", "style": "icons"}], "features_position": "inline", "tap_action": {"action": "navigate", "navigation_path": chash(e)}, "hold_action": {"action": "more-info"}, "icon_tap_action": {"action": "toggle"}, "grid_options": {"columns": 6}, "style_vars": BB.climate_mode_badge(e, est(e))[0], "card_mod": {"style": AC_CONTROLS_CSS + BB.climate_mode_badge(e, est(e))[1]}})
                 continue
             cl.append(dict(BB.climate(e, a.get("name") or fname(e), tap_action={"action": "toggle"}, button_action={"tap_action": {"action": "navigate", "navigation_path": chash(e)}, "hold_action": {"action": "more-info"}}), grid_options={"columns": 6}))
         return out, cl
@@ -1232,7 +1235,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             mode = vac_mode_entity(c)
             cards.append({"type": "tile", "entity": c, "state_content": ["state", "battery_level"], "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"},
                           "features": [{"type": "custom:yadash-vacuum-feature", **({"mode_entity": mode} if mode else {})}], "features_position": "inline", "grid_options": {"columns": 12}})
-        for c in r["lock"]: cards.append({"type": "tile", "entity": c, "name": fname(c), "features": [{"type": "lock-commands"}], "tap_action": {"action": "more-info"}, "grid_options": {"columns": 12}})   # a full-width tile: a half-width mushroom lock card cut the name to one letter
+        for c in r["lock"]: cards.append({"type": "tile", "entity": c, "name": fname(c), "features": [{"type": "lock-commands"}], "features_position": "inline", "tap_action": {"action": "more-info"}, "grid_options": {"columns": 12}})   # a full-width tile: a half-width mushroom lock card cut the name to one letter
         for c in r["fan"]: cards.append(dict(BB.fan_slider(c), grid_options={"columns": 6}))
         for c in r["humidifier"]: cards.append(dict(BB.climate(c), grid_options={"columns": 12}))
         for c in r["water_heater"] + r["valve"] + r["safety"]: cards.append({"type": "tile", "entity": c, "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 6}})
@@ -2149,7 +2152,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         warnings.append("No rooms: " + why)
     secs.append({"type": "grid", "cards": rc})
     view = {"type": "sections", "title": G["text_home"], "path": "home", "icon": "mdi:home", "max_columns": G["max_columns"], "sections": secs}
-    if G.get("background") and G["background"] != "none": view["background"] = G["background"]
+    bg, bg_modes = view_background(G)   # an old preset gets its new look; a second one for dark mode
+    if bg: view["background"] = bg
     if G.get("theme") and G["theme"] != "none": view["theme"] = G["theme"]   # default glass; "none" = each user's own theme
     _T("room tiles")
     strip_short_tile_features(secs)
@@ -2182,6 +2186,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             for v in x.values(): empty_tiles(v)
     if EMPTY_ROOMS: empty_tiles(conf)
     _T("xb_top")
+    if bg_modes: conf["yadash_background"] = bg_modes   # read by frontend/yadash-b-mode-bg.js
     conf["yadash_behaviour"] = {k: bool(G.get(k, True)) for k in BEHAVIOUR}   # read by frontend/yadash-behaviour.js
     if G.get("two_finger_volume"):   # the dial's players: Home = the chosen one, else the Home carousel's main; a room = its own choice, else its carousel's main (off = false)
         drooms = {}

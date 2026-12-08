@@ -67,7 +67,7 @@ def light_slider(e, name=None, tap=None, hold=None, color=None, power=True, slid
                            "visibility": [{"condition": "state", "entity": e, "state": "on"}]})
     if power: subs.append({"entity": e, "icon": "mdi:power", "show_state": False, "show_background": True, "state_background": False, "tap_action": {"action": "toggle"}})
     c = {"type": BUBBLE, "card_type": "button", "button_type": "slider", "entity": e, "state_content": ["state", "brightness"], "scrolling_effect": False, "tap_to_slide": True,
-         "tap_action": tap, "hold_action": hold or {"action": "more-info"}, "sub_button": subs, "styles": LIGHT_CSS + NARROW_SLIDER_CSS}
+         "tap_action": tap, "hold_action": hold or {"action": "more-info"}, "sub_button": subs, "styles": LIGHT_CSS + NARROW_SLIDER_CSS + ONE_LINE_CSS, "yadash_glide": True}
     if name: c["name"] = name
     if icon: c["icon"] = icon
     if slider_type: c["light_slider_type"] = slider_type
@@ -77,7 +77,7 @@ def light_slider(e, name=None, tap=None, hold=None, color=None, power=True, slid
 def fan_slider(e, name=None) -> dict:
     c = {"type": BUBBLE, "card_type": "button", "button_type": "slider", "entity": e, "state_content": ["state", "percentage"], "scrolling_effect": False, "tap_to_slide": False,
          "tap_action": {"action": "toggle"}, "button_action": {"tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}},
-         "sub_button": [{"entity": e, "icon": "mdi:power", "show_state": False, "show_background": True, "state_background": False, "tap_action": {"action": "toggle"}}], "styles": LIGHT_CSS + NARROW_SLIDER_CSS}
+         "sub_button": [{"entity": e, "icon": "mdi:power", "show_state": False, "show_background": True, "state_background": False, "tap_action": {"action": "toggle"}}], "styles": LIGHT_CSS + NARROW_SLIDER_CSS + ONE_LINE_CSS, "yadash_glide": True}
     if name: c["name"] = name
     return c
 
@@ -91,7 +91,7 @@ def climate(e, name=None, modes=True, **extra) -> dict:
     if name: c["name"] = name
     attr = {"climate": "hvac_modes", "humidifier": "available_modes", "water_heater": "operation_list"}.get(dom)
     if modes and attr: c["sub_button"] = [{"entity": e, "sub_button_type": "select", "select_attribute": attr, "state_background": False, "show_arrow": False}]
-    c["styles"] = NARROW_CSS
+    c["styles"] = NARROW_CSS + ONE_LINE_CSS; c["yadash_glide"] = True
     c.update(extra)
     return c
 
@@ -114,6 +114,7 @@ def vacuum(e, attrs=None, name=None) -> dict:
     c = {"type": BUBBLE, "card_type": "button", "button_type": "state", "entity": e, "state_content": ["state", BATTERY_PCT], "scrolling_effect": False,
          "button_action": {"tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}}, "sub_button": subs,
          "styles": ".bubble-icon { color: ${state === 'cleaning' ? 'var(--green-color)' : state === 'error' ? 'var(--red-color)' : ''} !important; }\n" + ROUND_SUBS + NARROW_CSS}
+    c["styles"] += ONE_LINE_CSS; c["yadash_glide"] = True
     if name: c["name"] = name
     return c
 
@@ -138,9 +139,13 @@ def button(e=None, name=None, icon=None, state=None, color=None, tap=None, hold=
     dflt = {"action": "more-info" if e else "none"}   # more-info without an entity opens an empty dialog
     acts = {"tap_action": tap or dflt, "hold_action": hold or dflt, "double_tap_action": double or {"action": "none"}}
     c["button_action"] = dict(acts); c.update(copy.deepcopy(acts))
-    css = icon_css(color) + extra_css
-    if css: c["styles"] = css
+    css = icon_css(color) + extra_css + ("" if ONE_LINE_CSS in extra_css else ONE_LINE_CSS)   # every button: name and state on one line; a cut name scrolls once (yadash_glide)
+    c["styles"] = css; c["yadash_glide"] = True
     return c
+
+
+# one line for the name and the state, with an ellipsis (frontend/yadash-b-narrow.js scrolls a cut name once when it comes into view)
+ONE_LINE_CSS = ".bubble-name, .bubble-state { -webkit-line-clamp: 1 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; display: block !important; }\n"
 
 
 def _jinja_or_text(v) -> str:
@@ -169,15 +174,18 @@ CLIMATE_MODE_PATHS = {   # the mode badge of a climate tile whose device reports
 }
 
 
-def climate_mode_badge(e) -> tuple[dict, str]:
+def climate_mode_badge(e, est: str | None = None) -> tuple[dict, str]:
     """(style_vars, CSS) for a tile: a small round badge with the mode's icon and colour on the tile icon, on every width, only while the
     device has no hvac_action (else Home Assistant's own badge shows) and is in a known mode (off: none)."""
-    sv = {"yadash-mode-icon": {"entity": e, "map": {m: _badge_uri(p) for m, p in CLIMATE_MODE_PATHS.items()} | {"*": "none"}, "default": "none"},
-          "yadash-mode-color": {"entity": e, "map": {m: "var(--state-climate-%s-color, var(--%s-color))" % (m, {"cool": "blue", "heat": "deep-orange", "heat_cool": "amber", "auto": "green", "dry": "orange", "fan_only": "cyan"}[m]) for m in CLIMATE_MODE_PATHS} | {"*": "transparent"}, "default": "transparent"},
+    src = est or e   # est: the YADASH action sensor (engine/climate_action.py): heat or cool in auto mode, else the mode
+    sv = {"yadash-mode-icon": {"entity": src, "map": {m: _badge_uri(p) for m, p in CLIMATE_MODE_PATHS.items()} | {"*": "none"}, "default": "none"},
+          "yadash-mode-color": {"entity": src, "map": {m: "var(--state-climate-%s-color, var(--%s-color))" % (m, {"cool": "blue", "heat": "deep-orange", "heat_cool": "amber", "auto": "green", "dry": "orange", "fan_only": "cyan"}[m]) for m in CLIMATE_MODE_PATHS} | {"*": "transparent"}, "default": "transparent"},
           "yadash-mode-show": {"entity": e, "attribute": "hvac_action", "map": {"*": "none"}, "default": "block"}}
     css = ("ha-tile-icon { position: relative; }\n"
            "ha-tile-icon::after { content: \"\"; display: var(--yadash-mode-show, none); position: absolute; top: -3px; right: -3px; width: 16px; height: 16px; border-radius: 50%; "
            "background: var(--yadash-mode-icon, none) center / 12px no-repeat, var(--yadash-mode-color, transparent); pointer-events: none; }\n")
+    if est:   # the tile colour follows the estimate too (heat: orange, cool: blue), not Home Assistant's auto amber (glass.js hui-tile-card)
+        sv["yadash-mode-tile"] = {**sv["yadash-mode-color"], "map": {**sv["yadash-mode-color"]["map"], "*": "var(--state-climate-off-color, var(--state-inactive-color))"}, "default": "var(--state-inactive-color)"}
     return sv, css
 
 
@@ -192,15 +200,15 @@ def badge_css(icon, color, text=None) -> str:
     show = ("{% set b %}" + ic + "{% endset %}{{ 'block' if b | trim else 'none' }}") if icon and tpl else ("block" if (icon or text) else "none")
     col = color_expr(color) or "var(--red-color)"
     names = [n for n in BADGE_ICONS if n in ic] if not text else []
-    if not names: img, size = "none", "min-width: 12px; height: 12px; padding: 0 3px; border-radius: 6px; top: -3px; right: -3px;"
+    if not names: img, size = "none", "min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; top: -8px; right: -8px;"
     else:
         if tpl: img = "{% set b %}" + ic + "{% endset %}{% set b = b | trim %}" + "".join("{%% %s b == '%s' %%}%s" % ("if" if i == 0 else "elif", n, _badge_uri(BADGE_ICONS[n])) for i, n in enumerate(names)) + "{% else %}none{% endif %}"
         else: img = _badge_uri(BADGE_ICONS[names[0]])
-        size = "width: 16px; height: 16px; border-radius: 50%; top: -5px; right: -5px;"
-    return (".bubble-icon-container { overflow: visible !important; position: relative; }\n"
+        size = "width: 20px; height: 20px; border-radius: 50%; top: -10px; right: -10px;"
+    return (".bubble-icon-container, .bubble-button-container { overflow: visible !important; } .bubble-icon-container { position: relative; }\n"   # the badge sits half over the tile edge
             ".bubble-icon-container::after { content: %s; display: %s; position: absolute; %s box-sizing: border-box;"
-            " background: %s center / 11px 11px no-repeat, %s; box-shadow: 0 0 0 1.5px var(--ha-card-background, var(--card-background-color, #fff));"
-            " color: #fff; font-size: 9px; font-weight: 700; line-height: 12px; text-align: center; }\n" % (_jinja_or_text(text or ""), show, size, img, col))
+            " background: %s center / 13px 13px no-repeat, %s; box-shadow: 0 0 0 1.5px var(--ha-card-background, var(--card-background-color, #fff));"
+            " color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }\n" % (_jinja_or_text(text or ""), show, size, img, col))
 
 
 ICON_ONLY_CSS = (".bubble-name-container { display: none !important; }\n"   # a small Home tile with only its icon: the icon in the middle

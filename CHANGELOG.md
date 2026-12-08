@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.4
+
+- BUG: every Bubble Card button (motion, lights, fans, switches, sensors, the vacuum and the climate cards) shows the name and the state on one line each, so the text is no longer cramped. A name that does not fit scrolls to its end and back once when the tile comes into view.
+- BUG: the lock tile has its lock and unlock buttons on the same row as the name, so it is one row high, like the shutter and vacuum tiles.
+- FEATURE: a Bubble button name that is too long first gets a smaller font, down to 85 %. Only a name that still does not fit scrolls.
+- BUG: the "now" mark on the price graph is a thin, lighter line with no knob.
+- BUG: button rows such as the lock buttons no longer show a sliver of color between the round buttons.
+- FEATURE: eleven new backgrounds next to the gradients: soft color clouds with a fine grain (Graphite, Indigo, Violet, Ocean, Ember, Sage, Dusk, HA blue and Mesh clouds), and Mist dots and Mist waves.
+- FEATURE: a glow from the middle of the screen in eight colors (Graphite, Indigo, Violet, Ocean, Ember, Sage, Dusk and HA blue glow). Each color now has three kinds: gradient, clouds and glow, next to each other in the list.
+- BUG: room tiles get the same light hover tint as the other tiles.
+- BUG: a room name no longer runs under the appliance and door icons on the room tile. The icons use the space the name leaves free, and at least half of the line. Icons that do not fit drop off from the right, the window icon first.
+- FEATURE: an air conditioner or thermostat in auto mode that does not say if it heats or cools now gets a heat or cool badge. YADASH weighs the signs together: the room temperature against the target (1 degree margin), what it did before, and, when there is a weather entity, the outdoor temperature (5 degrees colder outside rules out cooling, 5 degrees warmer rules out heating). When the signs are not clear, the badge stays amber (auto). One sensor per such device: sensor.yadash_<name>_action.
+- BUG: the badges on the small Home tiles (open lock, charging bolt, counts) are bigger and sit half over the corner of the icon, so they are easier to see.
+- FEATURE: a background per mode. In edit mode, Settings > Style shows one Background field: the one for the mode your screen is in, with the backgrounds that suit that mode. The dashboard changes with the mode. (The integration settings show both fields.) Eight new sleek backgrounds for light mode (Aluminium, Light beam, Cool slate, Single glow, Fine grid, Diagonal split, Pearl sheen, Graphite light). New default: Light beam in light mode, Ocean glow in dark mode.
+- BUG: the background stays still when the page scrolls, also in Safari and the Home Assistant app.
+
 ## 0.4.3
 
 - BUG: the floor headers on the main screen (for example Ground floor) have no glass button look any more. Only the chips of the media player have it.

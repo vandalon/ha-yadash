@@ -35,7 +35,48 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         for i, k in enumerate(("errors", "warnings")):
             ents.append(TemplateSensor(mgr, f"alerts_{k}", G["alert_sensors"][i], f"Alerts {k}", "mdi:alert-circle-outline" if k == "errors" else "mdi:battery-alert-variant-outline",
                                        lambda k=k: (mgr.result.get("alerts") or {}).get(k), jit(i)))
+    from .engine.climate_action import needs_estimate
+    W = next((x.entity_id for x in hass.states.async_all("weather")), None)   # the outdoor temperature, when there is a weather entity
+    ents += [ClimateActionSensor(hass, mgr, x.entity_id, W) for x in hass.states.async_all("climate") if needs_estimate(x.attributes)]   # heat or cool in auto mode, for climates that do not say it
     add(ents)
+
+
+class ClimateActionSensor(RestoreEntity, SensorEntity):
+    """The mode to show on the tile badge of a climate without hvac_action: in an automatic mode "heat" or "cool" from the room temperature,
+    its target, the last result (history) and the outdoor temperature, else the mode itself (engine/climate_action.py)."""
+    _attr_should_poll = False
+    _attr_icon = "mdi:thermostat-auto"
+
+    def __init__(self, hass, mgr, climate: str, weather: str | None) -> None:
+        from .engine.climate_action import action_sensor_id
+        self._c = climate; self._w = weather
+        self._attr_unique_id = f"{mgr.entry.entry_id}_action_{climate}"
+        self.entity_id = action_sensor_id(climate)
+        self._attr_name = (hass.states.get(climate).attributes.get("friendly_name") or climate) + " action"
+        self._attr_native_value = None
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.helpers.event import async_track_state_change_event
+        last = await self.async_get_last_state()
+        self._hist = (last.attributes.get("last_seen") if last else None) or (last.state if last and last.state in ("heat", "cool") else None)   # history: the last heat or cool, also while amber shows
+        self.async_on_remove(async_track_state_change_event(self.hass, [self._c] + ([self._w] if self._w else []), lambda e: self._update()))
+        self._update()
+
+    @callback
+    def _update(self) -> None:
+        from .engine.climate_action import estimate
+        s = self.hass.states.get(self._c)
+        if s is None: return
+        a = s.attributes; f = lambda v: float(v) if isinstance(v, (int, float)) or (isinstance(v, str) and v.replace(".", "", 1).lstrip("-").isdigit()) else None
+        cur = f(a.get("current_temperature"))
+        low = f(a.get("target_temp_low")) if a.get("target_temp_low") is not None else f(a.get("temperature"))
+        high = f(a.get("target_temp_high")) if a.get("target_temp_high") is not None else f(a.get("temperature"))
+        w = self.hass.states.get(self._w) if self._w else None
+        out = f(w.attributes.get("temperature")) if w else None
+        prev = self._attr_native_value
+        v = estimate(s.state, cur, low, high, out, self._hist)
+        if v in ("heat", "cool"): self._hist = v; self._attr_extra_state_attributes = {"last_seen": v}
+        if v != prev or self._attr_native_value is None: self._attr_native_value = v; self.async_write_ha_state()
 
 
 SPEC_META = ("name", "icon", "state_from", "merge", "rate_limit")   # keys of a sensor spec that are no templates
