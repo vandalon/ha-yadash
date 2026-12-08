@@ -26,7 +26,7 @@ def _templates(out):
 
 @pytest.mark.parametrize("text", NASTY)
 def test_text_options_keep_every_template_valid(text):
-    keys = ("text_appliance_off", "text_motion", "text_quiet", "text_lights_off", "text_at_home", "text_running")
+    keys = ("text_appliance_off", "text_motion", "text_quiet", "text_lights_off", "text_running")
     out = T.gen({"general": {k: text for k in keys}})
     env = jinja2.Environment()
     for t in _templates(out):

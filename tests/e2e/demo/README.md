@@ -37,6 +37,8 @@ The demo-only integration `yadash_demo_extras` (in `template/custom_components`)
 - Rooms with Dutch names and no area icon: Tuin, Hal, Hobbykamer, Kinderkamer, Speelkamer, Slaapkamer Achter, Zolder and Kelder. Each room has one light.
 - Energy data in the Energy dashboard settings: grid power, grid import and export totals, solar power and energy, and an hourly energy price. The integration also adds a fridge plug, a dishwasher plug and a TV plug, each with a power sensor. Living Room, Bedroom, Kelder, Hobbykamer and Garage each get a temperature and a humidity sensor with a daily curve.
 
+- Doors and windows for the doors tile. Ground floor: Front door (Entrance), Back door (Kitchen), Sliding door (Living Room) and Kitchen window, which has a Tilt sensor. First floor: Bedroom window and Office window. Inside doors: Hal door and Bedroom door. A 3D printer (Hobbykamer) has a door and a camera image, so its door starts hidden. Each one follows `input_boolean.demo_open_<key>` (the tilt sensor `input_boolean.demo_tilt_kitchen_window`): turn it on to open it. At the start the back door, the kitchen window (tilted), the office window, the Hal door and the printer door are open. Two group helpers, `Outside` and `Critical`, hold the outside ones and the three doors. YADASH does not use them until you pick them in the doors tile settings.
+
 `up.sh` adds the extras to the main demo after it saves the test snapshot. The e2e tests and `reset.sh` use the state without the extras. `update.sh` keeps them.
 
 To add the extras again, for example after `reset.sh`, run this from this folder while the demo runs:

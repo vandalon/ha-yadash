@@ -33,7 +33,7 @@ def _setup(monkeypatch, saved):
     def register(h, name, **kw):
         calls.append(kw); panels[kw["frontend_url_path"]] = kw
     Y.frontend.async_register_built_in_panel = register
-    hass = NS(data={LV: NS(dashboards={}), "frontend_panels": panels}, async_add_executor_job=_job)
+    hass = NS(data={LV: NS(dashboards={}), "frontend_panels": panels}, async_add_executor_job=_job, bus=NS(async_fire=lambda *a, **k: None))
     mgr = Y.Manager.__new__(Y.Manager)
     mgr.hass = hass; mgr.entry = NS(entry_id="e", data={}, options={}); mgr.url = None; mgr._panel = None; mgr.lock = asyncio.Lock()
     return mgr, hass, calls

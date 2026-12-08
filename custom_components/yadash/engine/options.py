@@ -16,14 +16,14 @@ TEXTS = {   # every visible string of the generated dashboard (English defaults;
     "text_home": "Home", "text_climate": "Climate", "text_outside": "Outside", "text_layout": "Layout",
     "text_categories": "Categories", "text_whole_floor": "(whole floor)", "text_dashboard_layout": "Dashboard layout",
     "text_hidden": "Hidden", "text_shown": "Shown", "text_people": "People", "text_weather": "Weather",
-    "text_cameras": "Cameras", "text_alerts": "Alerts", "text_at_home": "Home", "text_away": "Away",
+    "text_cameras": "Cameras", "text_alerts": "Alerts",
     "text_motion": "Motion", "text_quiet": "No motion", "text_lights_off": "Lights off", "text_lights": "Lights", "text_lights_lower": "lights",
     "text_lights_fan": "Lights and fan", "text_shutters": "Shutters", "text_devices": "Devices", "text_switches": "Switches",
     "text_doors_windows": "Doors and windows", "text_appliances": "Appliances", "text_running": "Running", "text_appliance_off": "Off", "text_sensors": "Sensors", "text_colour": "color", "text_blind": "Shutter",
     "text_outside_temperature": "Outside temperature", "text_outside_humidity": "Outside humidity",
     "text_idle": "Nothing playing", "text_say": "Say something…", "text_say_in": "Say something in the {room}…", "text_say_to": "Say something to {name}…",
     "text_door_lock": "Door lock", "text_open_door": "Open door", "text_light": "Light", "text_lock_confirm": "Change this lock? Please confirm.",
-    "text_tap_to_show": "tap to show", "text_nothing_in": "Nothing to show in {room}", "text_rooms": "Rooms", "text_openings": "Doors and windows", "text_all_closed": "All doors and windows are closed",
+    "text_tap_to_show": "tap to show", "text_nothing_in": "Nothing to show in {room}", "text_rooms": "Rooms", "text_openings": "Doors and windows", "text_all_closed": "All doors and windows are closed", "text_open_red": "Critical", "text_open_orange": "Warning", "text_open_inside": "Ignored", "text_open_closed": "Closed",
 }
 
 COLOR_PRESETS = [
@@ -36,7 +36,7 @@ COLOR_PRESETS = [
 
 GENERAL = {
     "title": "Home", "url_path": "home-dashboard", "icon": "yadash:logo", "show_in_sidebar": True, "require_admin": False, "admin_edit": True, "theme": "glass", "background": PRESETS["ocean"][1], "max_columns": 2, "tile_columns": 6, "room_popup_width": "1.5 columns",
-    "detect_appliances": True, "autohide_header": True, "autohide_users": [], "presence_chips": [], "device_location": False, "location_entity": "sensor.this_device_area",
+    "detect_appliances": True, "autohide_header": True, "autohide_users": [], "device_location": False, "location_entity": "sensor.this_device_area",
     "room_sensor": "sensor.yadash_room_{area}",
     "alert_sensors": ["sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings"],
     "room_lights_script": "", "strip_area_names": True, "home_items_in_rooms": False, "sensor_graph_hours": 12, "currency": "", "tts_presets": [], "color_presets": COLOR_PRESETS, **TEXTS,
@@ -67,7 +67,8 @@ def migrate_options(opts: dict[str, Any] | None) -> dict[str, Any]:
     A = dict(o.get("access") or {})
     g = o.get("general") or {}; m = o.get("media") or {}; h = o.get("home") or {}
     g.pop("kiosk_users", None); A.pop("kiosk_users", None)   # the option is gone: stored values are dropped quietly
-    for k in ("autohide_users", "presence_chips"):
+    g.pop("chips", None); g.pop("presence_chips", None); A.pop("presence_chips", None)   # the top bar of status chips is gone (2026-12-08): stored values are dropped quietly
+    for k in ("autohide_users",):
         if k in g: A[k] = g.pop(k)
     if "switch_users" in m: A["switch_users"] = m.pop("switch_users")
     asi = h.get("assistant") or {}
@@ -77,6 +78,15 @@ def migrate_options(opts: dict[str, Any] | None) -> dict[str, Any]:
     for p in m.get("players") or []:
         if isinstance(p, dict) and p.pop("kiosk_player", False): A.setdefault("kiosk_player", p.get("entity"))   # a stored value that is no dict (restore takes free data) is skipped
     _migrate_carousel(m)
+    al = h.get("alerts")
+    if isinstance(al, dict) and ("outside_doors" in al or "doors_entity" in al):   # 0.4.x: "Outside doors" becomes a Red-when-open exception per sensor; "Sensor of the doors tile" is gone
+        out = al.pop("outside_doors", None); al.pop("doors_entity", None)
+        if isinstance(out, list) and out:
+            ok = dict(al.get("opening_kind") or {})
+            for e in out:
+                if isinstance(e, str): ok.setdefault(e, "red")
+            al["opening_kind"] = ok
+        if not al: h.pop("alerts", None)
     for r in (o.get("rooms") or {}).values():   # rooms.<r>.camera_card becomes an ordinary card of the room pop-up: the editor moves, resizes and removes it
         cc = r.pop("camera_card", None) if isinstance(r, dict) else None
         if isinstance(cc, dict) and cc.get("type"):
@@ -291,7 +301,6 @@ def energy_power(energy: dict | None) -> dict:
                          ("export_price_fixed", ft.get("number_energy_price"))):
                 if v: out.setdefault(k, v)
             if ff.get("entity_energy_price"): out.setdefault("price", ff["entity_energy_price"])
-            out.setdefault("usage_power", []).extend(f["stat_energy_from"] for f in (s.get("flow_from") or [s]) if f and f.get("stat_energy_from") and f["stat_energy_from"] not in out["usage_power"])   # every grid meter: the use per hour on the price graph
             pc = s.get("power_config") or {}
             out.setdefault("grid_import_power", pc.get("stat_rate_from") or pc.get("stat_rate") or s.get("stat_rate"))   # stat_rate: one net sensor (below zero on export)
             if pc.get("stat_rate_to"): out.setdefault("grid_export_power", pc["stat_rate_to"])
@@ -373,8 +382,7 @@ def _resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | N
     o = migrate_options(opts)   # room groups of version 4 are migrated once (async_migrate_entry, the import step): here an extra-rooms-only group looks the same and would hide every room in no group
     A = o.get("access") or {}
     G = _merge(GENERAL, o.get("general"))
-    if "chips" in G: G["chips"] = normalize_chips(G["chips"])
-    for k in ("autohide_users", "presence_chips"):
+    for k in ("autohide_users",):
         if A.get(k): G[k] = copy.deepcopy(A[k])
     G.pop("use_existing_helpers", None)   # removed option: old saved options may still have it
     st = snap["states"]
@@ -1060,51 +1068,3 @@ def input_source(snap: dict, entities) -> str | None:
         if src: return src
     return None
 
-
-CHIP_MAX = 6
-CHIP_KINDS = [("alarm", "Alarm", "mdi:shield-home"), ("weather", "Weather", "mdi:weather-partly-cloudy"), ("openings", "Open doors and windows", "mdi:door-open"), ("lights", "Lights on", "mdi:lightbulb-on"),
-              ("energy", "Energy now", "mdi:flash"), ("media", "Media playing", "mdi:play-circle"), ("alerts", "Alerts", "mdi:bell-alert"), ("updates", "Updates available", "mdi:package-up"),
-              ("presence", "Who is home", "mdi:account"),
-              ("away", "Away or guest mode", "mdi:bag-suitcase"), ("night", "Night or do-not-disturb mode", "mdi:weather-night")]   # the kinds of chip of the fixed top bar on Home
-
-
-def normalize_chips(v) -> list:
-    """The `chips` option: known kinds once each (a stored dict = a custom chip stays), at most CHIP_MAX."""
-    known = {k for k, _l, _i in CHIP_KINDS}; out = []
-    for c in v if isinstance(v, (list, tuple)) else []:
-        if isinstance(c, dict) or (isinstance(c, str) and c in known and c not in out): out.append(c)
-    return out[:CHIP_MAX]
-
-
-MODE_WORDS = {"away": ("guest", "away", "vacation", "holiday"), "night": ("dnd", "do_not_disturb", "night", "sleep", "bedtime")}   # the words of a mode switch's id or name (the two mode chips of the top bar)
-MODE_DOMAINS = ("input_boolean", "switch", "select", "scene", "binary_sensor")   # best first: a toggle you can flip, then a selector, a scene, a read-only flag
-
-
-def mode_entity(snap: dict, kind: str) -> str | None:
-    """The existing entity that is the "away / guest" or "night / do not disturb" mode (none = no chip; nothing is created). Matches whole words of the entity id or name; settings of one device (a speaker's night sound, a panel's clock), lights and sensors are not modes: only helpers and device-less entities count."""
-    import re
-    words = MODE_WORDS.get(kind) or (); st = snap.get("states") or {}
-    hidden = {e["entity_id"] for e in snap.get("entities", []) if e.get("hidden_by") or e.get("disabled_by")}
-    rx = re.compile(r"(?:^|[^a-z])(?:%s)(?:[^a-z]|$)" % "|".join(words))
-    skip = re.compile(r"light|lamp|led|sensor|alarm|camera|motion|detect|thermostat|heat|climate|sound|clock|panel|sunrise|sunset|day_night|vacuum|printer|speaker")
-    dev = {e["entity_id"]: e.get("device_id") for e in snap.get("entities", [])}   # a mode of the home is a helper, not a setting of one device (a speaker's night sound, a panel's night clock)
-    best = None
-    for e, v in st.items():
-        d = e.split(".")[0]
-        if d not in MODE_DOMAINS or e in hidden or (d != "input_boolean" and dev.get(e)): continue
-        t = (e.split(".", 1)[1] + " " + str((v.get("attributes") or {}).get("friendly_name") or "")).lower()
-        if not rx.search(t) or skip.search(t): continue
-        r = (MODE_DOMAINS.index(d), e)
-        if best is None or r < best: best = r
-    return best[1] if best else None
-
-
-def suggest_chips(snap: dict, o: dict | None = None) -> list:
-    """The chips that fit what this Home Assistant has, best first (alarm, weather, doors and windows, lights, power, media, presence, alerts, updates)."""
-    st = snap.get("states") or {}; g = (o or {}).get("general") or {}
-    hidden = {e["entity_id"] for e in snap.get("entities", []) if e.get("hidden_by") or e.get("disabled_by")}
-    has = lambda dom, cls=None: any(e.startswith(dom + ".") and e not in hidden and (cls is None or v["attributes"].get("device_class") in cls) for e, v in st.items())
-    want = [("alarm", has("alarm_control_panel")), ("weather", has("weather")), ("openings", has("binary_sensor", ("door", "window", "opening", "garage_door"))), ("lights", has("light")),
-            ("energy", has("sensor", ("power",))), ("media", has("media_player")), ("presence", bool(g.get("presence_chips"))),
-            ("alerts", True), ("updates", has("update")), ("away", bool(mode_entity(snap, "away"))), ("night", bool(mode_entity(snap, "night")))]
-    return [k for k, ok in want if ok][:CHIP_MAX]

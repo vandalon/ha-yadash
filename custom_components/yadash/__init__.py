@@ -37,7 +37,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from .bundle import async_load_cards
 from . import native
 from .const import DOMAIN, EXTRA_CARDS, HACS_CARDS, missing_own_cards, HUE_ICONS_URL, SIGNAL_GENERATED
-from .engine.generator import generate
+from .engine.generator import PRICE_ACTIONS, generate
 from .engine.timing import Laps
 from .engine.remote_keep import merge_remote_cards
 from .engine.options import general_options, migrate_options, resolve
@@ -46,6 +46,7 @@ from .engine.energy_today import ENTITY as ENERGY_TODAY
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR]
 CARDS_KEY = f"{DOMAIN}_cards"
+EVENT_UNCHANGED = "yadash_dashboard_unchanged"   # a regeneration that left the dashboard the same (yadash-edit.js waits for it)
 
 
 def dashboard_id(entry: ConfigEntry) -> str:
@@ -91,6 +92,7 @@ def snapshot_parts(hass: HomeAssistant) -> dict[str, Any]:
         "ev_entries": {x.entry_id: {"title": x.title, **{k: v for k, v in {**x.data, **x.options}.items() if k in ("charger_entity", "ev_soc_sensor")},   # which car / charger a charging integration drives (these keys only)
                                     "ev_chargers": [{k: c.get(k) for k in ("id", "name", "vehicle_soc_entity")} for c in {**x.data, **x.options}.get("ev_chargers") or []]}
                        for d in ("ev_smart_charging", "solar_energy_management") for x in hass.config_entries.async_entries(d)},
+        "price_entries": {d: [x.entry_id for x in hass.config_entries.async_entries(d)] for d in PRICE_ACTIONS if hass.config_entries.async_entries(d)},   # integrations with a market price action (tomorrow's gas price)
         "ma_apple": apple.get("v"),   # Apple Music in Music Assistant: True / False, None = unknown (see async_ma_apple)
         "ma_has_sonos": apple.get("sonos"),   # Music Assistant has the Sonos provider: True / False, None = unknown
         "locale": {"currency": hass.config.currency, "temperature_unit": hass.config.units.temperature_unit, "language": hass.config.language},   # units and currency of this HA
@@ -120,7 +122,7 @@ def snapshot_from_parts(p: dict[str, Any]) -> dict[str, Any]:
         "areas": [{"area_id": a.id, "name": a.name, "icon": a.icon, "floor_id": a.floor_id, "temperature_entity_id": getattr(a, "temperature_entity_id", None),
                    "humidity_entity_id": getattr(a, "humidity_entity_id", None)} for a in p["areas"]],
         "floors": [{"floor_id": f.floor_id, "name": f.name, "icon": f.icon, "level": f.level} for f in p["floors"]],
-        "ma_entries": p["ma_entries"], "ev_entries": p.get("ev_entries") or {}, "ma_apple": p["ma_apple"], "ma_has_sonos": p["ma_has_sonos"], "locale": p["locale"], "cards": p["cards"],
+        "ma_entries": p["ma_entries"], "ev_entries": p.get("ev_entries") or {}, "price_entries": p.get("price_entries") or {}, "ma_apple": p["ma_apple"], "ma_has_sonos": p["ma_has_sonos"], "locale": p["locale"], "cards": p["cards"],
     }
 
 
@@ -401,6 +403,8 @@ class Manager:
         if changed:   # saved (lovelace_updated) only when it changed
             await existing.async_save(res["config"]); T("save")
             _LOGGER.info("YADASH: saved /%s", url)
+        else:   # no lovelace_updated follows: the editor waits for this one instead of its 12 s timeout (a setting that leaves the dashboard the same)
+            self.hass.bus.async_fire(EVENT_UNCHANGED, {"url_path": url})
         if T.on:
             t = time.perf_counter(); n = len(json.dumps(res["config"])); T.t += time.perf_counter() - t   # the size check is not counted
             T.note("json %d kB, %s" % (n // 1024, "saved" if changed else "unchanged, not saved"))
@@ -473,8 +477,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[CARDS_KEY] = await async_load_cards(hass, {"webos_pointer": {"side_channel": bool(g["side_channel"]), "side_port": int(g["side_port"])}})
     hass.async_create_task(async_ma_apple(hass))   # after the cards: their Music Assistant API asks it
     if EDIT_KEY not in hass.data:   # edit mode: own guard, set only when it worked (a failed setup can be retried by a reload)
-        from .ws import async_register as ws_register
-        ws_register(hass)
+        from .ws import async_register as ws_register, own_card_types
+        ws_register(hass); await hass.async_add_executor_job(own_card_types)   # read the own card types once, off the event loop (edit/info sends them)
         from .frontend_serve import async_serve
         fdir = Path(__file__).parent / "frontend"
         await async_serve(hass, [(f"/{DOMAIN}/{n}", fdir / n) for n in ("yadash-edit.js", "yadash-fold.js", "yadash-room-tile.js", "yadash-vacuum-card.js", "yadash-ev-card.js", "yadash-light-slider.js", "yadash-master.js", "yadash-graph.js", "yadash-behaviour.js", "yadash-switch.js", "yadash-icons.js", "yadash-chips.js")])

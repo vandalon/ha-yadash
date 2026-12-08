@@ -31,9 +31,11 @@ async function session(browser, vpName, opts = {}) {
   await ctx.addInitScript(DEEP);
   const page = await ctx.newPage();
   const log = { console: [], pageerrors: [], failed: [] };
-  page.on("console", (m) => { if (["error", "warning"].includes(m.type())) log.console.push({ type: m.type(), text: m.text().slice(0, 300) }); });
+  // Bubble Card asks for its optional /local/bubble/bubble-modules.yaml; a 404 there is Bubble Card's, not a YADASH error.
+  const BUBBLE_OPT = /bubble-modules\.yaml/;
+  page.on("console", (m) => { if (["error", "warning"].includes(m.type()) && !BUBBLE_OPT.test((m.location() || {}).url || "")) log.console.push({ type: m.type(), text: m.text().slice(0, 300) }); });
   page.on("pageerror", (e) => log.pageerrors.push(String(e).slice(0, 300)));
-  page.on("response", (r) => { if (r.status() >= 400) log.failed.push(r.status() + " " + r.url().replace(H, "")); });
+  page.on("response", (r) => { if (r.status() >= 400 && !BUBBLE_OPT.test(r.url())) log.failed.push(r.status() + " " + r.url().replace(H, "")); });
   page.on("requestfailed", (r) => log.failed.push("FAILED " + r.url().replace(H, "")));
   return { ctx, page, log, vp: vpName };
 }
@@ -69,11 +71,34 @@ function makeT(name, dir) {
   };
   return t;
 }
+// Look again before a check decides that something is missing or wrong: the edit layer and pop-ups can draw late.
+// It must show within 0.5 s (SOON_MS). Later is a bug of its own: "slow", with the time. Never (by LATE_MS) is "missing".
+const SOON_MS = 500, LATE_MS = 5000;
+// timeTo runs fn in the page until it returns a truthy value or max ms pass. Returns { v, ms }: the last value and the time.
+async function timeTo(p, fn, arg = null, max = LATE_MS) {
+  const t0 = Date.now();
+  for (;;) { const v = await p.evaluate(fn, arg).catch(() => undefined); const ms = Date.now() - t0; if (v || ms >= max) return { v, ms }; await sleep(100); }
+}
+// waitFor: the same retry, up to 0.5 s, and returns only the value.
+const waitFor = async (p, fn, arg = null, ms = SOON_MS) => (await timeTo(p, fn, arg, ms)).v;
+// soon: a check that fn shows within 0.5 s. Records PASS, or FAIL "slow: N ms" or FAIL "missing after 5 s". Returns the value.
+async function soon(t, p, fn, msg, arg = null) {
+  const r = await timeTo(p, fn, arg, LATE_MS);
+  t.ok(r.v && r.ms <= SOON_MS, msg, !r.v ? "missing after " + LATE_MS / 1000 + " s" : r.ms > SOON_MS ? "slow: " + r.ms + " ms" : r.ms + " ms");
+  return r.v;
+}
+// Edit mode is on and its outlines show (the edit layer is drawn). Use it before any tap or check in edit mode.
+// With t, it also checks that the outlines show within 0.5 s after edit mode is on.
+async function editReady(p, t = null, ms = 15000) {
+  await p.waitForFunction(() => document.documentElement.hasAttribute("data-yadash-edit"), null, { timeout: ms }).catch(() => {});
+  const fn = () => window.__deep(".hd-outline").filter((o) => o.offsetWidth > 0).length;
+  return t ? soon(t, p, fn, "edit outlines show within 0.5 s after edit mode is on") : (await timeTo(p, fn, null, LATE_MS)).v;
+}
 // The open pop-up is a fixed div.panel (popup-card). Returns {w,h,text} or null.
-const popupOpen = (p) => p.evaluate(() => { const e = window.__deep("div.panel").find((x) => { const r = x.getBoundingClientRect(); return getComputedStyle(x).position === "fixed" && r.width > 150 && r.height > 80; }); return e ? { w: e.offsetWidth, h: e.offsetHeight, text: (() => { const out = []; const walk = (r) => r.childNodes.forEach((n) => { if (n.nodeType === 3) { const s = n.textContent.trim(); if (s) out.push(s); } else if (n.nodeType === 1 && !["STYLE", "SCRIPT"].includes(n.tagName)) { if (n.shadowRoot) walk(n.shadowRoot); walk(n); } }); walk(e); return out.join(" ").replace(/\s+/g, " ").slice(0, 600); })() } : null; });
+const popupOpen = (p, ms = SOON_MS) => waitFor(p, () => { const e = window.__deep("div.panel").find((x) => { const r = x.getBoundingClientRect(); return getComputedStyle(x).position === "fixed" && r.width > 150 && r.height > 80; }); return e ? { w: e.offsetWidth, h: e.offsetHeight, text: (() => { const out = []; const walk = (r) => r.childNodes.forEach((n) => { if (n.nodeType === 3) { const s = n.textContent.trim(); if (s) out.push(s); } else if (n.nodeType === 1 && !["STYLE", "SCRIPT"].includes(n.tagName)) { if (n.shadowRoot) walk(n.shadowRoot); walk(n); } }); walk(e); return out.join(" ").replace(/\s+/g, " ").slice(0, 600); })() } : null; }, null, ms);
 const setHash = (p, h) => p.evaluate((x) => { location.hash = x; }, h);
 const clearHash = (p) => p.evaluate(() => { history.replaceState(null, "", location.pathname); window.dispatchEvent(new HashChangeEvent("hashchange")); });
 // Click a bar button by its label (labels are hidden on a phone, so match textContent / title).
 const barBtn = (p, label) => p.evaluate((l) => { const b = window.__deep(".hd-bar .hd-btn").find((e) => (e.textContent + " " + (e.title || "") + " " + (e.getAttribute("aria-label") || "")).includes(l)); if (!b) return false; b.click(); return true; }, label);
 const apiToken = async () => (await token()).access_token;
-module.exports = { ha, apiToken, popupOpen, setHash, clearHash, barBtn, pw, H, VIEW, VIEWPORTS, sleep, session, openDash, settle, cardErrors, allText, makeT, DEEP };
+module.exports = { ha, apiToken, SOON_MS, timeTo, waitFor, soon, editReady, popupOpen, setHash, clearHash, barBtn, pw, H, VIEW, VIEWPORTS, sleep, session, openDash, settle, cardErrors, allText, makeT, DEEP };

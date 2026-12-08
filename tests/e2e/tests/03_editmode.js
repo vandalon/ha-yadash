@@ -1,14 +1,14 @@
 // Edit mode: enter, select, drag a tile in a normal room and in the Entrance room, resize, Cancel leaves the saved options unchanged.
 const L = require("../lib");
 const getOpts = (p) => p.evaluate(() => document.querySelector("home-assistant").hass.callWS({ type: "yadash/edit/options/get" }).then((r) => JSON.stringify(r.options)));
-async function enterEdit(p) { const c = await p.evaluate(() => { const e = window.__deep(".hd-cog")[0].getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2]; }); await p.mouse.click(c[0], c[1]); await p.waitForFunction(() => document.documentElement.hasAttribute("data-yadash-edit"), null, { timeout: 15000 }); await L.sleep(2500); }
+async function enterEdit(p, t) { const c = await p.evaluate(() => { const e = window.__deep(".hd-cog")[0].getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2]; }); await p.mouse.click(c[0], c[1]); await p.waitForFunction(() => document.documentElement.hasAttribute("data-yadash-edit"), null, { timeout: 15000 }); await L.editReady(p, t); await L.sleep(2500); }
 const cancel = async (p) => { if (!(await L.barBtn(p, "Cancel"))) return false; await L.sleep(800); await p.evaluate(() => window.__deep(".hd-modal button, .hd-modal .hd-btn").find((e) => /Discard/.test(e.textContent))?.click()); return true; };   // Cancel asks "Cancel editing?": Discard changes
 async function hold(p, from, to) { await p.mouse.move(from[0], from[1]); await p.mouse.down(); await L.sleep(650); for (let i = 1; i <= 12; i++) { await p.mouse.move(from[0] + (to[0] - from[0]) * i / 12, from[1] + (to[1] - from[1]) * i / 12); await L.sleep(60); } await p.mouse.up(); await L.sleep(1200); }
 module.exports = { name: "edit-mode", viewports: ["desktop", "phone"], async run(t, b, vp) {
   const s = await L.session(b, vp); await L.openDash(s); const p = s.page;
   const before = await getOpts(p);
-  await enterEdit(p);
-  const n = await p.evaluate(() => window.__deep(".hd-outline").length);
+  await enterEdit(p, t);
+  const n = await L.waitFor(p, () => window.__deep(".hd-outline").length);
   t.ok(n > 0, "edit mode shows outlines", n + " outlines");
   const bar = await p.evaluate(() => window.__deep(".hd-bar")[0]?.textContent.replace(/\s+/g, " "));
   t.ok(/Add card/.test(bar || "") && /Settings/.test(bar || "") && /Done/.test(bar || ""), "edit bar has Add card, Settings, Done", bar);
@@ -25,8 +25,8 @@ module.exports = { name: "edit-mode", viewports: ["desktop", "phone"], async run
   for (const room of ["#room-entrance", "#room-living-room"]) {
     await L.setHash(p, room); await L.sleep(2000);
     const ok = await p.evaluate(() => document.documentElement.hasAttribute("data-yadash-edit"));
-    if (!ok) { await enterEdit(p); }
-    const items = await p.evaluate(() => window.__deep(".hd-outline").filter((o) => o.offsetWidth > 0).length);
+    if (!ok) { await enterEdit(p, t); }
+    const items = await L.waitFor(p, () => window.__deep(".hd-outline").filter((o) => o.offsetWidth > 0).length);
     t.ok(items > 0, room + ": items are selectable in edit mode", items + " outlines");
     await t.shot(s, "edit" + room.replace("#", "-"));
     const g = await p.evaluate(() => { const r = window.__deep(".hd-resz").filter((e) => e.offsetWidth > 0)[0]?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; });

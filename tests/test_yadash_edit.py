@@ -349,12 +349,10 @@ def test_only_admins_edit_by_default():
     assert c.results[-1]["can_edit"] is True
 
 
-def test_top_chips_picker_equals_the_bar():
-    """The Top chips picker selects what the Home bar shows now (stored list, else none). The Assist button is not a chip: saving the picker leaves home.assistant alone."""
+def test_settings_have_no_top_bar_picker():
+    """The top bar of status chips is gone: no Top bar field in Settings, and a stale chips value in a save is ignored."""
     _load_ws()
     cf = sys.modules["hdflow.config_flow"]
-    dflt = lambda o: next(k for k in cf.settings_fields(o, "general", ()) if k.schema == "chips").default()
-    assert dflt({}) == [] and dflt({"general": {"chips": ["weather"]}}) == ["weather"]
-    assert "assistant" not in [k for k, _l, _i in sys.modules["hdflow.engine.options"].CHIP_KINDS] if "hdflow.engine.options" in sys.modules else True
-    o = cf.settings_apply({"home": {"assistant": {"enabled": True}}}, "general", {"chips": ["weather", "assistant"]})
-    assert o["home"]["assistant"]["enabled"] is True and o["general"]["chips"] == ["weather"]
+    assert "chips" not in [k.schema for k in cf.settings_fields({}, "general", ())]
+    o = cf.settings_apply({"home": {"assistant": {"enabled": True}}}, "general", {"chips": ["weather"]})
+    assert o["home"]["assistant"]["enabled"] is True and "chips" not in o.get("general", {})

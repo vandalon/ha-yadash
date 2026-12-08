@@ -159,15 +159,16 @@ class WeatherIcon extends HTMLElement {
     if (!c || !c.entity) throw new Error("weather-icon: entity is required");
     this._c = c;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = WP_DEFS + `<style>:host{display:block;height:100%}ha-card{height:100%;min-height:56px;display:flex;align-items:center;justify-content:center;cursor:pointer;overflow:hidden}svg.wi{width:44px;height:44px;display:block}</style><ha-card></ha-card>`;
+    this.shadowRoot.innerHTML = WP_DEFS + `<style>:host{display:block;height:100%}ha-card{height:100%;min-height:56px;display:flex;align-items:center;justify-content:center;cursor:pointer;overflow:hidden}svg.wi{width:44px;height:44px;display:block}.wb{position:relative;display:block}.bd{position:absolute;top:-3px;right:-5px;width:16px;height:16px;border-radius:50%;background:var(--red-color,#f44336);box-shadow:0 0 0 1.5px var(--ha-card-background,var(--card-background-color,#fff));display:flex;align-items:center;justify-content:center}.bd svg{width:11px;height:11px;fill:#fff}</style><ha-card></ha-card>`;
     this.shadowRoot.querySelector("ha-card").addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-action", { bubbles: true, composed: true, detail: { config: { entity: c.entity, tap_action: c.tap_action || { action: "more-info" } }, action: "tap" } })));
   }
   set hass(h) {
     const s = h.states[this._c.entity]; if (!s) return;
     if (s.state !== this._st || !this._mt || Date.now() - this._mt > 60000) { this._st = s.state; this._mt = Date.now(); this._mm = ((wpGet(this._c.entity, "hourly") || [])[0] || {}).precipitation; }   // rain amount: at most once a minute (hass updates many times a second)
-    const mm = this._mm, key = s.state + "|" + mm;
+    const al = (this._c.alerts || []).some(e => { const a = h.states[e]; return !!a && (a.state === "on" || parseFloat(a.state) > 0); });   // a weather warning is active (config alerts: binary sensors / warning counts)
+    const mm = this._mm, key = s.state + "|" + mm + "|" + al;
     if (key === this._k) return; this._k = key;
-    this.shadowRoot.querySelector("ha-card").innerHTML = wpIcon(s.state, mm);
+    this.shadowRoot.querySelector("ha-card").innerHTML = al ? `<span class="wb">${wpIcon(s.state, mm)}<span class="bd"><svg viewBox="0 0 24 24"><path d="M13 14H11V9H13M13 18H11V16H13M1 21H23L12 2L1 21Z"/></svg></span></span>` : wpIcon(s.state, mm);
   }
   getCardSize() { return 1; }
 }

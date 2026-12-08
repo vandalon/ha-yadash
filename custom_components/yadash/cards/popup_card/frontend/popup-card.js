@@ -8,6 +8,7 @@
    type: custom:popup-card
    hash: "#cameras"           required; open it with a navigate action to "#cameras"
    cards: [...]               child cards; grid_options.columns (1-12, default 12) / rows per card like a sections view
+                              grid_options.min_width (px): the card keeps its columns only while it gets at least that width, else a whole row
    name, icon, show_header    title row (default off: only the handle)
    height: auto | full        auto = as tall as its content, full = fills the screen
    animate_height: true       sheet with height auto: when the content gets taller / lower (a card switches lists ...) the sheet glides to its new height (transform only, smooth)
@@ -74,6 +75,7 @@
     localStorage.setItem(POS_KEY, JSON.stringify(o)); } catch (e) { /* storage blocked */ } };
   const up = n => n.parentNode || n.host || null;
   const inEditor = el => { for (let n = el; n; n = up(n)) if (n.localName === "hui-dialog-edit-card" || n.localName === "hui-card-preview") return true; return false; };
+  const LIFT = new Map();   // ancestor -> { v, pr: its own z-index before, n: open pop-ups that lifted it } (_lift / _drop)
   const openInst = () => { for (const i of all) if (i._open) return i; return null; };
   const fire = (t, hash) => window.dispatchEvent(new CustomEvent(t, { detail: { hash } }));
   const skipEl = n => n && n.nodeType === 1 && (n.__ptzOn || /^(input|textarea|select)$/.test(n.localName) || /slider/.test(n.localName) || n.dataset?.noSwipe !== undefined
@@ -225,7 +227,12 @@
       this._wireMove(); this._wireTouch();
       this._ro = new ResizeObserver(() => { if (this._open && this._panel.classList.contains("win") && !this._panel.classList.contains("moving")) this._applyPos(); });   // content grew / shrank: keep it on screen
       this._ro.observe(this._panel);
-      this._hro = new ResizeObserver(() => this._glide()); this._hro.observe(this._grid);   // content resized: room vars + height glide
+      this._hro = new ResizeObserver(() => { this._fitSpans(); this._glide(); }); this._hro.observe(this._grid);   // content resized: narrow cards to whole rows, room vars + height glide
+    }
+    _fitSpans() {   // grid_options.min_width: a card keeps its columns only while it gets at least that width, else it takes the whole row
+      const W = this._grid.clientWidth; if (!W || !this._kids) return;
+      const gap = parseFloat(getComputedStyle(this._grid).columnGap) || 0, col = (W - 11 * gap) / 12;
+      for (const k of this._kids) { if (!k.__pcMin || !k.__pcCols || k.__pcCols >= 12) continue; const w = col * k.__pcCols + gap * (k.__pcCols - 1), span = "span " + (w >= k.__pcMin ? k.__pcCols : 12); if (k.style.gridColumn !== span) k.style.gridColumn = span; }
     }
     static getStubConfig() { return { hash: "#popup", name: "Pop-up", cards: [] }; }
     getCardSize() { return this._isEdit() ? 1 : 0; }
@@ -265,11 +272,20 @@
     disconnectedCallback() {
       all.delete(this);
       if (this._open) { gone.set(this._c.hash, performance.now()); this._open = false; this._bd.hidden = this._panel.hidden = true; fire("popup-card-closed", this._c.hash); }
-      lockPage();
+      this._drop(); lockPage();
       if (this._item && this._item !== this) this._unstyle(this._item);
       this._item = null;
     }
 
+    _lift() {   // every ancestor that makes its own layer (a z-index other than auto) is raised while the pop-up is open, so the panel paints above the other columns and takes its own taps; _drop puts the old values back
+      this._drop(); const L = this._lifted = [];
+      for (let n = this.assignedSlot || this.parentNode; n && n !== document.body && n !== document.documentElement; n = n.assignedSlot || n.parentNode || n.host) {   // the painted (flat) tree: a slotted card paints inside its slot's wrapper (hui-card-edit-mode's card-wrapper)
+        if (!(n instanceof Element)) continue; const cs = getComputedStyle(n); if (cs.zIndex === "auto") continue;
+        const e = LIFT.get(n); if (e) e.n++; else { LIFT.set(n, { v: n.style.getPropertyValue("z-index"), pr: n.style.getPropertyPriority("z-index"), n: 1 }); n.style.setProperty("z-index", "9", "important"); }   // shared by pop-ups in the same section: counted, so a closing one does not drop the layer of the one now open
+        L.push(n);
+      }
+    }
+    _drop() { for (const n of this._lifted || []) { const e = LIFT.get(n); if (!e || --e.n > 0) continue; LIFT.delete(n); if (e.v) n.style.setProperty("z-index", e.v, e.pr); else n.style.removeProperty("z-index"); } this._lifted = []; }
     open() { if (!this._c) return; history.pushState(history.state, "", location.pathname + location.search + this._c.hash); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
     close() {
       if (!this._open) return;
@@ -365,11 +381,12 @@
           else if (helpers) { el = helpers.createCardElement(conf); el.hass = this._hass; }
           else { el = document.createElement("div"); el.textContent = "popup-card: no card helpers"; }
           const g = (conf && conf.grid_options) || {}, cols = g.columns === "full" || g.columns === undefined ? 12 : clamp(parseInt(g.columns, 10) || 12, 1, 12);
-          el.style.gridColumn = "span " + cols;
+          el.style.gridColumn = "span " + cols; el.__pcCols = cols; el.__pcMin = parseFloat(g.min_width) || 0;   // min_width: below that many px the card takes the whole row
           if (typeof g.rows === "number") el.style.height = this._rowsH(g.rows);
           el.__pcRows = g.rows;   // rows from the config (a number, "auto" or nothing)
           this._grid.appendChild(el); return el;
         });
+        this._fitSpans();
         if (this._open) requestAnimationFrame(() => this._watchMasonry());
       })();
     }
@@ -428,6 +445,7 @@
     _show(kind = {}, viaNav = true) {
       if (this._warm) { this._warm = false; this._panel.classList.remove("warm"); }   // already built and streaming
       if (this._editor || !this._c) return;
+      this._lift();   // HA's edit wrappers (card-wrapper, section-content: z-index 0) trap the fixed panel under the later columns
       const seq = ++this._seq; this._open = true; this._viaNav = viaNav; this._swipeOut = false; this._openedAt = performance.now(); this._bdDown = false;
       this._build(); this._kids.forEach(k => { k.hass = this._hass; });
       const cb = getComputedStyle(this).getPropertyValue("--popup-card-card-background").trim();   // cards inside the pop-up: own surface colour (option card_background or theme var), else they keep ha-card-background
@@ -482,7 +500,7 @@
           : run(this._panel, { transform: "scale(.96)", opacity: "0" }, 150, "ease-in");
       Promise.all([p, new Promise(r => setTimeout(r, 230))]).then(() => {
         if (seq !== this._seq) return;   // opened again meanwhile
-        this._bd.hidden = true; this._panel.hidden = true; this._panel.style.transform = ""; this._panel.style.opacity = "";
+        this._bd.hidden = true; this._panel.hidden = true; this._panel.style.transform = ""; this._panel.style.opacity = ""; this._drop();
         const u = this._c.unload_on_close, auto = u === undefined || u === "auto";
         if (u === true || (auto && this._cam()) || getComputedStyle(this).getPropertyValue("--popup-card-unload").trim() === "1") this._grid.remove();   // theme / script var: unload all pop-ups
       });

@@ -24,7 +24,7 @@ Format: WHAT. WHY / who. Date. Where. (All "owner" = the dashboard owner; dates 
 - Media players: Music Assistant half of a speaker pair is the default; the chosen half wins and the other is hidden as its twin (ca14cffd). An Apple TV is never the "half" (ccbc46fd).
 
 ## Home
-- Top chips: at most 6 (`CHIP_MAX`), chosen with an icon-button row in Settings > General, suggested from what the system has (`suggest_chips`); existing installs stay unchanged. 14291168.
+- No top bar of status chips (owner decision 2026-12-08): the HA header has only the dashboard tabs. The Top bar picker, `general.chips` and `access.presence_chips` are gone; stored values are dropped quietly (`migrate_options`).
 - Dashboard text is English with full plain words; only room and floor names stay as they are in HA. HANDOFF "Decisions".
 - Vacuum map view-only; Remotec scenes skipped (HANDOFF).
 
@@ -36,6 +36,5 @@ Format: WHAT. WHY / who. Date. Where. (All "owner" = the dashboard owner; dates 
 - The owner restarts HA; never restart it automatically. Python changes: say a restart is needed.
 - No unit tests unless needed (ask first); verify live only for a reported bug.
 - While an item is dragged the outlines of the other items fade to opacity .8 (`body.hd-dragging .hd-outline`). History: .3 (c47c745f) -> .8 (09145fe3) -> 1 by an unrelated commit (e031bee4); restored to .8 in build 277. Guard: offline check `off-drag-fade`.
-- Top chips picker: lists only the real chip kinds (`CHIP_KINDS`, max 6, custom dict chips counted and kept). The Assist button is NOT a chip kind: it is controlled only by the voice assistant switch in Home sections (`home.assistant.enabled`); saving the picker never touches it. Owner decision 27 Nov (reverses 60655801).
 - Apple TV remote pop-up (28 Nov) = the original home-a remote: volume row on top with power at its end, touchpad with skip / info buttons and "tv" after the Apple logo, then home, back, play; app tiles without names (up to 4 rows); no card margin inside the pop-up (`ATV_LOOK` in generator.py; the player dialog defaults follow: volume row top, power in the volume row, home first). The generic TV remote card keeps its own look.
 - While any remote card is on screen (Apple TV, TV, LG touchpad) the floating settings gear and the build number are hidden (`body.hd-remote`, set by the cards via IntersectionObserver, counted in `window.__hdRemotes`), and no room is kept under the gear in that pop-up. Edit mode is unchanged: it has no floating gear, its bar (Done, Settings) stays.

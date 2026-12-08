@@ -16,7 +16,7 @@ def _keys(h, units): return [s["key"] for s in _cf().home_sections_view(h, units
 
 def test_list_follows_the_dashboard_order():
     cf = _cf(); out = T.gen(OPTS); u = out["home_units"]
-    assert {"people", "cameras", "alerts", "weather"} <= set(u["sections"]["tiles"]) and "outside" in u["sections"]["items"]
+    assert {"people", "cameras", "doors", "weather"} <= set(u["sections"]["tiles"]) and "outside" in u["sections"]["items"]
     keys = _keys(OPTS["home"], u); assert set(keys) == set(cf.HOME_SECTIONS)   # every section is listed once
     shown = [k for k in keys if k in u["sections"]["tiles"]]
     by_id = {i: k for k, v in u["sections"]["tiles"].items() for i in v}

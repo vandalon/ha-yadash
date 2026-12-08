@@ -178,3 +178,43 @@ def test_short_tile_features_are_stripped_but_full_row_keeps_them():
     other = {"type": "tile", "features": [{"type": "target-temperature"}], "grid_options": {"columns": 6}}
     cfg = [{"cards": [half, full, other]}]; strip(cfg)
     assert "features" not in half and "features_position" not in half and full["features"] and other["features"]
+
+
+def test_tile_in_a_full_width_stack_keeps_its_controls():
+    # the Hvac bug: the fold wrapper (a vertical stack) was set to the full row in edit mode, the tile inside kept columns 6 and lost its mode buttons
+    strip = T.generator.strip_short_tile_features
+    tile = lambda: {"type": "tile", "entity": "climate.hvac", "features": [{"type": "climate-hvac-modes"}], "features_position": "inline", "grid_options": {"columns": 6}}
+    wide, narrow, plain = tile(), tile(), tile()
+    strip([{"cards": [{"type": "vertical-stack", "grid_options": {"columns": 12}, "cards": [wide]},
+                      {"type": "vertical-stack", "grid_options": {"columns": 6}, "cards": [narrow]},
+                      {"type": "vertical-stack", "cards": [plain]}]}])
+    assert wide["features"] == [{"type": "climate-hvac-modes"}]
+    assert "features" not in narrow and "features" not in plain   # half a row, or no stack width: the tile's own 6 counts
+    side = tile(); strip([{"type": "vertical-stack", "grid_options": {"columns": 12}, "cards": [{"type": "horizontal-stack", "cards": [side, tile()]}]}])
+    assert "features" not in side   # side by side in a full-width stack: still short
+
+
+def test_ac_tile_as_heatpump_with_power_icon():
+    # owner's option A: the HeatPump layout (- and + in the row), the mode as text, the icon a power button (climate toggle), the pop-up on a tap; no mode row
+    out = T.gen({}, with_climate("climate.a_main", "climate.b_ac"))
+    ac = climate_cards(out)[1]
+    assert ac["icon"] == "mdi:power" and ac["icon_tap_action"] == {"action": "toggle"} and ac["tap_action"] == {"action": "navigate", "navigation_path": "#b-ac"}
+    assert ac["state_content"] == ["state", "current_temperature"]
+    assert "features" not in ac   # half a row (the default): no controls, the power icon stays
+    tile = {k: v for k, v in ac.items()}; tile["features"] = [{"type": "target-temperature", "style": "icons"}]; tile["features_position"] = "inline"
+    wide = dict(tile, grid_options={"columns": 12}); T.generator.strip_short_tile_features(wide)
+    assert wide["features"] == [{"type": "target-temperature", "style": "icons"}]   # the full row keeps - and +
+    narrow = dict(tile, grid_options={"columns": 6}); T.generator.strip_short_tile_features(narrow)
+    assert "features" not in narrow
+    assert "climate-hvac-modes" not in str(ac)
+
+
+def test_ac_tile_mode_badge_on_every_width():
+    # round 40: a half-width AC tile showed no mode badge (Home Assistant draws one only from hvac_action, which many ACs lack): our own badge from the mode
+    out = T.gen({}, with_climate("climate.a_main", "climate.b_ac"))
+    ac = climate_cards(out)[1]
+    sv = ac["style_vars"]
+    assert set(sv["yadash-mode-icon"]["map"]) >= {"cool", "heat", "heat_cool", "auto", "dry", "fan_only"} and sv["yadash-mode-icon"]["map"]["*"] == "none"
+    assert sv["yadash-mode-show"] == {"entity": "climate.b_ac", "attribute": "hvac_action", "map": {"*": "none"}, "default": "block"}   # HA's own badge wins when there is an hvac_action
+    assert "ha-tile-icon::after" in ac["styles"] and "data-full-row" not in ac["styles"].split("ha-tile-icon::after")[1].split("}")[0]   # not tied to the width
+    assert "features" not in ac and "style_vars" in ac   # narrow: no controls, the badge stays

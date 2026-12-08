@@ -274,7 +274,7 @@
   // Sensors at 0 W (or unavailable) are left out; kW is shown as W. A tap on a row opens the sensor; its eye-off button (admins) ignores it in this list only (the settings of this card in edit mode show it again).
   const EYE_OFF = "M11.83,9L15,12.16C15,12.11 15,12.05 15,12A3,3 0 0,0 12,9C11.94,9 11.89,9 11.83,9M7.53,9.8L9.08,11.35C9.03,11.56 9,11.77 9,12A3,3 0 0,0 12,15C12.22,15 12.44,14.97 12.65,14.92L14.2,16.47C13.53,16.8 12.79,17 12,17A5,5 0 0,1 7,12C7,11.21 7.2,10.47 7.53,9.8M2,4.27L4.28,6.55L4.73,7C3.08,8.3 1.78,10 1,12C2.73,16.39 7,19.5 12,19.5C13.55,19.5 15.03,19.2 16.38,18.66L16.81,19.08L19.73,22L21,20.73L3.27,3M12,7A5,5 0 0,1 17,12C17,12.64 16.87,13.26 16.64,13.82L19.57,16.75C21.07,15.5 22.27,13.86 23,12C21.27,7.61 17,4.5 12,4.5C10.6,4.5 9.26,4.75 8,5.2L10.17,7.35C10.74,7.13 11.35,7 12,7Z";   // mdi:eye-off
   class YadashTopPower extends HTMLElement {
-    setConfig(c) { this._c = { count: 50, rows: 5, title: "Top consumers", ...c, sensors: (c && c.sensors) || [] }; this._k = ""; this._sh = ""; if (!this.shadowRoot) this.attachShadow({ mode: "open" }); this._draw(); }
+    setConfig(c) { this._c = { count: 50, rows: 5, title: "Live top power users", ...c, sensors: (c && c.sensors) || [] }; this._k = ""; this._sh = ""; if (!this.shadowRoot) this.attachShadow({ mode: "open" }); this._draw(); }
     set hass(h) { this._h = h; this._draw(); }
     _w(e) { const s = this._h && this._h.states[e]; if (!s) return NaN; const v = parseFloat(s.state); return /^kW$/i.test(s.attributes.unit_of_measurement || "") ? v * 1000 : v; }
     _shell(c, adm) {   // the card once (style, title, the list box): a new reading updates the rows in it, it never rebuilds them (a rebuild stops a touch scroll and sends the list to the top)
@@ -284,8 +284,8 @@
         .l{max-height:calc(${Math.max(1, +c.rows || 5)} * 44px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:thin}.l:empty{display:none}
         .r:hover{background:rgba(255,255,255,.05)}.bar{position:absolute;left:0;top:0;bottom:0;background:rgba(251,191,36,.12);border-radius:8px;pointer-events:none;transition:width .4s ease}.n{flex:1;min-width:0;position:relative}
         .n b{display:block;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.n span{font-size:12px;color:var(--secondary-text-color)}.v{position:relative;font-weight:600;font-variant-numeric:tabular-nums}
-        .none{font-size:13px;color:var(--secondary-text-color);padding:4px 8px}.x{position:relative;flex:none;width:32px;height:32px;margin:-6px -6px -6px 0;border:0;border-radius:8px;background:none;color:var(--secondary-text-color);cursor:pointer;display:flex;align-items:center;justify-content:center;opacity:.6}
-        .x:hover{opacity:1;background:rgba(255,255,255,.08)}.x svg{width:18px;height:18px;fill:currentColor}</style><ha-card><div class="hd">${esc(c.title)}</div><div class="l"></div><div class="none" hidden>Nothing uses power now</div></ha-card>`;
+        .none{font-size:13px;color:var(--secondary-text-color);padding:4px 8px}.x{position:relative;flex:none;width:32px;height:32px;margin:-6px -2px -6px 0;border:0;border-radius:50%;padding:0;background:rgba(127,127,127,.16);color:var(--primary-text-color);cursor:pointer;display:flex;align-items:center;justify-content:center;opacity:.55}
+        .x:hover,.x:focus-visible{opacity:1}.x.arm{background:var(--warning-color,#fb923c);color:#fff;opacity:1}.x svg{width:18px;height:18px;fill:currentColor}.tip{display:none;position:absolute;right:calc(100% + 6px);top:50%;transform:translateY(-50%);white-space:nowrap;padding:3px 8px;border-radius:10px;background:var(--warning-color,#fb923c);color:#fff;font-size:11px;font-weight:600;line-height:14px;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.25)}.arm .tip{display:block}</style><ha-card><div class="hd">${esc(c.title)}</div><div class="l"></div><div class="none" hidden>Nothing uses power now</div></ha-card>`;
       const l = this.shadowRoot.querySelector(".l"), busy = () => { this._busyAt = Date.now(); };
       l.addEventListener("scroll", busy, { passive: true });
       l.addEventListener("touchstart", () => { this._touch = true; busy(); }, { passive: true });
@@ -294,12 +294,15 @@
     }
     _row(x, adm) {   // one row, made once per sensor: a tap opens the sensor, the eye-off ignores it
       const r = document.createElement("div"); r.className = "r"; r.dataset.e = x.entity;
-      r.innerHTML = `<div class="bar"></div><div class="n"><b></b><span></span></div><div class="v"></div>` + (adm ? `<button class="x" title="Ignore: leave it out of this list"><svg viewBox="0 0 24 24"><path d="${EYE_OFF}"/></svg></button>` : "");
+      r.innerHTML = `<div class="bar"></div><div class="n"><b></b><span></span></div><div class="v"></div>` + (adm ? `<button class="x" title="Hide"><svg viewBox="0 0 24 24"><path d="${EYE_OFF}"/></svg><span class="tip">Tap again to hide</span></button>` : "");
       r.querySelector("b").textContent = x.name || x.entity; const sp = r.querySelector(".n span"); if (x.room) sp.textContent = x.room; else sp.remove();
       r.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: x.entity } })));
       const b = r.querySelector(".x");
-      if (b) { b.setAttribute("aria-label", "Ignore " + (x.name || x.entity)); b.addEventListener("click", (ev) => {   // ignore at once; the stored list follows (the dashboard is drawn again without it)
-        ev.stopPropagation(); const e = x.entity, ign = this._ign; ign.add(e); this._k = ""; this._busyAt = 0; this._draw();
+      if (b) { const lab = "Hide " + (x.name || x.entity); b.title = "Hide"; b.setAttribute("aria-label", lab); b.addEventListener("click", (ev) => {   // two taps, as Hide in the doors pop-up: the first turns it orange with "Tap again to hide" for 2 s, the second ignores it (the stored list follows; the dashboard is drawn again without it)
+        ev.stopPropagation();
+        if (!b.classList.contains("arm")) { b.classList.add("arm"); b.title = "Tap again to hide"; b.setAttribute("aria-label", "Tap again to hide " + (x.name || x.entity)); clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove("arm"); b.title = "Hide"; b.setAttribute("aria-label", lab); }, 2000); return; }
+        clearTimeout(b._t); b.classList.remove("arm"); b.title = "Hide"; b.setAttribute("aria-label", lab);
+        const e = x.entity, ign = this._ign; ign.add(e); this._k = ""; this._busyAt = 0; this._draw();
         this._h.callWS({ type: "yadash/edit/top_power", entity_id: e, ignored: true }).catch((err) => { ign.delete(e); this._k = ""; this._draw(); console.warn("YADASH top power: ignore", err); });
       }); }
       return r;

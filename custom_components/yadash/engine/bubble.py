@@ -94,6 +94,10 @@ def climate(e, name=None, modes=True, **extra) -> dict:
     return c
 
 
+# HA formats a vacuum's battery_level without its unit ("80"): a template part adds the % ("Docked • 80%"), nothing when there is no battery
+BATTERY_PCT = "{% set b = state_attr(entity, 'battery_level') %}{{ (b | string) ~ '%' if b is not none else '' }}"
+
+
 def vacuum(e, attrs=None, name=None) -> dict:
     """A vacuum button: one row of round buttons, only those that fit the state (start or pause, dock while away), and a fan button with the speed menu
     when the vacuum has speeds. The buttons have the circle of the light power button. Green icon while cleaning, red on an error."""
@@ -104,7 +108,7 @@ def vacuum(e, attrs=None, name=None) -> dict:
             btn("mdi:home-import-outline", "vacuum.return_to_base", when(state_not=["docked", "returning"]))]
     if (attrs or {}).get("fan_speed_list"):
         subs.append({"entity": e, "sub_button_type": "select", "select_attribute": "fan_speed_list", "icon": "mdi:fan", "show_icon": True, "show_state": False, "show_arrow": False, "show_background": True})
-    c = {"type": BUBBLE, "card_type": "button", "button_type": "state", "entity": e, "state_content": ["state", "battery_level"], "scrolling_effect": False,
+    c = {"type": BUBBLE, "card_type": "button", "button_type": "state", "entity": e, "state_content": ["state", BATTERY_PCT], "scrolling_effect": False,
          "button_action": {"tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}}, "sub_button": subs,
          "styles": ".bubble-icon { color: ${state === 'cleaning' ? 'var(--green-color)' : state === 'error' ? 'var(--red-color)' : ''} !important; }\n" + ROUND_SUBS + NARROW_CSS}
     if name: c["name"] = name
@@ -137,22 +141,78 @@ def button(e=None, name=None, icon=None, state=None, color=None, tap=None, hold=
 
 
 def _jinja_or_text(v) -> str:
-    """A value for CSS: a template stays a template, a plain text becomes a CSS string."""
+    """A value for CSS content: always a CSS string. A template goes inside the quotes too: a bare 2 is not valid content, so CSS would use none."""
     v = str(v or "")
-    return v if ("{{" in v or "{%" in v) else '"%s"' % v.replace('"', '')
+    return '"%s"' % (v if ("{{" in v or "{%" in v) else v.replace('"', ''))
+
+
+BADGE_ICONS = {
+    "mdi:lock-open-variant": "M18 1C15.24 1 13 3.24 13 6V8H4C2.9 8 2 8.89 2 10V20C2 21.11 2.9 22 4 22H16C17.11 22 18 21.11 18 20V10C18 8.9 17.11 8 16 8H15V6C15 4.34 16.34 3 18 3C19.66 3 21 4.34 21 6V8H23V6C23 3.24 20.76 1 18 1M10 13C11.1 13 12 13.89 12 15C12 16.11 11.11 17 10 17C8.9 17 8 16.11 8 15C8 13.9 8.9 13 10 13Z",
+    "mdi:shield-check": "M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1Z",
+    "mdi:alarm-light": "M6,6.9L3.87,4.78L5.28,3.37L7.4,5.5L6,6.9M13,1V4H11V1H13M20.13,4.78L18,6.9L16.6,5.5L18.72,3.37L20.13,4.78M4.5,10.5V12.5H1.5V10.5H4.5M19.5,10.5H22.5V12.5H19.5V10.5M6,20H18A2,2 0 0,1 20,22H4A2,2 0 0,1 6,20M12,5A6,6 0 0,1 18,11V19H6V11A6,6 0 0,1 12,5Z",
+    "mdi:alert": "M13 14H11V9H13M13 18H11V16H13M1 21H23L12 2L1 21Z",
+    "mdi:lightning-bolt": "M11 15H6L13 1V9H18L11 23V15Z",
+    "mdi:power-plug": "M16,7V3H14V7H10V3H8V7H8C7,7 6,8 6,9V14.5L9.5,18V21H14.5V18L18,14.5V9C18,8 17,7 16,7Z",
+}   # the icons a badge can show (MDI paths, drawn in white on the badge colour); another icon: a plain dot
+
+
+CLIMATE_MODE_PATHS = {   # the mode badge of a climate tile whose device reports no hvac_action (Home Assistant then draws no badge of its own)
+    "cool": "M20.79,13.95L18.46,14.57L16.46,13.44V10.56L18.46,9.43L20.79,10.05L21.31,8.12L19.54,7.65L20,5.88L18.07,5.36L17.45,7.69L15.45,8.82L13,7.38V5.12L14.71,3.41L13.29,2L12,3.29L10.71,2L9.29,3.41L11,5.12V7.38L8.5,8.82L6.5,7.69L5.92,5.36L4,5.88L4.47,7.65L2.7,8.12L3.22,10.05L5.55,9.43L7.55,10.56V13.45L5.55,14.58L3.22,13.96L2.7,15.89L4.47,16.36L4,18.12L5.93,18.64L6.55,16.31L8.55,15.18L11,16.62V18.88L9.29,20.59L10.71,22L12,20.71L13.29,22L14.7,20.59L13,18.88V16.62L15.5,15.17L17.5,16.3L18.12,18.63L20,18.12L19.53,16.35L21.3,15.88L20.79,13.95M9.5,10.56L12,9.11L14.5,10.56V13.44L12,14.89L9.5,13.44V10.56Z",   # mdi:snowflake
+    "heat": "M17.66 11.2C17.43 10.9 17.15 10.64 16.89 10.38C16.22 9.78 15.46 9.35 14.82 8.72C13.33 7.26 13 4.85 13.95 3C13 3.23 12.17 3.75 11.46 4.32C8.87 6.4 7.85 10.07 9.07 13.22C9.11 13.32 9.15 13.42 9.15 13.55C9.15 13.77 9 13.97 8.8 14.05C8.57 14.15 8.33 14.09 8.14 13.93C8.08 13.88 8.04 13.83 8 13.76C6.87 12.33 6.69 10.28 7.45 8.64C5.78 10 4.87 12.3 5 14.47C5.06 14.97 5.12 15.47 5.29 15.97C5.43 16.57 5.7 17.17 6 17.7C7.08 19.43 8.95 20.67 10.96 20.92C13.1 21.19 15.39 20.8 17.03 19.32C18.86 17.66 19.5 15 18.56 12.72L18.43 12.46C18.22 12 17.66 11.2 17.66 11.2M14.5 17.5C14.22 17.74 13.76 18 13.4 18.1C12.28 18.5 11.16 17.94 10.5 17.28C11.69 17 12.4 16.12 12.61 15.23C12.78 14.43 12.46 13.77 12.33 13C12.21 12.26 12.23 11.63 12.5 10.94C12.69 11.32 12.89 11.7 13.13 12C13.9 13 15.11 13.44 15.37 14.8C15.41 14.94 15.43 15.08 15.43 15.23C15.46 16.05 15.1 16.95 14.5 17.5H14.5Z",   # mdi:fire
+    "heat_cool": "M12.92 1.58L11.18 2.58L12.39 4.67L11.8 6.85L9 7.6L7.38 6L7.42 3.59L5.43 3.59L5.43 5.42L3.59 5.42L3.6 7.42L6 7.42L7.65 9.03L6.9 11.82L4.68 12.4L2.59 11.2L1.59 12.93L3.17 13.84L2.26 15.42L4 16.42L5.19 14.33L7.42 13.75L7.92 14.26L9.32 12.86L8.78 12.32L9.53 9.54L12.32 8.78L12.85 9.32L14.26 7.91L13.73 7.37L14.32 5.19L16.41 4L15.41 2.25L13.83 3.16L12.92 1.58M20.72 4L4 20.72L5.27 22L10.16 17.11C10.63 17.43 11.15 17.68 11.71 17.83C14.38 18.55 17.12 16.96 17.83 14.29C18.22 12.86 17.93 11.36 17.11 10.16L22 5.27L20.72 4M18.74 9C19.18 9.63 19.53 10.38 19.75 11.19C19.97 12 20.03 12.81 19.96 13.61L22.65 10.41L18.74 9M19.32 15.95C19 16.67 18.5 17.35 17.93 17.94C17.34 18.53 16.66 19 15.96 19.34L20.05 20.06L19.32 15.95M9 18.71L10.41 22.66L13.59 19.95C12.81 20 12 19.97 11.19 19.76C10.36 19.54 9.62 19.17 9 18.71Z",   # mdi:sun-snowflake-variant
+    "auto": "M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22C12.4 22 12.7 22 13.1 21.9L15.4 15.3L14.8 14.7C15.5 14 16 13 16 11.9C16 11.2 15.8 10.5 15.4 9.9L17.6 7.7C18.5 9 19 10.4 19 12H20C20.3 12 20.6 12.1 20.8 12.2C20.8 12.2 20.9 12.2 20.9 12.3C21.3 12.5 21.7 12.9 21.9 13.4C22 12.9 22 12.5 22 12C22 6.5 17.5 2 12 2M14 8.6C13.4 8.2 12.7 8 12 8C9.8 8 8 9.8 8 12C8 13.1 8.4 14.1 9.2 14.8L7.1 16.9C5.8 15.7 5 13.9 5 12C5 8.1 8.1 5 12 5C13.6 5 15 5.5 16.2 6.4L14 8.6M20 14H18L14.8 23H16.7L17.4 21H20.6L21.3 23H23.2L20 14M17.8 19.7L19 16L20.2 19.7H17.8Z",   # mdi:thermostat-auto
+    "dry": "M12,3.25C12,3.25 6,10 6,14C6,17.32 8.69,20 12,20A6,6 0 0,0 18,14C18,10 12,3.25 12,3.25M14.47,9.97L15.53,11.03L9.53,17.03L8.47,15.97M9.75,10A1.25,1.25 0 0,1 11,11.25A1.25,1.25 0 0,1 9.75,12.5A1.25,1.25 0 0,1 8.5,11.25A1.25,1.25 0 0,1 9.75,10M14.25,14.5A1.25,1.25 0 0,1 15.5,15.75A1.25,1.25 0 0,1 14.25,17A1.25,1.25 0 0,1 13,15.75A1.25,1.25 0 0,1 14.25,14.5Z",   # mdi:water-percent
+    "fan_only": "M12,11A1,1 0 0,0 11,12A1,1 0 0,0 12,13A1,1 0 0,0 13,12A1,1 0 0,0 12,11M12.5,2C17,2 17.11,5.57 14.75,6.75C13.76,7.24 13.32,8.29 13.13,9.22C13.61,9.42 14.03,9.73 14.35,10.13C18.05,8.13 22.03,8.92 22.03,12.5C22.03,17 18.46,17.1 17.28,14.73C16.78,13.74 15.72,13.3 14.79,13.11C14.59,13.59 14.28,14 13.88,14.34C15.87,18.03 15.08,22 11.5,22C7,22 6.91,18.42 9.27,17.24C10.25,16.75 10.69,15.71 10.89,14.79C10.4,14.59 9.97,14.27 9.65,13.87C5.96,15.85 2,15.07 2,11.5C2,7 5.56,6.89 6.74,9.26C7.24,10.25 8.29,10.68 9.22,10.87C9.41,10.39 9.73,9.97 10.14,9.65C8.15,5.96 8.94,2 12.5,2Z",   # mdi:fan
+}
+
+
+def climate_mode_badge(e) -> tuple[dict, str]:
+    """(style_vars, CSS) for a tile: a small round badge with the mode's icon and colour on the tile icon, on every width, only while the
+    device has no hvac_action (else Home Assistant's own badge shows) and is in a known mode (off: none)."""
+    sv = {"yadash-mode-icon": {"entity": e, "map": {m: _badge_uri(p) for m, p in CLIMATE_MODE_PATHS.items()} | {"*": "none"}, "default": "none"},
+          "yadash-mode-color": {"entity": e, "map": {m: "var(--state-climate-%s-color, var(--%s-color))" % (m, {"cool": "blue", "heat": "deep-orange", "heat_cool": "amber", "auto": "green", "dry": "orange", "fan_only": "cyan"}[m]) for m in CLIMATE_MODE_PATHS} | {"*": "transparent"}, "default": "transparent"},
+          "yadash-mode-show": {"entity": e, "attribute": "hvac_action", "map": {"*": "none"}, "default": "block"}}
+    css = ("ha-tile-icon { position: relative; }\n"
+           "ha-tile-icon::after { content: \"\"; display: var(--yadash-mode-show, none); position: absolute; top: -3px; right: -3px; width: 16px; height: 16px; border-radius: 50%; "
+           "background: var(--yadash-mode-icon, none) center / 12px no-repeat, var(--yadash-mode-color, transparent); pointer-events: none; }\n")
+    return sv, css
+
+
+def _badge_uri(path: str) -> str:
+    return "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='" + path + "'/%3E%3C/svg%3E\")"
 
 
 def badge_css(icon, color, text=None) -> str:
-    """Mushroom's badge -> a small dot (or the badge text) on the icon, in the badge color, shown while the badge icon is not empty."""
-    show = ("{% set b %}" + str(icon) + "{% endset %}{{ 'block' if b | trim else 'none' }}") if icon and ("{{" in str(icon) or "{%" in str(icon)) else ("block" if (icon or text) else "none")
+    """Mushroom's badge -> a small badge on the icon, in the badge color, shown while the badge icon is not empty: the badge text (a count),
+    or the badge icon in white when it is one of BADGE_ICONS (an open lock, a bolt ...), else a plain dot. A thin ring in the card colour keeps it apart from the icon."""
+    ic = str(icon or ""); tpl = "{{" in ic or "{%" in ic
+    show = ("{% set b %}" + ic + "{% endset %}{{ 'block' if b | trim else 'none' }}") if icon and tpl else ("block" if (icon or text) else "none")
     col = color_expr(color) or "var(--red-color)"
+    names = [n for n in BADGE_ICONS if n in ic] if not text else []
+    if not names: img, size = "none", "min-width: 12px; height: 12px; padding: 0 3px; border-radius: 6px; top: -3px; right: -3px;"
+    else:
+        if tpl: img = "{% set b %}" + ic + "{% endset %}{% set b = b | trim %}" + "".join("{%% %s b == '%s' %%}%s" % ("if" if i == 0 else "elif", n, _badge_uri(BADGE_ICONS[n])) for i, n in enumerate(names)) + "{% else %}none{% endif %}"
+        else: img = _badge_uri(BADGE_ICONS[names[0]])
+        size = "width: 16px; height: 16px; border-radius: 50%; top: -5px; right: -5px;"
     return (".bubble-icon-container { overflow: visible !important; position: relative; }\n"
-            ".bubble-icon-container::after { content: %s; display: %s; position: absolute; top: -3px; right: -3px; min-width: 12px; height: 12px; padding: 0 3px; box-sizing: border-box;"
-            " border-radius: 6px; background: %s; color: #fff; font-size: 9px; font-weight: 700; line-height: 12px; text-align: center; }\n" % (_jinja_or_text(text or ""), show, col))
+            ".bubble-icon-container::after { content: %s; display: %s; position: absolute; %s box-sizing: border-box;"
+            " background: %s center / 11px 11px no-repeat, %s; box-shadow: 0 0 0 1.5px var(--ha-card-background, var(--card-background-color, #fff));"
+            " color: #fff; font-size: 9px; font-weight: 700; line-height: 12px; text-align: center; }\n" % (_jinja_or_text(text or ""), show, size, img, col))
 
 
 ICON_ONLY_CSS = (".bubble-name-container { display: none !important; }\n"   # a small Home tile with only its icon: the icon in the middle
                  ".bubble-button-card-container, .bubble-container { justify-content: center !important; }\n.bubble-icon-container { margin: 0 auto !important; }\n")
+
+
+PREFIX_CSS = (".bubble-container { container: yd-tile / inline-size; }\n"
+              ".bubble-state::before { content: %s; }\n"
+              "@container yd-tile (max-width: 150px) { .bubble-state::before { content: none; } }\n")   # a word before the state, left out when the tile is narrow (by its real width)
+
+
+def _text(s):
+    """A Mushroom text for Bubble's state_content: Bubble reads a text without {{ or {% as an attribute name (and then shows the entity state), so a plain text becomes a template."""
+    if not isinstance(s, str) or "{{" in s or "{%" in s: return s
+    return "{% raw %}" + s + "{% endraw %}"
 
 
 def from_template(t: dict) -> dict:
@@ -162,8 +222,9 @@ def from_template(t: dict) -> dict:
     if t.get("badge_icon") or t.get("badge_text"): css += badge_css(t.get("badge_icon"), t.get("badge_color"), t.get("badge_text"))
     text = t.get("primary") or t.get("secondary")
     if t.get("layout") == "vertical" and not text: css += ICON_ONLY_CSS
+    if t.get("yadash_state_prefix"): css += PREFIX_CSS % json.dumps(t["yadash_state_prefix"])
     old = json.dumps([t.get("card_mod"), t.get("styles")])
-    c = button(t.get("entity"), t.get("primary") or ("" if t.get("layout") == "vertical" and not text else None), t.get("icon"), t.get("secondary") or None, t.get("icon_color"),
+    c = button(t.get("entity"), t.get("primary") or ("" if t.get("layout") == "vertical" and not text else None), t.get("icon"), _text(t.get("secondary")) or None, t.get("icon_color"),
                t.get("tap_action"), t.get("hold_action") or {"action": "none"}, t.get("double_tap_action"), extra_css=css)   # a Mushroom template card has no hold unless it sets one
     if t.get("icon_tap_action"): c["tap_action"] = t["icon_tap_action"]
     if not str(t.get("primary") or "").strip(): c["show_name"] = False   # Mushroom shows only its primary: none -> no name (Bubble would show the entity's name)

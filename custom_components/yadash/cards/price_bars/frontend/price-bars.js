@@ -5,6 +5,8 @@
              labels?: true = hour labels under the bars, the lowest / highest price on the left and a tooltip (hover / touch) per hour,
              power_hours?: N = no prices: the hourly average of the power sensor in entity over the last N hours, the last bar is the power now,
              title?: text = draw as a normal card (ha-card) with this title and the current price, height?: px of the bar area (default 96 with title),
+             tomorrow?: { domain, service, data } = with history_days: an action that returns market prices ({ prices: [{ timestamp, price }] }, e.g. energyzero.get_gas_prices);
+             tomorrow's bar = tomorrow's market price + today's extra (the price now minus the market price now), shown only when tomorrow's price is known,
              usage?: [statistic ids] = the use per bar (hour, or day with history_days) from the long-term statistics, summed: a soft area on its own scale over the bars
              (past only; the running hour from the 5-minute statistics), its amount in the tooltip; usage_color?: its colour }
    Colours: cheapest third green, middle amber, most expensive third red (of the hours shown). Past hours are dimmed.
@@ -14,6 +16,16 @@ const pbLoc = h => { const nf = h && h.locale && h.locale.number_format; return 
 const pbNum = (h, x, d) => { try { return x.toLocaleString(pbLoc(h), { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false }); } catch (e) { return x.toFixed(d); } };
 const pbHour = (h, t) => { const tf = h && h.locale && h.locale.time_format; try { return new Date(t).toLocaleTimeString((h && h.locale && h.locale.language) || navigator.language, { hour: "2-digit", minute: "2-digit", ...(tf === "12" ? { hour12: true } : tf === "24" ? { hour12: false, hourCycle: "h23" } : {}) }); } catch (e) { return String(new Date(t).getHours()).padStart(2, "0") + ":00"; } };
 const pbUnit = (h, e) => { const u = ((h && h.states[e]) || { attributes: {} }).attributes.unit_of_measurement; if (u) return u; const c = h && h.config && h.config.currency; try { return c ? new Intl.NumberFormat(pbLoc(h), { style: "currency", currency: c }).formatToParts(0).find(p => p.type === "currency").value + "/kWh" : "/kWh"; } catch (x) { return c + "/kWh"; } };
+// Tomorrow's price from a list of market prices: tomorrow's market price (the one at or before 12:00, from 06:00: a gas day starts at 06:00) plus
+// today's extra (the all-in price now minus the market price now: taxes and costs). null when tomorrow's price is not known yet.
+function pbTomorrow(prices, allIn, now) {
+  const P = (prices || []).map(p => [new Date(String(p.timestamp || p.time || p.start).replace(" ", "T")).getTime(), +p.price]).filter(p => !isNaN(p[0]) && !isNaN(p[1])).sort((a, b) => a[0] - b[0]);
+  const t0 = new Date(now); t0.setHours(0, 0, 0, 0); const day = t0.getTime() + 86400000, from = day + 6 * 3600000, noon = day + 12 * 3600000;
+  const at = t => { let r = null; for (const p of P) if (p[0] <= t) r = p; return r; };
+  const mNow = at(now), tm = P.filter(p => p[0] >= from && p[0] < day + 86400000), mTm = tm.filter(p => p[0] <= noon).pop() || tm[0];
+  if (!mNow || !mTm || isNaN(allIn)) return null;
+  return mTm[1] + (allIn - mNow[1]);
+}
 function pbDay(h, t) { return new Date(t).toLocaleDateString((h.locale && h.locale.language) || undefined, { day: "numeric", month: "short" }); }
 class PriceBars extends HTMLElement {
   setConfig(c) {
@@ -50,6 +62,8 @@ class PriceBars extends HTMLElement {
       .y2 span{position:absolute;left:0;line-height:10px;transform:translateY(-50%)}
       .y2 .uu{transform:none;top:-9px;font-weight:600}   /* between the title row and the top label */
       .y2 i{display:block;height:0;overflow:hidden;visibility:hidden;font-style:normal;font-weight:600}   /* the widest label in the flow: the scale is as wide as it, the bars get the rest */
+      .b.tm{opacity:1;outline:1.5px solid color-mix(in srgb,var(--primary-text-color,#fff) 60%,transparent);outline-offset:1px}   /* tomorrow: outlined, never dimmed */
+      .lab span.tm{left:auto !important;right:0;transform:none;color:var(--primary-text-color);font-weight:600}
       .gas{position:absolute;left:0;right:0;top:42%;border-top:2px dashed #fb923c;pointer-events:none}
       .gas span{position:absolute;right:0;bottom:3px;font-size:11px;font-weight:600;color:#fb923c;white-space:nowrap;text-shadow:0 0 3px var(--card-background-color,#000)}
     </style>` + (c.title
@@ -66,7 +80,7 @@ class PriceBars extends HTMLElement {
         const r = w.getBoundingClientRect(), i = Math.max(0, Math.min(d.length - 1, Math.floor((e.clientX - r.left) / r.width * d.length)));
         const bars = w.querySelectorAll(".b"); bars.forEach((b, k) => b.classList.toggle("sel", k === i));
         const u = this._U && this._U.get(d[i][0]), us = u != null ? ` · used ${pbNum(this._hass, u, u < 10 ? 2 : 1)} ${this._uu || ""}` : "";   // the use of that hour / day (past only)
-        if (this._c.history_days) { tip.innerHTML = `${pbDay(this._hass, d[i][0])} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>${us}`; } else {
+        if (this._c.history_days) { tip.innerHTML = `${d[i][2] ? "tomorrow" : pbDay(this._hass, d[i][0])} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>${us}`; } else {
         const day = new Date(d[i][0]).toDateString() === new Date().toDateString() ? "" : "tomorrow ";
         tip.innerHTML = `${day}${hh(d[i][0])}–${hh(d[i][0] + 3600000)} · <b>${f(d[i][1])} ${pbUnit(this._hass, this._c.entity)}</b>${us}`; }
         tip.style.display = "block";
@@ -177,16 +191,25 @@ class PriceBars extends HTMLElement {
       h.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), statistic_ids: [c.entity], period: "day", types: ["mean"] })
         .then((r) => { this._hist = (r[c.entity] || []).map((p) => [new Date(p.start).getTime(), +p.mean]).filter((p) => !isNaN(p[1])); this._draw(true); }, () => { this._histAt = now - 3540000; });   // retry in a minute
     }
-    const key = st.last_updated + "|" + this._hist.length;
+    const T = c.tomorrow;
+    if (T && T.domain && T.service && (!this._tmAt || now - this._tmAt > 3600000)) {   // tomorrow's market price: asked again every hour
+      this._tmAt = now; const ymd = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`, t2 = new Date(); t2.setDate(t2.getDate() + 1);
+      h.callWS({ type: "call_service", domain: T.domain, service: T.service, service_data: { ...(T.data || {}), start: ymd(new Date()), end: ymd(t2) }, return_response: true })   // today and tomorrow (local dates); fails while tomorrow is unknown
+        .then((r) => { this._tm = ((r && r.response) || {}).prices || []; this._draw(true); }, () => { this._tm = null; });   // no answer: no tomorrow bar
+    }
+    const tv = T ? pbTomorrow(this._tm, parseFloat(st.state), now) : null, t1 = new Date(); t1.setHours(24, 0, 0, 0);
+    const key = st.last_updated + "|" + this._hist.length + "|" + tv;
     if (!force && key === this._key) return; this._key = key;
-    const d = this._d = this._hist, R = this.shadowRoot, f = (x) => pbNum(h, x, 2);
+    const tmw = tv != null && !this._hist.some((p) => p[0] >= t1.getTime());
+    const d = this._d = tmw ? [...this._hist, [t1.getTime(), tv, 1]] : this._hist, R = this.shadowRoot, f = (x) => pbNum(h, x, 2);
     const pe = R.querySelector(".p"), cur = parseFloat(st.state);
     if (pe) pe.textContent = isNaN(cur) ? "" : f(cur) + " " + pbUnit(h, c.entity);
     if (!d.length) { w.innerHTML = ""; return; }
     const v = d.map((p) => p[1]).sort((x, y) => x - y), lo = v[Math.floor(v.length * 0.33)], hi = v[Math.floor(v.length * 0.66)], min = v[0] * 0.8, max = v[v.length - 1];
-    w.innerHTML = d.map((p) => `<div class="b" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 100))}%;background:${p[1] < lo ? "#93c5fd" : p[1] > hi ? "#2563eb" : "#60a5fa"}"></div>`).join("") + (c.title || c.labels ? this._useSvg(h, c, d, "day") : "");
+    w.innerHTML = d.map((p) => `<div class="b${p[2] ? " tm" : ""}" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 100))}%;background:${p[1] < lo ? "#93c5fd" : p[1] > hi ? "#2563eb" : "#60a5fa"}"></div>`).join("") + (c.title || c.labels ? this._useSvg(h, c, d, "day") : "");
     const lab = R.querySelector(".lab");
-    if (lab) lab.innerHTML = d.map((p, i) => ((d.length - 1 - i) % 7 === 0 ? `<span style="left:${((i + 0.5) / d.length * 100).toFixed(2)}%">${pbDay(h, p[0])}</span>` : "")).join("");
+    const last = tmw ? d.length - 2 : d.length - 1;   // today; with tomorrow: today's date makes room for "tomorrow"
+    if (lab) lab.innerHTML = d.map((p, i) => p[2] ? `<span class="tm">tomorrow</span>` : i <= last && (last - i) % 7 === 0 && !(tmw && i === last) ? `<span style="left:${((i + 0.5) / d.length * 100).toFixed(2)}%">${pbDay(h, p[0])}</span>` : "").join("");
     const y = R.querySelector(".y"); if (y) y.innerHTML = `<span>${f(v[v.length - 1])}</span><span>${f(v[0])}</span>`;
   }
   _drawPower(h, c, st, w, force) {   // power_hours: N: the hourly average of a power sensor over the last N hours (no price sensor), in amber; the last bar is the power now

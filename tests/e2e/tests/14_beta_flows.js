@@ -102,8 +102,8 @@ module.exports = { name: "beta-flows", viewports: ["desktop", "phone"], async ru
   if (t.ok(cog, "the edit gear is shown")) {
     await p.mouse.click(cog[0], cog[1]);
     await p.waitForFunction(() => document.documentElement.hasAttribute("data-yadash-edit"), null, { timeout: 15000 }).catch(() => {});
-    await L.sleep(2500);
-    const box = await p.evaluate(() => { const o = window.__deep(".hd-outline:not(.hd-hdr):not(.hd-merged):not(.hd-sub)").find((x) => x.offsetWidth > 60 && x.offsetHeight > 40); if (!o) return null; const r = o.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await L.editReady(p, t); await L.sleep(2500);
+    const box = await L.waitFor(p, () => { const o = window.__deep(".hd-outline:not(.hd-hdr):not(.hd-merged):not(.hd-sub)").find((x) => x.offsetWidth > 60 && x.offsetHeight > 40); if (!o) return null; const r = o.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
     if (box) { await p.mouse.move(box[0], box[1]); await p.mouse.down(); await L.sleep(650); for (let i = 1; i <= 12; i++) { await p.mouse.move(box[0] + 5 * i, box[1] + 10 * i); await L.sleep(60); } await p.mouse.up(); await L.sleep(1200); }
     t.ok(await L.barBtn(p, "Done"), "Done is in the edit bar");
     await p.waitForFunction(() => !document.documentElement.hasAttribute("data-yadash-edit"), null, { timeout: 30000 }).catch(() => {});

@@ -35,7 +35,7 @@ Updates: the Marketplace shows a new version when a release is published here. I
 
 - Home Assistant 2026.9.0 or newer. To install from the Marketplace you need 2026.11 or newer.
 - Areas and floors set up in Home Assistant. A device without an area appears in no room.
-- Community cards: see "Requirements" below. The setup flow offers to install them from the Marketplace.
+- Bubble Card 3.4.3 or later. It is the only community card that YADASH needs. The setup flow offers to install it from the Marketplace.
 - The cards that YADASH ships (pop-up, media carousel, media player, weather, alerts and others) are inside this integration. You do not install them separately.
 
 ## Known limits
@@ -162,19 +162,26 @@ same install flow) appears when a needed card is missing. Nothing is installed w
 |---|---|---|
 | [Bubble Card](https://github.com/Clooos/Bubble-Card) 3.4.3 or later | buttons, switches, lights, people, climate, fans, the robot vacuum, scenes | required |
 
+YADASH no longer uses Mushroom, Power Flow Card Plus, ApexCharts Card or Hue icons. If no card of your own uses them, you can remove them. If Hue icons is still installed, YADASH uses its `hue:` icons. Without it, YADASH uses mdi icons.
+
+A Bubble card that is narrow on the screen (for example a half-width tile) shows only its icon, name and state: no plus and minus, no buttons and no slider. A narrow light slider works as an on / off button. The width is measured on the page, so it follows the phone, tablet or desktop layout.
+
 ## Bundled cards
 
 The own cards come with this integration: pop-up, media carousel, media player and favourites, talk field (with the
 intercom endpoint), weather, alerts, price bars, sensor graphs (the room and energy graphs), blinds, front door tools, card styles, camera tools (snapshot tile
 with its picture cache), the chat assistant card, the glass theme, the vacuum room picker, the person trail map, the air conditioner card and the TV remotes with a touchpad for LG webOS and Apple TV (loaded only when Home Assistant has
 such a TV; the plain TV remote card works with any TV), the light slider card (`custom:yadash-light-slider`) and the
-master switch card (`custom:yadash-master-card`) and the chips card (`custom:yadash-chips-card`, the top bar, the group headings and the chips on the music cards).
-
-YADASH no longer uses Mushroom, Power Flow Card Plus or ApexCharts Card. The Energy pop-up shows the energy flow card of Home Assistant itself. If no card of your own uses them, you can remove them.
+master switch card (`custom:yadash-master-card`) and the chips card (`custom:yadash-chips-card`, the group headings and the chips on the music cards).
 
 The media player shows a star next to the song title: filled when the song is a Music Assistant favorite, and a tap
 changes it. It works for songs played by Music Assistant and for Apple Music songs on the Sonos itself. Radio, TV,
 AirPlay and the Sonos's local files have no star. Turn it off with "Show favorite star" in the card editor.
+
+Album art cache: Home Assistant keeps album covers on its own disk, so every phone and browser loads them fast. You set
+the size in the settings of a music player in edit mode (default 100 MB, 0 turns it off). The size counts for the whole
+server. The settings also show how big the cache is now, and an administrator can clear it there. When the cache is
+full, the covers used longest ago go first.
 
 Dashboard behaviour (built in, each with its own switch): haptic feedback ("Vibrate on touch", under Settings > General),
 Escape closes dialogs and the two-finger volume dial (on by default: it takes over two-finger pinch-zoom and scrolling).
@@ -190,17 +197,56 @@ certificate, else HTTP. If only a proxy adds HTTPS, the side channel cannot conn
 the touchpad uses the normal Home Assistant connection. If you also installed `webos_pointer` as its own integration,
 turn the side channel on or off in that integration instead.
 
-## Top bar
+## Energy pop-up
 
-The top bar of Home has small status buttons (chips). Choose them in Settings > General > Top bar, in the order you
-want. You can pick at most 6 of these 11 kinds: alarm, weather, open doors and windows, lights on, energy now, media
-playing, alerts, updates available, who is home, away or guest mode, and night or do-not-disturb mode. Most show only
-when they have something to say.
+The Energy pop-up on Home shows, from top to bottom:
+
+- The electricity price graph (prices only), the power graph and the gas price graph with the gas use. When EnergyZero
+  is set up, the gas graph shows tomorrow's gas price as one extra bar with an outline and the label "tomorrow":
+  tomorrow's market price plus today's taxes and costs.
+- The energy flow card of Home Assistant itself (today, in kWh, from the Energy dashboard). Water is off by default.
+  To show it, tap the flow card in edit mode and turn on "Energy flow: show water".
+- Three cost tiles: gas, electricity and "Total today". Every amount has 2 decimals, with the decimal mark of the
+  Home Assistant language. A narrow gas tile leaves out the word "Gas".
+- The "Live top power users" list: the devices that use the most power now.
+
+## Lights and colors
+
+Each light is a slider with a power button and a color button. Tap the slider to set the brightness at that place.
+Every light that has colors gets its own color pop-up: brightness, white and color sliders, the white tones (Warm,
+Neutral, Cool) and a row of color dots. Hold a color dot to save the light's current color into it, or tap the + dot to
+add the current color as a new dot (up to 12). The dots are the same for every light, and only an administrator can
+change them. You remove a dot in the YADASH settings, with the color presets.
+
+## Home tiles and badges
+
+The small tiles at the top of Home show a small icon badge only when there is something to say. People: how many
+people are home. Lock: an open lock while a lock is open. Alarm: a shield when armed, a red siren when triggered. Car:
+a bolt while charging, a plug when plugged in. Weather: a warning sign while a weather warning is active (Meteoalarm,
+KNMI, DWD, NWS and similar).
+
+## Top tiles
+
+You choose the tiles at the top of the main screen in Settings > Main screen sections > Top tiles. Tap the tiles in
+the order you want them. Tap a selected tile to hide it. The picker uses the same data as edit mode: a tile that you
+hide with its ✕ is not selected in the picker, and a tile that you hide in the picker shows in Settings > Hidden items.
+The tiles are people, cameras, doors and windows, locks, alarm, weather and cars. A tile shows only when your system
+has something for it.
+
+## Glass theme
+
+The glass theme gives cards and pop-ups a glass look, in light and dark mode. In light mode the bright UI colors are
+pastel (room tiles, icons, chips, alerts, price and energy bars). The colors of a light stay exact. The buttons on a
+Bubble card (for example the play and dock buttons of a vacuum, or the climate box) have a light glass fill and a clear
+rim, so they are easy to see.
 
 ## Appliances
 
-YADASH shows washing machines, dryers, dishwashers, ovens and microwaves that run, with the time left. Switch this off
-with "Detect appliances" in Settings > General. To find an appliance, YADASH reads the English names in the Home Assistant
+YADASH shows appliances that run, with the time left. Every appliance has a type: washing machine, dryer, dishwasher,
+oven, microwave, EV charger, heat pump, boiler or other. YADASH finds the type by itself. To change it, open the room
+settings, then Appliances, then the cog of the appliance. The type sets the icon, the color and the power at which the
+appliance counts as running. "Other" shows the icon of the device itself. Switch this off with "Detect appliances" in
+Settings > General. To find an appliance, YADASH reads the English names in the Home Assistant
 registry first. It also knows the names of appliances in 31 languages, because a person can name a device in any
 language. To add a language, see "Add a language" above.
 
@@ -220,6 +266,7 @@ If you switch on Settings > Domain tabs in edit mode, the dashboard gets extra t
 - On the Switches tab, a switch counts as power if its device class is outlet, it has a power sensor, or its name has plug, socket, outlet, light or lamp (or the Dutch words stekker or stopcontact). These are grouped by room. All other switches are in one group "Other switches" at the end, without a master switch.
 - A switch that Home Assistant shows as another type ("Show as": fan, light, cover, lock, siren or valve) is left off the Switches tab. Its new entity is on the tab of that type.
 - If a light, switch, fan or toggle has a power sensor (on the same device, or named `sensor.<name>_power`), its card shows the power use. The power is the load through the switch. A plug's own use (`*_device_power`) is used only when the device has no other power sensor. The group and tab switches show the total. A faint graph behind the text shows the last 24 hours.
+- The Cameras tab shows a picture of each camera, grouped by room. The picture refreshes every 10 seconds. Tap it to open the live view.
 - In the same settings you tick which kinds get a tab, and you drag them to set the tab order.
 - Settings entities (configuration and diagnostic) are left out. Edit mode does not change these tabs.
 - If "Hide the top bar" is on, pull down at the top of the page to see the tabs.

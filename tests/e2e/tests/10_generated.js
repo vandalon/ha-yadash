@@ -11,8 +11,16 @@ module.exports = { name: "generated", viewports: ["desktop"], async run(t) {
     t.ok(apps.length > 0, "the Appliances section exists");
     t.ok(!apps.some((a) => /vacuum_charger_plug|plug_3/.test(a)), "the vacuum's charger plug and a neutral plug are not appliances", (apps.join("").match(/vacuum_charger_plug\w*|plug_3\w*/) || [""])[0]);
     t.ok(/washing_machine_power/.test(js), "a real washing machine (power sensor) is an appliance");
-    const bad = []; walk(cfg, (o) => { const e = o.entity || ""; if (/^climate\./.test(e) && o.type === "tile" && Array.isArray(o.features) && o.features.some((f) => /hvac|target-temp|climate/.test(JSON.stringify(f)))) { const c = o.grid_options?.columns; if (c !== undefined && c !== "full" && c < 12) bad.push(e + " (" + c + " columns)"); } });
-    t.ok(bad.length === 0, "tiles narrower than the row have no climate mode buttons", bad.join(", "));
+    const bad = []; const narrow = (o, inh) => {   // a card in a vertical stack is as wide as the stack (as engine/generator.py strip_short_tile_features): a tile of 6 in a full-row stack is wide
+      if (Array.isArray(o)) return o.forEach((x) => narrow(x, inh)); if (!o || typeof o !== "object") return;
+      const own = o.grid_options?.columns, c = typeof inh === "number" ? inh : own, e = o.entity || "";
+      if (/^climate\./.test(e) && o.type === "tile" && Array.isArray(o.features) && o.features.some((f) => /hvac|target-temp|climate/.test(JSON.stringify(f))) && typeof c === "number" && c < 12) bad.push(e + " (" + c + " columns)");
+      for (const [k, v] of Object.entries(o)) narrow(v, o.type === "vertical-stack" && k === "cards" && typeof c === "number" ? c : undefined); };
+    narrow(cfg);
+    t.ok(bad.length === 0, "tiles narrower than the row have no climate controls", bad.join(", "));
+    const hv = []; walk(cfg, (o) => { if (o.type === "tile" && o.entity === "climate.hvac" && (o.tap_action || {}).navigation_path === "#hvac") hv.push(o);   /* the main screen tile (it opens the Hvac pop-up) */ });
+    t.ok(hv.length > 0 && hv.every((o) => o.icon === "mdi:power" && (o.icon_tap_action || {}).action === "toggle" && !JSON.stringify(o.features || []).includes("climate-hvac-modes")),
+      "the Hvac tile is as the HeatPump one: a power icon (toggle), - and + when wide, no row of mode buttons", JSON.stringify(hv.map((o) => [o.icon, o.features])));
     const noIcon = []; walk(cfg, (o) => { if (/mushroom-template-card/.test(o.type || "") && /^switch\./.test(o.entity || "") && !o.icon) noIcon.push(o.entity); });
     t.ok(noIcon.length === 0, "every switch button built as a template card has an icon (incl. plugs with a power sensor)", noIcon.join(", "));
     t.ok(/switch\.vacuum_charger_plug/.test(js), "the demo plugs are in the room pop-up Switches section");

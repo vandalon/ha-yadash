@@ -99,7 +99,7 @@
     "custom:mushroom-template-card": "Button", "custom:mushroom-entity-card": "Info", "custom:mushroom-chips-card": "Chips", "custom:yadash-chips-card": "Chips", "custom:mushroom-light-card": "Light", "custom:mushroom-cover-card": "Cover", "custom:mushroom-fan-card": "Fan", "custom:mushroom-climate-card": "Climate", "custom:mushroom-media-player-card": "Media player", "custom:mushroom-title-card": "Heading", "custom:media-carousel": "Media players", "custom:apexcharts-card": "Graph", "custom:yadash-graph-card": "Graph", "custom:yadash-graph-bg": "Button", "custom:yadash-light-slider": "Light", "custom:popup-card": "Pop-up", "custom:shortcut": "Button",
     "custom:power-flow-card-plus": "Power flow", "energy-distribution": "Energy flow", "custom:yadash-ev-cars-card": "Cars", "custom:yadash-ev-card": "Car", "custom:yadash-ev-plan-card": "Charge plan", "custom:yadash-ev-control-card": "Car charging",
     "custom:yadash-vacuum-card": "Robot vacuum", "custom:mushroom-vacuum-card": "Robot vacuum", "custom:xiaomi-vacuum-map-card": "Vacuum map", "custom:vacuum-rooms": "Vacuum rooms", "custom:yadash-room-tile": "Room",
-    "custom:advanced-media-card": "Media player", "custom:sonos-favorites": "Favorites", "custom:sonos-station": "Radio station", "custom:sonos-radio-banner": "Radio", "custom:price-bars": "Energy prices", "custom:yadash-top-power": "Top consumers",
+    "custom:advanced-media-card": "Media player", "custom:sonos-favorites": "Favorites", "custom:sonos-station": "Radio station", "custom:sonos-radio-banner": "Radio", "custom:price-bars": "Energy prices", "custom:yadash-top-power": "Live top power users",
     "custom:alert-list": "Alerts", "custom:alert-glance": "Alerts", "custom:camera-snapshot-card": "Camera", "custom:atv-touchpad": "Apple TV remote", "custom:webos-touchpad": "TV remote", "custom:tv-remote-card": "TV remote",
     "custom:weather-panel": "Weather", "custom:weather-icon": "Weather", "custom:blind-panels-card": "Blinds", "custom:blind-dual-card": "Blinds", "custom:chat-assistant": "Assistant", "custom:mushroom-person-card": "Person",
     "custom:mushroom-select-card": "Choice", "custom:mushroom-humidifier-card": "Humidifier", "custom:mhi-ac-card": "Air conditioner", "custom:trail-map-card": "Map", "custom:ha-bambulab-ams-card": "3D printer" };   // a plain name for the edit overlay when a card has no name of its own (never the raw type)
@@ -226,8 +226,8 @@
 
   // ---------- styles + cog button ----------
   const css = `
-    .hd-cog{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);z-index:2147483001;width:44px;height:44px;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--primary-text-color);display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:var(--hd-cog-dim,.18);pointer-events:auto;transition:opacity .6s ease,background .6s ease}
-    .hd-cog.show{opacity:.9;border-color:rgba(255,255,255,.14);background:rgba(30,32,38,.45);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:opacity .2s ease,background .2s ease}.hd-cog.on{background:var(--primary-color);color:var(--text-primary-color,#fff)}
+    .hd-cog{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);z-index:2147483001;width:44px;height:44px;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--primary-text-color);display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:var(--glass-cog-dim,var(--hd-cog-dim,.18));pointer-events:auto;transition:opacity .6s ease,background .6s ease}
+    .hd-cog.show{opacity:.9;border-color:transparent;background:var(--glass-button-sheen,none),var(--glass-button-fill,rgba(30,32,38,.45));box-shadow:var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.14));color:var(--glass-button-text,var(--primary-text-color));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:opacity .2s ease,background .2s ease}.hd-cog.on{background:var(--primary-color);color:var(--text-primary-color,#fff)}
     /* while dragging, our covers, outlines and handles step aside: they sit on top of the cards and stay put, so the preview (cards moving
        underneath) would look like nothing moved; the ghost and the drop slot show the drag */
     body.hd-dragging .hd-strip,body.hd-dragging .hd-resz{visibility:hidden}body.hd-dragging .hd-outline{opacity:.8;transition:opacity .12s}   /* the outlines stay (faded) while an item is dragged: the page does not look empty */
@@ -235,6 +235,7 @@
     .hd-ver{align-self:center;font:10px/1 sans-serif;color:#fff;opacity:.55;padding:0 6px 0 4px;white-space:nowrap;pointer-events:none;user-select:none;-webkit-user-select:none}.hd-bar.nover .hd-ver{display:none}
     .hd-bar{transition:opacity .1s ease}.hd-bar.busy{opacity:0;pointer-events:none;transition-duration:.2s}.hd-bar.top{bottom:auto}
     @media (prefers-reduced-motion:reduce){.hd-bar{transition:none}}
+    .hd-cog.show:hover{opacity:1}   /* the icon at full strength under the pointer */
     .hd-cog.away{opacity:0 !important;pointer-events:none !important;transition:opacity .2s ease}
     @media (prefers-reduced-motion:reduce){.hd-cog{transition:none}}
     .hd-layer{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147482990}   /* no overflow-x:clip here: Safari then clipped the whole 0-high layer (no frames). Inside the scroll host (the page, or the pop-up's scroller): the browser scrolls it with the content, no JS follows a scroll */
@@ -244,11 +245,13 @@
     .hd-outline.hd-hdr,.hd-outline.hd-hdr.hover,.hd-outline.hd-hdr.pressed,.hd-outline.hd-hdr.lifted{border-color:transparent !important;background:transparent !important;box-shadow:none !important;animation:none !important;transform:none !important}   /* a group heading has no border of its own: hover / press / lift light up the group frame only */   /* a group heading: the group frame already shows it */
     .hd-outline.hd-narrow:not(.hd-sub)>.hd-x,.hd-group>.hd-x,.hd-outline[data-kind="talk"]>.hd-x,.hd-outline.hd-sub>.hd-x,.hd-outline.hd-merged>.hd-x,.hd-outline.hd-pill>.hd-x{background-color:rgba(30,32,38,.92);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7m0-7l-7 7' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:11px 11px;border:1.5px solid #fff;color:transparent;font-size:0 !important;line-height:0 !important}.hd-outline.hd-narrow:not(.hd-sub)>.hd-x:hover,.hd-group>.hd-x:hover,.hd-outline[data-kind="talk"]>.hd-x:hover,.hd-outline.hd-sub>.hd-x:hover,.hd-outline.hd-merged>.hd-x:hover{background-color:#c62828}   /* the circled chip only on the small top tiles, the group frames, the assist button and the talk bar; every other tile has the plain x */
     .hd-outline.hd-narrow:not(.hd-sub)>.hd-x{top:-10px;right:-10px;width:22px;height:22px;font-size:17px;line-height:20px}
+    .hd-outline.hd-narrow:not(.hd-sub)>.hd-x::after{inset:0}   /* a small tile (the Home top tiles): the x is hit only on itself, not 8 px around it (that covered most of the tile: a tap meant to open it hid it) */
     .hd-group>.hd-x,.hd-outline[data-kind="talk"]>.hd-x{top:-14px;right:-14px;width:26px;height:26px;font-size:15px}   /* the hide chip of a group / floor frame and of the talk bar: round, centred ON the frame's top right corner (the border is 2 px: the chip centre is 1 px inside the outer edge); position() shifts it left where the corner is at the screen edge (hit area 42 px with the ::after) */
-    /* HIDE x (owner decision, do not change without asking): the hide x of an item (a room tile, a card, a section card) is the plain BARE x (no ring, no disc, hover/focus shows a red disc) inside the top-right corner of its outline.
+    /* HIDE x (owner decision 2026-12-08, do not change without asking): the hide x of an item (a room tile, a card, a section card, a small top tile) is the round chip (dark disc, white rim, red on hover/focus) inside the top-right corner of its outline, on every tile size.
        Round chips (white ring) sit ON the top right corner of a group / floor frame and of the talk bar (shifted left at the screen edge, never clipped), and on the assist chip and the chips next to the talk bar (.hd-sub / .hd-merged). No two x chips may overlap (position() nudges the item's own x down below a group chip). */
-    .hd-outline:not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x{top:2px;right:2px;width:24px;height:24px;font-size:20px;line-height:22px;border:0;border-radius:0;background-color:transparent;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7m0-7l-7 7' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:14px 14px;font-size:0;line-height:0;box-shadow:none;text-shadow:0 0 3px rgba(0,0,0,.9);filter:drop-shadow(0 0 2px rgba(0,0,0,.85))}   /* the group and narrow x is a white SVG cross (font-size 0), the others a white glyph: both get a dark halo so they read on any background */
-    .hd-outline:not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x:hover,.hd-outline:not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x:focus-visible{background-color:#c62828;border-radius:50%;filter:none}
+    .hd-outline:not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x{top:2px;right:2px;width:24px;height:24px;border:1.5px solid #fff;border-radius:50%;background-color:rgba(30,32,38,.92);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7m0-7l-7 7' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:11px 11px;color:transparent;font-size:0;line-height:0;box-shadow:none;text-shadow:none;filter:none}   /* every item's x is the round chip (dark disc, white rim) as on the talk bar, inside the top right corner of its outline; same size and tap area as the old bare x */
+    .hd-outline:not(.hd-in):not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x{top:-10px;right:-10px}.hd-outline:not(.hd-in):not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x.edge{right:-6px}   /* an item outside a group (owner 2026-12-08): the chip sits ON its top right corner, as on the small top tiles and the Announce field, 6 px in at the screen edge; inside a group (hd-in) it stays inside the corner */
+    .hd-outline:not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x:hover,.hd-outline:not(.hd-sub):not(.hd-merged):not(.hd-pill):not([data-kind="talk"])>.hd-x:focus-visible{background-color:#c62828}
     .hd-outline.hd-sub,.hd-outline.hd-sub.hover,.hd-outline.hd-sub.pressed{border:0 !important;background:none !important;box-shadow:none !important;outline:none !important;animation:none !important}.hd-outline.hd-sub::before,.hd-outline.hd-sub::after{display:none !important}
     .hd-outline.hd-merged::after{content:"";position:absolute;top:2px;bottom:2px;left:var(--hd-div);border-left:1px dashed var(--k);pointer-events:none;opacity:.8}.hd-outline.hd-sub>.hd-resz{display:none}.hd-outline.hd-sub>.hd-x{left:-8px;right:auto;top:-8px;width:22px;height:22px;font-size:17px;line-height:20px}.hd-outline.hd-merged>.hd-x{top:-10px;right:-10px;width:22px;height:22px;font-size:17px;line-height:20px}   /* the assist button's own hide chip: at ITS top left corner, away from the talk field's chip and the mic */   /* the assist button inside the talk field's outline: no frame and no chip of its own */
     .hd-outline.hover{background:rgba(255,152,0,.15);box-shadow:0 0 0 2px rgba(255,152,0,.5),0 0 8px rgba(255,152,0,.4)}   /* hover: a soft orange glow over the whole tile */
@@ -308,6 +311,7 @@
     .hd-dbg{pointer-events:none;position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 8px);max-height:32vh;overflow:auto;z-index:2147483046;background:rgba(0,0,0,.88);color:#cfe;border-radius:10px;padding:6px 8px;font:11px/1.35 monospace}
     .hd-dbg pre,.hd-dbg .hd-btn{pointer-events:auto}.hd-dbg pre{margin:4px 0 0;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text}.hd-dbg .hd-btn{float:right;padding:2px 10px;min-height:0}
     .hd-group{position:absolute;pointer-events:none;box-sizing:border-box;border:2px dashed var(--k);border-radius:16px;opacity:.75;z-index:2147482992}
+    .hd-layer.hd-lt .hd-group{opacity:1;border-width:3px;border-color:color-mix(in srgb,var(--k) 70%,#000)}   /* light mode: the frame's dashed line was hard to see on the light page (owner 2026-12-08): full strength, darker, thicker; dark mode unchanged */
     .hd-group.on{opacity:1;background:rgba(255,152,0,.13);box-shadow:0 0 0 2px rgba(255,152,0,.5),0 0 10px rgba(255,152,0,.45)}   /* hover / press of a group: one soft orange glow over the whole group (heading and tiles included) */
     .hd-outline.pressed~.hd-group.on,.hd-group.on.pressed{background:rgba(255,152,0,.24)}
     .hd-tint{display:none !important;position:fixed;pointer-events:none;box-sizing:border-box;border-radius:12px;border:2px solid var(--k)}.hd-tint::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--k);opacity:.22}
@@ -520,16 +524,17 @@
       if (i >= 0) { (S.claimed || (S.claimed = new Set())).add((pop ? "a" + pop + ":" : room ? "c" + room.area_id + ":" : "hc") + i); return pop ? { kind: "custom", key: "c" + i, hash: pop, index: i, node: n } : room ? { kind: "custom", key: "c" + i, area: room.area_id, index: i, node: n } : { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }
     }
     if (pop) {   // in a Home pop-up: its own cards, and its generated cards (also stacks, e.g. the cost tiles row)
-      const P = S.pops[pop]; if (!P || !c || !c.type) return null;
-      const i = pickOwn(P.added, c, "a" + pop + ":");
+      const P = S.pops[pop]; if (!c || !c.type || (!P && pop !== "#openings")) return null;
+      const i = P ? pickOwn(P.added, c, "a" + pop + ":") : -1;
       if (i >= 0) return { kind: "custom", key: "c" + i, hash: pop, index: i, node: n };
+      if (pop === "#openings" && c.type !== "custom:popup-card") return { kind: "home", key: "xopenings-pop", section: "doors", whole: true, label: (cfgOf(findPopup("openings")) || {}).name || "Doors and windows", node: n };   // the doors pop-up is one card: one frame round all its doors, windows and headings (the first one claims it), tap = its settings; hide one sensor with Hidden there
       const k = pkey(c);
       const keys = new Set((P.cards || []).map((x) => x.key));
       const holds = (x) => !!x && typeof x === "object" && ((x !== c && keys.has(pkey(x))) || (Array.isArray(x.cards) && x.cards.some(holds)) || holds(x.card));   // a layout stack around the pop-up's cards (columns on wide screens) is not a card
       if (keys.has(k) && !(c.cards || []).some(holds)) return { kind: "card", key: "q" + k, hash: pop, pkey: k, node: n };
       return null;
     }
-    if (c && c.type === "custom:media-carousel") return { kind: "carousel", key: "m" + (room ? room.area_id : ""), area: room ? room.area_id : null, node: n };
+    if (c && c.type === "custom:media-carousel") return { kind: "carousel", key: "m" + (room ? room.area_id : ""), area: room ? room.area_id : null, ...(!room && !pop ? { main: true } : {}), node: n };   // main: the main screen's own carousel (not one in a pop-up): it has an x
     if (room && c && CONTAINERS.has(c.type) && c.type !== "custom:popup-card") { const i = pickSame(S.roomCards[room.area_id], unPh(c), "c" + room.area_id + ":"); if (i >= 0) return { kind: "custom", key: "c" + i, area: room.area_id, index: i, node: n }; }
     if (!room && c && CONTAINERS.has(c.type) && c.type !== "custom:popup-card") { const i = pickSame(homeCards(), unPh(c), "hc"); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // the same on the main screen   // a stack, grid or conditional card you added: one card of your own (the generated ones stay containers)
     if (!c || typeof c !== "object" || !c.type || CONTAINERS.has(c.type) || c.views || c.sections) return null;
@@ -559,7 +564,7 @@
       const secs = (((S.info.home_units || {}).sections || {}).items) || {}; const section = Object.keys(secs).find((k) => (secs[k] || []).includes("group:" + head));
       return { kind: "floors", key: "h" + keyOf(c), floor: head || null, ...(section ? { section } : {}), node: n };
     }
-    if (nav === "#openings") return { kind: "home", key: "x" + keyOf(c), section: "alerts", sub: "doors_tile", node: n };   // the Doors and windows tile: its own switch (alerts.doors_tile), not the whole Alerts section
+    if (nav === "#openings") return { kind: "home", key: "x" + keyOf(c), section: "doors", node: n };   // the Doors and windows tile: its own section (not Alerts)
     const section = homeSection(c);
     return section ? { kind: "home", key: "x" + keyOf(c), section, node: n } : null;   // only what a Home section generates; any other card (personal parts: car, AC tiles, ...) is not editable
   }
@@ -634,7 +639,8 @@
       if (!t) { if (idOf(c) && n.localName === "hui-card") noFrame(c); return; }
       if (keys.has(t.key) && t.kind === "room" && !room) { const b = n.getBoundingClientRect().width < 1 ? sizedBox(n) : null; const r = (b || n).getBoundingClientRect(); if (r.width >= 30 && r.height >= 20) (dupRooms[t.key] = dupRooms[t.key] || []).push({ ...t, box: b, rect: r }); return false; }   // the same room opened from elsewhere (a top tile): kept aside, the group's own tile is chosen below
       if (!keys.has(t.key)) {
-        if (t.kind === "floors" || (t.kind === "home" && t.section === "outside")) t.box = headBox(n);
+        if (t.whole) { let g = n; for (let k = 0; g && k < 12 && !(g.classList && g.classList.contains("grid") && g.parentElement && g.parentElement.classList.contains("popup-card-body")); k++) g = g.parentElement || (g.parentNode && g.parentNode.host); t.box = g && g.classList && g.classList.contains("grid") ? g : null; }   // the whole pop-up body
+        else if (t.kind === "floors" || (t.kind === "home" && t.section === "outside")) t.box = headBox(n);
         else if ((cfgOf(n) || {}).type === "custom:tts-pill") t.box = pillBox(n) || (n.getBoundingClientRect().width < 1 ? sizedBox(n) : null);   // the talk field: its painted bar (its host carries margins)
         else if (n.getBoundingClientRect().width < 1) t.box = sizedBox(n);   // a hui-card wrapper is display: contents (0 x 0): outline its first real element
         else if (n.localName === "hui-card" && n.firstElementChild && n.firstElementChild.localName === "yadash-placeholder" && n.firstElementChild.getBoundingClientRect().width >= 1 && n.firstElementChild.getBoundingClientRect().width < n.getBoundingClientRect().width - 4) t.box = n.firstElementChild;   // a stand-in narrower than its row (a stored size): outline the stand-in, so the grip sits on its edge
@@ -652,7 +658,7 @@
       if (heads.size) for (const [k, list] of Object.entries(dupRooms)) { const i = out.findIndex((x) => x.key === k); if (i < 0 || heads.has(secOf(out[i].node))) continue; const alt = list.find((x) => heads.has(secOf(x.node))); if (alt) out[i] = alt; } }
     // a target that only wraps two or more others (a stray container) is not an item of its own
     const wraps = (a, b) => b.left >= a.left - 1 && b.right <= a.right + 1 && b.top >= a.top - 1 && b.bottom <= a.bottom + 1;
-    const pruned = out.filter((t) => { if (!["home", "card"].includes(t.kind)) return true; const a = (t.box || t.node).getBoundingClientRect(); return out.filter((u) => u !== t && wraps(a, (u.box || u.node).getBoundingClientRect())).length < 2; });
+    const pruned = out.filter((t) => { if (!["home", "card"].includes(t.kind) || t.whole) return true; const a = (t.box || t.node).getBoundingClientRect(); return out.filter((u) => u !== t && wraps(a, (u.box || u.node).getBoundingClientRect())).length < 2; });
     out.length = 0; out.push(...pruned);
     if (!room && !pop) {   // the same player shown twice (a player card and a second card of it with another key, e.g. a location player): outlines of Home players / carousels that cover each other are one item, the carousel, else the larger, stays
       const R = (t) => (t.box || t.node).getBoundingClientRect(), A = (r) => r.width * r.height;
@@ -1092,7 +1098,7 @@
     };
     return first(c && c.type === "conditional" && c.card ? c.card : c || {});
   };
-  const uidOf = (c) => { c = c && c.type === "conditional" && c.card ? c.card : c || {}; if (c.type === PH && c.config) c = c.config; return (c.type || "") + "|" + firstEntity(c); };
+  const uidOf = (c) => { c = c && c.type === "conditional" && c.card ? c.card : c || {}; if (c.type === PH && c.config) c = c.config; return (c.yadash_type || c.type || "") + "|" + firstEntity(c); };   // a card converted to Bubble keeps its first type in yadash_type: the ids of home_units (order, sizes) are made before the conversion
   // </ids>
   const room0 = () => !!(openRoom() || openPop());
   const homeUnit = (t) => {   // { kind: "items" | "tiles", id } of a Home column card, or null
@@ -2128,6 +2134,7 @@
   const chipItems = (c) => (Array.isArray(c.chips) ? c.chips : []).map((x) => { if (!x) return null; const lb = phLit(x.content) || phLit(x.name) || (typeof x.entity === "string" && hass() && hass().states[x.entity] ? hass().states[x.entity].attributes.friendly_name : "") || ""; return lb ? { x, label: lb } : null; }).filter(Boolean);
   const maskLabel = (t) => {   // a real name, or null (nothing sensible to show: no cover)
     if (t.kind === "room") return nameOf(t);
+    if (t.whole) return t.label;   // the doors pop-up as one card: its name
     if (t.kind === "carousel") return "Media players";   // the media carousel: one stand-in, whatever player it shows
     const c = cfgOf(t.node) || {}; const n = c.name || c.primary || c.title;
     if (typeof n === "string" && n && !n.includes("{{")) return n;
@@ -2146,6 +2153,7 @@
     const st = ent && hass() && hass().states[ent]; let icon;
     if (t.kind === "room") icon = el("ha-icon", { icon: "mdi:door" });
     else if (t.kind === "carousel") icon = el("ha-icon", { icon: "mdi:speaker-multiple" });
+    else if (t.whole) icon = el("ha-icon", { icon: "mdi:door-open" });
     else if (t.kind === "player") icon = el("ha-icon", { icon: "mdi:speaker" });
     else if (c.type === "custom:tts-pill") icon = null;   // the talk field: its stand-in shows no empty ring (the generic fallback icon), the text only
     else if (st && !phIcon(c) && !phIcon(ch0)) { icon = document.createElement("ha-state-icon"); icon.hass = hass(); icon.stateObj = st; }
@@ -2425,6 +2433,7 @@
         place(cx, left, w);
         const over = after ? b.right - (left - 6) : a.left + w + 6 - b.left;   // a very narrow assist box: the talk box gives way
         if (over > 0) place(pill, after ? b.left : b.left + over, b.width - over); } }
+    S.layer.classList.toggle("hd-lt", !!(hass() && hass().themes && hass().themes.darkMode === false));   // light mode: stronger group frames (CSS .hd-lt)
     xChips();
     const host = S.layer.parentNode, DW = host === document.body ? document.documentElement.clientWidth : host.scrollWidth, DH = host === document.body ? Math.max(innerHeight, document.documentElement.scrollHeight) : host.scrollHeight;   // the dim covers the whole scrolling content
     S.svg.setAttribute("width", DW); S.svg.setAttribute("height", DH);
@@ -2433,6 +2442,8 @@
   function xChips() {   // the round hide chips of the group / floor frames and the talk bar sit ON their top right corner; at the screen edge they shift left (still on the outline, never clipped); no x may overlap another (an item's own x is nudged down)
     const pp = (location.hash || "").length > 1 ? findPopup((location.hash || "").slice(1)) : null, pq = pp && pp.getBoundingClientRect();
     const bound = Math.min(document.documentElement.clientWidth, pq && pq.width > 0 ? pq.right : 1e9) - 2, chips = [];
+    const frames = (S.items || []).filter((x) => x.group && x.group.style.display !== "none").map((x) => x.group.getBoundingClientRect());
+    for (const x of S.items || []) { if (x.group || x.outline.style.display === "none") continue; const r = x.outline.getBoundingClientRect(); x.outline.classList.toggle("hd-in", frames.some((q) => r.left >= q.left - 1 && r.right <= q.right + 1 && r.top >= q.top - 1 && r.bottom <= q.bottom + 1)); }   // hd-in: the item sits inside a group / floor frame (its x stays inside its corner); every other item has its x ON its corner
     for (const x of S.items || []) {
       const g = x.group && x.group.style.display !== "none" ? x.group : x.t.kind === "talk" && x.outline.style.display !== "none" ? x.outline : null; if (!g) continue;
       const b = [...g.children].find((c) => c.classList.contains("hd-x")); if (!b) continue;
@@ -2580,6 +2591,7 @@
       const tick = async () => {   // also when a pop-up was already open: every tick draws again until its items are known
         barGuard();
         guardActions(S.edit);
+        if (S.layer) S.layer.classList.toggle("hd-lt", !!(hass() && hass().themes && hass().themes.darkMode === false));   // a theme switch while editing: the group frames follow within a tick
         let got = false; try { got = await loadRoomCards(); } catch (e) { console.warn("YADASH edit: room info", e); }
         if (got || drawStale()) try { draw(); } catch (e) { console.warn("YADASH edit: draw", e); }   // a full draw walks the whole page: only when something changed (and every DRAW_SAFETY_MS), not on every tick
       };
@@ -2739,7 +2751,7 @@
     }
     const t = dbgText(); const pre = b.querySelector("pre"); if (pre.textContent !== t) pre.textContent = t;
   }
-  function hideable(t) { return (t.kind === "custom" && !!t.area && !t.home && t.index !== undefined) || (t.home && t.kind === "custom" && t.index !== undefined) || (t.kind === "card" && ((t.area && t.entity) || (t.hash && t.pkey))) || (t.kind === "player" && !!t.entity) || (t.kind === "home" && !!t.section) || (t.kind === "room" && !!t.area) || (t.kind === "talk" && !!t.area) || (t.kind === "floors" && !!t.floor) || (t.kind === "part" && !!t.area && !["header", "tts"].includes(t.part)); }   // the carousel has no on/off of its own: no x
+  function hideable(t) { if (t.whole) return false; return (t.kind === "custom" && !!t.area && !t.home && t.index !== undefined) || (t.home && t.kind === "custom" && t.index !== undefined) || (t.kind === "custom" && !!t.hash && t.index !== undefined) || (t.kind === "card" && ((t.area && t.entity) || (t.hash && t.pkey))) || (t.kind === "player" && !!t.entity) || (t.kind === "home" && !!t.section) || (t.kind === "room" && !!t.area) || (t.kind === "talk" && !!t.area) || (t.kind === "floors" && !!t.floor) || (t.kind === "part" && !!t.area && !["header", "tts"].includes(t.part)) || (t.kind === "carousel" && !!t.main); }   // a room carousel has no on/off of its own: no x; the main screen carousel hides as the Home section "media"
   function gridCell(n) { for (let k = 0; n && k < 40; k++) { if (n.parentElement && getComputedStyle(n.parentElement).display === "grid") return n; n = n.parentElement || (n.parentNode && n.parentNode.host); } return null; }
 
   const KINDS = {   // icon, colour, name of each kind of item (the colour of its outline; the icon / name label the grip and the ghost)
@@ -2769,7 +2781,7 @@
     if (t.kind === "carousel") return carouselDialog(t.area);
     if (t.kind === "presets") return presetsDialog(t.target);
     if (t.kind === "floors") return t.section ? homeSectionDialog(t.section) : formDialog("floors", t.floor);
-    if (t.kind === "home") return homeSectionDialog(t.section, t.sub);   // the Doors and windows tile (sub doors_tile): only its own fields
+    if (t.kind === "home") return homeSectionDialog(t.section);
     const room = Object.values(S.info.rooms).find((r) => r.area_id === t.area);
     return cardDialog(t.area, room ? room.name : t.area, t.index, S.roomCards[t.area]);
   }
@@ -3082,6 +3094,10 @@
       S.updAt = Date.now();
       const w = S.waiters || []; S.waiters = []; for (const f of w) f(true);
     }, "lovelace_updated").then((u) => { S.unsub = u; }).catch(() => {}).finally(() => { S.subbing = null; });
+    S.sameSub = S.sameSub || h.connection.subscribeEvents((ev) => {   // the regeneration left the dashboard the same: no lovelace_updated follows, so the waiters end now ("same": nothing to fetch) and not after 12 s
+      if (ev && ev.data && S.info && ev.data.url_path && ev.data.url_path !== S.info.url_path) return;
+      const w = S.waiters || []; S.waiters = []; for (const f of w) f("same");
+    }, "yadash_dashboard_unchanged").catch(() => null);   // a user who is no administrator cannot subscribe to it: the 12 s timeout stays the fallback
     return S.subbing;
   }
   function nextUpdate(ms = 12000) {   // resolves at the next lovelace_updated of this dashboard (true), or after ms (false)

@@ -68,6 +68,17 @@ glass:
       glass-control-fill: "rgba(0, 0, 0, 0.08)"
       glass-control-rim: "inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgba(0, 0, 0, 0.05)"
       glass-control-flat-rim: "inset 0 0 0 1px rgba(0, 0, 0, 0.06)"
+      glass-button-fill: "rgba(227, 230, 236, 0.8)"   # every button on a card (Bubble, HA controls, own cards): #e3e6ec, a bit see-through (owner option 1)
+      glass-button-rim: "inset 0 0 0 1px #c9ced8, inset 0 1px 0 rgba(255, 255, 255, 0.9)"   # 1px rim + a thin bright top edge
+      glass-button-sheen: "linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 65%)"   # soft top-to-bottom sheen over the fill
+      glass-button-blur: "blur(8px) saturate(1.2)"
+      glass-button-border: "transparent"   # own buttons that had a 1px border: the rim replaces it
+      glass-cog-dim: "0.55"   # the YADASH edit gear at rest: dark on a light page needs more than the default 0.18 to be seen
+      mush-chip-background: "var(--glass-button-sheen), var(--glass-button-fill)"   # YADASH chips (top bar, music card, colour dots): the glass button; a chip row with its own colour keeps it
+      mush-chip-box-shadow: "var(--glass-button-rim)"
+      mush-chip-border-width: "0px"
+      glass-button-text: "#1c1f26"
+      glass-button-opacity: "1"   # tile card features (target temperature, lock and cover buttons, mode bars) use the fill at full strength, like Bubble
       glass-slider-fill-opacity: "0.6"
       glass-media-opacity: "0.8"
       glass-media-fallback: "transparent"
@@ -113,6 +124,19 @@ glass:
       glass-control-fill: "rgba(255, 255, 255, 0.15)"
       glass-control-rim: "inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.06)"
       glass-control-flat-rim: "inset 0 0 0 1px rgba(255, 255, 255, 0.07)"
+      glass-button-fill: "rgba(61, 67, 80, 0.82)"   # every button on a card: #3d4350, a bit see-through (owner's stronger dark look)
+      glass-button-rim: "inset 0 0 0 1px #6b7280, inset 0 1px 0 rgba(255, 255, 255, 0.16)"   # 1px rim + a thin bright top edge
+      glass-button-sheen: "linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0) 60%)"
+      glass-button-blur: "blur(8px) saturate(1.2)"
+      glass-button-border: "transparent"   # own buttons that had a 1px border: the rim replaces it
+      mush-chip-background: "var(--glass-button-sheen), var(--glass-button-fill)"   # YADASH chips (top bar, music card, colour dots): the glass button; a chip row with its own colour keeps it
+      mush-chip-box-shadow: "var(--glass-button-rim)"
+      mush-chip-border-width: "0px"
+      glass-button-text: "#fff"
+      glass-button-opacity: "1"
+      glass-color-bg-opacity: "0.45"   # a Bubble climate card that is on: its mode colour blends with the dark card, so white text on it is readable
+      glass-card-name-color: "#fff"   # Bubble card name and state: full white, the state a little softer
+      glass-card-state-opacity: "0.85"
       glass-slider-fill-opacity: "0.55"
       glass-media-opacity: "0.8"
       glass-media-fallback: "transparent"

@@ -53,6 +53,15 @@ The tests cannot judge these points. Look at them on a phone size and on a deskt
 3. Glass theme: the colors and the blur look right, and the phone sidebar did not change.
 4. Edit mode: the bar hides while you drag and comes back, and a drop does not flicker.
 
+## Wait before you decide
+
+The edit layer and the pop-ups draw a short time after they open. If a check looks only once, it can report a late part as missing. This rule applies to the e2e tests and to checks by hand.
+
+1. If a check is about to decide that something is missing or wrong, look again for up to 0.5 seconds first. In a test, use `L.waitFor(p, fn)`: it runs `fn` in the page until it returns a truthy value or 0.5 seconds pass.
+2. A part that shows after more than 0.5 seconds is a bug. Report it as "slow", with the time. A part that does not show in 5 seconds is "missing". In a test, `L.soon(t, p, fn, msg)` records this check.
+3. After you enter edit mode, wait until the edit outlines show before you tap or check. In a test, use `L.editReady(p, t)`. It also checks that the outlines show within 0.5 seconds.
+4. `L.popupOpen(p)` looks for up to 0.5 seconds.
+
 ## Do not
 
 1. Do not press play, change the volume or use the dial in the demo. The demo is linked to real speakers.

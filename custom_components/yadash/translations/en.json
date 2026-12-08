@@ -133,8 +133,11 @@
           "text_outside": "Name of the Outside heading",
           "doors_tile": "Show the doors and windows tile",
           "openings": "Doors and windows",
-          "outside_doors": "Outside doors",
-          "doors_entity": "Sensor of the doors tile",
+          "outside_group": "Outside group",
+          "critical_group": "Critical group",
+          "openings_show_closed": "Show closed doors and windows",
+          "opening_kind": "Exceptions",
+          "openings_hidden": "Hidden sensors",
           "exclude": "Ignored: never alert for",
           "ignore_devices": "Ignored devices",
           "ignore_patterns": "Ignore patterns like *pool*",
@@ -164,8 +167,11 @@
           "cameras": "Shown together in a Cameras pop-up.",
           "tts_players": "The announce field on the main screen speaks on these speakers. TVs and other players that cannot speak are left out.",
           "openings": "The sensors in the Doors and windows pop-up. Door, window and garage door sensors are found automatically. Add or remove sensors here.",
-          "outside_doors": "Shown red when open.",
-          "doors_entity": "The sensor the tile stands for. It still counts every door and window. Empty: the first one found.",
+          "outside_group": "A group of the doors and windows that lead outside. Every other one is ignored: it shows in the pop-up but never raises an alert. Empty: all are outside.",
+          "critical_group": "A group of the doors and windows that are red when open, on any floor. Other outside ones are orange. Empty: red on the ground floor, orange higher up.",
+          "openings_show_closed": "The pop-up also lists the closed doors and windows. Off: only the open ones.",
+          "opening_kind": "Sensors with their own level. Every other sensor is automatic.",
+          "openings_hidden": "Left out of the tile and the pop-up. Tap Add to hide a sensor, tap ✕ to show it again.",
           "safety_classes": "Empty: all of them.",
           "exclude": "Never shown in the alerts or on a room tile. The Ignore button in the alerts adds them here.",
           "ignore_patterns": "Hides every item whose entity ID or name matches. * is any text. Upper and lower case are the same.",
@@ -389,7 +395,6 @@
           "home_items_in_rooms": "Main screen items also in rooms",
           "sensor_graph_hours": "Power sensor graph (hours)",
           "currency": "Currency symbol",
-          "chips": "Top bar",
           "background": "Custom background",
           "background_preset": "Background",
           "tile_columns": "Room tile width",
@@ -411,7 +416,6 @@
           "theme": "Empty: the theme of each user.",
           "admin_edit": "On: the edit button (the gear)",
           "currency": "Empty: the currency set in Home Assistant (Settings, System, General).",
-          "chips": "The small status buttons at the top of the main screen, in this order. At most 6. Most show only when they have something to say.",
           "autohide_header": "More room on phones and tablets. Pull down at the top to show it again.",
           "room_lights_script": "A script. It receives the lights of that room, for example to turn them all off.",
           "strip_area_names": "Drop the room name from device names (Kitchen Lamp becomes Lamp).",
@@ -570,7 +574,8 @@
           "cost_name": "Name of the cost button",
           "price_title": "Price graph title",
           "price_hours": "Price bars: hours ahead",
-          "graph_hours": "Graph: hours shown"
+          "graph_hours": "Graph: hours shown",
+          "show_water": "Energy flow: show water"
         },
         "data_description": {
           "home_power": "Empty: calculated from grid, solar and battery.",
@@ -591,7 +596,8 @@
           "cost_name": "The name on the button for the sensors above. Empty: Electricity.",
           "price_title": "The title of the price graph. Empty: Price.",
           "price_hours": "How many hours of prices the pop-up shows.",
-          "graph_hours": "How many hours the power graph shows."
+          "graph_hours": "How many hours the power graph shows.",
+          "show_water": "Show water in the energy flow. Off: the flow shows only energy (and gas)."
         }
       },
       "room_talk": {

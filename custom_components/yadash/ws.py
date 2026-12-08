@@ -32,6 +32,16 @@ from .engine.options import card_shown, groups_overview, hidden_items, hide_grou
 _LOGGER = logging.getLogger(__name__)
 
 
+@functools.lru_cache(maxsize=1)
+def own_card_types() -> tuple[str, ...]:
+    """Every custom element that YADASH itself defines (customElements.define("x") in its own JS: frontend/ and the bundled cards).
+    The editor shows no "Edit card" on these: their settings are YADASH's, an own copy would freeze them. Reads files: call it in the executor first."""
+    from pathlib import Path
+    root = Path(__file__).parent
+    return tuple(sorted({m for f in [*root.glob("frontend/*.js"), *root.glob("cards/*/frontend/**/*.js")]
+                         for m in re.findall(r"""customElements\.define\(\s*["'`]([a-z0-9-]+)["'`]""", f.read_text(encoding="utf-8", errors="ignore"))}))
+
+
 def _mgr(hass: HomeAssistant):
     for k, m in (hass.data.get(DOMAIN) or {}).items():
         if hasattr(m, "entry"): return m
@@ -147,7 +157,7 @@ def _may_edit(mgr, connection) -> bool:
     return not ((_raw(mgr).get("general") or {}).get("admin_edit", True))
 
 
-ADMIN_ONLY = frozenset({"restore", "reset_all", "settings/set", "home_cards/set", "room_cards/set", "color_presets/set"})   # administrators only, whatever admin_edit says
+ADMIN_ONLY = frozenset({"restore", "reset_all", "settings/set", "home_cards/set", "room_cards/set", "color_presets/set", "doors_group/set", "doors_group/create", "top_tiles/set"})   # administrators only, whatever admin_edit says
 
 
 def _admin_needed(t: str, msg: dict) -> bool:
@@ -309,12 +319,12 @@ def ws_info(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
             if e: pmap[e] = p["entity"]
     units = (mgr.result or {}).get("home_units") or {}
     snap = _bs(hass); o = _opts(mgr); clim = _climate_ents(hass, snap, o)   # one snapshot and one copy of the options per call (this runs on the event loop)
-    connection.send_result(msg["id"], {"url_path": mgr.url, "managed": True, "can_edit": _may_edit(mgr, connection), "rooms": rooms, "players": players, "player_map": pmap,
+    connection.send_result(msg["id"], {"url_path": mgr.url, "managed": True, "can_edit": _may_edit(mgr, connection), "own_cards": own_card_types(), "rooms": rooms, "players": players, "player_map": pmap,
                                        "home_map": home_map(P.get("home") or {}, clim), "groups": _groups(P, units), "group_rooms": _group_rooms(hass, snap, o), "group_names": _group_names(hass, snap, o), "group_other": _group_other(snap, o), "home_units": units, "home_cards": (o.get("home") or {}).get("extra_cards") or [], "popups": list(HOME_POPUPS) + _ev_hashes(mgr) + _climate_hashes(hass, clim) + _media_hashes(mgr)})
 
 
 HOME_POPUPS = {"#power": "power", "#weather": "weather", "#people": "people", "#cameras": "cameras", "#alerts": "alerts", "#vacuum": "vacuum",
-               "#assistant": "assist", "#cars": None, "#locks": "locks", "#alarm": "alarm", "#openings": "alerts"}   # Home pop-up -> its Home section (settings)
+               "#assistant": "assist", "#cars": None, "#locks": "locks", "#alarm": "alarm", "#openings": "doors"}   # Home pop-up -> its Home section (settings)
 
 
 POPUP_HASH = vol.Match(r"^#[a-z0-9-]+$")   # the Home pop-ups, one per electric car and one per climate device (checked in _check_hash)
@@ -448,7 +458,7 @@ def home_map(H: dict, climate=()) -> dict:
     put("vacuum", (H.get("vacuum") or {}).get("entity")); put("climate", *climate)   # the main thermostat and the other climate devices
     put("outside", H.get("outdoor_temperature"), H.get("outdoor_humidity"))
     put("power", *[v for k, v in (H.get("power") or {}).items() if isinstance(v, str) and "." in v], *((H.get("power") or {}).get("cost_entities") or []))
-    put("alerts", *((H.get("alerts") or {}).get("outside_doors") or []), (H.get("alerts") or {}).get("doors_entity"))
+    put("doors", *((H.get("alerts") or {}).get("opening_kind") or {}), (H.get("alerts") or {}).get("outside_group"), (H.get("alerts") or {}).get("critical_group"))
     put("alerts", "sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings")
     return out
 
@@ -838,7 +848,26 @@ async def ws_home_sections_get(hass: HomeAssistant, connection, msg: dict[str, A
     from .config_flow import home_sections_view
     from .engine.options import effective_home
     mgr = _mgr(hass)
-    connection.send_result(msg["id"], {"sections": home_sections_view(effective_home(_bs(hass), _opts(mgr).get("home")), (mgr.result or {}).get("home_units"))})
+    from .config_flow import top_tiles_view
+    o = _opts(mgr); h = effective_home(_bs(hass), o.get("home")); units = (mgr.result or {}).get("home_units")
+    connection.send_result(msg["id"], {"sections": home_sections_view(h, units), "top_tiles": top_tiles_view(h, o.get("home"), units)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/top_tiles/set", vol.Required("sections"): [str]})
+@websocket_api.async_response
+async def ws_top_tiles_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Settings > Main screen sections > Top tiles: which top row sections show, in the order tapped. The same flags as the x in edit mode and
+    Hidden items (home.hidden, alerts.doors_tile) and the same order as dragging a tile (home.top_order). Administrators only (ADMIN_ONLY)."""
+    from .config_flow import top_tiles_apply, top_tiles_view
+    from .engine.options import effective_home
+    mgr = _mgr(hass); o = _opts(mgr); units = (mgr.result or {}).get("home_units")
+    offered = [t["key"] for t in top_tiles_view(effective_home(_bs(hass), o.get("home")), o.get("home"), units)]
+    keys = [k for k in dict.fromkeys(msg["sections"]) if k in offered]
+    undo = copy.deepcopy(o); home = top_tiles_apply(o.get("home"), keys, offered, units)
+    if home: o["home"] = home
+    else: o.pop("home", None)
+    _write_all(hass, mgr, o)
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/home_sections/place", vol.Required("key"): str, vol.Required("ref"): str, vol.Required("after"): bool})
@@ -1006,6 +1035,9 @@ async def ws_hidden_get(hass: HomeAssistant, connection, msg: dict[str, Any]) ->
             c = next((x for x in (raw.get(h) or {}).get("cards") or [] if pkey(x) == k), None) or {}
             nm = c.get("title") or ((snap["states"].get(k.split("|", 1)[-1]) or {}).get("attributes") or {}).get("friendly_name") or k.split("|")[0].replace("custom:", "")
             items.append({"kind": "card", "name": nm, "room": (raw.get(h) or {}).get("name") or h, "call": {"type": "yadash/edit/popup/set", "hash": h, "show": k}})
+    from .config_flow import HOME_SECTIONS, hidden_home_sections
+    for sec in hidden_home_sections(o.get("home")):   # a main screen section or tile hidden with its x (Alerts, Energy, Weather, the media players...): Show puts it back
+        items.append({"kind": "section", "name": HOME_SECTIONS[sec][0], "call": {"type": "yadash/edit/home_section/show", "section": sec}})
     connection.send_result(msg["id"], {"items": items})
 
 
@@ -1329,7 +1361,7 @@ async def ws_home_section_get(hass: HomeAssistant, connection, msg: dict[str, An
     snap = _bs(hass); sec = msg["section"]; _seed_picks(hass, snap)   # picks() then needs no generator run on the event loop
     from .config_flow import picks
     from .engine.options import resolve
-    auto = await _energy_auto(hass) if sec == "power" else picks(snap)["home"] if sec == "alerts" else ({k: v for k, v in (resolve(snap, {}).get("home") or {}).items() if k in ("people", "weather")} if sec in ("people", "weather") else None)
+    auto = await _energy_auto(hass) if sec == "power" else picks(snap)["home"] if sec in ("alerts", "doors") else ({k: v for k, v in (resolve(snap, {}).get("home") or {}).items() if k in ("people", "weather")} if sec in ("people", "weather") else None)
     if sec in ("alarm", "climate"):   # Reset to automatic: an emptied field stores none, this button brings the found one back
         from .config_flow import climate_default_main, climate_found, default_alarm, home_car_climates
         auto = {"alarm_entity": default_alarm(snap)} if sec == "alarm" else {"climate_main": climate_default_main(snap, [e for e in climate_found(snap) if e not in home_car_climates(snap, h)])}
@@ -1339,6 +1371,19 @@ async def ws_home_section_get(hass: HomeAssistant, connection, msg: dict[str, An
         res["schema"].append({"name": "text_outside", "optional": True, "selector": {"text": {}}})
         res["data"]["text_outside"] = (_opts(mgr).get("general") or {}).get("text_outside") or GENERAL["text_outside"]
     connection.send_result(msg["id"], {"title": HOME_SECTIONS[msg["section"]][0], "customised": home_section_customised(h, msg["section"]), **res})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/home_section/show", vol.Required("section"): str})
+@websocket_api.async_response
+async def ws_home_section_show(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Settings > Hidden items: show a hidden Home section again; only its on / off flag changes (with Undo)."""
+    from .config_flow import HOME_SECTIONS, home_section_show
+    if msg["section"] not in HOME_SECTIONS: raise vol.Invalid("unknown section")
+    mgr = _mgr(hass); o = _opts(mgr); undo = copy.deepcopy(o)
+    o["home"] = home_section_show(o.get("home"), msg["section"])
+    if not o["home"]: o.pop("home")
+    _write_all(hass, mgr, o)
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/home_section/set", vol.Required("section"): str,
@@ -1363,6 +1408,54 @@ async def ws_home_section_set(hass: HomeAssistant, connection, msg: dict[str, An
         if new != old and H.get("order"): H["order"] = [new if u == old else u for u in H["order"]]   # the Outside group keeps its place in the Home sequence
     _write_all(hass, mgr, o)
     connection.send_result(msg["id"], {"ok": True, **({"undo": undo} if undo is not None else {})})
+
+
+def _group_entry(hass: HomeAssistant, eid: str):
+    """The config entry of a group helper made in Home Assistant's screens (binary sensor group), else None (a YAML group, or no group)."""
+    from homeassistant.helpers import entity_registry as er
+    r = er.async_get(hass).async_get(eid)
+    if not r or r.platform != "group" or not r.config_entry_id: return None
+    e = hass.config_entries.async_get_entry(r.config_entry_id)
+    return e if e and e.domain == "group" and (e.options or {}).get("group_type") == "binary_sensor" else None
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/doors_group/get", vol.Required("entity_id"): str})
+@callback
+def ws_doors_group_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """A group of the doors tile: its members, and whether YADASH may change them (a UI helper: yes; a YAML group: read-only)."""
+    s = hass.states.get(msg["entity_id"]); e = _group_entry(hass, msg["entity_id"])
+    members = list((e.options or {}).get("entities") or []) if e else list((s.attributes.get("entity_id") if s else None) or [])
+    connection.send_result(msg["id"], {"editable": e is not None, "found": s is not None, "members": members})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/doors_group/set", vol.Required("entity_id"): str, vol.Required("members"): [str]})
+@callback
+def ws_doors_group_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """New members of a group helper: its own options change, then it reloads; every other option stays."""
+    e = _group_entry(hass, msg["entity_id"])
+    if e is None: connection.send_error(msg["id"], "not_editable", "This group was made in YAML. Edit it in your configuration."); return
+    members = list(dict.fromkeys(m for m in msg["members"] if isinstance(m, str) and m.startswith("binary_sensor.")))
+    if hass.config_entries.async_update_entry(e, options={**e.options, "entities": members}):
+        hass.config_entries.async_schedule_reload(e.entry_id)   # the group integration reloads only from its own options flow, not on an options change
+    mgr = _mgr(hass); mgr.async_schedule()   # the pop-up sorts its levels by the members: build again
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/doors_group/create", vol.Required("name"): str, vol.Optional("members", default=[]): [str]})
+@websocket_api.async_response
+async def ws_doors_group_create(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """A new binary sensor group helper through the group integration's own setup flow: on when any member is open, members not hidden
+    (YADASH leaves hidden entities out, so hidden members would drop off the tile)."""
+    from homeassistant.helpers import entity_registry as er
+    name = msg["name"].strip()
+    if not name: connection.send_error(msg["id"], "invalid", "Give the group a name."); return
+    flow = hass.config_entries.flow
+    r = await flow.async_init("group", context={"source": "user"})
+    if r.get("type") == "menu": r = await flow.async_configure(r["flow_id"], {"next_step_id": "binary_sensor"})
+    r = await flow.async_configure(r["flow_id"], {"name": name, "entities": [m for m in msg["members"] if m.startswith("binary_sensor.")], "hide_members": False, "all": False})
+    if r.get("type") != "create_entry": connection.send_error(msg["id"], "failed", "Home Assistant did not make the group."); return
+    eid = er.async_get(hass).async_get_entity_id("binary_sensor", "group", r["result"].entry_id)
+    connection.send_result(msg["id"], {"entity_id": eid})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/ev/control", vol.Required("battery"): str, vol.Required("setup"): str})
@@ -1392,9 +1485,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg: dict[str, Any]) 
     from .config_flow import SETTINGS, settings_fields
     o = _opts(_mgr(hass)); themes = sorted((hass.data.get("frontend_themes") or {}).keys())
     from .engine.options import GENERAL
-    from .engine.options import CHIP_KINDS, suggest_chips, mode_entity
-    snap = _bs(hass); cg = (o.get("general") or {}).get("chips")
-    connection.send_result(msg["id"], {"chips_custom": len([c for c in cg or [] if isinstance(c, dict)]), "sections": [{"key": k, "title": t, **_form(settings_fields(o, k, themes, edit=True), {**GENERAL, "background_preset": "", "theme": ""})} for k, t in SETTINGS], "chip_kinds": [{"key": k, "label": l, "icon": i, **({"hint": "Nothing found that matches."} if k in ("away", "night") and not mode_entity(snap, k) else {})} for k, l, i in CHIP_KINDS], "chips_suggested": suggest_chips(_bs(hass), o)})
+    connection.send_result(msg["id"], {"sections": [{"key": k, "title": t, **_form(settings_fields(o, k, themes, edit=True), {**GENERAL, "background_preset": "", "theme": ""})} for k, t in SETTINGS]})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/settings/set", vol.Required("data"): dict})
@@ -1562,8 +1653,9 @@ async def ws_batch(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         final = mgr._batch["opts"]
     finally:
         mgr._batch = None
-    if final != start: _put(hass, mgr, final)
-    connection.send_result(msg["id"], {"ok": True, "results": results, "undo": start})
+    changed = final != start
+    if changed: _put(hass, mgr, final)
+    connection.send_result(msg["id"], {"ok": True, "results": results, "changed": changed, **({"undo": start} if changed else {})})   # changed false: no regeneration follows, so the editor waits for none (and there is nothing to undo)
 
 
 def async_register(hass: HomeAssistant) -> None:
@@ -1573,7 +1665,8 @@ def async_register(hass: HomeAssistant) -> None:
         for k, c in list(_SNAP_CACHE.items()): _SNAP_CACHE[k] = (0.0, c[1], c[2])
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
-    for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
-              ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_color_presets_set, ws_popup_get, ws_popup_set):
+    for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_top_tiles_set, ws_home_section_show, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
+              ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_color_presets_set, ws_popup_get, ws_popup_set,
+              ws_doors_group_get, ws_doors_group_set, ws_doors_group_create):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))
     websocket_api.async_register_command(hass, ws_ev_control)

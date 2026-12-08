@@ -454,7 +454,7 @@ const weatherSvg = t => `
     }
   }
 
-  class ConditionalChip extends HTMLElement {   // holds its chip in its light DOM, as Mushroom does (yadash-b-chip-rows.js reads it there)
+  class ConditionalChip extends HTMLElement {   // holds its chip in its light DOM, as Mushroom does
     setConfig(c) { this._config = c; const inner = c.chip || {}; if (!this._el || this._el.__type !== inner.type) { if (this._el) this._el.remove(); this._el = makeChip(inner); if (this._el) { this._el.__type = inner.type; this.appendChild(this._el); } } else this._el.setConfig(inner); this._upd(); }
     set hass(h) { this._hass = h; if (this._el) this._el.hass = h; this._upd(); }
     _upd() { if (!this._hass || !this._config) return; this.hidden = !(this._config.conditions || []).every(x => met(x, this._hass)); }
@@ -488,7 +488,7 @@ const weatherSvg = t => `
       this._hass = h; this._els.forEach(e => { if (e) e.hass = h; });
     }
     get hass() { return this._hass; }
-    updated() {}   // after each new config: yadash-b-chip-rows.js hooks in here (as on Mushroom's card)
+    updated() {}   // after each new config (as on Mushroom's card)
     getCardSize() { return 1; }
   }
   customElements.define("yadash-chips-card", YadashChipsCard);

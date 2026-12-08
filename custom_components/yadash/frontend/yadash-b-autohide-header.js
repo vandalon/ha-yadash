@@ -1,5 +1,5 @@
 /* YADASH behaviour "autohide header" (loaded by yadash-behaviour.js when Hide the top bar is on for this user): hides the HA top bar (menu button) and shows it again on a pull-down at the very top of the page; it hides again after 6 s, on a tap elsewhere, a swipe up or scrolling down.
-   The bar is see-through and has no title text (the chips bar sits there).
+   The bar is see-through and has no title text: only the menu button and the dashboard tabs.
    All devices (desktop too: a mouse-wheel / trackpad scroll up at the top of the page is the pull-down). The sidebar is kept hidden on phones, touch tablets (iPad),
    after opening the dashboard once with ?autohide=1 (stored in this browser; ?autohide=0 = back to normal). The switch (and its users) comes from the dashboard config (autohide_header), read by the loader. Reaches into HA's internal hui-root, so re-check after big frontend updates. */
 let offs = [];
@@ -21,14 +21,14 @@ export function start(api) {
      // hidden: first row starts just below the dynamic island
   const SCAN = () => 20000;   // how long after a page change the pinned cards are searched for (they render one by one)
   let chip = null, scanned = 0, scanUntil = 0;
-  const findChip = () => {   // the fixed cards (top chips bar, text-to-speech pill): they hide together with the bar
+  const findChip = () => {   // the fixed text-to-speech pill: it slides up under the island with the bar
     const now = Date.now(), ok = chip && chip.every(c => c.isConnected);
     if (ok && (now - scanned < 3000 || now > scanUntil)) return chip;   // rescan every 3 s only for 20 s after a page change (cards render one by one), not forever: it walks the whole page
     scanned = Date.now();
     const out = [];
     const w = n => {
       if (!n) return;
-      if (n.nodeType === 1 && /(CHIPS-CARD|^TTS-PILL)$/i.test(n.tagName) && getComputedStyle(n).position === "fixed") { out.push(n); return; }
+      if (n.nodeType === 1 && /^TTS-PILL$/i.test(n.tagName) && getComputedStyle(n).position === "fixed") { out.push(n); return; }
       for (const c of n.children || []) w(c);
       if (n.shadowRoot) w(n.shadowRoot);
     };
@@ -72,7 +72,7 @@ export function start(api) {
     if (!hdr || !box) { root = null; return; }
     if (PHONE) { const m = "max(var(--safe-area-inset-left, 0px), var(--safe-area-inset-right, 0px))"; box.style.paddingLeft = m; box.style.paddingRight = m; }   // landscape: the notch inset is on one side only, so the view sat off-centre. Same inset on both sides
     hdr.style.backgroundColor = "transparent"; hdr.style.boxShadow = "none"; hdr.style.borderBottom = "none";   // see-through bar: the page (and its background) shows behind the menu button
-    const tt = hdr.querySelector(".main-title"); if (tt) tt.style.visibility = "hidden";   // no title text: the chips bar (location pill) sits there
+    const tt = hdr.querySelector(".main-title"); if (tt) tt.style.visibility = "hidden";   // no title text: the bar shows only the menu button and the tabs
     hdr.style.transition = "transform .2s"; box.style.transition = "padding-top .2s, margin-top .2s";   // BASE keeps content clear of the notch / dynamic island
     shown = true; set(false); lastY = window.scrollY;
   };

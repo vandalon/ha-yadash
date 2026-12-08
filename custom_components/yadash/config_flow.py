@@ -28,7 +28,7 @@ from .engine.backgrounds import PRESETS
 from .engine.climate import found as climate_found, resolve as climate_resolve, default_card as climate_default_card, default_main as climate_default_main, default_acs as climate_default_acs
 from .engine.ev import charge_setups, detect_cars, detect_chargers, home_car_climates
 from .engine.discovery import HIDDEN_NOTE, area_warning, candidates, link_how, ma_in_use, ma_twin, sonos_link, speaker_link, default_hidden, device_groups, registry_map_cached, room_entities
-from .engine.options import CHIP_KINDS, CHIP_MAX, INPUT_ICONS, input_source, normalize_chips, default_players as _default_players, player_area, assist_available, assistant_card_available, default_tts_players, default_weather, effective_home, weather_entities
+from .engine.options import INPUT_ICONS, input_source, default_players as _default_players, player_area, assist_available, assistant_card_available, default_tts_players, default_weather, effective_home, weather_entities
 from .engine.options import (BEHAVIOUR, GENERAL, group_keys, ROOM, apply_devices, apply_groups, device_ticked, floors_view, found_players, guess_type, home_carousel,
                              migrate_options, resolve, room_carousel)
 
@@ -221,20 +221,20 @@ def _room_state(snap, rid, r):
     return cand, shown
 
 
-AUTO_BUTTON = {"openings", "climate_main", "climate_acs", "temperature", "humidity", "light_group", "motion", "tile_doors", "tile_windows", "tile_players", "tile_lights", "people", "weather", "doors_entity", "players", "alarm_entity",
+AUTO_BUTTON = {"openings", "climate_main", "climate_acs", "temperature", "humidity", "light_group", "motion", "tile_doors", "tile_windows", "tile_players", "tile_lights", "people", "weather", "openings_hidden", "players", "alarm_entity",
                "home_power", "grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price", "battery_power", "battery_soc"}   # Back to automatic only for auto-detected entities and lists, never for plain values (theme, columns, names, booleans ...)
 # Every selector field and what it shows when nothing is stored (tests/test_yadash_flow.py walks all forms and fails on a field that is in none of these):
 AUTO_FIELDS = {   # a computed default, shown IN the field (value or chips); an untouched default stores nothing
     "name": "the name in Home Assistant", "icon": "the icon of the area", "popup_width": "the room pop-up width of the general settings", "popup_columns": "automatic: 3, fewer on phones", "temperature": "the temperature sensor found in the area", "humidity": "the humidity sensor found in the area",
     "motion": "the motion sensors found in the area", "tile_doors": "the door sensors found in the area", "tile_windows": "the window sensors found in the area", "openings": "every door, window and garage door sensor that is not hidden",
     "tile_players": "the media players found in the area", "people": "every person", "climate_main": "the first heating thermostat that is not hidden", "climate_acs": "the air conditioners that are not hidden", "lock_entities": "every lock that is not hidden", "alarm_entity": "the first alarm panel that is not hidden", "ev_cars": "the cars found by device", "ev_chargers": "the chargers found by device", "weather": "the weather source with the most detailed forecast", "players": "the players found", "main": "the main player (carousel)",
-    "devices": "the devices shown by default", "dial_player": "the main player of the room's carousel", "light_group": "the main light group the generator picks", "tile_lights": "the lights the room tile counts", "doors_entity": "the first door or window sensor", "safety_classes": "smoke, water leak, gas and carbon monoxide", "home_power": "calculated from the grid, solar and battery power of the Energy dashboard", **{k: "the Energy dashboard sensor" for k in ("grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price", "battery_power", "battery_soc")}}
+    "devices": "the devices shown by default", "dial_player": "the main player of the room's carousel", "light_group": "the main light group the generator picks", "tile_lights": "the lights the room tile counts", "openings_hidden": "doors of devices (a 3D printer, a fridge)", "safety_classes": "smoke, water leak, gas and carbon monoxide", "home_power": "calculated from the grid, solar and battery power of the Energy dashboard", **{k: "the Energy dashboard sensor" for k in ("grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price", "battery_power", "battery_soc")}}
 NOT_SHOWN: dict[str, str] = {   # automatic, but only the generator can compute it
     "dial_player": "the main player of the main screen carousel",
     }
 NO_DEFAULT = {   # nothing is used when empty: the field shows empty
     "extra", "featured_lights", "appliances", "cameras", "snapshot_camera", "vacuum", "climate_details", "outdoor_temperature", "outdoor_humidity", "tts_players", "tts_hint", "tts_engine", "tts_language", "tts_voice", "tts_script",
-    "outside_doors", "exclude", "ignore_devices", "ignore_patterns", "alert_exclude", "assist_pipeline", "cost_entities", "cost_name", "price_title", "group_ignore", "music_assistant_entry",
+    "exclude", "outside_group", "critical_group", "opening_kind", "ignore_devices", "ignore_patterns", "alert_exclude", "assist_pipeline", "cost_entities", "cost_name", "price_title", "group_ignore", "music_assistant_entry",
     "select_entity", "hidden_players", "theme", "room_lights_script", "currency", "title", "url_path", "icon_", "headers", "idle_art", "input_icon", "input_source", "twin", "watermark",
     "presets", "rooms", "floors", "room", "group_ignore", "ev_names", "card_control", "card_hide", "fav_sonos_entity", "card_extra", "fav_ma_entity", "location_areas"}
 
@@ -761,11 +761,6 @@ def home_apply(snap, h, u) -> dict:
 SETTINGS = [("general", "General"), ("style", "Style"), ("behaviour", "Dashboard behaviour"), ("tabs", "Domain tabs")]
 
 
-def _bar_chips(o, G) -> list:
-    """The kinds the top bar shows now, in its order: the stored list (unset: none). The Assist button is not one of them (Home > Assistant)."""
-    return [c for c in (normalize_chips(G["chips"]) if "chips" in G else []) if isinstance(c, str)]
-
-
 SAFETY_NETS = ("slider_guard", "lazy_load", "resume_blur", "warmup", "chip_placement")   # always on in edit mode; the switches are only in the integration settings (Configure)
 
 
@@ -778,7 +773,6 @@ def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-m
             _opt("room_lights_script", G["room_lights_script"]): ent("script"), vol.Optional("strip_area_names", default=G["strip_area_names"]): BOOL, vol.Optional("detect_appliances", default=G.get("detect_appliances", True)): BOOL, vol.Optional("home_items_in_rooms", default=bool(G["home_items_in_rooms"])): BOOL,
             vol.Optional("sensor_graph_hours", default=G["sensor_graph_hours"]): num(0, 168),
             _opt("currency", G["currency"]): TEXT,
-            vol.Optional("chips", default=_bar_chips(o, G)): choice([(k, l) for k, l, _i in CHIP_KINDS], multiple=True),   # the top chips (edit mode shows icon buttons)
             vol.Optional("haptics", default=bool(G["haptics"])): BOOL,   # one switch, shown here (it is still a behaviour key read by frontend/yadash-behaviour.js, stored in general.haptics)
         }
     if sec == "style":
@@ -810,9 +804,7 @@ def settings_apply(o, sec, u, themes=()) -> dict:
     if "background_preset" in u:
         bg = u.pop("background_preset")
         u["background"] = G.get("background") if bg == "custom" else BG_CSS.get(bg or "", "none")   # "none" is stored: an empty value would bring back the default (Ocean)
-    chips = normalize_chips([c for c in (u.pop("chips", None) or [])] + [c for c in (g.get("chips") or []) if isinstance(c, dict)]) if "chips" in u else None   # at most 6, known kinds; custom (dict) chips stay
     g = _store(g, u, GENERAL)
-    if chips is not None: g["chips"] = chips
     if g: o["general"] = g
     else: o.pop("general", None)
     return o
@@ -821,8 +813,8 @@ def settings_apply(o, sec, u, themes=()) -> dict:
 # ---- Reset to defaults: clears the overrides made in the UI; stored legacy / personal keys are never touched ----
 
 ROOM_KEEP = ("entry", "pet", "badge_first", "blinds", "always", "simple_covers", "camera_card", "popup_padding", "light_subgroups", "tile_motion", "popup_motion", "motion_group")
-GENERAL_KEEP = ("title", "url_path", "icon", "chips", "first_header_margin", "device_location", "location_entity", "room_sensor",
-                "alert_sensors", "autohide_users", "presence_chips", "color_presets")
+GENERAL_KEEP = ("title", "url_path", "icon", "first_header_margin", "device_location", "location_entity", "room_sensor",
+                "alert_sensors", "autohide_users", "color_presets")
 VACUUM_PERSONAL = ("map_card", "mode_select", "map_select", "maps")
 RESET_LIST = ["Rooms: devices, names, tile and layout settings, extra rooms", "Room groups (back to the floors of Home Assistant)", "Media players and carousels",
               "Main screen sections (shown or hidden, sensors, alerts, voice assistant, energy)", "Style, general settings and presets"]
@@ -858,7 +850,7 @@ def reset_all(o: dict, remove_cards: bool = False) -> dict:
 POWER_KEYS = ("home_power", "grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price", "battery_power", "battery_soc")
 
 
-POWER_DEFAULTS = {"price_hours": 24, "graph_hours": 24}
+POWER_DEFAULTS = {"price_hours": 24, "graph_hours": 24, "show_water": False}
 
 
 def power_fields(p, auto: dict | None = None) -> dict:
@@ -870,6 +862,7 @@ def power_fields(p, auto: dict | None = None) -> dict:
     fields[_opt("price_title", p.get("price_title"))] = TEXT
     fields[vol.Optional("price_hours", default=p.get("price_hours", 24))] = num(6, 48)
     fields[vol.Optional("graph_hours", default=p.get("graph_hours", 24))] = num(6, 168)
+    fields[vol.Optional("show_water", default=bool(p.get("show_water")))] = BOOL   # the energy flow: water off by default (gas stays)
     return fields
 
 
@@ -947,7 +940,10 @@ def ev_apply(snap, h, u) -> dict:
 
 
 ALERT_DEFAULTS = {"enabled": True, "doors_tile": True, "battery_threshold": 20}
-ALERT_KEYS = ("doors_tile", "openings", "outside_doors", "doors_entity", "exclude", "ignore_devices", "ignore_patterns", "battery_threshold", "safety_classes")
+ALERT_KEYS = ("exclude", "ignore_devices", "ignore_patterns", "battery_threshold", "safety_classes")
+DOOR_KEYS = ("openings", "outside_group", "critical_group", "openings_show_closed", "openings_hidden", "opening_kind")   # stored in home.alerts too (the Doors and windows section)
+OPENING_KINDS = ("red", "orange", "inside")   # an exception per sensor: red / orange when open, or an inside door (never an alert)
+GROUP = sel.EntitySelector(sel.EntitySelectorConfig(domain="binary_sensor", integration="group"))
 
 
 CLIMATE_KEYS = ("climate_main", "climate_acs", "climate_details")
@@ -1007,21 +1003,75 @@ def climate_apply(snap, h, u) -> dict:
 
 HOME_SECTIONS = {
     "people": ("People", ("people", "person_popups")), "weather": ("Weather", ("weather",)),
-    "cameras": ("Cameras", ("cameras", "snapshot_camera", "snapshot_interval", "snapshot_fit")), "vacuum": ("Robot vacuum", ("vacuum",)), "ev": ("Electric cars", EV_KEYS), "locks": ("Locks", LOCK_KEYS), "alarm": ("Alarm", ALARM_KEYS), "alerts": ("Alerts", ALERT_KEYS), "assist": ("Voice assistant", ("assist_pipeline",)),
+    "cameras": ("Cameras", ("cameras", "snapshot_camera", "snapshot_interval", "snapshot_fit")), "vacuum": ("Robot vacuum", ("vacuum",)), "ev": ("Electric cars", EV_KEYS), "locks": ("Locks", LOCK_KEYS), "alarm": ("Alarm", ALARM_KEYS), "alerts": ("Alerts", ALERT_KEYS), "doors": ("Doors and windows", DOOR_KEYS), "assist": ("Voice assistant", ("assist_pipeline",)),
     "talk": ("Announce field", ("tts_players", "tts_hint", "tts_engine", "tts_language", "tts_voice", "tts_script", "tts_intercom", "tts_intercom_max", "tts_intercom_auto_send", "tts_intercom_wait")), "climate": ("Climate", CLIMATE_KEYS),
     "outside": ("Outside", ("outdoor_temperature", "outdoor_humidity")), "power": ("Energy", None),
+    "media": ("Media players", ()),   # the media carousel of the main screen (and the players that take its place): hidden with its x, the players stay in the room pop-ups
 }
 SECTION_STORED = {   # what Reset to defaults removes per section (home.<key> or home.<key>.<sub>)
     "people": ("people", "person_popups"), "weather": ("weather",), "cameras": ("cameras_popup.cameras", "snapshot_camera", "snapshot_interval", "snapshot_fit"),
-    "vacuum": ("vacuum.entity",), "ev": ("ev",), "locks": ("locks", "lock"), "alarm": ("alarm",), "alerts": ("alerts.enabled", "alerts.doors_tile", "alerts.openings", "alerts.outside_doors", "alerts.doors_entity", "alerts.exclude", "alerts.ignore_devices", "alerts.ignore_patterns", "alerts.battery_threshold", "alerts.safety_classes"), "assist": ("assistant.enabled", "assistant.pipeline"), "talk": ("tts.players", "tts.hint", "tts.engine", "tts.language", "tts.voice", "tts.script", "tts.intercom", "tts.intercom_max", "tts.intercom_auto_send", "tts.intercom_wait"),
-    "climate": ("climate.main", "climate.main_name", "climate.main_card", "climate.acs"), "outside": ("outdoor_temperature", "outdoor_humidity"), "power": ("power",)}
+    "vacuum": ("vacuum.entity",), "ev": ("ev",), "locks": ("locks", "lock"), "alarm": ("alarm",), "doors": ("alerts.doors_tile",) + tuple("alerts." + k for k in DOOR_KEYS), "alerts": ("alerts.enabled", "alerts.exclude", "alerts.ignore_devices", "alerts.ignore_patterns", "alerts.battery_threshold", "alerts.safety_classes"), "assist": ("assistant.enabled", "assistant.pipeline"), "talk": ("tts.players", "tts.hint", "tts.engine", "tts.language", "tts.voice", "tts.script", "tts.intercom", "tts.intercom_max", "tts.intercom_auto_send", "tts.intercom_wait"),
+    "climate": ("climate.main", "climate.main_name", "climate.main_card", "climate.acs"), "outside": ("outdoor_temperature", "outdoor_humidity"), "power": ("power",), "media": ()}
 
 
 def section_shown(h, sec) -> bool:   # h = effective_home(): the defaults filled in
     if sec == "talk": return "talk" not in (h.get("hidden") or []) and bool((h.get("tts") or {}).get("players"))
     if sec == "alerts": return (h.get("alerts") or {}).get("enabled", True)
+    if sec == "doors": return (h.get("alerts") or {}).get("doors_tile", True)
     if sec == "assist": return (h.get("assistant") or {}).get("enabled", False)
     return sec not in (h.get("hidden") or [])
+
+
+def hidden_home_sections(h) -> list:
+    """The Home sections switched off with their x (or their Show switch), for Settings > Hidden items: stored h (home options), not effective_home.
+    The voice assistant is off by default (opt-in): not listed."""
+    h = h or {}; al = h.get("alerts") or {}; hid = h.get("hidden") or []
+    return [s for s in HOME_SECTIONS if (al.get("enabled") is False if s == "alerts" else al.get("doors_tile") is False if s == "doors" else s != "assist" and s in hid)]
+
+
+def home_section_show(h, sec) -> dict:
+    """Show one Home section again (Hidden items > Show): only its on / off flag changes, its other settings stay."""
+    h = copy.deepcopy(h or {})
+    if sec in ("alerts", "doors"):
+        al = dict(h.get("alerts") or {}); al.pop("enabled" if sec == "alerts" else "doors_tile", None)   # the default is shown
+        if al: h["alerts"] = al
+        else: h.pop("alerts", None)
+    else:
+        hid = [x for x in h.get("hidden") or [] if x != sec]
+        if hid: h["hidden"] = hid
+        else: h.pop("hidden", None)
+    return h
+
+
+TOP_TILES = {"people": "mdi:account-group", "cameras": "mdi:cctv", "doors": "mdi:door", "locks": "mdi:lock", "alarm": "mdi:shield-home",
+             "weather": "mdi:weather-partly-cloudy", "ev": "mdi:car-electric"}   # the Home sections that make tiles in the main screen's top row
+
+
+def top_tiles_view(h, stored, units) -> list:
+    """Settings > Main screen sections > Top tiles: the top row sections in their live order, then the hidden ones (a hidden section has no tile
+    to place). h = effective_home, stored = the stored home options. Each: key, title, icon, shown. A section with nothing to show is left out."""
+    sec = ((units or {}).get("sections") or {}).get("tiles") or {}
+    by_id = {i: k for k, v in sec.items() for i in v}
+    keys = [k for k in dict.fromkeys(by_id[i] for i in (units or {}).get("tiles") or [] if i in by_id) if k in TOP_TILES]
+    keys += [k for k in TOP_TILES if k not in keys and k in hidden_home_sections(stored)]
+    return [{"key": k, "title": HOME_SECTIONS[k][0], "icon": TOP_TILES[k], "shown": section_shown(h, k) and k in sec} for k in keys]
+
+
+def top_tiles_apply(stored, keys, offered, units) -> dict:
+    """The Top tiles picker: the sections in keys show in that order, the other offered ones are hidden with the same flag as their x in edit
+    mode (so Hidden items lists them). home.top_order gets their tile ids; a section that is hidden now has no ids yet: "sec:<key>" stands in
+    for its tiles until the next build places them (generator)."""
+    h = copy.deepcopy(stored or {})
+    for k in offered:
+        if k in keys: h = home_section_show(h, k)
+        elif k == "doors": h.setdefault("alerts", {})["doors_tile"] = False
+        elif k not in (h.get("hidden") or []): h["hidden"] = [*(h.get("hidden") or []), k]
+    sec = ((units or {}).get("sections") or {}).get("tiles") or {}
+    live = (units or {}).get("tiles") or []
+    order = [i for k in keys for i in ([u for u in live if u in sec[k]] if sec.get(k) else ["sec:" + k])]
+    if order: h["top_order"] = order
+    else: h.pop("top_order", None)
+    return h
 
 
 def home_sections_view(h, units) -> list:
@@ -1060,15 +1110,24 @@ def home_sections_move(units, key, ref, after) -> tuple[str, list] | None:
 def alerts_fields(h, auto: dict | None = None) -> dict:
     al = h.get("alerts") or {}; auto = auto or {}
     return {
-        vol.Optional("doors_tile", default=al.get("doors_tile", True)): BOOL,
-        _opt("openings", al.get("openings") if al.get("openings") is not None else auto.get("openings")): ent("binary_sensor", multiple=True),
-        _opt("outside_doors", al.get("outside_doors")): ent("binary_sensor", multiple=True),
-        _opt("doors_entity", al.get("doors_entity") or auto.get("doors_entity")): ent("binary_sensor"),
         _opt("exclude", al.get("exclude")): ent(multiple=True),
         _opt("ignore_devices", al.get("ignore_devices")): sel.DeviceSelector({"multiple": True}),   # offline devices you tapped Ignore on
         _opt("ignore_patterns", al.get("ignore_patterns")): sel.TextSelector(sel.TextSelectorConfig(multiple=True)),   # globs on entity_id / names, e.g. *pool*
         vol.Optional("battery_threshold", default=al.get("battery_threshold", 20)): num(1, 100),
         _opt("safety_classes", al["safety_classes"] if al.get("safety_classes") is not None else auto.get("safety_classes")): choice([("smoke", "Smoke"), ("moisture", "Water leak"), ("gas", "Gas"), ("carbon_monoxide", "Carbon monoxide"), ("safety", "Safety"), ("problem", "Problem")], multiple=True),
+    }
+
+
+def doors_fields(h, auto: dict | None = None) -> dict:
+    """The Doors and windows tile and its pop-up. The exceptions (opening_kind) are drawn by the edit dialog itself; Hidden is the chip picker."""
+    al = h.get("alerts") or {}; auto = auto or {}
+    return {
+        _opt("openings", al.get("openings") if al.get("openings") is not None else auto.get("openings")): ent("binary_sensor", multiple=True),
+        _opt("outside_group", al.get("outside_group")): GROUP,
+        _opt("critical_group", al.get("critical_group")): GROUP,
+        vol.Optional("openings_show_closed", default=bool(al.get("openings_show_closed"))): BOOL,
+        _opt("opening_kind", al.get("opening_kind")): OBJECT,
+        _opt("openings_hidden", al.get("openings_hidden") if al.get("openings_hidden") is not None else auto.get("openings_hidden")): ent("binary_sensor", multiple=True),
     }
 
 
@@ -1080,6 +1139,7 @@ def home_section_fields(snap, h, sec, auto: dict | None = None) -> dict:
     elif sec == "alarm": f[_opt("alarm_entity", h["alarm"] if "alarm" in h else default_alarm(snap))] = ent("alarm_control_panel")   # "" = none on purpose
     elif sec == "ev": f.update(ev_fields(snap, h))
     elif sec == "alerts": f.update(alerts_fields(h, auto if auto is not None else picks(snap)["home"]))
+    elif sec == "doors": f.update(doors_fields(h, auto if auto is not None else picks(snap)["home"]))
     elif sec == "assist": f[_opt("assist_pipeline", (h.get("assistant") or {}).get("pipeline"))] = sel.AssistPipelineSelector()
     elif keys is None: f.update(power_fields(h.get("power") or {}, auto))
     else: f.update({k: v for k, v in home_fields(snap, h, details=True).items() if k.schema in keys})
@@ -1122,9 +1182,24 @@ def home_section_apply(snap, h, sec, u: dict | None, reset: bool = False, auto: 
     if sec == "alerts":
         extra = {k: u.pop(k) for k in ALERT_KEYS if k in u}
         pk = auto if auto is not None else picks(snap)["home"]
-        cleared = [k for k in ("openings", "safety_classes") if k in extra and extra[k] in EMPTY and (pk.get(k) or (h.get("alerts") or {}).get(k) == [])]   # cleared while something is found = none on purpose (an empty list is stored)
-        for k in ("doors_entity", "safety_classes", "openings"):   # the shown automatic value stores nothing
+        cleared = [k for k in ("safety_classes",) if k in extra and extra[k] in EMPTY and (pk.get(k) or (h.get("alerts") or {}).get(k) == [])]   # cleared while something is found = none on purpose (an empty list is stored)
+        for k in ("safety_classes",):   # the shown automatic value stores nothing
             if k in extra and (extra[k] == pk.get(k) or (isinstance(extra[k], list) and isinstance(pk.get(k), list) and sorted(extra[k]) == sorted(pk[k]))): extra[k] = None
+        al = _store(h.get("alerts") or {}, extra, ALERT_DEFAULTS)
+        al.update({k: [] for k in cleared})
+        if al: h["alerts"] = al
+        else: h.pop("alerts", None)
+    if sec == "doors":
+        extra = {k: u.pop(k) for k in DOOR_KEYS if k in u}
+        pk = auto if auto is not None else picks(snap)["home"]
+        cleared = [k for k in ("openings", "openings_hidden") if k in extra and extra[k] in EMPTY and (pk.get(k) or (h.get("alerts") or {}).get(k) == [])]   # cleared while something is found = none on purpose
+        for k in ("openings", "openings_hidden"):   # the shown automatic value stores nothing
+            if k in extra and isinstance(extra[k], list) and isinstance(pk.get(k), list) and sorted(extra[k]) == sorted(pk[k]): extra[k] = None
+        if "opening_kind" in extra:   # only real exceptions: a known choice for an entity id
+            ok = extra["opening_kind"] if isinstance(extra["opening_kind"], dict) else {}
+            extra["opening_kind"] = {e: v for e, v in ok.items() if isinstance(e, str) and "." in e and v in OPENING_KINDS} or None
+        if "openings_show_closed" in extra and not extra["openings_show_closed"]: extra["openings_show_closed"] = None
+        extra["doors_tile"] = shown
         al = _store(h.get("alerts") or {}, extra, ALERT_DEFAULTS)
         al.update({k: [] for k in cleared})
         if al: h["alerts"] = al
@@ -1134,6 +1209,7 @@ def home_section_apply(snap, h, sec, u: dict | None, reset: bool = False, auto: 
         if asi: h["assistant"] = asi
         else: h.pop("assistant", None)
     if sec == "alerts": u["alerts"] = shown
+    elif sec == "doors": pass   # shown = alerts.doors_tile (stored above)
     elif sec == "assist": u["assist"] = shown
     elif not shown: hidden.append(sec)
     h["hidden"] = hidden
@@ -1499,7 +1575,6 @@ class YadashConfigFlow(_Base, ConfigFlow, domain=DOMAIN):
         return self.async_show_menu(step_id="quick_cards", menu_options=["cards_pick", "wiz_finish"], description_placeholders={"list": ", ".join(miss)})
 
     async def _wizard_done(self):
-        # the Top bar starts empty: no chips are stored here (Settings > General > Top bar offers them, "Use suggested" included)
         if not self.named: self.o.setdefault("general", {}).setdefault("url_path", NEW_URL)   # quick setup: stored, so existing installs keep GENERAL's address
         if not self.named: self.o["general"].setdefault("title", NEW_TITLE)
         self.o.setdefault("general", {}).setdefault("resume_blur", False)   # new installs start without the loading cover; existing installs keep theirs

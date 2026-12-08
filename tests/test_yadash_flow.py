@@ -202,7 +202,7 @@ def test_reset_clears_ui_overrides_but_never_legacy_keys():
     o = {"general": {"title": "T", "theme": "x", "chips": ["a"], "text_say": "Zeg", "currency": "$"}, "access": {"kiosk_users": ["k"]}, "floors": [{"name": "F"}], "media": {"players": []},
          "rooms": {"a": r, "b": {"name": "only ui"}}, "home": {"lock": "lock.v", "weather": "weather.x", "vacuum": {"entity": "vacuum.v", "map_card": {"type": "x"}}, "popups": {"#power": {"hidden": ["k"], "cards": [{"type": "markdown"}]}}}}
     out = cf.reset_all(o)
-    assert out["general"] == {"title": "T", "chips": ["a"], "text_say": "Zeg"} and out["access"] == {"kiosk_users": ["k"]} and "floors" not in out and "media" not in out
+    assert out["general"] == {"title": "T", "text_say": "Zeg"} and out["access"] == {"kiosk_users": ["k"]} and "floors" not in out and "media" not in out
     assert "b" not in out["rooms"] and out["rooms"]["a"]["entry"] and out["home"] == {"lock": "lock.v", "vacuum": o["home"]["vacuum"], "popups": {"#power": {"cards": [{"type": "markdown"}]}}}
     assert "popups" not in cf.reset_all(o, True)["home"]
 
@@ -343,12 +343,12 @@ def test_openings_chips_store_only_a_change():
     cf = _load()
     S = {"states": {}, "entities": []}
     auto = {"openings": ["binary_sensor.a", "binary_sensor.b"]}
-    assert "openings" in {str(k.schema) for k in cf.home_section_fields(S, {}, "alerts", auto)}
-    same = cf.home_section_apply(S, {}, "alerts", {"shown": True, "openings": ["binary_sensor.b", "binary_sensor.a"]}, auto=auto)
+    assert "openings" in {str(k.schema) for k in cf.home_section_fields(S, {}, "doors", auto)}
+    same = cf.home_section_apply(S, {}, "doors", {"shown": True, "openings": ["binary_sensor.b", "binary_sensor.a"]}, auto=auto)
     assert "openings" not in (same.get("alerts") or {})   # the detected list = automatic: nothing stored, new sensors keep joining
-    own = cf.home_section_apply(S, {}, "alerts", {"shown": True, "openings": ["binary_sensor.a", "binary_sensor.c"]}, auto=auto)
+    own = cf.home_section_apply(S, {}, "doors", {"shown": True, "openings": ["binary_sensor.a", "binary_sensor.c"]}, auto=auto)
     assert own["alerts"]["openings"] == ["binary_sensor.a", "binary_sensor.c"]
-    assert "openings" not in (cf.home_section_apply(S, own, "alerts", None, reset=True).get("alerts") or {})   # Reset this section
+    assert "openings" not in (cf.home_section_apply(S, own, "doors", None, reset=True).get("alerts") or {})   # Reset this section
 
 
 def test_wizard_says_whether_the_dashboard_was_made():

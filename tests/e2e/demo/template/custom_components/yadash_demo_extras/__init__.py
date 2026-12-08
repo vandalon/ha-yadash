@@ -4,7 +4,8 @@ Two cars (one with car air conditioning), an air conditioner with a long name, a
 until input_boolean.demo_airco_zolder_online is on, a light in each extra room (Dutch room names without an area icon),
 grid, solar and plug power with energy totals and an hourly energy price (model.py), and 7 days of past
 history and statistics for them (backfill.py), and two fake speakers for play, volume and group tests
-(media_player.py). Used only by tests/e2e/demo."""
+(media_player.py), and doors and windows for the doors tile (binary_sensor.py: each follows an input_boolean.demo_open_<key>
+that scripts/demo_extras.py makes, so you can open and close them; one window has a tilt sensor, and a 3D printer has a door and a camera image). Used only by tests/e2e/demo."""
 from __future__ import annotations
 
 import time
@@ -14,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 
 DOMAIN = "yadash_demo_extras"
-PLATFORMS = ["sensor", "binary_sensor", "climate", "light", "switch", "media_player"]
+PLATFORMS = ["sensor", "binary_sensor", "climate", "light", "switch", "media_player", "image"]
 
 # device key: (device name, suggested area or None)
 DEVICES = {
@@ -36,6 +37,16 @@ DEVICES = {
     "speaker_1": ("Test speaker", "Office"),
     "speaker_2": ("Test speaker 2", "Hobbykamer"),
 }
+# doors and windows: key: (name, area, device class, open at the start, inside door); each follows input_boolean.demo_open_<key>
+OPENINGS = {
+    "front_door": ("Front door", "Entrance", "door", False, False), "back_door": ("Back door", "Kitchen", "door", True, False),
+    "sliding_door": ("Sliding door", "Living Room", "door", False, False), "kitchen_window": ("Kitchen window", "Kitchen", "window", True, False),
+    "bedroom_window": ("Bedroom window", "Bedroom", "window", False, False), "office_window": ("Office window", "Office", "window", True, False),
+    "hal_door": ("Hal door", "Hal", "door", True, True), "bedroom_door": ("Bedroom door", "Bedroom", "door", False, True),
+    "printer": ("3D printer", "Hobbykamer", "door", True, True),
+}
+TILTED = {"kitchen_window": True}   # a tilt sensor on the same device (binary_sensor.<name>_tilt), tilted at the start
+DEVICES.update({k: (v[0], v[1]) for k, v in OPENINGS.items()})
 # light key: (name, area)
 LIGHTS = {"tuin": ("Tuinverlichting", "Tuin"), "hal": ("Hal lamp", "Hal"), "hobby": ("Hobbylamp", "Hobbykamer"),
           "kinder": ("Nachtlampje", "Kinderkamer"), "speel": ("Speelkamer lamp", "Speelkamer"),

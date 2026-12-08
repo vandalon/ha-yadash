@@ -61,7 +61,7 @@ class AlertList extends HTMLElement {
       .v{flex:none;text-align:right;font-size:13px;font-weight:700;color:color-mix(in srgb,var(--c) 70%,var(--primary-text-color))}
       .bar{width:46px;height:5px;border-radius:3px;background:rgba(127,127,127,.22);margin-top:5px;margin-left:auto;overflow:hidden}.bar i{display:block;height:100%;background:var(--c);border-radius:3px}
       .ok{display:flex;align-items:center;justify-content:center;gap:12px;padding:14px;border-radius:14px;background:rgba(52,211,153,.14);color:color-mix(in srgb,#34d399 65%,var(--primary-text-color));font-weight:600;--mdc-icon-size:26px}
-      .ig{flex:none;border:0;border-radius:10px;padding:5px 9px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;background:rgba(127,127,127,.16);color:var(--primary-text-color);opacity:.75}.ig:hover{opacity:1}.ig.arm{background:var(--warning-color,#fb923c);color:#fff;opacity:1}
+      .ig{position:relative;flex:none;width:32px;height:32px;border:0;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(127,127,127,.16);color:var(--primary-text-color);opacity:.55;--mdc-icon-size:18px}.ig:hover,.ig:focus-visible{opacity:1}.ig.arm{background:var(--warning-color,#fb923c);color:#fff;opacity:1}.tip{display:none;position:absolute;right:calc(100% + 6px);top:50%;transform:translateY(-50%);white-space:nowrap;padding:3px 8px;border-radius:10px;background:var(--warning-color,#fb923c);color:#fff;font-size:11px;font-weight:600;line-height:14px;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.25)}.arm .tip{display:block}
       .ld{display:flex;justify-content:center;padding:28px 0}.ld i{width:26px;height:26px;border-radius:50%;border:3px solid rgba(127,127,127,.25);border-top-color:var(--primary-color,#03a9f4);animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
     </style><div id="l"><div class="ld"><i></i></div></div>`;   // spinner until the template's first result arrives (or the cached last result)
     if (c.entities) { if (this._hass) this._fromEntities(); else this._n = []; return; }
@@ -94,7 +94,7 @@ class AlertList extends HTMLElement {
       html += `<div class="g"><h5><span>${t}</span><span>${rows.length}</span></h5>` + rows.map(r => {
         const pct = k === "battery" && r.v >= 0, c = pct && r.v < 10 ? "#fb923c" : col;
         const right = k === "offline" ? "Offline" : k === "danger" ? "Active" : pct ? `${Math.round(r.v)}%<div class="bar"><i style="width:${Math.max(4, r.v)}%"></i></div>` : "Low";
-        return `<div class="r" style="--c:${c}" data-d="${esc(r.d)}" data-e="${esc(r.e)}"><div class="ic"><ha-icon icon="${ic}"></ha-icon></div><div class="t"><b>${esc(r.n)}</b>${r.a ? `<small>${esc(r.a)}</small>` : ""}</div><div class="v">${right}</div>${this._c.ignore && (r.e || r.d) ? `<button class="ig">Ignore</button>` : ""}</div>`;
+        return `<div class="r" style="--c:${c}" data-d="${esc(r.d)}" data-e="${esc(r.e)}"><div class="ic"><ha-icon icon="${ic}"></ha-icon></div><div class="t"><b>${esc(r.n)}</b>${r.a ? `<small>${esc(r.a)}</small>` : ""}</div><div class="v">${right}</div>${this._c.ignore && (r.e || r.d) ? `<button class="ig" type="button" title="Ignore" aria-label="Ignore"><ha-icon icon="mdi:eye-off"></ha-icon><span class="tip">Tap again to ignore</span></button>` : ""}</div>`;
       }).join("") + `</div>`;
     }
     el.onclick = ev => {   // row -> its device page (entity more-info if it has no device)
@@ -106,22 +106,62 @@ class AlertList extends HTMLElement {
     if (this._c.quiet) { this.style.display = html ? "" : "none"; const hc = this.parentNode; if (hc && hc.localName === "hui-card") hc.style.display = html ? "" : "none"; if (!html) { el.innerHTML = ""; return; } }   // quiet (a room pop-up): nothing at all while all is fine, also no empty grid cell (its gap)
     el.innerHTML = html || `<div class="ok"><ha-icon icon="mdi:check-circle"></ha-icon>All OK</div>`;
   }
-  _ignore(r, b) {   // first tap: the button turns into "Click again" for 4 s; a second tap in that time ignores the item
+  _ignore(r, b) {   // first tap: the eye turns orange with "Tap again to ignore" for 2 s (as Hide in the doors pop-up); a second tap in that time ignores the item
     const id = r.dataset.e || r.dataset.d; if (!id || !this._hass) return;
+    const lbl = (t) => { b.title = t; b.setAttribute("aria-label", t); };
     if (!b.classList.contains("arm")) {
-      b.classList.add("arm"); b.textContent = "Click again";
-      clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove("arm"); b.textContent = "Ignore"; }, 4000);
+      b.classList.add("arm"); lbl("Tap again to ignore");
+      clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove("arm"); lbl("Ignore"); }, 2000);
       return;
     }
     clearTimeout(b._t); b.disabled = true;
     this._hass.callWS(r.dataset.e ? { type: "yadash/alerts/ignore", entity_id: id } : { type: "yadash/alerts/ignore", device_id: id })
       .then(() => { this._gone.add(id); this._key = null; this._draw(); })
-      .catch(e => { b.disabled = false; b.classList.remove("arm"); b.textContent = "Ignore"; window.alert("Could not ignore: " + ((e && e.message) || e)); });
+      .catch(e => { b.disabled = false; b.classList.remove("arm"); b.title = "Ignore"; b.setAttribute("aria-label", "Ignore"); window.alert("Could not ignore: " + ((e && e.message) || e)); });
   }
   getCardSize() { return 3; }
   getGridOptions() { return { columns: 12, rows: "auto" }; }
 }
 if (!customElements.get("alert-list")) customElements.define("alert-list", AlertList);
+
+/* A tile feature of the doors pop-up: a small Hide icon (mdi:eye-off) in the look of the alerts list's Ignore button. Two taps, mouse and touch alike: the first turns it orange for 2 s (with "Tap again to hide" at its left), the second hides.
+   The sensor goes into Hidden of the doors settings: out of the doors tile and the pop-up, shown again from there. */
+class YadashHideOpening extends HTMLElement {
+  static getStubConfig() { return { type: "custom:yadash-hide-opening" }; }
+  setConfig(c) { this._c = c; }
+  set hass(h) { this._hass = h; this._draw(); }
+  set stateObj(s) { this._s = s; }
+  connectedCallback() { this._draw(); }
+  _draw() {
+    if (this._b) return;
+    const r = this.shadowRoot || this.attachShadow({ mode: "open" });
+    r.innerHTML = `<style>:host{display:flex;align-items:center;justify-content:flex-end;height:100%}
+      .ig{position:relative;flex:none;width:32px;height:32px;border:0;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(127,127,127,.16);color:var(--primary-text-color);opacity:.55;--mdc-icon-size:18px}.ig:hover,.ig:focus-visible{opacity:1}.ig.arm{background:var(--warning-color,#fb923c);color:#fff;opacity:1}.tip{display:none;position:absolute;right:calc(100% + 6px);top:50%;transform:translateY(-50%);white-space:nowrap;padding:3px 8px;border-radius:10px;background:var(--warning-color,#fb923c);color:#fff;font-size:11px;font-weight:600;line-height:14px;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.25)}.arm .tip{display:block}</style><button class="ig" type="button" title="Hide" aria-label="Hide"><ha-icon icon="mdi:eye-off"></ha-icon><span class="tip">Tap again to hide</span></button>`;
+    this._b = r.querySelector(".ig");
+    this._b.addEventListener("click", (ev) => { ev.stopPropagation(); this._hide(); });
+    requestAnimationFrame(() => this._fit());
+  }
+  _fit() {   // Home Assistant gives an inline feature half the tile: this one needs only its button, so the name keeps the rest
+    let n = this; for (let i = 0; n && i < 8; i++) { if (n.localName === "hui-card-features") { Object.assign(n.style, { width: "auto", paddingInlineStart: "0px" }); return; } n = n.parentNode || n.host; }
+  }
+  async _hide() {
+    const b = this._b, id = this._s && this._s.entity_id; if (!id || !this._hass) return;
+    const lbl = (t) => { b.title = t; b.setAttribute("aria-label", t); };
+    const reset = () => { b.disabled = false; b.classList.remove("arm"); lbl("Hide"); };
+    if (!b.classList.contains("arm")) { b.classList.add("arm"); lbl("Tap again to hide"); clearTimeout(b._t); b._t = setTimeout(reset, 2000); return; }   // first tap: the icon turns orange with "Tap again to hide" for 2 s
+    clearTimeout(b._t); b.disabled = true;
+    try {
+      const d = await this._hass.callWS({ type: "yadash/edit/home_section/get", section: "doors" }); const hid = d.data.openings_hidden || [];
+      if (!hid.includes(id)) await this._hass.callWS({ type: "yadash/edit/home_section/set", section: "doors", data: { ...d.data, openings_hidden: [...hid, id] } });
+      let n = this; while (n && n.localName !== "hui-conditional-card" && n.localName !== "popup-card") n = n.parentNode || n.host;   // gone at once (the rebuilt dashboard leaves it out)
+      if (n && n.localName === "hui-conditional-card") { const hc = n.parentNode && n.parentNode.localName === "hui-card" ? n.parentNode : n; hc.style.display = "none"; }
+    } catch (e) { reset(); window.alert("Could not hide: " + ((e && e.message) || e)); }
+  }
+}
+if (!customElements.get("yadash-hide-opening")) {
+  customElements.define("yadash-hide-opening", YadashHideOpening);
+  (window.customTileFeatures = window.customTileFeatures || []).push({ type: "yadash-hide-opening", name: "Hide (YADASH doors pop-up)", supported: (s) => !!s && String(s.entity_id).startsWith("binary_sensor.") });
+}
 
 /* The device page's back arrow goes to the devices list. When we came from an alert row, send it back to the dashboard instead. */
 (() => {

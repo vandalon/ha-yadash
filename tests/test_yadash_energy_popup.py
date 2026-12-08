@@ -30,10 +30,10 @@ def cards(out):
 
 def test_usage_meters_from_energy_dashboard():
     pw = options.energy_power(E)
-    assert pw["usage_power"] == ["sensor.meter_t1", "sensor.meter_t2"] and pw["usage_gas"] == ["sensor.gas_meter"]
+    assert "usage_power" not in pw and pw["usage_gas"] == ["sensor.gas_meter"]
     out = generator.generate(snap(), options.resolve(snap(), {}, E))
     bars = {c["entity"]: c for c in cards(out) if c.get("type") == "custom:price-bars"}
-    assert bars["sensor.price"]["usage"] == ["sensor.meter_t1", "sensor.meter_t2"] and bars["sensor.gas_price"]["usage"] == ["sensor.gas_meter"]
+    assert "usage" not in bars["sensor.price"] and bars["sensor.gas_price"]["usage"] == ["sensor.gas_meter"]   # the electricity price graph shows prices only; the gas graph keeps its m³ per day
     assert "usage" not in json.dumps([c for c in cards(generator.generate(snap(), options.resolve(snap(), {}, {"energy_sources": [{"type": "grid", "entity_energy_price": "sensor.price", "stat_rate": "sensor.p_in"}]}))) if c.get("type") == "custom:price-bars"])   # no meter: as before
 
 
@@ -43,7 +43,7 @@ def test_top_power_list_and_hide():
     ents = [x["entity"] for x in top["sensors"]]
     assert "sensor.fridge_power" in ents and "sensor.heater_power" in ents
     assert not {"sensor.p_in", "sensor.solar", "sensor.all_plugs_power"} & set(ents)   # grid, solar and a group are left out
-    assert top["count"] == 50 and top["rows"] == 5 and top["title"] == "Top consumers"   # up to 50 held, 5 in view (the list scrolls)
+    assert top["count"] == 50 and top["rows"] == 5 and top["title"] == "Live top power users"   # up to 50 held, 5 in view (the list scrolls)
     assert {"entity": "sensor.p_in", "reason": "Energy dashboard"} in out["top_power_hidden"]   # Settings > Hidden items lists it
     ign = generator.generate(snap(), options.resolve(snap(), {"home": {"top_power": {"ignored": ["sensor.fridge_power"]}}}, E))
     assert "sensor.fridge_power" not in [x["entity"] for c in cards(ign) if c.get("type") == "custom:yadash-top-power" for x in c["sensors"]]
@@ -61,3 +61,14 @@ def test_solar_and_grid_stacked_with_export_below_zero():
     net = {"energy_sources": [{"type": "grid", "power_config": {"stat_rate": "sensor.p_in"}}, {"type": "solar", "stat_rate": "sensor.solar"}]}   # one net sensor: as it is
     g2 = next(c for c in cards(generator.generate(snap(), options.resolve(snap(), {}, net))) if c.get("type") == "custom:yadash-graph-card" and c.get("chart") == "bar")
     assert g2["stacked"] is True and "minus" not in g2["series"][-1] and g2["series"][-1]["entity"] == "sensor.p_in"
+
+
+def test_power_graph_between_the_price_graphs():   # the owner: the graph from the bottom sits between the electricity and the gas price graphs (phone and both wide layouts)
+    out = generator.generate(snap(), options.resolve(snap(), {}, E))
+    pop = T.popups(out)["#power"]
+    key = lambda c: (c["type"], c.get("entity"))
+    want = [("custom:price-bars", "sensor.price"), ("custom:yadash-graph-card", None), ("custom:price-bars", "sensor.gas_price")]
+    port = pop["cards"][0]["cards"]
+    assert [key(c) for c in port[:3]] == want and port[-1]["type"] != "custom:yadash-graph-card"
+    left = pop["cards"][1]["cards"][0]["cards"]
+    assert [key(c) for c in left] == want

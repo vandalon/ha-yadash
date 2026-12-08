@@ -49,6 +49,7 @@ def test_an_op_sees_the_earlier_ones_and_a_round_trip_writes_nothing():
     ws, hass, mgr, writes = _setup()
     c = _batch(ws, hass, mgr, [hide("living"), hide("living", False)])
     assert c.errors == [] and writes == []   # hidden, then shown again: the options are the same as before
+    assert c.results[-1]["changed"] is False and "undo" not in c.results[-1]   # the editor then waits for no regeneration (it would wait 12 s)
 
 
 def test_a_stale_base_revision_writes_nothing():

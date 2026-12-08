@@ -51,3 +51,10 @@ def test_entity_chip_keeps_its_icon_and_hidden_text():
     assert s["icon"] == "mdi:flash" and s["show_state"] is True
     s, _ = BB.chip_sub({"type": "entity", "entity": "sensor.power", "content_info": "none"})
     assert s["show_state"] is False and "state_content" not in s and "icon" not in s
+
+
+def test_vacuum_battery_has_its_unit():
+    # HA formats a vacuum's battery_level as "80" without %: the state line uses a template part that adds it ("Docked • 80%")
+    sc = BB.vacuum("vacuum.robot")["state_content"]
+    assert sc[0] == "state" and "battery_level" not in sc and sc[1] == BB.BATTERY_PCT
+    assert "{{" in sc[1] and "~ '%'" in sc[1] and "is not none else ''" in sc[1]   # a template (Bubble renders it); no battery: empty

@@ -8,6 +8,12 @@ B = "http://localhost:8123"; CID = B + "/"
 U, P = "demo", "demo-demo-1234"
 FLOORS = {"Tuin": "Ground floor", "Hal": "Ground floor", "Hobbykamer": "First floor", "Kinderkamer": "First floor",
           "Speelkamer": "First floor", "Slaapkamer Achter": "First floor", "Zolder": "First floor", "Kelder": "Basement"}
+# the demo doors and windows (yadash_demo_extras OPENINGS): open at the start; the tilt sensor of the kitchen window; the two group helpers
+OPEN_START = {"front_door": False, "back_door": True, "sliding_door": False, "kitchen_window": True, "bedroom_window": False, "office_window": True,
+              "hal_door": True, "bedroom_door": False, "printer": True}
+TILT_START = {"kitchen_window": True}
+_OUT = ["front_door", "back_door", "sliding_door", "kitchen_window", "bedroom_window", "office_window"]
+DOOR_GROUPS = {"Outside": _OUT, "Critical": ["front_door", "back_door", "sliding_door"]}   # keys: the entity ids come from the registry (HA puts the area in them)
 POWER, ENERGY, PRICE = "sensor.energy_meter_grid_power", "sensor.energy_meter_grid_energy", "sensor.energy_meter_energy_price"
 EXPORT, SOLAR_P, SOLAR_E = "sensor.energy_meter_grid_export", "sensor.solar_inverter_power", "sensor.solar_inverter_energy"
 args = sys.argv[1:]
@@ -43,6 +49,25 @@ async def main():
                     a = areas.get(name)
                     if not a: a = (await call("config/area_registry/create", name=name))["result"]
                     if fl in floors and a.get("floor_id") != floors[fl]: await call("config/area_registry/update", area_id=a["area_id"], floor_id=floors[fl])
+                # the doors tile: an input_boolean per demo door or window (on = open), made once with its start state; then the Outside and Critical group helpers
+                have_ib = {x["id"] for x in (await call("input_boolean/list"))["result"]}
+                for flag, start in [*(("open_" + k, on) for k, on in OPEN_START.items()), *(("tilt_" + k, on) for k, on in TILT_START.items())]:
+                    if "demo_" + flag in have_ib: continue
+                    await call("input_boolean/create", name="demo " + flag.replace("_", " "))
+                    if start: await call("call_service", domain="input_boolean", service="turn_on", target={"entity_id": "input_boolean.demo_" + flag})
+                eid = {e["unique_id"]: e["entity_id"] for e in (await call("config/entity_registry/list"))["result"] if e.get("platform") == "yadash_demo_extras"}
+                async with s.get(B + "/api/config/config_entries/entry", headers=h) as r: groups = {e["title"]: e["entry_id"] for e in await r.json() if e["domain"] == "group"}
+                for title, keys in DOOR_GROUPS.items():
+                    members = [eid[k + "_open"] for k in keys if k + "_open" in eid]
+                    if title in groups:   # made before: its members set again (an older run used wrong entity ids)
+                        async with s.post(B + "/api/config/config_entries/options/flow", json={"handler": groups[title]}, headers=h) as r: f = await r.json()
+                        async with s.post(B + "/api/config/config_entries/options/flow/" + f["flow_id"], json={"entities": members, "hide_members": False, "all": False}, headers=h) as r:
+                            print("group", title + " members:", (await r.json()).get("type"))
+                        continue
+                    async with s.post(B + "/api/config/config_entries/flow", json={"handler": "group"}, headers=h) as r: f = await r.json()
+                    async with s.post(B + "/api/config/config_entries/flow/" + f["flow_id"], json={"next_step_id": "binary_sensor"}, headers=h) as r: f = await r.json()
+                    async with s.post(B + "/api/config/config_entries/flow/" + f["flow_id"], json={"name": title, "entities": members, "hide_members": False, "all": False}, headers=h) as r:
+                        print("group", title + ":", (await r.json()).get("type"))
             prefs = (await call("energy/get_prefs")).get("result") or {}
             src = [x for x in prefs.get("energy_sources", []) if x.get("type") not in ("grid", "solar")]
             grid = {"type": "grid", "stat_energy_from": ENERGY, "stat_energy_to": EXPORT, "stat_cost": None, "entity_energy_price": PRICE if price_on else None,

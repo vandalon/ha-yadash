@@ -279,7 +279,7 @@ def test_migrate_v1_to_access():
           "media": {"switch_users": ["s"], "players": [{"entity": "media_player.living_speaker", "type": "music", "kiosk_player": True}]},
           "home": {"assistant": {"enabled": True, "listen_users": ["k"]}}}
     v2 = options.migrate_options(v1)
-    assert v2["access"] == {"autohide_users": ["a"], "presence_chips": [{"user": "u", "person": "person.alex"}],
+    assert v2["access"] == {"autohide_users": ["a"],   # presence_chips: the top bar of status chips is gone, the stored value drops quietly
                             "switch_users": ["s"], "assist_users": ["k"], "kiosk_player": "media_player.living_speaker"}
     assert v2["general"] == {"title": "T"} and "kiosk_player" not in v2["media"]["players"][0] and v2["home"]["assistant"] == {"enabled": True}
     assert options.migrate_options(v2) == v2   # idempotent
@@ -518,7 +518,7 @@ def test_ev_tile_is_in_the_top_row_and_several_cars_share_one_tile():
         return out
     s = _with_car(snap())
     t = evtiles({}, s)
-    assert len(t) == 1 and t[0]["yadash_type"] == "custom:mushroom-template-card" and "mdi:battery" in t[0]["styles"] and t[0]["grid_options"]["columns"] != 12   # a top-row tile in the look of the personal car tile (icon + battery badge)
+    assert len(t) == 1 and t[0]["yadash_type"] == "custom:mushroom-template-card" and "mdi:lightning-bolt" in t[0]["styles"] and t[0]["grid_options"]["columns"] != 12   # a top-row tile in the look of the personal car tile (icon + charging badge)
     for n in ("a", "b"):   # two more cars: three in all = one Cars tile
         d = "d_" + n; s["devices"].append({"id": d, "area_id": None, "name": "Car " + n.upper()})
         for e, st in {"sensor.%s_bat" % n: S("50", device_class="battery", unit_of_measurement="%"), "sensor.%s_rng" % n: S("100", device_class="distance", unit_of_measurement="km"), "device_tracker.%s" % n: S("home")}.items():
@@ -709,12 +709,22 @@ def test_alarm_panel_tile_and_popup_only_when_there_is_one():
     assert "#alarm" not in json.dumps(gen({"home": {"hidden": ["alarm"]}}, s=s)["config"])
 
 
-def test_top_chips_normalized_and_suggested():
-    normalize_chips, suggest_chips = options.normalize_chips, options.suggest_chips
-    assert normalize_chips(["alarm", "bogus", "alarm", "weather", "lights", "energy", "media", "alerts", "updates"]) == ["alarm", "weather", "lights", "energy", "media", "alerts"]
-    assert normalize_chips([{"type": "entity"}, "location"]) == [{"type": "entity"}]   # the removed location chip drops quietly
-    snap = {"states": {"light.a": {"attributes": {}}, "alarm_control_panel.x": {"attributes": {}}}, "entities": []}
-    assert suggest_chips(snap, {}) == ["alarm", "lights", "alerts"]
+def test_no_top_bar_of_status_chips():
+    """The top bar of status chips is gone (owner decision 2026-12-08): stored chips and presence chips of old installs build no bar and raise nothing."""
+    old = {"general": {"chips": ["alerts", "updates", "presence", "openings", "weather", "media", {"type": "entity", "entity": "light.a"}, "location"]},
+           "access": {"presence_chips": [{"user": "u", "person": "person.alex"}]}}
+    out = gen(old)
+    def walk(x):
+        if isinstance(x, dict):
+            yield x
+            for v in x.values(): yield from walk(v)
+        elif isinstance(x, list):
+            for v in x: yield from walk(v)
+    bars = [c for c in walk(out["config"]) if isinstance(c, dict) and "chips" in c and "position: fixed" in json.dumps([c.get("card_mod"), c.get("styles")])]
+    assert bars == [] and "person.alex','home'" not in json.dumps(out["config"])   # no bar, no presence chip
+    m = options.migrate_options(old)
+    assert "chips" not in m.get("general", {}) and "presence_chips" not in m.get("access", {})
+    assert not hasattr(options, "normalize_chips") and not hasattr(options, "CHIP_KINDS")
 
 
 def test_single_group_heading_says_rooms():   # a one-floor house (no floors in Home Assistant): the only group shows as Rooms, its key stays Other
