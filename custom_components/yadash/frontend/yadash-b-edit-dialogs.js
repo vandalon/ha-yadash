@@ -632,7 +632,8 @@ window.__yadashDialogs = function (X) {
     const gwalk = (c, car) => { if (!c || typeof c !== "object") return; if (Array.isArray(c)) return c.forEach((x) => gwalk(x, car));
       if (c.yadash_group && !gseen.has(c.yadash_group.battery + c.yadash_group.group)) { gseen.add(c.yadash_group.battery + c.yadash_group.group); grps.push({ ...c.yadash_group, car }); }
       for (const [k, v] of Object.entries(c)) if (k !== "yadash_group" && v && typeof v === "object") gwalk(v, k === "cars" ? null : (c.name && Array.isArray(c.cards) && !c.type ? c.name : car)); };
-    if (own) gwalk(own, null);
+    if (t.groupOnly) grps.push({ ...t.groupOnly, car: null });   // the group's cog (edit mode)
+    else if (own && !own.yadash_group) gwalk(own, null);   // a card of a group: its own settings only   // a card of a group: its own settings only; the group's cog (edit mode) opens the group
     const gforms = grps.map((grp) => {
       const gf = document.createElement("ha-form"); gf.hass = hass();
       gf.schema = [{ name: "entities", selector: { entity: { multiple: true } } }, ...(grp.group === "charging" ? [{ name: "connected_switch", selector: { entity: { domain: ["input_boolean", "switch"] } } }] : [])];
@@ -644,6 +645,9 @@ window.__yadashDialogs = function (X) {
     });
     const grp = grps.length === 1 ? grps[0] : null;
     const editBtn = me.shown && own && thirdParty(own.type) ? el("button", { class: "hd-btn", onclick: () => editCard(t.hash, P.name, P.added || [], null, own, own.type, [...(P.hidden || []).filter((k) => k !== me.key), me.key]) }, "Edit card") : null;
+    if (t.groupOnly && grp) { const gp = modal(grp.name + " group", "Group in " + P.name, el("div", {}, gforms.map((x) => x.gf)), [el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
+      el("button", { class: "hd-btn primary", onclick: async () => { const gcs = gforms.filter((x) => JSON.stringify(x.gf.data) !== x.g0).map(({ grp: g, gf }) => ({ type: "yadash/edit/ev_group", battery: g.battery, group: g.group, entities: (gf.data.entities || []).filter(Boolean), ...(g.group === "charging" ? { connected_switch: gf.data.connected_switch || "" } : {}) }));
+        if (!gcs.length) return closeDialog(); return save(gcs[0], gp); } }, "Save")]); return gp; }
     const panel = modal(grp ? grp.name + " group" : grps.length ? "Cars" : title, "Card in " + P.name, el("div", {}, [f, ...gforms.map((x) => x.box), ...(top ? [top.box] : []), ...(sf ? [el("div", { style: "margin:10px 0 2px;font-weight:500" }, sec.title + ": settings"), el("div", { class: "hd-sub", style: "margin:0 0 6px" }, "These settings belong to the whole pop-up, not to this card."), sf, autoRow(sf)] : [])]), [
       editBtn, el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
       el("button", { class: "hd-btn primary", onclick: async () => {

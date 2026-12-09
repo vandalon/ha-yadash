@@ -955,7 +955,15 @@ class AdvancedMediaCard extends HTMLElement {
   _natWatch(h) {   // auto_native (off | ask | auto, default ask): the last non-Sonos speaker left a Music Assistant group that keeps playing
     const mode = this._config.auto_native || "ask", ma = mode !== "off" && this._maE(); if (!ma) return;
     const non = ((h.states[ma].attributes || {}).group_members || []).some(x => !this._twinOf(x)), was = this._hadNon; this._hadNon = non;
+    if (!this._natSince) this._natSince = Date.now();
     if (!was || non || !this._natOk()) return;
+    if (Date.now() - this._natSince < 15000) return;   // a reload or restart: the speaker data or the Music Assistant group is not complete yet, so a "left" speaker is not real
+    clearTimeout(this._natT); this._natT = setTimeout(() => {   // still so 3 s later: a real change, not a group that is rebuilt
+      const g = ((this._hass.states[ma] || {}).attributes || {}).group_members || [];
+      if (!g.length || g.some(x => !this._twinOf(x)) || !this._natOk()) return;
+      this._natAsk(mode); }, 3000);
+  }
+  _natAsk(mode) {
     if (document.visibilityState !== "visible" || !document.hasFocus()) return;   // several tablets show this card: only the window someone is looking at asks / moves (the script itself runs one at a time)
     if (mode === "auto") { this._toNative(); return; }
     askMove({ title: "Play on Sonos again?", text: "Only Sonos speakers are left in this group. Move the music back to the Sonos itself (same song, same spot): faster skipping and scrubbing.", yes: "Move", no: "Not now", ok: () => this._toNative() });

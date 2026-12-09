@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Player card: "Play on Sonos again?" no longer shows after a reload or restart. It asks only when the card has watched the group for 15 s and the change is still there 3 s later.
+- Glass theme, dark: tiles are 50 % see-through (was 40 %). Home top tiles show their color on the icon only, not on the tile.
+- Edit mode, car pop-up: each group (Car, Charging) has a blue frame with its name and its own cog for the group settings (Connected at home is there). A tap on a card opens only that card.
+- SEM cards: the links at the top right (Plan, Insights, Devices) go to the SEM tab, to that card. Before, they went to a page that YADASH does not have.
+- Car pop-up charging plan: prices from SEM's tariff when SEM leaves them out of a big plan (it said "No prices yet"); an added entity that already has a card in its group gets no second card.
 - Climate tiles: the tint now also shows when the glass theme is set only on the dashboard (not on the user profile), and the heat / cool badge follows the device again (the action sensor stopped updating: it wrote its state from a worker thread).
 - Power pop-up: costs on top on the phone, cost amounts fit again when they change, the SEM flow card is the only SEM card, your own cards fill the shorter column. Switches tab: only switches of devices. Top bar hides 2 s after a tab tap and 4 s after the last tap in it; the pulled-down bar no longer covers the first row. No tap glow while scrolling. Off icons easier to see.
 - Glass look for the big volume and light sliders in pop-ups and for the mute button. Tap glow starts from the middle of a button. Badges sit on the corner of small filled tiles.

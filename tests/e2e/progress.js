@@ -1,10 +1,10 @@
 // Live progress of an e2e run: an HTML page (results/progress.html) written after every check; it reloads itself every 5 seconds.
-// The expected total comes from the last run of the same tests (check-counts.json next to the results).
+// The expected total is known before the run: check-counts.json in this folder (in the repo) holds the count of each test group, and every run updates it.
 const fs = require("fs"), path = require("path");
 
 function start(outDir, planned) {
   const file = path.join(path.dirname(outDir), "progress.html");   // always the same place: open it once, it reloads itself every 5 seconds
-  const countsFile = path.join(path.dirname(outDir), "check-counts.json");
+  const countsFile = path.join(__dirname, "check-counts.json");
   let counts = {}; try { counts = JSON.parse(fs.readFileSync(countsFile, "utf8")); } catch (e) { /* first run */ }
   const st = { checks: [], now: "", done: false, total: planned.reduce((a, k) => a + (counts[k] || 0), 0) };
   const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -24,7 +24,7 @@ td{padding:2px 8px;border-bottom:1px solid #eee;font-size:13px}.FAIL td{backgrou
     test: (name) => { st.now = name; write(); },
     check: (name, c, kind) => { st.checks.push({ t: name, m: c.msg, k: kind }); write(); },
     tested: (name, n) => { counts[name] = n; },
-    end: () => { st.done = true; st.now = ""; write(); try { fs.writeFileSync(countsFile, JSON.stringify(counts, null, 1)); } catch (e) { /* no counts */ } },
+    end: () => { st.done = true; st.now = ""; write(); try { fs.writeFileSync(countsFile, JSON.stringify(Object.fromEntries(Object.entries(counts).sort()), null, 1) + "\n"); } catch (e) { /* no counts */ } },
   };
 }
 module.exports = { start };

@@ -188,9 +188,7 @@ def climate_mode_badge(e, est: str | None = None) -> tuple[dict, str]:
         sv["yadash-mode-tile"] = {**sv["yadash-mode-color"], "map": {**sv["yadash-mode-color"]["map"], "*": "var(--state-climate-off-color, var(--state-inactive-color))"}, "default": "var(--state-inactive-color)"}
     return sv, css
 
-FILLED_CSS = (".bubble-icon-container { background: transparent !important; }\n"
-              ".bubble-button-card-container { background-image: linear-gradient(color-mix(in srgb, color-mix(in srgb, %(c)s 50%%, #fff) 24%%, transparent), color-mix(in srgb, color-mix(in srgb, %(c)s 50%%, #fff) 24%%, transparent)) !important; }\n"
-              ":host { --glass-rim-tint: color-mix(in srgb, %(c)s 15%%, transparent); }\n")
+FILLED_CSS = (".bubble-icon-container { background: transparent !important; }\n")   # the icon colour only: no tint of the tile itself (owner 2026-12-09)
 
 
 def _badge_uri(path: str) -> str:

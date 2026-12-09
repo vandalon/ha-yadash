@@ -311,6 +311,10 @@
     .hd-saving .hd-spin{width:14px;height:14px;border-width:2px}
     .hd-dbg{pointer-events:none;position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 8px);max-height:32vh;overflow:auto;z-index:2147483046;background:rgba(0,0,0,.88);color:#cfe;border-radius:10px;padding:6px 8px;font:11px/1.35 monospace}
     .hd-dbg pre,.hd-dbg .hd-btn{pointer-events:auto}.hd-dbg pre{margin:4px 0 0;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text}.hd-dbg .hd-btn{float:right;padding:2px 10px;min-height:0}
+    .hd-cg{position:absolute;pointer-events:none;box-sizing:border-box;border:2px solid #4fa3ff;border-radius:18px;background:rgba(79,163,255,.06);z-index:2147482991}   /* a group of a car pop-up (Car, Charging): one blue frame, its name and its own cog */
+    .hd-cg>span{position:absolute;top:-12px;left:14px;background:#4fa3ff;color:#fff;font:600 12px/1 sans-serif;padding:5px 10px;border-radius:12px;white-space:nowrap}
+    .hd-cgb{position:absolute;top:-17px;right:40px;width:32px;height:32px;border:0;border-radius:50%;background:#4fa3ff;color:#fff;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;pointer-events:auto;box-shadow:0 2px 6px rgba(0,0,0,.4);--mdc-icon-size:18px}
+    body.hd-dragging .hd-cg{visibility:hidden}
     .hd-group{position:absolute;pointer-events:none;box-sizing:border-box;border:2px dashed var(--k);border-radius:16px;opacity:.75;z-index:2147482992}
     .hd-layer.hd-lt .hd-group{opacity:1;border-width:3px;border-color:color-mix(in srgb,var(--k) 70%,#000)}   /* light mode: the frame's dashed line was hard to see on the light page (owner 2026-12-08): full strength, darker, thicker; dark mode unchanged */
     .hd-group.on{opacity:1;background:rgba(255,152,0,.13);box-shadow:0 0 0 2px rgba(255,152,0,.5),0 0 10px rgba(255,152,0,.45)}   /* hover / press of a group: one soft orange glow over the whole group (heading and tiles included) */
@@ -735,7 +739,7 @@
     const st = path.find((n) => n instanceof Element && n.__t); if (st) return { target: st.__t, card: true };   // the label strip of a part
     // our own UI, and Home Assistant's own dialogs, pickers and pop-overs (also those it puts in the page body): events pass through untouched
     // (the card editor inside our dialog holds the config of the card being edited, which must not count as a dashboard card)
-    if (path.some((n) => n instanceof Element && ((n.classList && (n.classList.contains("hd-modal") || n.classList.contains("hd-dbg") || n.classList.contains("hd-bar") || n.classList.contains("hd-toast") || n.classList.contains("hd-cog") || n.classList.contains("hd-cogb") || n.classList.contains("hd-gripb") || n.classList.contains("hd-resz") || n.classList.contains("hd-x")))
+    if (path.some((n) => n instanceof Element && ((n.classList && (n.classList.contains("hd-modal") || n.classList.contains("hd-dbg") || n.classList.contains("hd-bar") || n.classList.contains("hd-toast") || n.classList.contains("hd-cog") || n.classList.contains("hd-cogb") || n.classList.contains("hd-cgb") || n.classList.contains("hd-gripb") || n.classList.contains("hd-resz") || n.classList.contains("hd-x")))
       || /dialog|popover|overlay|menu-surface|^ha-md-menu|^ha-menu|^mwc-menu|^ha-select$|^ha-picker/.test(n.localName)))) return { ui: true };
     if (S.foreign && path.some((n) => n instanceof Element && popHash(n) === location.hash)) return {};   // inside a pop-up we do not edit: its own controls keep working
     const pb = path.find((n) => n instanceof Element && n.classList && n.classList.contains("pbtn") && !n.classList.contains("cbtn"));
@@ -754,7 +758,7 @@
     }
     for (const n of ev.composedPath()) {
       if (!(n instanceof Element)) continue;
-      if (n.classList && (n.classList.contains("hd-bar") || n.classList.contains("hd-dbg") || n.classList.contains("hd-modal") || n.classList.contains("hd-cog") || n.classList.contains("hd-cogb") || n.classList.contains("hd-gripb") || n.classList.contains("hd-resz") || n.classList.contains("hd-x"))) return { ui: true };
+      if (n.classList && (n.classList.contains("hd-bar") || n.classList.contains("hd-dbg") || n.classList.contains("hd-modal") || n.classList.contains("hd-cog") || n.classList.contains("hd-cogb") || n.classList.contains("hd-cgb") || n.classList.contains("hd-gripb") || n.classList.contains("hd-resz") || n.classList.contains("hd-x"))) return { ui: true };
       const c = cfgOf(n);
       if (!c || !c.type) continue;
       if (c.type === "custom:popup-card") break;   // pop-up chrome (handle, close) keeps working
@@ -2439,11 +2443,27 @@
         place(cx, left, w);
         const over = after ? b.right - (left - 6) : a.left + w + 6 - b.left;   // a very narrow assist box: the talk box gives way
         if (over > 0) place(pill, after ? b.left : b.left + over, b.width - over); } }
+    carGroups(OX, OY);
     S.layer.classList.toggle("hd-lt", !!(hass() && hass().themes && hass().themes.darkMode === false));   // light mode: stronger group frames (CSS .hd-lt)
     xChips();
     const host = S.layer.parentNode, DW = host === document.body ? document.documentElement.clientWidth : host.scrollWidth, DH = host === document.body ? Math.max(innerHeight, document.documentElement.scrollHeight) : host.scrollHeight;   // the dim covers the whole scrolling content
     S.svg.setAttribute("width", DW); S.svg.setAttribute("height", DH);
     S.svg.firstChild.setAttribute("d", `M0 0H${DW}V${DH}H0Z${holes}`);
+  }
+  function carGroups(OX, OY) {   // the groups of a car pop-up (cards that carry yadash_group): a frame around each, with its name and a cog that opens the group's settings (a tap on a card opens only that card)
+    const m = new Map();
+    for (const x of S.items) { if (!x.t.hash || x.outline.style.display === "none" || !x.t.rect) continue; const g = (cfgOf(x.t.node) || {}).yadash_group; if (!g) continue;
+      const k = g.battery + "|" + g.group, r = x.t.rect, e = m.get(k) || { g, t: x.t, l: 1e9, tp: 1e9, rt: -1e9, bt: -1e9 };
+      e.l = Math.min(e.l, r.left); e.tp = Math.min(e.tp, r.top); e.rt = Math.max(e.rt, r.right); e.bt = Math.max(e.bt, r.bottom); m.set(k, e); }
+    S.cg = S.cg || new Map();
+    for (const [k, d] of [...S.cg]) if (!m.has(k) || !d.isConnected) { d.remove(); S.cg.delete(k); }
+    for (const [k, e] of m) {
+      let d = S.cg.get(k);
+      if (!d) { const nm = e.g.name + " group";
+        d = el("div", { class: "hd-cg" }, [el("span", {}, nm), el("button", { type: "button", class: "hd-cgb", title: nm + ": settings", "aria-label": nm + ": settings", onclick: (ev) => { ev.stopPropagation(); run(() => popCardDialog({ ...d.__cgT, groupOnly: d.__g })); } }, el("ha-icon", { icon: "mdi:cog" }))]);
+        S.layer.append(d); S.cg.set(k, d); }
+      d.__cgT = e.t; d.__g = e.g; Object.assign(d.style, { left: e.l - 5 - OX + "px", top: e.tp - 5 - OY + "px", width: e.rt - e.l + 10 + "px", height: e.bt - e.tp + 10 + "px" });
+    }
   }
   function xChips() {   // the round hide chips of the group / floor frames and the talk bar sit ON their top right corner; at the screen edge they shift left (still on the outline, never clipped); no x may overlap another (an item's own x is nudged down)
     const pp = (location.hash || "").length > 1 ? findPopup((location.hash || "").slice(1)) : null, pq = pp && pp.getBoundingClientRect();

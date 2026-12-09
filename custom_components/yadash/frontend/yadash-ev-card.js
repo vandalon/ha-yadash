@@ -81,10 +81,13 @@
       const h = this._hass, c = this._c; if (!h || !c) return;
       const st = h.states[c.entity], a = (st && st.attributes) || {}, level = num(h, c.level);
       const now = Date.now(), quarter = Math.floor(now / 9e5);
-      const key = [st && st.last_updated, level, quarter].join(); if (key === this._key) return; this._key = key;
+      const tar = c.demand ? h.states[c.tariff || "sensor.sem_tariff_current_import_rate"] : null;   // SEM's tariff: its upcoming prices (the plan sensor drops its slots when the plan is big: timeline_omitted)
+      const key = [st && st.last_updated, tar && tar.last_updated, level, quarter].join(); if (key === this._key) return; this._key = key;
       if (!this._root) this._root = this.attachShadow({ mode: "open" });
       const sem = !!c.demand;
-      const raw = sem ? (a.slots || []).map((x) => ({ from: Date.parse(x.start), to: Date.parse(x.end), price: x.price == null ? NaN : Number(x.price), cheap: !!x.cheap }))
+      const up = ((tar && tar.attributes.upcoming) || []).map((u) => ({ from: Date.parse(u.t), price: Number(u.price), cheap: /cheap/.test(u.level || "") })).filter((x) => Number.isFinite(x.from)).sort((p, q) => p.from - q.from);
+      up.forEach((x, i) => { x.to = i + 1 < up.length ? up[i + 1].from : x.from + (i ? x.from - up[i - 1].from : 36e5); });   // a price lasts until the next one
+      const raw = sem ? ((a.slots || []).length ? (a.slots || []).map((x) => ({ from: Date.parse(x.start), to: Date.parse(x.end), price: x.price == null ? NaN : Number(x.price), cheap: !!x.cheap })) : up)
         : (a.raw_two_days || []).map((x) => ({ from: Date.parse(x.start), to: Date.parse(x.end), price: Number(x.value) }));
       const slots = raw.filter((x) => x.to > now - 72e5 && Number.isFinite(x.price));
       const planned = new Set((a.charging_schedule || []).filter((x) => Number(x.value) > 0).map((x) => Date.parse(x.start)));

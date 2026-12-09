@@ -2001,7 +2001,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     sets = [{"id": both[k]["id"], "name": k.upper(), "cards": [c for c in ev_charge(both[k]) if c.get("entity") not in {both[k]["entities"].get(r) for r in ("status", "connected", "connected_switch")} - {None}]} for k in ("evsc", "sem")]
                     if all(x["cards"] for x in sets):
                         ctl = [{"type": "custom:yadash-ev-control-card", "battery": b, "selected": s["id"], "sets": sets, "grid_options": {"columns": 12}}]
-                ctl += [dict(entity_card(e), grid_options={"columns": 6}) for e in GR.get("charging") or [] if e in st]
+                have_ = {c.get("entity") for c in ctl}
+                ctl += [dict(entity_card(e), grid_options={"columns": 6}) for e in GR.get("charging") or [] if e in st and e not in have_]   # an added entity that is already here (e.g. the Connected at home switch) once: two cards for one entity share one edit key, and the second one could not be edited
                 G_ = {"battery": b, "group": "charging", "name": "Charging", "entities": GR.get("charging") or [], "connected_switch": CSW or ""}
                 ctl = [dict(x, yadash_group=G_) for x in ctl]   # every charging card opens the group settings in edit mode
                 cards[1:1] = ctl   # right under the car card

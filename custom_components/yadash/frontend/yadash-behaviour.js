@@ -13,8 +13,8 @@
   if (Y.behaviour) return;
   const DEF = { haptics: true, slider_guard: true, lazy_load: true, resume_blur: true, warmup: true, esc_close: true, chip_placement: true, two_finger_volume: true, autohide_header: true };
   const FILES = { long_press: "long-press", player_menus: "player-menus", slider_guard: "slider-guard", resume_blur: "resume-blur", warmup: "warmup",
-    esc_close: "esc-close", chip_placement: "chip-placement", two_finger_volume: "two-finger", autohide_header: "autohide-header", scroll_guard: "scroll-guard", color_dots: "color-dots", narrow: "narrow", mode_bg: "mode-bg" };
-  const CORE = ["long_press", "player_menus", "scroll_guard", "color_dots", "narrow", "mode_bg"];   // part of the dashboard's own cards (hold actions, volume and group chips, no page scroll behind an overlay): on whenever a YADASH dashboard is open
+    esc_close: "esc-close", chip_placement: "chip-placement", two_finger_volume: "two-finger", autohide_header: "autohide-header", scroll_guard: "scroll-guard", color_dots: "color-dots", narrow: "narrow", sem_links: "sem-links", mode_bg: "mode-bg" };
+  const CORE = ["long_press", "player_menus", "scroll_guard", "color_dots", "narrow", "sem_links", "mode_bg"];   // part of the dashboard's own cards (hold actions, volume and group chips, no page scroll behind an overlay): on whenever a YADASH dashboard is open
 
   // ---- scope + flags ----
   const seg = () => location.pathname.split("/")[1] || "";
