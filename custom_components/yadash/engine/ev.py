@@ -95,7 +95,7 @@ EVSC_ROLES = {"charging": ("sensor", ".sensor"), "status": ("sensor", ".sensor.s
               "low_price": ("number", ".number.lowpricecharginglevel")}
 SEM_ROLES = {"mode": ("select", "charge_mode"), "target_type": ("select", "ev_target_type"), "min_kwh": ("number", "daily_ev_target"), "min_soc": ("number", "target_soc"),
              "max_kwh": ("number", "daily_ev_target_max"), "max_soc": ("number", "target_soc_max"), "charge_by": ("time", "target_time"), "pause": ("button", "pause_charging"),
-             "power": ("sensor", "power"), "session": ("sensor", "session_energy"), "solar_share": ("sensor", "session_solar_share")}
+             "power": ("sensor", "power"), "session": ("sensor", "session_energy"), "solar_share": ("sensor", "session_solar_share"), "connected": ("binary_sensor", "connected")}
 
 
 def charge_setups(snap: dict[str, Any]) -> list[dict[str, Any]]:

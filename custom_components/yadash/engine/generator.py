@@ -654,6 +654,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     CLIM["main"] = CL_MAIN; CLIM["acs"] = CL_ACS
     if "climate" in (H.get("hidden") or []): CLIM["main"], CLIM["acs"] = None, []   # the section is switched off
 
+    def narrow_inline(c):
+        """HA keeps a tile with a control in its line at least 12 columns wide (its min_columns): a narrower tile drops the control, as a small tile shows none."""
+        if not isinstance(c, dict) or (c.get("grid_options") or {}).get("columns", 12) >= 12: return c
+        for x in [c] + (c.get("cards") or [] if c.get("type") == "vertical-stack" else []):   # a folded card: the tile in its stack (foldwrap)
+            if isinstance(x, dict) and x.get("features_position") == "inline": x.pop("features", None); x.pop("features_position", None)
+        return c
+
     def chash(e): return "#" + e.split(".")[1].replace("_", "-")
 
     def climate_cards():
@@ -1846,7 +1853,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if sz.get("columns") is not None: g["columns"] = sz["columns"]
                 if sz.get("rows") is not None: g["rows"] = sz["rows"]
             else: g["columns"] = sz
-            return dict(copy.deepcopy(c), grid_options=g)
+            return narrow_inline(dict(copy.deepcopy(c), grid_options=g))
         if sizes: keep = [sized(c, sizes[pkey(c)]) if pkey(c) in sizes else c for c in keep]
         keep = [c for _, c in sorted(enumerate(keep), key=lambda x: rank.get(pkey(x[1]), 1000 + x[0]))]
         return keep + [dict(copy.deepcopy(c), grid_options=c.get("grid_options", {"columns": 12})) for c in cfg.get("cards") or []]
@@ -1903,9 +1910,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 t(role, name, icon=icon, tap_action={"action": "toggle"})
             out.append({"type": "custom:yadash-ev-plan-card", "entity": E["charging"], **({"level": E["low_price"]} if "low_price" in E else {}), "grid_options": {"columns": 12}})
         else:
-            t("status", "Charging status", 12)
-            t("mode", "Charge mode", 12, features=[{"type": "select-options"}])
-            t("target_type", "Target in", 12, features=[{"type": "select-options"}])
+            t("connected", "Car connected", 12, icon="mdi:ev-plug-type2")   # the plug, not the charging state: the charge mode right below says that
+            t("mode", "Charge mode", 6, features=[{"type": "select-options"}])
+            t("target_type", "Target in", 6, features=[{"type": "select-options"}])
             for kind, state in (("kwh", "kwh"), ("soc", "soc")):
                 for role, name in (("min_" + kind, "At least"), ("max_" + kind, "Up to")):
                     vis = {"visibility": [{"condition": "state", "entity": E["target_type"], "state": state}]} if "target_type" in E else {}
@@ -1958,7 +1965,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 both = car_setups(setups, b, len(cars))
                 if len(both) > 1 and ctl:   # EVSC and SEM can both serve this car: one card holds both sets of controls, so its switch is instant
                     both[s["system"]] = s
-                    sets = [{"id": both[k]["id"], "name": k.upper(), "cards": ev_charge(both[k])[1:]} for k in ("evsc", "sem")]
+                    sets = [{"id": both[k]["id"], "name": k.upper(), "cards": [c for c in ev_charge(both[k]) if c.get("entity") not in {both[k]["entities"].get(r) for r in ("status", "connected")} - {None}]} for k in ("evsc", "sem")]
                     if all(x["cards"] for x in sets):
                         ctl = [{"type": "custom:yadash-ev-control-card", "battery": b, "selected": s["id"], "sets": sets, "grid_options": {"columns": 12}}]
                 cards[1:1] = ctl   # right under the car card
@@ -2092,6 +2099,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _uof = {id(c): u[0] for u in _units for c in u[1]}; XU = [_uof.get(id(c)) if c is not None else None for c in _xi]   # the unit of every added card (the edit mode drags it with its unit)
     for c in top:
         c.pop("_uid", None); c.pop("_grp", None)
+        narrow_inline(c)
     _T("home order")
     OUTS = [cat(CATN["outside"], "mdi:weather-partly-cloudy")] + fold(CATN["outside"], outdoor_cards()) if outdoor_cards() else []
     if VC.get("entity"): top.append(vacuum_popup())   # the generic vacuum card, or the legacy map layout

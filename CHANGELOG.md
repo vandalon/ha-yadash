@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The car pop-up with SEM shows if the car is connected, in place of the charging status. The charge mode below already shows that.
+- Tiles with a control in their line (vacuum, climate, air conditioners, locks) now get the width you set, on Home and in pop-ups. Home Assistant kept them full width. A narrow tile shows no control.
+
 ## 0.4.4
 
 - BUG: every Bubble Card button (motion, lights, fans, switches, sensors, the vacuum and the climate cards) shows the name and the state on one line each, so the text is no longer cramped. A name that does not fit scrolls to its end and back once when the tile comes into view.
