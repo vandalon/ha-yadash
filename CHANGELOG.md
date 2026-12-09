@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Desktop: a pull with the mouse wheel or trackpad at the top shows the top bar again (it needed too long a pull, mouse wheel clicks never added up, and in Safari the elastic pull at the top blocked it). The end of a fast scroll up still does not show it.
 - Landscape and desktop: the first rooms heading is level with the announce field again (it was 8 px low).
 - The entrance is a normal room. Its special layout (camera on top, big square lock, door opener and light tiles) and the stored settings for it are removed; the lock and light show as in any room, and you arrange them in edit mode.
 - Player card: a tap on "Move" or "Not now" in the "Play on Sonos again?" question no longer adds or removes the speaker under the button in the group menu.

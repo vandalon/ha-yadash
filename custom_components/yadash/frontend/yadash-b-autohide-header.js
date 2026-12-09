@@ -79,11 +79,11 @@ export function start(api) {
   };
   const detach = () => { if (hdr) { hdr.style.transform = ""; hdr.style.transition = ""; hdr.style.backgroundColor = ""; hdr.style.boxShadow = ""; hdr.style.borderBottom = ""; const tt = hdr.querySelector(".main-title"); if (tt) tt.style.visibility = ""; } if (box) { box.style.paddingLeft = ""; box.style.paddingRight = ""; box.style.paddingTop = ""; box.style.marginTop = ""; box.style.transition = ""; } for (const c of chip || []) { c.style.opacity = ""; c.style.pointerEvents = ""; if (c._top0 !== undefined) c.style.top = c._top0; } root = hdr = box = chip = null; };
   let wheel = 0, topStart = false, topAt = 0, wheelAt = 0;   // topAt: when the page reached the top; wheelAt: the last wheel event
-  const WPULL = 600, SETTLE = 700;   // desktop: a wheel / trackpad pull needs more than a finger, and it counts only when it starts after the page came to rest at the top (no left-over swing of a scroll up)
+  const WPULL = 250, SETTLE = 500;   // desktop: a wheel / trackpad pull needs more than a finger, and it counts only when it starts after the page came to rest at the top (no left-over swing of a scroll up)
   L(window, "scroll", () => {
     if (!root) return;
-    const y = window.scrollY, d = y - lastY; lastY = y;
-    if (y <= 0 && d < 0) topAt = Date.now();
+    const y = window.scrollY, prev = lastY, d = y - lastY; lastY = y;
+    if (y <= 0 && prev > 0) topAt = Date.now();   // only the moment the page arrives at the top (Safari's elastic pull at the top also scrolls up: it kept moving topAt, so a pull never counted)
     const max = document.documentElement.scrollHeight - window.innerHeight;
     pad();
     if (y <= 0 || y >= max - 2) return;   // ignore the iOS rubber-band bounce at the top/bottom
@@ -96,7 +96,7 @@ export function start(api) {
   let mine = false;
   for (const t of ["hashchange", "popstate", "location-changed"]) L(window, t, chain);
   chain(); offs.push(() => { if (mine) document.documentElement.style.overscrollBehavior = ""; });
-  L(window, "wheel", e => { if (e.defaultPrevented || popOpen() || inDialog(e)) { wheel = 0; return; } const now = Date.now(), gap = now - wheelAt; wheelAt = now; if (gap > 300) wheel = 0;   // a new gesture
+  L(window, "wheel", e => { if (e.defaultPrevented || popOpen() || inDialog(e)) { wheel = 0; return; } const now = Date.now(), gap = now - wheelAt; wheelAt = now; if (gap > 800) wheel = 0;   // a long pause: a new gesture (mouse wheel clicks come up to ~0.5 s apart)
     if (root && window.scrollY <= 0 && e.deltaY < 0 && now - topAt > SETTLE && (gap > 300 || wheel > 0) && (wheel -= e.deltaY) > WPULL) set(true); if (e.deltaY > 0 || window.scrollY > 0) wheel = 0; }, { passive: true });
   L(window, "touchstart", e => { ty = e.touches[0].clientY; topStart = window.scrollY <= 0 && !popOpen() && !inDialog(e); }, { passive: true });   // the pull must start at the top
   L(window, "touchmove", e => { if (!root || ty === null || e.defaultPrevented) return; const dy = e.touches[0].clientY - ty;
