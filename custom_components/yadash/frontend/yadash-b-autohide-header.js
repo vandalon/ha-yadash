@@ -6,7 +6,7 @@ let offs = [];
 export function start(api) {
   const L = (t, type, fn, o) => { t.addEventListener(type, fn, o); offs.push(() => t.removeEventListener(type, fn, o)); };
   const PULL = 90;   // px of pull-down at the top needed before the bar shows
-  const HIDE_AFTER = 6000;   // ms: a shown bar hides again (also on a tap elsewhere, a swipe up or scrolling down)
+  const HIDE_AFTER = 4000;   // ms: a shown bar with no tap in it hides again (owner 2026-12-09) (also on a tap elsewhere, a swipe up or scrolling down)
   const haptic = () => api.haptic("light");
   let root = null, hdr = null, box = null, shown = false, lastY = 0, ty = null;
   const find = () => {
@@ -46,7 +46,7 @@ export function start(api) {
     const key = [push, shown, extra, cs.length, innerWidth > 767, ...pills.map(c => c.style.top)].join("|");   // the pill's own top (card_mod may set it late)
     const stale = cs.some(c => !/^TTS-PILL$/i.test(c.tagName) && c.style.opacity !== (shown ? "" : "0"));   // a re-rendered chips card (new element, same count) has no hide style yet: reading inline style is cheap
     if (key === padKey && !stale) return; padKey = key;   // nothing changed: no style writes (each write costs a style recalc + layout on every call)
-    box.style.paddingTop = push && innerWidth > 767 ? (hdr.offsetHeight + 4) + "px" : push ? (hdr.offsetHeight - 24 + (extra ? extra - 10 : 0)) + "px" : (extra ? "calc(" + BASE + " + " + (extra - 20) + "px)" : BASE); box.style.marginTop = push ? "0" : PULLUP;
+    box.style.paddingTop = push && innerWidth > 767 ? (hdr.offsetHeight + 4) + "px" : push ? (hdr.offsetHeight + 4 + (extra ? extra - 10 : 0)) + "px" : (extra ? "calc(" + BASE + " + " + (extra - 20) + "px)" : BASE); box.style.marginTop = push ? "0" : PULLUP;
     for (const c of cs) {
       const pill = /^TTS-PILL$/i.test(c.tagName);   // the text pill stays visible (with its presets); it only slides up under the island while the bar is hidden
       c.style.transition = pill ? "top .2s" : "opacity .2s";
@@ -62,6 +62,7 @@ export function start(api) {
   };
   const inBar = e => { const p = e.composedPath(); return !!hdr && (p.includes(hdr) || (chip || []).some(c => p.includes(c))); };   // the bar or the cards that show with it (chips)
   L(window, "pointerdown", e => { if (!root || !shown) return; if (inBar(e)) later(); else set(false); }, { capture: true, passive: true });   // a tap elsewhere hides it, a tap on the bar keeps it
+  L(window, "click", e => { if (root && shown && inBar(e) && e.composedPath().some(x => /TAB$/i.test(x.tagName || "") && !/GROUP$/i.test(x.tagName))) { clearTimeout(hideT); hideT = setTimeout(() => set(false), 2000); } }, { capture: true, passive: true });   // a tap on a tab: the bar hides 2 s later (time to pick another tab)
   L(LAND, "change", () => { upd(); hdrH = 0; padKey = ""; pad(); });
   L(window, "resize", () => { hdrH = 0; padKey = ""; });
   L(window, "location-changed", () => { scanUntil = Date.now() + SCAN(); padKey = ""; });

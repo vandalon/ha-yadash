@@ -106,7 +106,7 @@ def _device(d: Any, by_id: dict[str, Any]) -> dict[str, Any]:
     if parent:
         return {"id": d.id, "area_id": d.area_id or getattr(by_id.get(parent), "area_id", None), "macs": [], "name": d.name_by_user or d.name, "via_device_id": None}
     return {"id": d.id, "area_id": d.area_id, "macs": [c[1].lower().replace(":", "") for c in d.connections if c[0] == "mac"], "name": d.name_by_user or d.name,
-            "via_device_id": getattr(d, "via_device_id", None), "manufacturer": d.manufacturer, "model": d.model}
+            "via_device_id": getattr(d, "via_device_id", None), "manufacturer": d.manufacturer, "model": d.model, "entry_type": getattr(getattr(d, "entry_type", None), "value", None)}
 
 
 def snapshot_from_parts(p: dict[str, Any]) -> dict[str, Any]:

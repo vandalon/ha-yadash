@@ -67,7 +67,7 @@ class ClimateActionSensor(RestoreEntity, SensorEntity):
         from homeassistant.helpers.event import async_track_state_change_event
         last = await self.async_get_last_state()
         self._hist = (last.attributes.get("last_seen") if last else None) or (last.state if last and last.state in ("heat", "cool") else None)   # history: the last heat or cool, also while amber shows
-        self.async_on_remove(async_track_state_change_event(self.hass, [self._c] + ([self._w] if self._w else []), lambda e: self._update()))
+        self.async_on_remove(async_track_state_change_event(self.hass, [self._c] + ([self._w] if self._w else []), callback(lambda e: self._update())))   # callback: runs in the event loop (a plain lambda ran in a worker thread, the write failed and the sensor kept its old value)
         self._update()
 
     @callback

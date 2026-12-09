@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Climate tiles: the tint now also shows when the glass theme is set only on the dashboard (not on the user profile), and the heat / cool badge follows the device again (the action sensor stopped updating: it wrote its state from a worker thread).
+- Power pop-up: costs on top on the phone, cost amounts fit again when they change, the SEM flow card is the only SEM card, your own cards fill the shorter column. Switches tab: only switches of devices. Top bar hides 2 s after a tab tap and 4 s after the last tap in it; the pulled-down bar no longer covers the first row. No tap glow while scrolling. Off icons easier to see.
 - Glass look for the big volume and light sliders in pop-ups and for the mute button. Tap glow starts from the middle of a button. Badges sit on the corner of small filled tiles.
 - Car pop-up charge controls on one line: Charge mode and Target in use Bubble Card's select, Min. charge and Max. charge a small - value + pill that moves in steps of 5. "Plugged in" and "Connected to home" are one-line tiles.
 - A click on a button or tile shows a soft light that spreads from the tap point and fades.

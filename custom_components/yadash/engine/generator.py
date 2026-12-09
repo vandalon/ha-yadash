@@ -1637,7 +1637,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         keep_, TOP_HIDDEN[:] = top_power(snap, skip_, H.get("top_power"))   # every power sensor, hidden in Home Assistant or not; no whole-home flow, group or sum of others (engine/top_power.py), none you ignored
         cand_ = [{"entity": e_, "name": fname(e_), "room": an_.get((reg_.get(e_) or {}).get("area_id") or dar_.get((reg_.get(e_) or {}).get("device_id")), "")} for e_ in keep_]
         top = {"type": "custom:yadash-top-power", "title": "Live top power users", "count": 50, "rows": 5, "sensors": sorted(cand_, key=lambda x: x["entity"])} if cand_ else None   # the devices that use the most power now (live, 0 W left out)
-        RAW_POPS["#power"] = {"name": "Power", "cards": [x for x in (pr, gr, gpr, semlink, pf, costs if cb else None, top) if x]}   # the phone layout before hidden / order / own cards
+        RAW_POPS["#power"] = {"name": "Power", "cards": [x for x in (costs if cb else None, pr, gr, gpr, semlink, pf, top) if x]}   # the phone layout before hidden / order / own cards
         PC = POPS.get("#power") or {}; OLDG = lambda k: {"custom:apexcharts-card|": "custom:yadash-graph-card|", "custom:power-flow-card-plus|": "energy-distribution|"}.get(k, k)   # the power graph was an ApexCharts card, the flow a Power Flow Card Plus: a stored hide / order still finds them
         hid = {OLDG(k) for k in PC.get("hidden") or []}
         if pkey(pr or {}) in hid: pr = None
@@ -1647,15 +1647,21 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if pkey(gr) in hid: gr = None
         if pkey(top or {}) in hid: top = None
         own = [copy.deepcopy(c) for c in PC.get("cards") or []]
+        if SEMX: own = [c for c in own if not (isinstance(c, dict) and str(c.get("type", "")).startswith("custom:sem-") and c.get("type") != pf.get("type"))]   # SEM: its flow card is the only SEM card here (owner 2026-12-09); the rest is on the SEM tab
         rank = {OLDG(k): i for i, k in enumerate(PC.get("order") or [])}
         LAND = "(orientation: landscape)"; PORT = "(orientation: portrait)"
         grl = dict(gr, height=204) if gr else None
         if SEMX: left = [x for x in ((costs if cb else None), pr, grl, gpr, top) if x]; right = [x for x in [semlink, pf] if x] + own   # the tall SEM diagram alone on the right
         else: left = [x for x in ((costs if cb else None), pr, grl, gpr) if x]; right = [x for x in [pf, top] if x] + own   # Home Assistant's short flow: the costs on top of the graphs, the flow and the top users on the right   # wide: the costs on top, then the graphs and the top users left, the flow alone right
-        port = [x for x in (pr, gr, gpr, semlink, pf, costs if cb else None, top) if x]   # the power graph between the electricity and the gas price graphs
+        port = [x for x in (costs if cb else None, pr, gr, gpr, semlink, pf, top) if x]   # the costs on top, as on wide screens   # the power graph between the electricity and the gas price graphs
+        if own:   # your own cards: each in the shorter column, so left and right stay even (rough heights)
+            HGT = {"custom:sem-system-diagram-card": 600, "custom:yadash-top-power": 230, "custom:price-bars": 170, "custom:yadash-graph-card": 210, "horizontal-stack": 60}
+            hh = lambda L: sum(HGT.get(c.get("type"), 120) for c in L if isinstance(c, dict))
+            right = [x for x in right if x not in own]
+            for c in own: (left if hh(left) < hh(right) else right).append(c)
         if rank:   # the stored order: the phone layout follows it; on wide screens each of the two columns does (a card keeps its column)
             byr = lambda L: [c for _, c in sorted(enumerate(L), key=lambda x: rank.get(pkey(x[1]), 1000 + x[0]))]
-            port = byr(port); left = byr(left); right = byr([x for x in right if x not in own]) + [x for x in right if x in own]
+            port = byr(port); left = byr([x for x in left if x not in own]) + [x for x in left if x in own]; right = byr([x for x in right if x not in own]) + [x for x in right if x in own]
         body = [{"type": "vertical-stack", "cards": port + own, "visibility": [{"condition": "screen", "media_query": PORT}]},
                 {"type": "horizontal-stack", "cards": [{"type": "vertical-stack", "cards": left}, {"type": "vertical-stack", "cards": right}], "visibility": [{"condition": "screen", "media_query": LAND}]}]
         pop = {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#power", "name": "Power", "icon": "mdi:flash", "full_width_on_mobile": True, "cards": body, "grid_options": {"columns": 12}}

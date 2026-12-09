@@ -140,7 +140,7 @@
     "yadash-template-chip": `ha-state-icon{color:var(--glass-chip-icon,var(--color))}`,   // a coloured media player chip: white icon on its coloured glass
     "yadash-chips-card": `.chip-container.align-end{--chip-background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.04) 60%),rgba(15,17,22,.38);--chip-box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 -1px 0 rgba(0,0,0,.35),inset 0 0 0 .75px rgba(255,255,255,.2),0 1px 3px rgba(0,0,0,.4);--glass-chip-blur:blur(16px) saturate(1.6);--primary-text-color:#fff;--rgb-primary-text-color:255,255,255} .chip-container.align-end [colored]{--chip-background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,.04) 60%),rgba(33,150,243,.55);--glass-chip-icon:#fff} ${hover(`.chip-container.align-end :hover{--chip-background:linear-gradient(180deg,rgba(255,255,255,.30),rgba(255,255,255,.10) 60%),rgba(15,17,22,.28)}`)}`,   /* the media player chips sit on album art in both modes: thick dark glass, readable on any art (owner: option 5) */   // the media player chips (right-aligned) get the glass track look; floor headers (start) keep theirs
     // Bubble Card: the rim follows the corners of its surface (.bubble-container), and a light slider keeps the edge of our own slider
-    "bubble-card": `ha-card{position:relative;border-radius:var(--bubble-border-radius,var(--ha-card-border-radius,18px)) !important}
+    "bubble-card": `.is-off .bubble-main-icon{opacity:.85 !important} ha-card{position:relative;border-radius:var(--bubble-border-radius,var(--ha-card-border-radius,18px)) !important}
       .bubble-button-slider-container{box-shadow:var(--yadash-slider-shadow,var(--bubble-box-shadow,none)) !important}
       .bubble-container:not(:has(.bubble-range-fill)) .bubble-sub-button.background-off,.bubble-temperature-container{background:var(--glass-button-sheen,none),var(--glass-button-fill,var(--bubble-sub-button-background-color)) !important;-webkit-backdrop-filter:var(--glass-button-blur,none);backdrop-filter:var(--glass-button-blur,none);box-shadow:var(--glass-button-rim,none) !important;color:var(--glass-button-text,inherit) !important}
       .bubble-container:not(:has(.bubble-range-fill)) .bubble-sub-button.background-off *,.bubble-temperature-container *{color:var(--glass-button-text,inherit) !important}
@@ -263,7 +263,7 @@
   const tintTile = el => {
     const c = el._config, h = el.hass, so = c && h && typeof c.entity === "string" && h.states[c.entity], card = el.shadowRoot && el.shadowRoot.querySelector("ha-card");
     let col = "";
-    if (so && card && TINT_DOMAINS.has(c.entity.split(".")[0]) && document.documentElement.style.getPropertyValue("--glass-tint-fill").trim()) {
+    if (so && card && TINT_DOMAINS.has(c.entity.split(".")[0]) && getComputedStyle(card).getPropertyValue("--glass-tint-fill").trim()) {
       if (c.entity.startsWith("climate.")) {
         let a = so.attributes.hvac_action;
         if (a === undefined) { const est = h.states["sensor.yadash_" + c.entity.slice(8) + "_action"]; a = est && MODE_ACTION[est.state]; }   // no hvac_action (e.g. an air conditioner): the YADASH action sensor, as the badge uses
@@ -302,6 +302,15 @@
         if (own) { b = e; break; }   // a button of its own inside a card (a sub-button): that button
         b = e; }   // else the outermost clickable area: the whole tile, not its icon
       if (!b || b.closest && b.closest("input,textarea,ha-slider,ha-control-slider")) return;
+      if (ev.pointerType === "touch") {   // a touch can be the start of a scroll: glow only when the finger lifts without moving (a scroll cancels the pointer)
+        const x0 = ev.clientX, y0 = ev.clientY, end = () => { window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", end, true); };
+        const up = (u) => { end(); if (Math.hypot(u.clientX - x0, u.clientY - y0) < 10) glow(b); };
+        window.addEventListener("pointerup", up, { capture: true, passive: true }); window.addEventListener("pointercancel", end, { capture: true, passive: true });
+        return;
+      }
+      glow(b);
+    }, { capture: true, passive: true });
+    const glow = (b) => {
       const r = b.getBoundingClientRect(), cs = getComputedStyle(b), d = Math.hypot(r.width, r.height);
       const box = document.createElement("div");
       box.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;border-radius:${cs.borderRadius};overflow:hidden;pointer-events:none;z-index:2147483000`;
@@ -310,7 +319,7 @@
       box.append(dot); document.body.append(box);
       dot.animate([{ transform: "scale(0)", opacity: 1 }, { transform: "scale(1)", opacity: 0 }], { duration: 600, easing: "ease-out" }).onfinish = () => box.remove();
       setTimeout(() => box.remove(), 1000);
-    }, { capture: true, passive: true });
+    };
   }
   if (!window.__glassFocusFix) { window.__glassFocusFix = true; let ptr = false;
     window.addEventListener("pointerdown", () => { ptr = true; }, { capture: true, passive: true });

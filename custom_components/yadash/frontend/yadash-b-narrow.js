@@ -40,7 +40,11 @@ const measure = el => {
   const row = rowOf(el), rw = row ? row.clientWidth : 0;
   el.toggleAttribute("yadash-narrow", w < NARROW_PX || (rw > 0 && w < rw * SHARE));
   if (el.config && el.config.yadash_one_line) whole(el);
-  if (el.config && el.config.yadash_glide) fit(el);
+  if (el.config && (el.config.yadash_glide || el.config.yadash_fit_min)) fit(el);
+  if (el.config && el.config.yadash_fit_min && !el.__ydText) {   // an amount that fills in or changes later (a cost template): fit again on each new text
+    const n = (el.shadowRoot || el).querySelector(".bubble-name");
+    if (n) { el.__ydText = true; new MutationObserver(() => fit(el)).observe(n, { childList: true, characterData: true, subtree: true }); }
+  }
   if (el.config && (el.config.yadash_one_line || el.config.yadash_glide) && !el.__ydSeen) { el.__ydSeen = true; seenIn.observe(el); }
 };
 export function start(api) {

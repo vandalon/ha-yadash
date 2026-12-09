@@ -19,8 +19,8 @@ def color_expr(c) -> str:
     if not c: return ""
     c = str(c)
     if "{{" in c or "{%" in c:   # the template gives a name: turn that name into the theme color variable
-        return ("{% set c %}" + c + "{% endset %}{% set c = c | trim %}{{ 'var(--disabled-color)' if c in ('disabled', '') else c if c[:1] == '#' or c[:4] in ('rgb(', 'rgba', 'hsl(', 'hsla', 'var(') else 'var(--' ~ c ~ '-color)' }}")
-    if c == "disabled": return "var(--disabled-color)"
+        return ("{% set c %}" + c + "{% endset %}{% set c = c | trim %}{{ 'var(--secondary-text-color)' if c in ('disabled', '') else c if c[:1] == '#' or c[:4] in ('rgb(', 'rgba', 'hsl(', 'hsla', 'var(') else 'var(--' ~ c ~ '-color)' }}")
+    if c == "disabled": return "var(--secondary-text-color)"   # an off icon: readable grey (--disabled-color was too dim on glass)
     return c if c.startswith(("#", "rgb(", "rgba(", "hsl(", "hsla(", "var(")) else "var(--%s-color)" % c   # a hex or CSS color as it is, a name as the theme variable
 
 

@@ -78,6 +78,9 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
         if dom not in DOMAINS:
             continue
         ents = [e for e in st if e.split(".", 1)[0] == dom and not (reg.get(e) or {}).get("entity_category") and (reg.get(e) or {}).get("platform") != "yadash"]
+        if dom == "switch":   # switches of real devices only (owner 2026-12-09): no helpers, templates or groups without a device, no service devices (an integration's own "device")
+            svc = {d["id"] for d in snap.get("devices") or [] if d.get("entry_type") == "service"}
+            ents = [e for e in ents if (reg.get(e) or {}).get("device_id") and (reg.get(e) or {}).get("device_id") not in svc]
         if dom == "switch":   # a switch shown as a fan / light / cover ... (HA "Show as", switch_as_x): the wrapper has its own tab, the switch stays off
             ents = [e for e in ents if not wrapped(e)]
         if not ents:

@@ -69,6 +69,6 @@ def test_power_graph_between_the_price_graphs():   # the owner: the graph from t
     key = lambda c: (c["type"], c.get("entity"))
     want = [("custom:price-bars", "sensor.price"), ("custom:yadash-graph-card", None), ("custom:price-bars", "sensor.gas_price")]
     port = pop["cards"][0]["cards"]
-    assert [key(c) for c in port[:3]] == want and port[-1]["type"] != "custom:yadash-graph-card"
+    assert port[0]["type"] == "horizontal-stack" and [key(c) for c in port[1:4]] == want and port[-1]["type"] != "custom:yadash-graph-card"   # the costs on top (owner 2026-12-09)
     left = pop["cards"][1]["cards"][0]["cards"]
     assert [key(c) for c in left if c["type"] != "horizontal-stack"] == want and left[0]["type"] == "horizontal-stack"   # no SEM: the costs and the graphs left; flow and top users right   # the top users under the graphs (left), next to the flow
