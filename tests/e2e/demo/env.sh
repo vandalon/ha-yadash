@@ -27,7 +27,7 @@ seed() { docker exec -i $NAME python3 - < "$SRC_DIR/scripts/seed.py"; }
 # Music Assistant (second container, same docker network; static IPs because HA does not resolve the container name for MA)
 export MA_IMAGE="ghcr.io/music-assistant/server:2.10.13"   # pinned; also in IMAGE.txt
 export MA_NAME=yadash-ma NET=yadash-net
-export NO_MA="${NO_MA:-0}"
+export NO_MA="${NO_MA:-1}"   # off by default: the owner does not use the MA container (NO_MA=0 starts it)
 ensure_net() { docker network inspect $NET >/dev/null 2>&1 || docker network create --subnet 172.30.0.0/24 $NET >/dev/null; }
 run_ha() { ensure_net; docker run -d --name $NAME --restart no --network $NET --ip $HA_IP -p $PORT:8123 -v "$DEMO_DIR/config:/config" -e TZ=Europe/Amsterdam "$HA_IMAGE" >/dev/null; }
 start_ha() { ensure_net; docker start $NAME >/dev/null 2>&1 || run_ha; }

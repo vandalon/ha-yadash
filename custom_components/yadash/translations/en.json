@@ -576,7 +576,8 @@
           "price_title": "Price graph title",
           "price_hours": "Price bars: hours ahead",
           "graph_hours": "Graph: hours shown",
-          "show_water": "Energy flow: show water"
+          "show_water": "Energy flow: show water",
+          "use_sem": "Use SEM"
         },
         "data_description": {
           "home_power": "Empty: calculated from grid, solar and battery.",
@@ -598,7 +599,8 @@
           "price_title": "The title of the price graph. Empty: Price.",
           "price_hours": "How many hours of prices the pop-up shows.",
           "graph_hours": "How many hours the power graph shows.",
-          "show_water": "Show water in the energy flow. Off: the flow shows only energy (and gas)."
+          "show_water": "Show water in the energy flow. Off: the flow shows only energy (and gas).",
+          "use_sem": "When SEM is installed: show the SEM flow diagram and a link to the SEM tab. Off: the Home Assistant energy flow."
         }
       },
       "room_talk": {

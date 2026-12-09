@@ -71,4 +71,4 @@ def test_power_graph_between_the_price_graphs():   # the owner: the graph from t
     port = pop["cards"][0]["cards"]
     assert [key(c) for c in port[:3]] == want and port[-1]["type"] != "custom:yadash-graph-card"
     left = pop["cards"][1]["cards"][0]["cards"]
-    assert [key(c) for c in left] == want
+    assert [key(c) for c in left if c["type"] != "horizontal-stack"] == want and left[0]["type"] == "horizontal-stack"   # no SEM: the costs and the graphs left; flow and top users right   # the top users under the graphs (left), next to the flow

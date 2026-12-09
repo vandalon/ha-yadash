@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import test_yadash_edit as E  # noqa: E402
 
 ROOT = Path(__file__).parent.parent / "custom_components" / "yadash"
-THIRD = {"mushroom-chips-card", "mushroom-entity-card", "mushroom-light-card", "mushroom-person-card", "mushroom-template-card",
+THIRD = {"sem-system-diagram-card", "mushroom-chips-card", "mushroom-entity-card", "mushroom-light-card", "mushroom-person-card", "mushroom-template-card",
          "trail-map-card", "xiaomi-vacuum-map-card", "ha-bambulab-ams-card", "popup-swipe"}   # HACS cards the generator uses (popup-swipe: an old type, no card)
 
 

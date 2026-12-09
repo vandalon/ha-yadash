@@ -31,7 +31,7 @@ const fit = el => {   // a name that is too long first gets a smaller font, down
   n.style.removeProperty("font-size"); const cs = getComputedStyle(n), fs = parseFloat(cs.fontSize), txt = n.textContent.trim();
   const cx = (glide.cv = glide.cv || document.createElement("canvas")).getContext("2d"); cx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
   const w = cx.measureText(txt).width + (parseFloat(cs.letterSpacing) || 0) * txt.length; if (w <= n.clientWidth) return;
-  n.style.setProperty("font-size", Math.max(.85, n.clientWidth / w) * fs + "px", "important");
+  n.style.setProperty("font-size", Math.max((el.config && el.config.yadash_fit_min) || .85, n.clientWidth / w) * fs + "px", "important");
 };
 const ease = x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
 const seenIn = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) setTimeout(() => { fit(e.target); glide(e.target); }, 300); }), { threshold: 0.9 });

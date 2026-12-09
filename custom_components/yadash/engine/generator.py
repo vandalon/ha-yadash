@@ -49,7 +49,7 @@ def own_chips_pass(node):
             if isinstance(x, dict) and x.get("type") == "custom:mushroom-chips-card": node[k] = x = own_chips(x)
             own_chips_pass(x)
 from .climate import resolve as climate_resolve, default_card as climate_default_card, mhi_prefix
-from .ev import car_climates, car_setups, cars_of, charge_setups, detect_chargers, home_car_climates, setup_for
+from .ev import SEM_TAB, car_climates, car_setups, cars_of, charge_setups, detect_chargers, home_car_climates, sem_installed, sem_view, setup_for
 from .room_icons import guess as room_icon_guess
 from .options import BEHAVIOUR, INPUT_ICONS, MAX_COLOR_DOTS, is_white_preset, group_keys, input_source, room_carousel, tts_available, tts_players_of
 from .textwidth import text_px
@@ -1598,13 +1598,26 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         bars = {"type": "custom:price-bars", "entity": price, "before": 2, "after": 12} if price else {"type": "custom:price-bars", "entity": e or src, "power_hours": 24}
         tile_ = {"type": "vertical-stack", "cards": [tl, {**bars, "style": "position:absolute;top:0;bottom:0;right:0;left:42%;z-index:2;pointer-events:none;border-radius:0 var(--ha-card-border-radius,12px) var(--ha-card-border-radius,12px) 0;overflow:hidden"}], "grid_options": {"columns": 8, "rows": 1}, "card_mod": {"style": NOGAP}}
         pf = {"type": "energy-distribution", "link_dashboard": True}   # Home Assistant's own energy flow (today, kWh, from the Energy dashboard): no community card (was Power Flow Card Plus)
-        if not PW.get("show_water"): pf["styles"] = NO_WATER_CSS   # the card has no option for it: hide the water circle and its line (the slot stays, like HA's own spacer)
+        SEMX = sem_installed(snap) and PW.get("use_sem") is not False   # the pop-up setting: off shows Home Assistant's own flow
+        if SEMX: pf = {"type": "custom:sem-system-diagram-card", "entity_prefix": "sensor.sem_"}   # SEM runs here: its own flow diagram in place of Home Assistant's
+        semlink = None
+        if SEMX:   # a quiet text link in the top right corner of the diagram, to the SEM tab (no card look)
+            semlink = BB.button(None, "All SEM data and controls ›", None, None, None, {"action": "navigate", "navigation_path": SEM_TAB},
+                                extra_css=".bubble-button-card-container, .bubble-button-background { background: none !important; box-shadow: none !important; border: none !important; }\n.bubble-icon-container { display: none !important; }\n"
+                                          ".bubble-container { justify-content: flex-end !important; }\n.bubble-name { font-size: 13px !important; font-weight: 400 !important; color: var(--secondary-text-color) !important; text-align: right !important; }\n"
+                                          ":host { --glass-rim-tint: transparent; } ha-card::before, ha-card::after { display: none !important; }\n"
+                                          ":host { display: block; position: relative; z-index: 2; margin-bottom: -60px; pointer-events: none; } ha-card { pointer-events: auto; width: 210px !important; margin-left: auto; margin-right: 4px; }\n"
+                                          "*, *:hover, *::before, *::after { background: none !important; outline: none !important; filter: none !important; border-color: transparent !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }\n"
+                                          "ha-card, ha-card:hover, .bubble-button-card-container:hover { background: none !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; transform: none !important; }\n.bubble-feedback-element, .bubble-feedback-container { display: none !important; }\n"
+                                          ".bubble-name { transition: color .15s; } ha-card:hover .bubble-name { color: var(--primary-text-color) !important; }\n")   # hover: only a brighter text   # inside the diagram's empty top right corner
+            semlink["show_icon"] = False
+        if not PW.get("show_water") and not SEMX: pf["styles"] = NO_WATER_CSS   # the card has no option for it: hide the water circle and its line (the slot stays, like HA's own spacer)
         stk = bool(PW.get("solar_power") and PW.get("grid_import_power"))   # solar and grid: one stacked bar per hour (their sum is the home use, so no Home bar); grid export below zero
         gx = PW.get("grid_export_power") if PW.get("grid_export_power") != PW.get("grid_import_power") else None   # separate import and export sensors: grid = import minus export
         ser = ([(e, "Home", "#ff9f43", None)] if e and not stk else []) + ([(PW["solar_power"], "Solar", "#ffd43b", None)] if PW.get("solar_power") else []) + ([(PW["grid_import_power"], "Grid", "#4d9fff", gx)] if PW.get("grid_import_power") else [])
         gr = {"type": "custom:yadash-graph-card", "chart": "bar", "hours": int(PW.get("graph_hours") or 24), "step": 60, "height": 170, **({"stacked": True} if stk else {}),
               "series": [{"entity": x, "name": n, "color": c, **({"minus": m} if m else {})} for x, n, c, m in ser]}   # hourly averages, stacked (solar and grid) or side by side
-        def tpl(n, prim, ic, col, ent): return {"type": "custom:mushroom-template-card", "layout": "vertical", "primary": prim, "secondary": n, "icon": ic, "icon_color": col, "entity": ent, "yadash_one_line": True, "yadash_label": {"mdi:fire": "Gas", "mdi:cash-multiple": "Total"}.get(ic) or PW.get("cost_name") or "Electricity"}   # one line each: the amount and its unit never break apart
+        def tpl(n, prim, ic, col, ent): return {"type": "custom:mushroom-template-card", "layout": "vertical", "primary": prim, "secondary": n, "icon": ic, "icon_color": col, "entity": ent, "yadash_one_line": True, "yadash_fit_min": .6, "yadash_label": {"mdi:fire": "Gas", "mdi:cash-multiple": "Total"}.get(ic) or PW.get("cost_name") or "Electricity"}   # one line each: the amount and its unit never break apart
         GAS_ = {"yadash_state_prefix": "Gas · "}   # "Gas · " before the amount, left out when the tile is too narrow for it (bubble.py PREFIX_CSS)
         cb = []
         if gas and gp: cb.append({**tpl("{{ states('%s')|float(0)|round(1) }} {{ state_attr('%s','unit_of_measurement') or '' }}" % (gas, gas), money("states('%s')|float(0) * states('%s')|float(0)" % (gas, gp)), "mdi:fire", "red", gas), **GAS_})
@@ -1623,7 +1636,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         keep_, TOP_HIDDEN[:] = top_power(snap, skip_, H.get("top_power"))   # every power sensor, hidden in Home Assistant or not; no whole-home flow, group or sum of others (engine/top_power.py), none you ignored
         cand_ = [{"entity": e_, "name": fname(e_), "room": an_.get((reg_.get(e_) or {}).get("area_id") or dar_.get((reg_.get(e_) or {}).get("device_id")), "")} for e_ in keep_]
         top = {"type": "custom:yadash-top-power", "title": "Live top power users", "count": 50, "rows": 5, "sensors": sorted(cand_, key=lambda x: x["entity"])} if cand_ else None   # the devices that use the most power now (live, 0 W left out)
-        RAW_POPS["#power"] = {"name": "Power", "cards": [x for x in (pr, gr, gpr, pf, costs if cb else None, top) if x]}   # the phone layout before hidden / order / own cards
+        RAW_POPS["#power"] = {"name": "Power", "cards": [x for x in (pr, gr, gpr, semlink, pf, costs if cb else None, top) if x]}   # the phone layout before hidden / order / own cards
         PC = POPS.get("#power") or {}; OLDG = lambda k: {"custom:apexcharts-card|": "custom:yadash-graph-card|", "custom:power-flow-card-plus|": "energy-distribution|"}.get(k, k)   # the power graph was an ApexCharts card, the flow a Power Flow Card Plus: a stored hide / order still finds them
         hid = {OLDG(k) for k in PC.get("hidden") or []}
         if pkey(pr or {}) in hid: pr = None
@@ -1636,8 +1649,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         rank = {OLDG(k): i for i, k in enumerate(PC.get("order") or [])}
         LAND = "(orientation: landscape)"; PORT = "(orientation: portrait)"
         grl = dict(gr, height=204) if gr else None
-        left = [x for x in (pr, grl, gpr) if x]; right = [x for x in [pf] + ([costs] if cb else []) + [top] if x] + own
-        port = [x for x in (pr, gr, gpr, pf, costs if cb else None, top) if x]   # the power graph between the electricity and the gas price graphs
+        if SEMX: left = [x for x in ((costs if cb else None), pr, grl, gpr, top) if x]; right = [x for x in [semlink, pf] if x] + own   # the tall SEM diagram alone on the right
+        else: left = [x for x in ((costs if cb else None), pr, grl, gpr) if x]; right = [x for x in [pf, top] if x] + own   # Home Assistant's short flow: the costs on top of the graphs, the flow and the top users on the right   # wide: the costs on top, then the graphs and the top users left, the flow alone right
+        port = [x for x in (pr, gr, gpr, semlink, pf, costs if cb else None, top) if x]   # the power graph between the electricity and the gas price graphs
         if rank:   # the stored order: the phone layout follows it; on wide screens each of the two columns does (a card keeps its column)
             byr = lambda L: [c for _, c in sorted(enumerate(L), key=lambda x: rank.get(pkey(x[1]), 1000 + x[0]))]
             port = byr(port); left = byr(left); right = byr([x for x in right if x not in own]) + [x for x in right if x in own]
@@ -1910,15 +1924,17 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 t(role, name, icon=icon, tap_action={"action": "toggle"})
             out.append({"type": "custom:yadash-ev-plan-card", "entity": E["charging"], **({"level": E["low_price"]} if "low_price" in E else {}), "grid_options": {"columns": 12}})
         else:
-            t("connected", "Car connected", 12, icon="mdi:ev-plug-type2")   # the plug, not the charging state: the charge mode right below says that
+            t("charge_by", "Charge by")
+            t("pause", "Pause charging", tap_action={"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": E.get("pause")}}, hide_state=True)
+            cw = 6 if "connected_switch" in E else 12
+            t("connected", "Car connected", cw, icon="mdi:ev-plug-type2")   # the plug, not the charging state: the charge mode below says that
+            t("connected_switch", "Connected", 6, icon="mdi:power-plug", tap_action={"action": "toggle"})   # the helper that sets it, when SEM reads one
             t("mode", "Charge mode", 6, features=[{"type": "select-options"}])
             t("target_type", "Target in", 6, features=[{"type": "select-options"}])
             for kind, state in (("kwh", "kwh"), ("soc", "soc")):
                 for role, name in (("min_" + kind, "At least"), ("max_" + kind, "Up to")):
                     vis = {"visibility": [{"condition": "state", "entity": E["target_type"], "state": state}]} if "target_type" in E else {}
                     t(role, name, features=[{"type": "numeric-input", "style": "buttons"}], **vis)
-            t("charge_by", "Charge by")
-            t("pause", "Pause charging", tap_action={"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": E.get("pause")}}, hide_state=True)
             t("power", "Charging power")
             t("session", "Session energy")
             t("solar_share", "Solar share")
@@ -1965,7 +1981,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 both = car_setups(setups, b, len(cars))
                 if len(both) > 1 and ctl:   # EVSC and SEM can both serve this car: one card holds both sets of controls, so its switch is instant
                     both[s["system"]] = s
-                    sets = [{"id": both[k]["id"], "name": k.upper(), "cards": [c for c in ev_charge(both[k]) if c.get("entity") not in {both[k]["entities"].get(r) for r in ("status", "connected")} - {None}]} for k in ("evsc", "sem")]
+                    sets = [{"id": both[k]["id"], "name": k.upper(), "cards": [c for c in ev_charge(both[k]) if c.get("entity") not in {both[k]["entities"].get(r) for r in ("status", "connected", "connected_switch")} - {None}]} for k in ("evsc", "sem")]
                     if all(x["cards"] for x in sets):
                         ctl = [{"type": "custom:yadash-ev-control-card", "battery": b, "selected": s["id"], "sets": sets, "grid_options": {"columns": 12}}]
                 cards[1:1] = ctl   # right under the car card
@@ -2170,7 +2186,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _T("passes")
     from .domain_tabs import domain_views
     _dv = domain_views(snap, P); _T("domain tabs")
-    conf = {"views": [view, *_dv], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}
+    conf = {"views": [view, *([dict(sem_view(G), **{k: view[k] for k in ("background", "theme") if k in view})] if sem_installed(snap) else []), *_dv], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}
     def xb_top(x):   # a card with the volume chip top right: shuffle and crossfade sit left of that chip (every kind of player)
         if isinstance(x, list):
             for v in x: xb_top(v)

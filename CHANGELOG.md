@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Power pop-up: a "Use SEM" setting. Off shows the Home Assistant energy flow even when SEM is installed. The SEM link sits in the top corner of the SEM diagram.
+- Cost tiles make the amount smaller (down to 60 %) when it does not fit.
+- Air conditioners and thermostats that load after YADASH at start (cloud devices) get their heat or cool sensor too. Before, their tiles stayed grey until the next restart.
+- Power pop-up on a wide screen: the top power users sit in the left column, under the graphs.
+- When SEM (Solar Energy Management) is installed, the Power pop-up shows the SEM flow diagram in place of the Home Assistant energy flow, with a SEM button. The button opens a new SEM tab next to Home, with the SEM Now, Plan, Insights and Devices cards in as many columns as the screen fits.
+- The SEM car pop-up shows Charge by and Pause charging at the top, and a Connected toggle next to Car connected when SEM reads the car plug from a helper.
+- The Home top tiles (people, doors and windows, locks, alarm, car) are filled with a glass tint of their icon color, in place of the round background.
 - The car pop-up with SEM shows if the car is connected, in place of the charging status. The charge mode below already shows that.
 - Tiles with a control in their line (vacuum, climate, air conditioners, locks) now get the width you set, on Home and in pop-ups. Home Assistant kept them full width. A narrow tile shows no control.
 

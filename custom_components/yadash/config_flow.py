@@ -856,7 +856,7 @@ def reset_all(o: dict, remove_cards: bool = False) -> dict:
 POWER_KEYS = ("home_power", "grid_import_power", "grid_export_power", "solar_power", "home_daily", "grid_import_daily", "grid_cost_daily", "solar_daily", "price", "tariff_level", "gas_daily", "gas_price", "battery_power", "battery_soc")
 
 
-POWER_DEFAULTS = {"price_hours": 24, "graph_hours": 24, "show_water": False}
+POWER_DEFAULTS = {"price_hours": 24, "graph_hours": 24, "show_water": False, "use_sem": True}
 
 
 def power_fields(p, auto: dict | None = None) -> dict:
@@ -869,6 +869,7 @@ def power_fields(p, auto: dict | None = None) -> dict:
     fields[vol.Optional("price_hours", default=p.get("price_hours", 24))] = num(6, 48)
     fields[vol.Optional("graph_hours", default=p.get("graph_hours", 24))] = num(6, 168)
     fields[vol.Optional("show_water", default=bool(p.get("show_water")))] = BOOL   # the energy flow: water off by default (gas stays)
+    fields[vol.Optional("use_sem", default=p.get("use_sem", True) is not False)] = BOOL   # SEM installed: its flow diagram and the SEM tab link (off: Home Assistant's own flow)
     return fields
 
 
@@ -1224,6 +1225,7 @@ def home_section_apply(snap, h, sec, u: dict | None, reset: bool = False, auto: 
         u = {k: (None if k in POWER_KEYS and v == (auto or {}).get(k) else v) for k, v in u.items()}   # the shown automatic sensor stores nothing
         h["power"] = _store(h.get("power") or {}, u, POWER_DEFAULTS)
         h["power"].update({k: "" for k in none})
+        if u.get("use_sem") is False: h["power"]["use_sem"] = False   # off must be stored: an empty value means the default (on)
         if not h["power"]: h.pop("power")
         return _clean(h)
     res = home_apply(snap, h, u)

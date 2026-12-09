@@ -188,6 +188,10 @@ def climate_mode_badge(e, est: str | None = None) -> tuple[dict, str]:
         sv["yadash-mode-tile"] = {**sv["yadash-mode-color"], "map": {**sv["yadash-mode-color"]["map"], "*": "var(--state-climate-off-color, var(--state-inactive-color))"}, "default": "var(--state-inactive-color)"}
     return sv, css
 
+FILLED_CSS = (".bubble-icon-container { background: transparent !important; }\n"
+              ".bubble-button-card-container { background-image: linear-gradient(color-mix(in srgb, %(c)s 28%%, transparent), color-mix(in srgb, %(c)s 28%%, transparent)) !important; }\n"
+              ":host { --glass-rim-tint: color-mix(in srgb, %(c)s 25%%, transparent); }\n")
+
 
 def _badge_uri(path: str) -> str:
     return "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='" + path + "'/%3E%3C/svg%3E\")"
@@ -232,7 +236,10 @@ def from_template(t: dict) -> dict:
     css = ""
     if t.get("badge_icon") or t.get("badge_text"): css += badge_css(t.get("badge_icon"), t.get("badge_color"), t.get("badge_text"))
     text = t.get("primary") or t.get("secondary")
-    if t.get("layout") == "vertical" and not text: css += ICON_ONLY_CSS
+    if t.get("layout") == "vertical" and not text:
+        css += ICON_ONLY_CSS
+        x = color_expr(t.get("icon_color"))
+        if x: css = FILLED_CSS % {"c": x} + css   # the whole tile in a tint of the icon colour (the glass kept), no circle behind the icon
     if t.get("yadash_one_line"): css += ".bubble-name, .bubble-state { -webkit-line-clamp: 1 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; display: block !important; }\n.bubble-container { container: yd-one / inline-size; }\n@container yd-one (max-width: 150px) { .bubble-name { font-size: 13px !important; } .bubble-state { font-size: 11px !important; } }\n"   # one line each, cut with … when too long; a smaller font on a narrow tile (three in a row)
     if t.get("yadash_state_prefix"): css += PREFIX_CSS % json.dumps(t["yadash_state_prefix"])
     old = json.dumps([t.get("card_mod"), t.get("styles")])

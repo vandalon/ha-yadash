@@ -98,6 +98,20 @@ SEM_ROLES = {"mode": ("select", "charge_mode"), "target_type": ("select", "ev_ta
              "power": ("sensor", "power"), "session": ("sensor", "session_energy"), "solar_share": ("sensor", "session_solar_share"), "connected": ("binary_sensor", "connected")}
 
 
+def sem_installed(snap: dict[str, Any]) -> bool:
+    """SEM (Solar Energy Management) runs here: its power entities exist (its cards read sensor.sem_*)."""
+    return any(e.get("platform") == SEM and not e.get("disabled_by") for e in snap.get("entities", [])) and "sensor.sem_home_consumption_power" in snap.get("states", {})
+
+
+SEM_TAB = "sem"   # the path of the SEM tab, right after Home
+
+
+def sem_view(G: dict[str, Any]) -> dict[str, Any]:
+    """The SEM tab: SEM's own cards to control it and see its data (Now, Plan, Devices, Insights; its System card is setup, left out)."""
+    # masonry: as many columns as the screen fits, each card in the shortest column (no gaps like a sections view's rows)
+    return {"title": "SEM", "path": SEM_TAB, "icon": "mdi:solar-power-variant", "cards": [{"type": "custom:sem-next-%s-card" % c} for c in ("now", "plan", "insights", "devices")]}
+
+
 def charge_setups(snap: dict[str, Any]) -> list[dict[str, Any]]:
     """What can control charging: one setup per EV Smart Charging entry and per SEM charger, found by platform and unique id (renamed entities stay found)."""
     reg = [e for e in snap.get("entities", []) if e.get("platform") in (EVSC, SEM) and e.get("unique_id") and not e.get("disabled_by") and e["entity_id"] in snap.get("states", {})]
@@ -124,6 +138,8 @@ def charge_setups(snap: dict[str, Any]) -> list[dict[str, Any]]:
         plan = next((e["entity_id"] for e in sem if e["unique_id"].endswith("sem_energy_plan")), None)   # one plan for the whole home
         if plan: ents["plan"] = plan
         c = chargers.get(cid) or {}
+        sw = next((v for k, v in c.items() if "connect" in k and isinstance(v, str) and v.split(".")[0] in ("input_boolean", "switch") and v in snap["states"]), None)   # the helper SEM reads as "car connected": a toggle next to the sensor
+        if sw: ents["connected_switch"] = sw
         out.append({"id": "sem:" + cid, "system": "sem", "label": f"SEM ({c.get('name') or cid})", "battery": c.get("vehicle_soc_entity"), "entities": ents})
     return out
 

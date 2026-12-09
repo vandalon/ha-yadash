@@ -401,7 +401,7 @@ def _resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | N
     H = copy.deepcopy(effective_home(snap, o.get("home")))
     if "people" not in H: H["people"] = sorted(e for e in st if e.startswith("person."))
     if "weather" not in H: H["weather"] = default_weather(st)
-    pw = energy_power(energy); pw.update(daily_meters(st, pw)); pw.update({k: v or None for k, v in (H.get("power") or {}).items() if v is not None})   # "" = none on purpose (the Energy dashboard sensor is not used)
+    pw = energy_power(energy); pw.update(daily_meters(st, pw)); pw.update({k: v if isinstance(v, bool) else (v or None) for k, v in (H.get("power") or {}).items() if v is not None})   # "" = none on purpose (the Energy dashboard sensor is not used)
     pw.update({k: v for k, v in battery_power(snap, pw).items() if (H.get("power") or {}).get(k) != ""})   # a sensor cleared on purpose stays none
     H["power"] = pw
     for sec in H.get("hidden") or []:   # Home sections switched off in edit mode (Show on the dashboard)

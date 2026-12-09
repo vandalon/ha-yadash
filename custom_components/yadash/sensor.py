@@ -37,8 +37,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
                                        lambda k=k: (mgr.result.get("alerts") or {}).get(k), jit(i)))
     from .engine.climate_action import needs_estimate
     W = next((x.entity_id for x in hass.states.async_all("weather")), None)   # the outdoor temperature, when there is a weather entity
-    ents += [ClimateActionSensor(hass, mgr, x.entity_id, W) for x in hass.states.async_all("climate") if needs_estimate(x.attributes)]   # heat or cool in auto mode, for climates that do not say it
+    done = {x.entity_id for x in hass.states.async_all("climate") if needs_estimate(x.attributes)}
+    ents += [ClimateActionSensor(hass, mgr, e, W) for e in sorted(done)]   # heat or cool in auto mode, for climates that do not say it
     add(ents)
+
+    @callback
+    def _late(ev):   # a climate that loads after YADASH (a cloud air conditioner at start) or was unavailable then: its sensor now, else its tile stays grey
+        e, new = ev.data.get("entity_id", ""), ev.data.get("new_state")
+        if not e.startswith("climate.") or e in done or new is None or not needs_estimate(new.attributes): return
+        done.add(e); add([ClimateActionSensor(hass, mgr, e, W)])
+    entry.async_on_unload(hass.bus.async_listen("state_changed", _late))
 
 
 class ClimateActionSensor(RestoreEntity, SensorEntity):
