@@ -362,10 +362,9 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
     try {
       const sq = /^sonos:/.test(qid) ? qid.slice(6) : null;   // native Sonos queue: sonos.get_queue / play_queue / remove_from_queue (no reorder)
       let ci, items, stn = false;
-      if (sq) { const r = await sonosQueue(h, sq); ci = r.ci; stn = r.station; items = r.items.slice(ci + 1, ci + 151).map(x => ({ media_item: { name: x.title, artists: x.artist ? [{ name: x.artist }] : [], album: x.album ? { name: x.album } : null, provider_mappings: x.am ? [{ provider_domain: "apple_music", item_id: x.am }] : [] } })); }
+      if (sq) { const r = await sonosQueue(h, sq); ci = r.ci; stn = r.station; if (stn) r.items = []; items = r.items.slice(ci + 1, ci + 151).map(x => ({ media_item: { name: x.title, artists: x.artist ? [{ name: x.artist }] : [], album: x.album ? { name: x.album } : null, provider_mappings: x.am ? [{ provider_domain: "apple_music", item_id: x.am }] : [] } })); }
       else { const qu = await call("player_queues/get", { queue_id: qid }); ci = +(qu && qu.current_index) || 0; dsm(qu); items = (await call("player_queues/items", { queue_id: qid, limit: 150, offset: ci + 1 })) || []; }
-      l.textContent = ""; if (!items.length) { l.innerHTML = '<div style="padding:14px 12px;opacity:.6">' + (stn ? "A station is playing: the Sonos gives no list of its next songs" : "Nothing queued") + '</div>'; return; }
-      if (stn) { const n = document.createElement("div"); n.className = "nq"; n.style.cssText = "padding:6px 12px 10px;opacity:.6;font-size:13px"; n.textContent = "A station is playing: the Sonos gives no list of its next songs. Below is the Sonos queue: tap a song to stop the station and play the queue from there."; l.before(n); }
+      l.textContent = ""; if (!items.length) { l.innerHTML = '<div style="padding:14px 12px;opacity:.6">' + (stn ? "This station has no list of next songs" : "Nothing queued") + '</div>'; return; }
       const hap = () => { try { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); } catch (x) {} };
       const rows = [], need = [];   // DOM order = queue order after the playing item; index in here = offset from the playing item - 1
       const idx = row => rows.indexOf(row);

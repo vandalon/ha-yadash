@@ -2,8 +2,9 @@
 
 ## Unreleased
 
+- Edit mode in rooms: a card snapped back when you dragged it to a size it had before a reset or an Undo (the editor read the old size, so the drag looked like no change). The editor now reads the size the card is drawn with. A half-width Bubble card (a light) also shows at its real width in edit mode, so it can be made wider again.
 - Edit mode in rooms: a card you add shows at its real size (one tile) while it is added, and your own cards resize in steps of one room column and keep that size after Done. A lone lock or light lines up with the grid tiles.
-- Player card: when a Sonos plays a station (for example an Apple Music station), Up next showed songs from an old queue, and a skip first showed one of those songs and then played another. Up next still opens on a station: it says that the Sonos gives no list of the next songs of a station and shows the Sonos queue (a tap stops the station and plays the queue from that song). A skip no longer shows a wrong next song.
+- Player card: when a Sonos plays a station (for example an Apple Music station), Up next showed songs from an old queue, and a skip first showed one of those songs and then played another. Up next still opens on a station: it shows only "This station has no list of next songs", never the old Sonos queue. A skip no longer shows a wrong next song.
 - Edit mode: a hold on your only own card in a room lifts that card, not the whole group around it.
 - Edit mode: in a room with 2 (or 4) pop-up columns, every card resizes in halves (or quarters), also a card alone in its row (a door lock). Before, it snapped to thirds.
 - Narrow tiles with a control in their line (a door lock, a shutter, any Home Assistant tile) show no control, like the vacuum and thermostat tiles. Before, the control was cut off.

@@ -151,9 +151,9 @@
       const st = ent && hs && hs.states ? hs.states[ent] : null;
       const name = car ? (st && st.attributes && st.attributes.friendly_name) || ent || "Media" : phName(c, hs);
       const kind = car ? "media carousel" : phKind(c);
-      const hw = /:host[^{]*\{[^}]*[;{\s]width\s*:\s*(\d+(?:\.\d+)?)%/.exec(JSON.stringify([c.styles || "", c.card_mod || ""]));   // a room pop-up card with a stored size (generator: ":host { width: N% }"): that width, not the whole row
+      const hw = /:host[^{]*\{[^}]*[;{\s]width\s*:\s*(calc\([^;}]*\)|\d+(?:\.\d+)?%)/.exec(JSON.stringify([c.styles || "", c.card_mod || ""]));   // a room pop-up card with a stored size (generator: ":host { width: calc(N% + Mpx) }", older: N%): that width, not the whole row
       const h = p.h > 0 ? p.h : 56, w = p.w || 0, iconOnly = (w > 0 && w < 90) || (h < 28 && w > 0 && w < 200), small = !iconOnly && h < 70;
-      this.style.cssText = `display:block;box-sizing:border-box;height:${Math.round(h)}px;min-height:100%;width:${hw ? hw[1] + "%" : "100%"};min-width:0;overflow:hidden;border-radius:var(--ha-card-border-radius,12px);background:linear-gradient(var(--ha-card-background,var(--card-background-color,#1c1e24)),var(--ha-card-background,var(--card-background-color,#1c1e24))),var(--primary-background-color,#111);color:var(--primary-text-color,#fff)`
+      this.style.cssText = `display:block;box-sizing:border-box;height:${Math.round(h)}px;min-height:100%;width:${hw ? hw[1] : "100%"};min-width:0;overflow:hidden;border-radius:var(--ha-card-border-radius,12px);background:linear-gradient(var(--ha-card-background,var(--card-background-color,#1c1e24)),var(--ha-card-background,var(--card-background-color,#1c1e24))),var(--primary-background-color,#111);color:var(--primary-text-color,#fff)`
         + (p.fit && w ? `;width:${w}px;margin-left:${p.x || 0}px` : "")   // a chips card: only as big as its chips were, where they were (a card next to it may reach into its cell)
         + (p.fit && w && p.ch ? `;height:${p.ch}px;margin-top:${p.y}px;margin-bottom:${Math.max(0, Math.round(h - p.y - p.ch))}px;border-radius:${Math.round(p.ch / 2)}px` : "");
       this.title = name + " (" + kind + ")"; this.setAttribute("aria-label", name);
@@ -1981,22 +1981,25 @@
   // ---------- resize by dragging the right edge (snaps to grid columns) ----------
   // Resizable: the room tiles of the Home screen (width in columns of 12, per room: rooms.<r>.tile_columns, steps of 3) and the cards of a Home pop-up
   // (1-12 columns: generated cards home.popups[hash].sizes[key], added cards their own grid_options). A room pop-up has handles only on its own cards (extra cards, incl. a camera card): their grid_options.
+  function drawn12(t) {   // the share of its row a room pop-up card is drawn with, in columns of 12 (0: not measurable): the first box around it that is wider (the pop-up element itself can measure 0 px)
+    const n0 = t.box || t.node, inner = n0.localName === "hui-card" && n0.firstElementChild ? n0.firstElementChild : n0;   // the card itself: a Bubble card gets its width inside the hui-card box
+    const w = inner.getBoundingClientRect().width || n0.getBoundingClientRect().width; let root = 0; if (!w) return 0;
+    for (let e = n0.parentElement || (n0.getRootNode() || {}).host; e && e !== document.body; e = e.parentElement || (e.getRootNode() || {}).host) { const ew = e.getBoundingClientRect().width; if (ew > w + 2) { root = ew; break; } }
+    if (!root) { const pp = findPopup((location.hash || "").slice(1)); root = pp ? pp.getBoundingClientRect().width : 0; }
+    return root > 0 ? Math.max(1, Math.min(12, Math.round(w / root * 12))) : 0;
+  }
   function resizeInfo(t) {
     const room = openRoom(); const pop = !room && openPop();
     if (room && t.kind === "custom" && t.index !== undefined && !t.home) {   // an own card of a room pop-up (also a camera card): its grid_options in the room's extra cards
       const cf = (S.roomCards[room.area_id] || [])[t.index] || cfgOf(t.node) || {}; const g = cf.grid_options || {}; const st = 12 / roomCols(room);   // steps of one column of the room's tile grid: the generator draws only whole cells (or the whole row)
       const fixed = /^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-chips-card|custom:bubble-card|custom:yadash-entity)$/.test(cf.type || "") && !(cf.features && cf.features.length);   // an Entity card: its default card, one row
-      return { cur: ownCols(room, cf), min: st, max: 12, step: st, rows: !fixed, curRows: typeof g.rows === "number" ? g.rows : null };
+      const dn = drawn12(t);   // as drawn (the card list can be behind the page after an Undo), else as the generator draws it
+      return { cur: dn ? Math.max(st, Math.min(12, Math.round(dn / st) * st)) : ownCols(room, cf), min: st, max: 12, step: st, rows: !fixed, curRows: typeof g.rows === "number" ? g.rows : null };
     }
     if (room && t.kind !== "custom") {   // a generated card of a room pop-up (entity), the carousel, a media player: width only, rooms.<r>.sizes[key] (columns of 12, steps of 4 = a third; the pop-up grid has 3 columns). On a phone the drawn share counts, not the stored one (the stored size is a wide-screen size: a stored 12 on a half-width tile made the drag to 12 look like no change and it snapped back)
       const k = sizeKey(t); if (!k) return null;
       const st = (room.sizes || {})[k]; let c = st && typeof st === "object" ? st.columns : st;
-      if (!(c >= 1) || innerWidth <= 600) {
-        const n0 = t.box || t.node, w = n0.getBoundingClientRect().width; let root = 0;   // the share of its row: the first box around it that is wider (the pop-up element itself can measure 0 px)
-        for (let e = n0.parentElement || (n0.getRootNode() || {}).host; e && e !== document.body; e = e.parentElement || (e.getRootNode() || {}).host) { const ew = e.getBoundingClientRect().width; if (ew > w + 2) { root = ew; break; } }
-        if (!root) { const pp = findPopup((location.hash || "").slice(1)); root = pp ? pp.getBoundingClientRect().width : 0; }
-        c = root > 0 ? Math.round(w / root * 12) : 12;
-      }
+      { const d = drawn12(t); if (d) c = d; else if (!(c >= 1)) c = 12; }   // the drawn share counts, not the stored size: the stored list can be behind the page (a size reset or an Undo leaves it at the old value, and a drag to that value then looked like no change and snapped back)
       const pcol = parseInt(room.popup_columns, 10) || 0, gc = (pcol >= 2 && pcol <= 4 ? pcol : 0) || gridCols(t), st4 = gc >= 2 && gc <= 4 ? 12 / gc : 4;   // a card outside a grid (a lone lock tile): the room's own column count (Pop-up columns) gives the steps   // 12 / tracks of its grid (3 -> 4, 2 -> 6, 4 -> 3); a full-width card: thirds
       const hh = /^(picture-entity|picture-glance|custom:[a-z-]*camera[a-z-]*)$/.test((cfgOf(t.node) || {}).type || "");   // a card whose height can change: a camera card
       return { cur: Math.max(st4, Math.min(12, Math.round(c / st4) * st4)), min: st4, max: 12, step: st4, rows: hh, curRows: hh && st && typeof st === "object" && typeof st.rows === "number" ? st.rows : null };
@@ -2136,7 +2139,7 @@
     const back = optimisticSize(t, cols, rows); dbgMark("optimistic applied"); requestAnimationFrame(() => { try { draw(); } catch (e) { /* optional */ } });   // the new size is on screen at once; the save and the regenerated page follow in the background
     const wait = el("div", { class: "hd-toast" }, "Saved, updating…"); document.body.append(wait);
     // asDraft: a size of an item in a pop-up is a draft change too (Cancel / Undo undo it), even when no preview could be drawn: the page shows it after Done
-    try { await watchUpdates(); const upd = nextUpdate(); dbgMark("ws send"); const asDraft = cols !== null && (rows === undefined || typeof rows === "number" || !!back.applied) && (!!back.applied || !!(rm || pop)); const res = await hass().callWS(asDraft ? { ...call, __draft: true } : call); dbgMark("ws reply"); wait.remove(); if (res && res.undo) undoToast(res.undo, cols === null ? "Size reset." : "Resized."); Promise.resolve(refreshSoon(upd)).then(() => dbgMark("lovelace_updated"), () => {}); if (!(res && res.draft)) { S.roomCards = {}; S.pops = {}; S.infoAt = 0; loadRoomCards().catch(() => {}); } }   // a drafted size: the lists the editor reads already hold it
+    try { await watchUpdates(); const upd = nextUpdate(); dbgMark("ws send"); const asDraft = cols !== null && (rows === undefined || typeof rows === "number" || !!back.applied) && (!!back.applied || !!(rm || pop)); const res = await hass().callWS(asDraft ? { ...call, __draft: true } : call); dbgMark("ws reply"); if (!asDraft && rm && call.type === "yadash/edit/resize" && call.key) { const sz = { ...(rm.sizes || {}) }; if (cols === null) delete sz[call.key]; else sz[call.key] = rows !== undefined && rows !== null ? { columns: cols, rows } : cols; rm.sizes = sz; }   /* a size saved at once (a reset): the editor's list follows */ wait.remove(); if (res && res.undo) undoToast(res.undo, cols === null ? "Size reset." : "Resized."); Promise.resolve(refreshSoon(upd)).then(() => dbgMark("lovelace_updated"), () => {}); if (!(res && res.draft)) { S.roomCards = {}; S.pops = {}; S.infoAt = 0; loadRoomCards().catch(() => {}); } }   // a drafted size: the lists the editor reads already hold it
     catch (e) { back(); wait.remove(); fail("Could not resize it. Try again.", e); S.roomCards = {}; S.pops = {}; S.infoAt = 0; loadRoomCards().catch(() => {}); }
   }
   function optimisticSize(t, cols, rows) {   // the grid item spans the new share at once (the neighbours reflow as the browser does); kept through the refresh, the regenerated page replaces it. Returns the undo of that.
