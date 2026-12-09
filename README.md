@@ -12,6 +12,12 @@ YADASH is a Home Assistant integration. It reads your areas, devices, entities a
 
 Select a screenshot to see it at full size.
 
+<p>
+  <a href="https://www.youtube.com/watch?v=uCHaDaiNXGw"><img src="https://img.youtube.com/vi/uCHaDaiNXGw/hqdefault.jpg" alt="Watch the YADASH video on YouTube" width="480"></a>
+</p>
+
+Select the picture to watch the YADASH video on YouTube.
+
 ## Install from the Marketplace
 
 [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=vandalon&repository=ha-yadash&category=integration)
