@@ -13,7 +13,7 @@ YADASH is a Home Assistant integration. It reads your areas, devices, entities a
 Select a screenshot to see it at full size.
 
 <p>
-  <a href="https://www.youtube.com/watch?v=uCHaDaiNXGw"><img src="https://img.youtube.com/vi/uCHaDaiNXGw/hqdefault.jpg" alt="Watch the YADASH video on YouTube" width="480"></a>
+  <a href="https://www.youtube.com/watch?v=uCHaDaiNXGw"><img src="docs/screenshots/video.jpg" alt="Watch the YADASH video on YouTube" width="480"></a>
 </p>
 
 Click the picture to watch the YADASH video on YouTube.
