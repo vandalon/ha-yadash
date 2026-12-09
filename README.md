@@ -16,7 +16,7 @@ Select a screenshot to see it at full size.
   <a href="https://www.youtube.com/watch?v=uCHaDaiNXGw"><img src="https://img.youtube.com/vi/uCHaDaiNXGw/hqdefault.jpg" alt="Watch the YADASH video on YouTube" width="480"></a>
 </p>
 
-Select the picture to watch the YADASH video on YouTube.
+Click the picture to watch the YADASH video on YouTube.
 
 ## Install from the Marketplace
 
