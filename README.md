@@ -5,8 +5,8 @@
 YADASH is a Home Assistant integration. It reads your areas, devices, entities and floors and builds a complete dashboard: a room tile and a pop-up for each area, a media carousel, and a Home column with people, status, power, alerts, climate, vacuum, cameras and an Assist chip. You change the result in the dashboard itself (edit mode) or in the integration options. One install gives you the dashboard and all its own cards.
 
 <p>
-  <a href="docs/screenshots/desktop.webp"><img src="docs/screenshots/desktop.webp" alt="YADASH on a desktop screen" height="240"></a>
-  <a href="docs/screenshots/phone.webp"><img src="docs/screenshots/phone.webp" alt="YADASH on a phone, dark" height="240"></a>
+  <a href="docs/screenshots/desktop.webp"><img src="docs/screenshots/desktop.webp" alt="YADASH on a desktop screen" height="240"></a>&nbsp;&nbsp;
+  <a href="docs/screenshots/phone.webp"><img src="docs/screenshots/phone.webp" alt="YADASH on a phone, dark" height="240"></a>&nbsp;&nbsp;
   <a href="docs/screenshots/phone-light.webp"><img src="docs/screenshots/phone-light.webp" alt="YADASH on a phone, light" height="240"></a>
 </p>
 
