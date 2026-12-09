@@ -189,7 +189,7 @@
       const sw = root.querySelector(".sw");
       (this._c.cars || []).forEach((car, i) => {
         const b = document.createElement("button"); b.textContent = car.name; b.addEventListener("click", () => { this._i = i; this._show(); }); sw.append(b);
-        const set = document.createElement("div"); set.className = "set";
+        const set = document.createElement("div"); set.className = "set"; if (car.hash) set.dataset.hash = car.hash;   // edit mode: the shown car works as its own pop-up
         for (const c of car.cards || []) {
           const el = document.createElement("hui-card"); el.hass = this._hass; el.config = c; el.load();
           const n = Number(c.grid_options && c.grid_options.columns); el.style.gridColumn = `span ${n > 0 && n < 12 ? n : 12}`;   /* "full" or none: the whole width */
@@ -199,11 +199,67 @@
       });
       this._show();
     }
-    _show() { this._views.forEach((v, i) => { v.set.hidden = i !== this._i; v.b.setAttribute("aria-pressed", i === this._i); }); }
+    _show() { this._views.forEach((v, i) => { v.set.hidden = i !== this._i; v.b.setAttribute("aria-pressed", i === this._i); }); this.dispatchEvent(new CustomEvent("yadash-car-shown", { bubbles: true, composed: true })); }
   }
   customElements.define("yadash-ev-cars-card", YadashEvCarsCard);
   customElements.define("yadash-ev-card", YadashEvCard);
   customElements.define("yadash-ev-card-editor", YadashEvCardEditor);
   window.customCards = window.customCards || [];
   window.customCards.push({ type: "yadash-ev-card", name: "Electric car (YADASH)", description: "Battery ring, range, plug and charging state, time to full, charge limit.", preview: false });
+})();
+
+/* One line for a select or a number (charger controls): icon in a round tint, the name, and on the right a small glass pill:
+   a select opens its list, a number has - and + (its own step, min and max). Design C of the charge-controls mockup. */
+(() => {
+  if (customElements.get("yadash-inline-control")) return;
+  class YadashInlineControl extends HTMLElement {
+    setConfig(c) { if (!c || !c.entity) throw new Error("entity needed"); this._c = c; this._draw(); }
+    getCardSize() { return 1; }
+    getGridOptions() { return { columns: 6, rows: 1, min_columns: 3 }; }
+    set hass(h) { this._h = h; this._upd(); }
+    _call(svc, data) { const d = this._c.entity.split(".")[0]; this._h.callService(d, svc, { entity_id: this._c.entity, ...data }); }
+    _draw() {
+      const r = this.shadowRoot || this.attachShadow({ mode: "open" });
+      r.innerHTML = `<style>:host{display:block;height:100%}
+        ha-card{height:100%;min-height:56px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 8px 0 10px}
+        .ic{flex:none;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--state-icon-color,#44739e) 20%,transparent);color:var(--state-icon-color,#44739e);--mdc-icon-size:20px}   /* as the round icon of the Home Assistant tiles next to it */
+        .n{flex:1;min-width:0;font-size:14px;font-weight:500;line-height:1.35;letter-spacing:.1px}.n div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.u{font-size:12px;font-weight:400;color:var(--primary-text-color);opacity:.8}.u:empty{display:none}
+        .p{flex:none;display:flex;align-items:center;height:32px;border-radius:16px;padding:0 2px;font-size:13px;font-weight:600;background:var(--glass-button-sheen,none),var(--glass-button-fill,rgba(255,255,255,.08));box-shadow:var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.14));color:var(--glass-button-text,var(--primary-text-color))}
+        button{border:0;background:none;color:inherit;font:inherit;font-weight:400;width:20px;height:30px;cursor:pointer;font-size:17px;padding:0}
+        .v{padding:0 2px;white-space:nowrap}
+        select{appearance:none;-webkit-appearance:none;border:0;background:none;color:inherit;font:inherit;padding:0 22px 0 10px;height:34px;cursor:pointer;max-width:130px;text-overflow:ellipsis}
+        .s{position:relative;display:flex;align-items:center}.s::after{content:"";position:absolute;right:10px;top:15px;border:4px solid transparent;border-top-color:currentColor;pointer-events:none}
+        option{color:#000}</style>
+        <ha-card><div class="ic"><ha-icon></ha-icon></div><div class="n"><div class="t"></div><div class="u"></div></div><div class="p"></div></ha-card>`;
+      r.querySelector("ha-icon").icon = this._c.icon || "mdi:tune";
+      r.querySelector(".ic").addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: this._c.entity }, bubbles: true, composed: true })));
+      this._kind = null; this._upd();
+    }
+    _upd() {
+      const r = this.shadowRoot, h = this._h; if (!r || !h) return;
+      const st = h.states[this._c.entity]; r.querySelector(".t").textContent = this._c.name || (st && st.attributes.friendly_name) || this._c.entity;
+      const un = st && st.attributes.unit_of_measurement; r.querySelector(".u").textContent = un && !Array.isArray(st.attributes.options) ? "in " + un : "";   // what the number counts in
+      const p = r.querySelector(".p"); if (!st) { p.textContent = "–"; return; }
+      const a = st.attributes, isSel = Array.isArray(a.options);
+      if (isSel) {
+        if (this._kind !== "sel" || this._opts !== a.options.join("|")) {
+          this._kind = "sel"; this._opts = a.options.join("|");
+          p.innerHTML = `<span class="s"><select></select></span>`; const s = p.querySelector("select");
+          for (const o of a.options) { const e = document.createElement("option"); e.value = o; e.textContent = h.formatEntityState ? h.formatEntityState(st, o) : o; s.append(e); }
+          s.addEventListener("change", () => this._call("select_option", { option: s.value }));
+        }
+        p.querySelector("select").value = st.state;
+      } else {
+        if (this._kind !== "num") {
+          this._kind = "num"; p.innerHTML = `<button aria-label="Less">−</button><span class="v"></span><button aria-label="More">+</button>`;
+          const step = (d) => { const s = this._h.states[this._c.entity], x = s.attributes, v = parseFloat(s.state), k = Math.max(parseFloat(x.step) || 0, 5);   // a press moves 5 (kWh or %)
+            if (isNaN(v)) return; const n = Math.min(x.max ?? Infinity, Math.max(x.min ?? -Infinity, Math.round((v + d * k) / k) * k)); this._call("set_value", { value: n }); };
+          const [m, pl] = p.querySelectorAll("button"); m.addEventListener("click", () => step(-1)); pl.addEventListener("click", () => step(1));
+        }
+        const v = parseFloat(st.state), u = "";   // the unit is on the second line
+        p.querySelector(".v").textContent = isNaN(v) ? st.state : (Math.round(v * 10) / 10) + u;
+      }
+    }
+  }
+  customElements.define("yadash-inline-control", YadashInlineControl);
 })();

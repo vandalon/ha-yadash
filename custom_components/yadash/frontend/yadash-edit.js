@@ -68,7 +68,7 @@
     return e;
   };
   const PH = "custom:yadash-placeholder";
-  const cfgOf = (n) => { const c = (n && (n.config || n._config)) || null; return c && c.type === PH && c.config ? c.config : c; };   // a placeholder stands for the real card it holds
+  const cfgOf = (n) => { const c = (n && (n.config || n._config)) || null; const r = c && c.type === PH && c.config ? c.config : c; return r && r.yadash_from ? r.yadash_from : r; };   // a placeholder stands for the real card it holds; a card added "by entity" for its stored form
   const sortKeys = (x) => Array.isArray(x) ? x.map(sortKeys) : (x && typeof x === "object")
     ? Object.fromEntries(Object.keys(x).filter((k) => k !== "grid_options" && k !== "view_layout" && k !== "yadash_fold" && !(x.yadash_fold_head && (k === "yadash_fold_head" || k === "tap_action" || k === "styles"))).sort().map((k) => [k, sortKeys(x[k])])) : x;   // the generator adds these to cards of a group of your own (collapse)
   const same = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
@@ -88,7 +88,7 @@
     if (typeof c.entity === "string" && c.entity) k = claimFirst(L.filter(([a]) => a.entity === c.entity).map(([, j]) => j), pre);
     return k;
   };
-  const unPh = (c) => !c || typeof c !== "object" || Array.isArray(c) ? c : c.type === PH && c.config ? c.config : { ...c, ...(Array.isArray(c.cards) ? { cards: c.cards.map(unPh) } : {}), ...(c.card && typeof c.card === "object" ? { card: unPh(c.card) } : {}) };   // a container shown in edit mode holds placeholders: its real config
+  const unPh = (c) => !c || typeof c !== "object" || Array.isArray(c) ? c : c.type === PH && c.config ? unPh(c.config) : c.yadash_from ? c.yadash_from : { ...c, ...(Array.isArray(c.cards) ? { cards: c.cards.map(unPh) } : {}), ...(c.card && typeof c.card === "object" ? { card: unPh(c.card) } : {}) };   // a container shown in edit mode holds placeholders: its real config
 
   // ---------- placeholder cards: edit mode without the real cards (speed on older devices) ----------
   // A flat box as big as the real card was, with its icon, name and kind: no state updates, no timers, no animations, no service calls.
@@ -236,7 +236,7 @@
     .hd-ver{align-self:center;font:10px/1 sans-serif;color:#fff;opacity:.55;padding:0 6px 0 4px;white-space:nowrap;pointer-events:none;user-select:none;-webkit-user-select:none}.hd-bar.nover .hd-ver{display:none}
     .hd-bar{transition:opacity .1s ease}.hd-bar.busy{opacity:0;pointer-events:none;transition-duration:.2s}.hd-bar.top{bottom:auto}
     @media (prefers-reduced-motion:reduce){.hd-bar{transition:none}}
-    .hd-cog.show:hover{opacity:1}   /* the icon at full strength under the pointer */
+    .hd-cog.show:hover{opacity:1;background-image:var(--glass-hover-bg,linear-gradient(rgba(255,255,255,.16),rgba(255,255,255,.16)));box-shadow:var(--glass-hover-shadow,var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.3)))}   /* the icon at full strength under the pointer */
     .hd-cog.away{opacity:0 !important;pointer-events:none !important;transition:opacity .2s ease}
     @media (prefers-reduced-motion:reduce){.hd-cog{transition:none}}
     .hd-layer{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147482990}   /* no overflow-x:clip here: Safari then clipped the whole 0-high layer (no frames). Inside the scroll host (the page, or the pop-up's scroller): the browser scrolls it with the content, no JS follows a scroll */
@@ -485,7 +485,7 @@
   }
 
   // ---------- what is editable ----------
-  const CONTAINERS = new Set(["custom:popup-card", "custom:media-carousel", "conditional", "vertical-stack", "horizontal-stack", "grid",
+  const CONTAINERS = new Set(["custom:yadash-ev-cars-card", "custom:popup-card", "custom:media-carousel", "conditional", "vertical-stack", "horizontal-stack", "grid",
     "sections", "masonry", "panel", "sidebar"]);   // views and sections hold cards; they are not cards themselves
   const SECTION = new WeakMap();
   function inRoomsSection(n) {   // a chips row in the section with the room tiles = a floor heading
@@ -500,7 +500,12 @@
   }
   const keyOf = (c) => JSON.stringify(sortKeys(c)).slice(0, 300);
   const openRoom = () => S.info && S.info.rooms[(location.hash || "").slice(1)];
-  const openPop = () => S.info && (S.info.popups || []).includes(location.hash) ? location.hash : null;   // an open Home pop-up (#power, #weather, ...)
+  const carHash = () => {   // the Cars pop-up (two or more cars): the car shown in it, so edit mode works on that car's own pop-up
+    let h = null;
+    walk(document.body, (n) => { if (n.localName !== "yadash-ev-cars-card") return; const v = n.shadowRoot && [...n.shadowRoot.querySelectorAll(".set[data-hash]")].find((x) => !x.hidden); if (v) { h = v.dataset.hash; return false; } });
+    return h;
+  };
+  const openPop = () => location.hash === "#ev-cars" ? carHash() : S.info && (S.info.popups || []).includes(location.hash) ? location.hash : null;   // an open Home pop-up (#power, #weather, ...)
   const lightsRoom = () => { const m = /^#(.+)-lights$/.exec(location.hash || ""); return (m && S.info && (S.info.rooms["room-" + m[1]] || S.info.rooms[m[1]])) || null; };   // a room's "all lights" pop-up: tap a light for its settings (no drag)
   function pkey(c) {   // as engine/generator.py pkey: type|entity of a generated pop-up card
     if (c && c.type === "conditional" && c.card) c = c.card;
@@ -2620,7 +2625,7 @@
     // the dialog lands on this backdrop and must not close it again (that needed a second tap)
     let downOnBackdrop = false;
     const m = el("div", { class: "hd-modal", onpointerdown: (e) => { downOnBackdrop = e.target === m; },
-      onclick: (e) => { if (e.target === m && downOnBackdrop) closeDialog(); downOnBackdrop = false; } }, panel);
+      onclick: () => { downOnBackdrop = false; } }, panel);   // a tap outside no longer closes: a missed tap lost the work in the dialog (close with ×, Cancel or Esc)
     let y0 = null;   // swipe down on the header closes (phone sheet)
     head.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
     head.addEventListener("touchend", (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 70) closeDialog(); y0 = null; });
@@ -2793,7 +2798,7 @@
   // while editing (a save -> lovelace_updated -> refetch, HA's own reload) is turned into placeholders again. Done / Esc / leaving: the setter is
   // restored and the config fetched again (real cards); a page reload only when they are not back after 6 s. Scroll and the open pop-up stay.
   try { localStorage.removeItem("yadash_real_cards"); } catch (e) { /* no storage */ }   // the old "Show real cards while editing" switch is gone: edit mode always uses the light stand-ins
-  const PH_KEEP = new Set(["vertical-stack", "horizontal-stack", "grid", "conditional", "custom:popup-card", "custom:popup-swipe",   // hold cards: stay real
+  const PH_KEEP = new Set(["custom:yadash-ev-cars-card", "vertical-stack", "horizontal-stack", "grid", "conditional", "custom:popup-card", "custom:popup-swipe",   // hold cards: stay real
     "custom:tts-pill"]);   // the talk field stays real: on phones it is position: fixed (narrow_style), a box in the flow would move the page
   const PH_LAYOUT = ["grid_options", "layout_options", "visibility", "view_layout"];   // what the view / section / pop-up reads from a card's config
   const phDone = new WeakSet();   // configs that are placeholder copies already
@@ -2868,7 +2873,7 @@
     if (!phRealType(c) || Array.isArray(c)) return c;
     if (S.phPending && S.phPending.length && !phHolds(c) && S.phPending.some((x) => same(x, c))) return c;   // just added / edited: real until measured (phPend)
     if (phHolds(c)) {
-      const o = { ...c }; if (Array.isArray(c.cards)) o.cards = c.cards.map((x) => phCard(x, c.type === "horizontal-stack")); if (c.card && typeof c.card === "object" && !Array.isArray(c.card)) o.card = phCard(c.card, row);
+      const o = { ...c }; if (Array.isArray(c.cards)) o.cards = c.cards.map((x) => phCard(x, c.type === "horizontal-stack")); if (Array.isArray(c.cars)) o.cars = c.cars.map((k) => ({ ...k, cards: (k.cards || []).map((x) => phCard(x)) }));   // the Cars pop-up: each car's cards if (c.card && typeof c.card === "object" && !Array.isArray(c.card)) o.card = phCard(c.card, row);
       return o;
     }
     let m = S.phObj && S.phObj.get(c); if (!m) { try { m = phCache()[phHash(JSON.stringify(c))]; } catch (e) { m = null; } }
@@ -3149,4 +3154,34 @@
   setInterval(() => { if (!document.hidden && (S.edit || !document.querySelector(".hd-cog"))) check(); }, 3000);   // only while editing (leaves-the-dashboard watch) or until the cog first exists; navigation fires location-changed
   setTimeout(check, 1500);
   window.__yadashEditApi = { state: S, undoToast, targetAt, fromEvent, targets, setEdit, same, homeSection, gesture: () => G, topCards, uidOf, findPopup, dragInfo, groupOf, BUILTIN, cfgOf };   // for tests
+})();
+
+// "Entity" in Add card: one entity that YADASH turns into its default card (the same card a room shows for it) when the dashboard is built.
+// Until then (a draft in edit mode) it shows as a plain tile.
+(() => {
+  if (customElements.get("yadash-entity")) return;
+  class YadashEntityEditor extends HTMLElement {
+    setConfig(c) { this._c = { ...c }; this._draw(); }
+    set hass(h) { this._h = h; if (this._p) this._p.hass = h; else this._draw(); }
+    _draw() {
+      if (!this._h || !this._c) return;
+      if (!this._p) { this._p = document.createElement("ha-entity-picker"); this._p.label = "Entity"; this._p.addEventListener("value-changed", (e) => { this._c = { ...this._c, entity: e.detail.value }; this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._c }, bubbles: true, composed: true })); }); this.append(this._p); }
+      this._p.hass = this._h; this._p.value = this._c.entity || "";
+    }
+  }
+  customElements.define("yadash-entity-editor", YadashEntityEditor);
+  class YadashEntity extends HTMLElement {
+    static getConfigElement() { return document.createElement("yadash-entity-editor"); }
+    static getStubConfig() { return { type: "custom:yadash-entity", entity: "" }; }
+    setConfig(c) { this._c = c; this._t = null; this._draw(); }
+    set hass(h) { this._h = h; this._draw(); }
+    async _draw() {
+      if (!this._h || !this._c) return;
+      if (!this._t) { const hp = await window.loadCardHelpers(); this._t = hp.createCardElement({ type: "tile", entity: this._c.entity || "sun.sun" }); this.replaceChildren(this._t); }
+      this._t.hass = this._h;
+    }
+    getCardSize() { return 1; }
+    getGridOptions() { return { columns: 6, rows: 1 }; }
+  }
+  customElements.define("yadash-entity", YadashEntity);
 })();

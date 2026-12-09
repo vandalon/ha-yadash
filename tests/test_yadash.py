@@ -526,7 +526,7 @@ def test_two_cars_one_tile_and_a_car_switch_in_the_pop_up():
     for e, st in {"sensor.b_bat": S("15", device_class="battery", unit_of_measurement="%"), "binary_sensor.b_chg": S("off", device_class="battery_charging"), "lock.b": S("locked"), "sensor.b_rng": S("100", device_class="distance", unit_of_measurement="km"), "device_tracker.b": S("home")}.items():
         s["states"][e] = st; s["entities"].append({"entity_id": e, "area_id": None, "device_id": "d_b", "hidden_by": None, "disabled_by": None, "entity_category": None, "platform": "x"})
     out = gen({}, s); j = json.dumps(out["config"]); P = popups(out)
-    assert '"#ev-model-y"' not in j and '"#ev-car-b"' not in j and "#ev-cars" in P   # one pop-up, no pop-up per car
+    assert "#ev-model-y" not in P and "#ev-car-b" not in P and "#ev-cars" in P   # one pop-up, no pop-up per car
     tiles = [x.get("card", x) for c in cards(out)[0]["cards"] for x in [c] + (c.get("cards") or []) if (x.get("card", x).get("tap_action") or {}).get("navigation_path") == "#ev-cars"]
     assert len(tiles) == 1 and tiles[0]["entity"] == "sensor.b_bat" and tiles[0]["icon"] == "mdi:car-electric"   # the first car's entity: a stored place of its tile stays
     t = tiles[0]

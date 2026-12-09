@@ -65,7 +65,10 @@
       .container{border-radius:${T("radius","0")};background:var(--glass-group-bg,var(--glass-track-sheen),var(--glass-track-fill));box-shadow:var(--glass-group-rim,${T("rim","none")});-webkit-backdrop-filter:var(--glass-group-blur,${T("blur","none")});backdrop-filter:var(--glass-group-blur,${T("blur","none")})}
       ::slotted(ha-control-button){flex:${T("tile-flex","1")};--control-button-border-radius:${T("radius","var(--ha-border-radius-md)")};${CLEAR_VARS}}`,
     "ha-control-slider": `:host{--control-slider-background:var(--glass-control-bg,var(--disabled-color));--control-slider-inset-shadow:${RIM}}
-      .slider .slider-track-bar{opacity:var(--glass-slider-fill-opacity,1)}`,   // HA draws this inset shadow in .slider::after, above the track
+      .slider .slider-track-bar{opacity:var(--glass-slider-fill-opacity,1)}
+      :host([vertical]) .slider{box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.25),0 10px 30px rgba(0,0,0,.35)}
+      :host([vertical]) .slider .slider-track-background{background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.03))}
+      :host([vertical]) .slider .slider-track-bar{background:linear-gradient(180deg,color-mix(in srgb,var(--control-slider-color) 70%,#fff),color-mix(in srgb,var(--control-slider-color) 60%,transparent));box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 -6px 20px color-mix(in srgb,var(--control-slider-color) 50%,transparent)}`,   // the big slider of a pop-up (volume, light): frosted glass, a fill in the entity colour with a glowing top   // HA draws this inset shadow in .slider::after, above the track
     "ha-control-select-menu": `:host{${TRACK_VARS};--control-select-menu-border-radius:${T("radius","var(--ha-border-radius-lg)")};--control-select-menu-height:${T("tile-h","48px")};margin-inline-start:${T("tile-ms","0")}}
       :host{--control-select-menu-background-color:${BF};--control-select-menu-background-opacity:${BO}}
       .select-anchor{box-shadow:none}
@@ -147,7 +150,7 @@
       .bubble-state:not(.state-without-name){opacity:var(--glass-card-state-opacity,.7) !important}`,   // buttons on a card (not a light slider's own): a lighter glass with a clear rim, full-strength icons
   };
   // card rim (was a card-mod rule in the theme): only on button / panel-like cards, so invisible chip rows get none
-  const CARD_RIM = ["hui-tile-card", "yadash-light-slider", "yadash-room-tile", "mushroom-template-card", "mushroom-light-card", "mushroom-entity-card", "mushroom-climate-card", "mushroom-vacuum-card",
+  const CARD_RIM = ["yadash-inline-control", "hui-tile-card", "yadash-light-slider", "yadash-room-tile", "mushroom-template-card", "mushroom-light-card", "mushroom-entity-card", "mushroom-climate-card", "mushroom-vacuum-card",
     "mushroom-fan-card", "mushroom-select-card", "mushroom-cover-card", "mushroom-media-player-card", "hui-area-card", "hui-shortcut-card", "hui-entities-card",
     "hui-thermostat-card", "hui-markdown-card", "apexcharts-card", "yadash-graph-card", "mhi-ac-card", "blind-dual-card", "price-bars", "alert-glance", "camera-snapshot-card",
     "advanced-media-card", "power-flow-card-plus", "hui-energy-distribution-card", "bubble-card", "weather-icon", "xiaomi-vacuum-map-card"];
@@ -256,11 +259,16 @@
   const TINT_DOMAINS = new Set(["switch", "input_boolean", "light", "fan", "lock", "climate", "vacuum", "humidifier", "water_heater", "siren", "valve"]);
   const ACTION = { heating: "var(--state-climate-heat-color,#ff8100)", preheating: "var(--state-climate-heat-color,#ff8100)", defrosting: "var(--state-climate-heat-color,#ff8100)",
     cooling: "var(--state-climate-cool-color,#2b9af9)", idle: "#ffc107", drying: "var(--state-climate-dry-color,#efbd07)", fan: "#00bcd4" };
+  const MODE_ACTION = { heat: "heating", cool: "cooling", dry: "drying", fan_only: "fan", heat_cool: "idle", auto: "idle" };   // the action sensor gives a mode
   const tintTile = el => {
     const c = el._config, h = el.hass, so = c && h && typeof c.entity === "string" && h.states[c.entity], card = el.shadowRoot && el.shadowRoot.querySelector("ha-card");
     let col = "";
     if (so && card && TINT_DOMAINS.has(c.entity.split(".")[0]) && document.documentElement.style.getPropertyValue("--glass-tint-fill").trim()) {
-      if (c.entity.startsWith("climate.")) { const a = so.attributes.hvac_action; col = so.state === "off" || so.state === "unavailable" ? "" : ACTION[a] || (card.classList.contains("active") ? "var(--tile-color)" : ""); }
+      if (c.entity.startsWith("climate.")) {
+        let a = so.attributes.hvac_action;
+        if (a === undefined) { const est = h.states["sensor.yadash_" + c.entity.slice(8) + "_action"]; a = est && MODE_ACTION[est.state]; }   // no hvac_action (e.g. an air conditioner): the YADASH action sensor, as the badge uses
+        col = so.state === "off" || so.state === "unavailable" ? "" : ACTION[a] || (card.classList.contains("active") || a ? "var(--tile-color)" : "");
+      }
       else if (card.classList.contains("active")) col = card.style.getPropertyValue("--tile-color") || "var(--state-icon-color)";
     }
     if (col.includes("--tile-color")) col = card.style.getPropertyValue("--tile-color") || "var(--state-icon-color)";   // its own colour, read before the tint replaces it
@@ -279,6 +287,31 @@
   }));
   // after a tap opened a more-info dialog, HA gives the focus back to the card when it closes, and the browser shows the focus ring
   // (a coloured border on the tile). Only after a pointer: a keyboard user keeps the ring.
+  // a click on a button: a soft light spreads from its middle and fades (0.6 s). Drawn in an overlay clipped to the button's shape,
+  // so the button's own layout and styles stay as they are. Buttons: real buttons, role=button, and small rounded areas that are clickable.
+  if (!window.__glassRipple) { window.__glassRipple = true;
+    const isBtn = (e) => { if (!(e instanceof Element)) return false; const t = e.localName;
+      if (/^(button|ha-icon-button|ha-control-button|mwc-button|ha-button)$/.test(t) || e.getAttribute("role") === "button") return true;
+      if (!/^(div|span|ha-card)$/.test(t)) return false; const c = getComputedStyle(e); if (c.cursor !== "pointer") return false;
+      const r = e.getBoundingClientRect(); return r.width >= 24 && r.height >= 24 && r.width <= 640 && r.height <= 260 && parseFloat(c.borderTopLeftRadius) > 0; };
+    window.addEventListener("pointerdown", (ev) => {
+      if (ev.button > 0 || matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.hasAttribute("data-yadash-edit")) return;
+      const path = ev.composedPath(); let b = null;
+      for (let i = 0; i < Math.min(path.length, 14); i++) { const e = path[i]; if (!isBtn(e)) continue;
+        const own = /^(button|ha-icon-button|ha-control-button|mwc-button|ha-button)$/.test(e.localName) || e.getAttribute("role") === "button" || (e.classList && e.classList.contains("bubble-sub-button"));
+        if (own) { b = e; break; }   // a button of its own inside a card (a sub-button): that button
+        b = e; }   // else the outermost clickable area: the whole tile, not its icon
+      if (!b || b.closest && b.closest("input,textarea,ha-slider,ha-control-slider")) return;
+      const r = b.getBoundingClientRect(), cs = getComputedStyle(b), d = Math.hypot(r.width, r.height);
+      const box = document.createElement("div");
+      box.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;border-radius:${cs.borderRadius};overflow:hidden;pointer-events:none;z-index:2147483000`;
+      const dot = document.createElement("div");
+      dot.style.cssText = `position:absolute;left:${r.width / 2 - d / 2}px;top:${r.height / 2 - d / 2}px;width:${d}px;height:${d}px;border-radius:50%;background:rgba(255,255,255,.28);transform:scale(0);opacity:1`;
+      box.append(dot); document.body.append(box);
+      dot.animate([{ transform: "scale(0)", opacity: 1 }, { transform: "scale(1)", opacity: 0 }], { duration: 600, easing: "ease-out" }).onfinish = () => box.remove();
+      setTimeout(() => box.remove(), 1000);
+    }, { capture: true, passive: true });
+  }
   if (!window.__glassFocusFix) { window.__glassFocusFix = true; let ptr = false;
     window.addEventListener("pointerdown", () => { ptr = true; }, { capture: true, passive: true });
     window.addEventListener("keydown", () => { ptr = false; }, { capture: true, passive: true });

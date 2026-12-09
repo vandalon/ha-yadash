@@ -413,6 +413,18 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         ps = sorted(power_idx.get("ps", {}).get(dev, []), key=lambda p: (p.endswith("_device_power"), p)) if dev else []   # the load, not the plug's own use
         return ("states('%s')" % ps[0], "state_attr('%s','unit_of_measurement')" % ps[0], ps[0]) if ps else None   # [2]: the sensor itself (for its graph)
 
+    def entity_card(e, nm=None):   # the default card of one entity (a room's switch card; a card added "by entity"): a switch with power info shows the draw in its button (a tile cannot show another entity); the rest stay native tiles
+        nm = nm or fname(e) or e; src = switch_power(e) if e.startswith(("switch.", "input_boolean.")) else None
+        if not src: return {"type": "tile", "entity": e, "name": nm, "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"}, "hold_action": {"action": "toggle"}}
+        card = BB.button(e, nm,   # the entity's icon, else a plug / switch by state; the state line with the watts
+                         "{{ state_attr(entity,'icon') or ('mdi:power-plug' if state_attr(entity,'device_class') == 'outlet' and is_state(entity,'on') else 'mdi:power-plug-off' if state_attr(entity,'device_class') == 'outlet' else 'mdi:toggle-switch' if is_state(entity,'on') else 'mdi:toggle-switch-off') }}",
+                         "{% set v = " + src[0] + " | float(none) %}{% set u = " + src[1] + " %}{% set w = (v * 1000 if u == 'kW' else v) if v is not none else none %}{{ state_translated(entity) }}"
+                         "{% if w is not none %} · {{ (w/1000) | round(2) ~ ' kW' if w >= 1000 else (w | round(0) | int) ~ ' W' }}{% endif %}",
+                         "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", {"action": "more-info"}, {"action": "toggle"})
+        SGH_ = int(G.get("sensor_graph_hours", 12) or 0)
+        if len(src) > 2 and SGH_ and e not in ((R.get(next((r_ for r_ in rooms if e in (rooms[r_].get("switch") or [])), None)) or {}).get("switch_graph_off") or []):   # a faint graph of its power sensor behind the button (Settings: per switch)
+            return {"type": "custom:yadash-graph-bg", "entity": e, "graph": src[2], "hours": SGH_, "card": card}
+        return card
     def _cap(n): return n[:1].upper() + n[1:]   # "Hal lamp" without the room: "Lamp", not "lamp"
     def strip_room(rid, n): return _cap(n.removeprefix(rname(rid) + " ").strip()) if G.get("strip_area_names", True) else n
 
@@ -1330,18 +1342,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         sw = [e for e in rooms[rid]["switch"] if e in st]
         if sw:
             out.append({"type": "heading", "heading": G["text_switches"], "heading_style": "subtitle"})
-            def switch_card(e):   # a switch with power info shows the draw in its button (a tile cannot show another entity); the rest stay native tiles
-                nm = strip(fname(e)) or e; src = switch_power(e)
-                if not src: return {"type": "tile", "entity": e, "name": nm, "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"}, "hold_action": {"action": "toggle"}}
-                card = BB.button(e, nm,   # the entity's icon, else a plug / switch by state; the state line with the watts
-                                 "{{ state_attr(entity,'icon') or ('mdi:power-plug' if state_attr(entity,'device_class') == 'outlet' and is_state(entity,'on') else 'mdi:power-plug-off' if state_attr(entity,'device_class') == 'outlet' else 'mdi:toggle-switch' if is_state(entity,'on') else 'mdi:toggle-switch-off') }}",
-                                 "{% set v = " + src[0] + " | float(none) %}{% set u = " + src[1] + " %}{% set w = (v * 1000 if u == 'kW' else v) if v is not none else none %}{{ state_translated(entity) }}"
-                                 "{% if w is not none %} · {{ (w/1000) | round(2) ~ ' kW' if w >= 1000 else (w | round(0) | int) ~ ' W' }}{% endif %}",
-                                 "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", {"action": "more-info"}, {"action": "toggle"})
-                SGH_ = int(G.get("sensor_graph_hours", 12) or 0)
-                if len(src) > 2 and SGH_ and e not in (RO.get("switch_graph_off") or []):   # a faint graph of its power sensor behind the button (Settings: per switch)
-                    return {"type": "custom:yadash-graph-bg", "entity": e, "graph": src[2], "hours": SGH_, "card": card}
-                return card
+            def switch_card(e): return entity_card(e, strip(fname(e)) or e)
             out.append({"type": "grid", "columns": 2, "square": False, "cards": [switch_card(e) for e in sw], "card_mod": {"style": MOD2}})
         opn = [e for e in doors(rid) + windows(rid) if e in st]
         oo = [e for e in (RO.get("openings_order") or []) if e in opn]   # doors and windows in an order of their own (edit mode drag); unset = doors first, then windows
@@ -1608,7 +1609,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                                           ":host { --glass-rim-tint: transparent; } ha-card::before, ha-card::after { display: none !important; }\n"
                                           ":host { display: block; position: relative; z-index: 2; margin-bottom: -60px; pointer-events: none; } ha-card { pointer-events: auto; width: 210px !important; margin-left: auto; margin-right: 4px; }\n"
                                           "*, *:hover, *::before, *::after { background: none !important; outline: none !important; filter: none !important; border-color: transparent !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }\n"
-                                          "ha-card, ha-card:hover, .bubble-button-card-container:hover { background: none !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; transform: none !important; }\n.bubble-feedback-element, .bubble-feedback-container { display: none !important; }\n"
+                                          "ha-card, ha-card:hover, .bubble-button-card-container:hover { background: none !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; transform: none !important; }\n.bubble-feedback-element, .bubble-feedback-container, ha-ripple { display: none !important; }\n"
                                           ".bubble-name { transition: color .15s; } ha-card:hover .bubble-name { color: var(--primary-text-color) !important; }\n")   # hover: only a brighter text   # inside the diagram's empty top right corner
             semlink["show_icon"] = False
         if not PW.get("show_water") and not SEMX: pf["styles"] = NO_WATER_CSS   # the card has no option for it: hide the water circle and its line (the slot stays, like HA's own spacer)
@@ -1912,8 +1913,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         """The charging controls of a car's pop-up, from EV Smart Charging or SEM."""
         E, out = s["entities"], []
 
+        def ic(role, name, icon, **kw):   # a select or number of the charger on one line (custom:yadash-inline-control)
+            if role not in E: return
+            if E[role].split(".")[0] in ("select", "input_select"):   # a choice: Bubble Card's select (the name left, the pull-down right)
+                out.append({"type": BB.BUBBLE, "card_type": "select", "entity": E[role], "name": name, "icon": icon, "show_state": True, "styles": BB.icon_css("var(--state-icon-color)") + ".bubble-icon-container { border-radius: 50% !important; width: 36px !important; height: 36px !important; min-width: 36px !important; }\n.bubble-name { font-weight: 500 !important; }\n.bubble-name { font-size: 14px !important; font-weight: 500 !important; } .bubble-state { font-size: 12px !important; opacity: .8 !important; }\n" + ".bubble-dropdown-arrow { border-radius: 50% !important; background: var(--glass-button-sheen, none), var(--glass-button-fill, rgba(255,255,255,.08)) !important; box-shadow: var(--glass-button-rim, inset 0 0 0 1px rgba(255,255,255,.14)) !important; color: var(--glass-button-text, var(--primary-text-color)) !important; }\n", "grid_options": {"columns": 6, "rows": 1}, **kw})   # the icon as on our other tiles; the pull-down button glass
+            else: out.append({"type": "custom:yadash-inline-control", "entity": E[role], "name": name, "icon": icon, "grid_options": {"columns": 6, "rows": 1}, **kw})   # an amount: our own - value + pill
         def t(role, name, cols=6, **kw):
-            if role in E: out.append({"type": "tile", "entity": E[role], "name": name, "grid_options": {"columns": cols}, **kw})
+            if role in E: out.append({"type": "tile", "entity": E[role], **({"name": name} if name else {}), "grid_options": {"columns": cols}, "icon_tap_action": {"action": "more-info"}, **kw})   # icon_tap_action: Home Assistant draws its round icon circle, as on the other charge tiles
 
         if s["system"] == "evsc":
             t("status", "Charging status", 12, icon="mdi:information-box-outline")
@@ -1927,14 +1933,16 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             t("charge_by", "Charge by")
             t("pause", "Pause charging", tap_action={"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": E.get("pause")}}, hide_state=True)
             cw = 6 if "connected_switch" in E else 12
-            t("connected", "Car connected", cw, icon="mdi:ev-plug-type2")   # the plug, not the charging state: the charge mode below says that
-            t("connected_switch", "Connected", 6, icon="mdi:power-plug", tap_action={"action": "toggle"})   # the helper that sets it, when SEM reads one
-            t("mode", "Charge mode", 6, features=[{"type": "select-options"}])
-            t("target_type", "Target in", 6, features=[{"type": "select-options"}])
+            if "connected" in E:   # one line: "Plugged in" or "Not plugged in" (the plug at any charger; the house is the switch next to it)
+                out.append(dict(BB.button(E["connected"], "{{ 'Plugged in' if is_state(entity,'on') else 'Not plugged in' }}", "mdi:ev-plug-type2", None, "{{ 'amber' if is_state(entity,'on') else 'grey' }}", extra_css=".bubble-icon-container { border-radius: 50% !important; width: 36px !important; height: 36px !important; min-width: 36px !important; }\n.bubble-name { font-weight: 500 !important; }\n"), grid_options={"columns": cw}))   # the plug, not the charging state: the charge mode below says that
+            if "connected_switch" in E:   # one line: connected to the house charger or not; a tap toggles it
+                out.append(dict(BB.button(E["connected_switch"], "{{ 'Connected to home' if is_state(entity,'on') else 'Not connected to home' }}", "mdi:home-lightning-bolt-outline", None, "{{ 'amber' if is_state(entity,'on') else 'grey' }}", {"action": "toggle"}, extra_css=".bubble-icon-container { border-radius: 50% !important; width: 36px !important; height: 36px !important; min-width: 36px !important; }\n.bubble-name { font-weight: 500 !important; }\n"), grid_options={"columns": 6}))   # your own switch: its own name and icon
+            ic("mode", "Charge mode", "mdi:lightning-bolt")   # one line: name left, the choice in a small pill right
+            ic("target_type", "Target in", "mdi:target")
             for kind, state in (("kwh", "kwh"), ("soc", "soc")):
-                for role, name in (("min_" + kind, "At least"), ("max_" + kind, "Up to")):
+                for role, name in (("min_" + kind, "Min. charge"), ("max_" + kind, "Max. charge")):
                     vis = {"visibility": [{"condition": "state", "entity": E["target_type"], "state": state}]} if "target_type" in E else {}
-                    t(role, name, features=[{"type": "numeric-input", "style": "buttons"}], **vis)
+                    ic(role, name, "mdi:arrow-collapse-up" if role.startswith("min") else "mdi:arrow-collapse-down", **vis)
             t("power", "Charging power")
             t("session", "Session energy")
             t("solar_share", "Solar share")
@@ -1969,13 +1977,16 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if ch.get("area_id") == c.get("area_id") and (c.get("area_id") or (len(cars) == 1 and len(chargers) == 1)) or ch.get("power") in listed or ch.get("device_id") in listed:   # same area, or the only car and the only charger
                     for k, nm in (("charge_switch", ch["name"]), ("power", ch["name"] + " power"), ("energy", ch["name"] + " energy")):
                         if ch.get(k): tl.append({"type": "tile", "entity": ch[k], "name": nm})
+            GR = ((E.get("groups") or {}).get(b) or {}); CSW = (E.get("connected_switch") or {}).get(b)   # entities added to a group in edit mode; the Connected switch picked there
+            tl += [entity_card(e) for e in GR.get("car") or [] if e in st]
             cards = [{"type": "custom:yadash-ev-card", "battery": b, **({"name": name} if (E.get("names") or {}).get(b) else {}), **({"cost": EVC} if EVC else {}), "grid_options": {"columns": 12}}]
-            if tl: cards.append({"type": "grid", "columns": 2, "square": False, "cards": tl, "grid_options": {"columns": 12}})
+            if tl: cards.append({"type": "grid", "columns": 2, "square": False, "cards": tl, "grid_options": {"columns": 12}, "yadash_group": {"battery": b, "group": "car", "name": "Car", "entities": GR.get("car") or []}})
             if CC.get(b): cards.append({"type": "tile", "entity": CC[b], "name": "Climate", "features": [{"type": "climate-hvac-modes"}, {"type": "target-temperature"}], "features_position": "bottom", "grid_options": {"columns": 12}})   # the car's air conditioning: on / off and target temperature
             if c.get("limit"): cards.append({"type": "tile", "entity": c["limit"], "name": "Charge limit", "features": [{"type": "numeric-input", "style": "slider"}], "features_position": "bottom", "grid_options": {"columns": 12}})
             tr = (E.get("trackers") or {}).get(b) or c.get("tracker")   # the chosen one, else the car device's own
             if tr: cards.append({"type": "map", "entities": [tr], "default_zoom": 14, "aspect_ratio": "16:9", "grid_options": {"columns": 12}})
             s = setup_for(setups, b, len(cars), (E.get("control") or {}).get(b))
+            if s and CSW: s = dict(s, entities=dict(s["entities"], connected_switch=CSW))
             if s:
                 ctl = ev_charge(s)
                 both = car_setups(setups, b, len(cars))
@@ -1984,6 +1995,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     sets = [{"id": both[k]["id"], "name": k.upper(), "cards": [c for c in ev_charge(both[k]) if c.get("entity") not in {both[k]["entities"].get(r) for r in ("status", "connected", "connected_switch")} - {None}]} for k in ("evsc", "sem")]
                     if all(x["cards"] for x in sets):
                         ctl = [{"type": "custom:yadash-ev-control-card", "battery": b, "selected": s["id"], "sets": sets, "grid_options": {"columns": 12}}]
+                ctl += [dict(entity_card(e), grid_options={"columns": 6}) for e in GR.get("charging") or [] if e in st]
+                G_ = {"battery": b, "group": "charging", "name": "Charging", "entities": GR.get("charging") or [], "connected_switch": CSW or ""}
+                ctl = [dict(x, yadash_group=G_) for x in ctl]   # every charging card opens the group settings in edit mode
                 cards[1:1] = ctl   # right under the car card
             pops.append({"type": "custom:popup-card", "card_type": "pop-up", "hash": h, "name": name, "icon": "mdi:car-electric", "full_width_on_mobile": True, "cards": cards, "grid_options": {"columns": 12}})
         if len(pops) > 1:   # two or more cars: one tile (the first car's entity, so its stored place stays) and one pop-up with a car switch at the top
@@ -1995,7 +2009,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             PLS = [("is_state('" + c["plug"] + "','on')") for c in cars if c.get("plug")]
             tiles = [dict(tiles[0], icon_color=col, badge_color=car_badge_color(CH), tap_action={"action": "navigate", "navigation_path": "#ev-cars"},
                           badge_icon=car_badge(CH, "(" + " or ".join(PLS) + ")" if PLS else "false"))]
-            sw = {"type": "custom:yadash-ev-cars-card", "cars": [{"name": p["name"], "cards": pop_cards(p["hash"], p["cards"]) if p["hash"] in POPS else p["cards"]} for p in pops], "grid_options": {"columns": 12}}   # a pop-up of one car edited earlier keeps those settings
+            for p_ in pops: RAW_POPS.setdefault(p_["hash"], {"name": p_["name"], "cards": list(p_["cards"])})   # edit mode: each car in the Cars pop-up is edited as its own pop-up
+            sw = {"type": "custom:yadash-ev-cars-card", "cars": [{"name": p["name"], "hash": p["hash"], "cards": pop_cards(p["hash"], p["cards"]) if p["hash"] in POPS else p["cards"]} for p in pops], "grid_options": {"columns": 12}}   # a pop-up of one car edited earlier keeps those settings
             pops = [{"type": "custom:popup-card", "card_type": "pop-up", "hash": "#ev-cars", "name": "Cars", "icon": "mdi:car-electric", "full_width_on_mobile": True, "cards": [sw], "grid_options": {"columns": 12}}]
         return tiles, pops
 
@@ -2186,6 +2201,12 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _T("passes")
     from .domain_tabs import domain_views
     _dv = domain_views(snap, P); _T("domain tabs")
+    def _by_entity(n):   # cards added "by entity" (custom:yadash-entity) become that entity's default card
+        if isinstance(n, list): return [_by_entity(x) for x in n]
+        if not isinstance(n, dict): return n
+        if n.get("type") == "custom:yadash-entity" and n.get("entity") in st: return dict(entity_card(n["entity"], n.get("name")), **({"grid_options": n["grid_options"]} if n.get("grid_options") else {}), yadash_from=copy.deepcopy(n))   # yadash_from: edit mode finds the stored card by it
+        return {k_: _by_entity(v_) for k_, v_ in n.items()}
+    view = _by_entity(view)
     conf = {"views": [view, *([dict(sem_view(G), **{k: view[k] for k in ("background", "theme") if k in view})] if sem_installed(snap) else []), *_dv], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}
     def xb_top(x):   # a card with the volume chip top right: shuffle and crossfade sit left of that chip (every kind of player)
         if isinstance(x, list):

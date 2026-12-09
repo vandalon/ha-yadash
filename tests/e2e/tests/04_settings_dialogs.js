@@ -9,8 +9,8 @@ module.exports = { name: "settings-dialog", viewports: ["desktop", "phone"], asy
     await L.sleep(1500);
     const txt = await p.evaluate(() => window.__deep(".hd-modal").map((m) => m.innerText).join("\n"));
     t.ok(txt.length > 20, label + " dialog opens", txt.slice(0, 60));
-    // The Add card dialog lists Home Assistant's "Entity" and "Entity filter" cards by their own names: those lines are allowed there.
-    const chk = label === "Add card" ? txt.split("\n").filter((l) => !["Entity", "Entity filter"].includes(l.trim())).join("\n") : txt;
+    // The Add card dialog lists Home Assistant's "Entity" and "Entity filter" cards by their own names, and our "Entity (default card)": those lines are allowed there.
+    const chk = label === "Add card" ? txt.split("\n").filter((l) => !["Entity", "Entity filter", "Entity (default card)"].includes(l.trim())).join("\n") : txt;
     const bad = BANNED.filter((r) => r.test(chk)).map((r) => (chk.match(r) || [""])[0]);
     t.ok(bad.length === 0, label + " dialog has no banned or raw terms", bad.join(", "));
     t.ok(!/tts pill|placeholder|lorem/i.test(txt), label + " dialog has no placeholder text");

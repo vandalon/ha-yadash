@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Glass look for the big volume and light sliders in pop-ups and for the mute button. Tap glow starts from the middle of a button. Badges sit on the corner of small filled tiles.
+- Car pop-up charge controls on one line: Charge mode and Target in use Bubble Card's select, Min. charge and Max. charge a small - value + pill that moves in steps of 5. "Plugged in" and "Connected to home" are one-line tiles.
+- A click on a button or tile shows a soft light that spreads from the tap point and fades.
+- Car pop-up groups in edit mode: tap the charging controls or the car tiles to add entities to that group (each gets its default card). The charging group also has a "Connected at home" switch, shown next to "Plugged in" (the plug sensor, which is on at any charger). With more than one car, edit mode works on the car that is shown: its cards can be moved, resized and tapped as in a pop-up of one car.
+- Add card has "Entity (default card)": pick an entity and it gets the card a room gives it (for example a switch with its power use), also in pop-ups.
+- A tap outside an edit dialog no longer closes it. Close with ×, Cancel or Esc.
+- Filled top tiles use a softer pastel tint. The settings cog shows a glass light under the mouse.
+- Climate tiles without their own heat or cool state (for example air conditioners in Heat/Cool) get the tile color from the YADASH action sensor, the same as the badge.
+- SEM link in the Power pop-up: no box on hover, only brighter text.
 - Power pop-up: a "Use SEM" setting. Off shows the Home Assistant energy flow even when SEM is installed. The SEM link sits in the top corner of the SEM diagram.
 - Cost tiles make the amount smaller (down to 60 %) when it does not fit.
 - Air conditioners and thermostats that load after YADASH at start (cloud devices) get their heat or cool sensor too. Before, their tiles stayed grey until the next restart.

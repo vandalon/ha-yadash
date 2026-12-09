@@ -388,10 +388,10 @@ window.__yadashDialogs = function (X) {
     })().catch(() => []));
   }
   function pickType(area, roomName, cards) {
-    const POP = ["tile", "entities", "button", "markdown", "glance", "heading", "picture-entity", "gauge"];   // the simple, common ones first
+    const POP = ["custom:yadash-entity", "tile", "entities", "button", "markdown", "glance", "heading", "picture-entity", "gauge"];   // the simple, common ones first
     const words = (t) => String(t).replace(/^custom:/, "").replace(/[-_]+/g, " ").replace(/\bcard\b/i, "").trim().replace(/^./, (c) => c.toUpperCase()) || String(t);
     const listed = new Set((window.customCards || []).map((c) => "custom:" + c.type)), ok = (b) => !/^custom:/.test(b[0]) || (!listed.has(b[0]) && !!customElements.get(b[0].slice(7)));   // a YADASH card of our own list: only when it is loaded here and not listed by itself already
-    const pop = POP.map((t) => BUILTIN.find((b) => b[0] === t)).filter(Boolean), rest = BUILTIN.filter((b) => !POP.includes(b[0]) && ok(b)).sort((a, b) => a[1].localeCompare(b[1]));
+    const pop = POP.map((t) => t === "custom:yadash-entity" ? [t, "Entity (default card)"] : BUILTIN.find((b) => b[0] === t)).filter(Boolean), rest = BUILTIN.filter((b) => !POP.includes(b[0]) && ok(b)).sort((a, b) => a[1].localeCompare(b[1]));
     const cust = (window.customCards || []).map((c) => ["custom:" + c.type, c.name && !/^custom:/.test(c.name) ? c.name : words(c.type)]).sort((a, b) => a[1].localeCompare(b[1]));
     const all = [...pop, ...rest, ...cust];
     const grid = el("div", { class: "hd-types" });
@@ -626,12 +626,32 @@ window.__yadashDialogs = function (X) {
     const title = (top && ((t.node && (t.node.config || t.node._config) || {}).title || "Live top power users")) || (est && est.attributes && est.attributes.friendly_name) || String(me.name || "Card").replace(/^custom:/, "").replace(/[-_]+/g, " ").replace(/\bcard\b/i, "").trim().replace(/^./, (c) => c.toUpperCase()) || "Card";
     // a custom card: "Edit card" saves an own copy (it takes the generated card's place; remove the copy and show the card again to go back)
     let own = t.node && (t.node.config || t.node._config); if (own && own.type === "custom:yadash-placeholder") own = own.config;
+    // groups of a car pop-up: add entities (each gets its default card); charging: the Connected switch next to "Car connected".
+    // One car: the tapped group. Several cars (one switcher card): every group of every car.
+    const gseen = new Set(), grps = [];
+    const gwalk = (c, car) => { if (!c || typeof c !== "object") return; if (Array.isArray(c)) return c.forEach((x) => gwalk(x, car));
+      if (c.yadash_group && !gseen.has(c.yadash_group.battery + c.yadash_group.group)) { gseen.add(c.yadash_group.battery + c.yadash_group.group); grps.push({ ...c.yadash_group, car }); }
+      for (const [k, v] of Object.entries(c)) if (k !== "yadash_group" && v && typeof v === "object") gwalk(v, k === "cars" ? null : (c.name && Array.isArray(c.cards) && !c.type ? c.name : car)); };
+    if (own) gwalk(own, null);
+    const gforms = grps.map((grp) => {
+      const gf = document.createElement("ha-form"); gf.hass = hass();
+      gf.schema = [{ name: "entities", selector: { entity: { multiple: true } } }, ...(grp.group === "charging" ? [{ name: "connected_switch", selector: { entity: { domain: ["input_boolean", "switch"] } } }] : [])];
+      gf.data = { entities: grp.entities || [], ...(grp.group === "charging" ? { connected_switch: grp.connected_switch || "" } : {}) };
+      gf.computeLabel = (x) => ({ entities: "Added entities", connected_switch: "Connected at home" })[x.name];
+      gf.computeHelper = (x) => ({ entities: "Each one gets its default card in this group, the same card a room gives it.", connected_switch: "A switch or toggle that says the car is connected to the house charger. The Plugged in sensor only says that the car is plugged in somewhere." })[x.name];
+      gf.addEventListener("value-changed", (e) => { gf.data = e.detail.value; });
+      return { grp, gf, g0: JSON.stringify(gf.data), box: el("div", {}, [el("div", { style: "margin:12px 0 2px;font-weight:500" }, (grp.car ? grp.car + ": " : "") + grp.name + " group"), gf]) };
+    });
+    const grp = grps.length === 1 ? grps[0] : null;
     const editBtn = me.shown && own && thirdParty(own.type) ? el("button", { class: "hd-btn", onclick: () => editCard(t.hash, P.name, P.added || [], null, own, own.type, [...(P.hidden || []).filter((k) => k !== me.key), me.key]) }, "Edit card") : null;
-    const panel = modal(title, "Card in " + P.name, el("div", {}, [f, ...(top ? [top.box] : []), ...(sf ? [el("div", { style: "margin:10px 0 2px;font-weight:500" }, sec.title + ": settings"), el("div", { class: "hd-sub", style: "margin:0 0 6px" }, "These settings belong to the whole pop-up, not to this card."), sf, autoRow(sf)] : [])]), [
+    const panel = modal(grp ? grp.name + " group" : grps.length ? "Cars" : title, "Card in " + P.name, el("div", {}, [f, ...gforms.map((x) => x.box), ...(top ? [top.box] : []), ...(sf ? [el("div", { style: "margin:10px 0 2px;font-weight:500" }, sec.title + ": settings"), el("div", { class: "hd-sub", style: "margin:0 0 6px" }, "These settings belong to the whole pop-up, not to this card."), sf, autoRow(sf)] : [])]), [
       editBtn, el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
       el("button", { class: "hd-btn primary", onclick: async () => {
         const shownCh = f.data.shown !== me.shown, secCh = sf && JSON.stringify(sf.data) !== s0;
         const on = top ? [...top.on] : [], tops = on.length ? [{ type: "yadash/edit/top_power", entity_id: on[0].entity, ignored: false, auto: on[0].auto, also: on.slice(1).map((x) => ({ entity_id: x.entity, auto: x.auto })) }] : [];   // Show: saved at once, as the eye-off on a row; every ticked sensor in one call (one undo step)
+        const gcs = gforms.filter((x) => JSON.stringify(x.gf.data) !== x.g0).map(({ grp: g, gf }) => ({ type: "yadash/edit/ev_group", battery: g.battery, group: g.group, entities: (gf.data.entities || []).filter(Boolean), ...(g.group === "charging" ? { connected_switch: gf.data.connected_switch || "" } : {}) }));
+        if (gcs.length && !tops.length && !shownCh && !secCh) { for (const c of gcs.slice(0, -1)) await hass().callWS(c); return save(gcs[gcs.length - 1], panel); }
+        for (const c of gcs) await hass().callWS(c);
         if (tops.length && !shownCh && !secCh) return save(tops[0], panel);
         for (const c of tops) await hass().callWS(c);
         if (!shownCh && !secCh) return closeDialog();

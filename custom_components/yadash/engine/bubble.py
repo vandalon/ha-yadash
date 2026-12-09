@@ -189,8 +189,8 @@ def climate_mode_badge(e, est: str | None = None) -> tuple[dict, str]:
     return sv, css
 
 FILLED_CSS = (".bubble-icon-container { background: transparent !important; }\n"
-              ".bubble-button-card-container { background-image: linear-gradient(color-mix(in srgb, %(c)s 28%%, transparent), color-mix(in srgb, %(c)s 28%%, transparent)) !important; }\n"
-              ":host { --glass-rim-tint: color-mix(in srgb, %(c)s 25%%, transparent); }\n")
+              ".bubble-button-card-container { background-image: linear-gradient(color-mix(in srgb, color-mix(in srgb, %(c)s 50%%, #fff) 24%%, transparent), color-mix(in srgb, color-mix(in srgb, %(c)s 50%%, #fff) 24%%, transparent)) !important; }\n"
+              ":host { --glass-rim-tint: color-mix(in srgb, %(c)s 15%%, transparent); }\n")
 
 
 def _badge_uri(path: str) -> str:
@@ -213,6 +213,11 @@ def badge_css(icon, color, text=None) -> str:
             ".bubble-icon-container::after { content: %s; display: %s; position: absolute; %s box-sizing: border-box;"
             " background: %s center / 13px 13px no-repeat, %s; box-shadow: 0 0 0 1.5px var(--ha-card-background, var(--card-background-color, #fff));"
             " color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }\n" % (_jinja_or_text(text or ""), show, size, img, col))
+
+
+BADGE_CORNER_CSS = (".bubble-icon-container { position: static !important; }\n"   # the badge (::after of the icon box) then places itself on the tile
+                    ".bubble-button-card-container, .bubble-container, .bubble-button-container { overflow: visible !important; }\n.bubble-button-card-container { position: relative !important; }\n"
+                    ".bubble-icon-container::after { top: -6px !important; right: -6px !important; }\n")
 
 
 ICON_ONLY_CSS = (".bubble-name-container { display: none !important; }\n"   # a small Home tile with only its icon: the icon in the middle
@@ -240,6 +245,7 @@ def from_template(t: dict) -> dict:
         css += ICON_ONLY_CSS
         x = color_expr(t.get("icon_color"))
         if x: css = FILLED_CSS % {"c": x} + css   # the whole tile in a tint of the icon colour (the glass kept), no circle behind the icon
+        if x and (t.get("badge_icon") or t.get("badge_text")): css += BADGE_CORNER_CSS   # a filled tile: the badge on the tile's corner, wherever the icon sits
     if t.get("yadash_one_line"): css += ".bubble-name, .bubble-state { -webkit-line-clamp: 1 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; display: block !important; }\n.bubble-container { container: yd-one / inline-size; }\n@container yd-one (max-width: 150px) { .bubble-name { font-size: 13px !important; } .bubble-state { font-size: 11px !important; } }\n"   # one line each, cut with … when too long; a smaller font on a narrow tile (three in a row)
     if t.get("yadash_state_prefix"): css += PREFIX_CSS % json.dumps(t["yadash_state_prefix"])
     old = json.dumps([t.get("card_mod"), t.get("styles")])

@@ -997,6 +997,27 @@ async def ws_top_power(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/ev_group", vol.Required("battery"): cv.entity_id, vol.Required("group"): vol.In(["car", "charging"]),
+                                  vol.Optional("entities", default=[]): [cv.entity_id], vol.Optional("connected_switch"): vol.Any(cv.entity_id, "")})
+@websocket_api.async_response
+async def ws_ev_group(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """A group of a car pop-up (edit mode): the entities added to it (each gets its default card) and, for charging, the Connected switch."""
+    mgr = _mgr(hass); o = _opts(mgr); undo = copy.deepcopy(o)
+    ev = o.setdefault("home", {}).setdefault("ev", {}); b = msg["battery"]
+    g = ev.setdefault("groups", {}).setdefault(b, {})
+    if msg["entities"]: g[msg["group"]] = list(dict.fromkeys(msg["entities"]))
+    else: g.pop(msg["group"], None)
+    if not g: ev["groups"].pop(b, None)
+    if not ev["groups"]: ev.pop("groups")
+    if "connected_switch" in msg:
+        cs = ev.setdefault("connected_switch", {})
+        if msg["connected_switch"]: cs[b] = msg["connected_switch"]
+        else: cs.pop(b, None)
+        if not cs: ev.pop("connected_switch")
+    _write_all(hass, mgr, o)
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/top_power_get"})
 @websocket_api.async_response
 async def ws_top_power_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -1665,7 +1686,7 @@ def async_register(hass: HomeAssistant) -> None:
         for k, c in list(_SNAP_CACHE.items()): _SNAP_CACHE[k] = (0.0, c[1], c[2])
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
-    for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_top_tiles_set, ws_home_section_show, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
+    for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_ev_group, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_top_tiles_set, ws_home_section_show, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
               ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_color_presets_set, ws_popup_get, ws_popup_set,
               ws_doors_group_get, ws_doors_group_set, ws_doors_group_create):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))
