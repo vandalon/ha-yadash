@@ -50,6 +50,10 @@ export function start(api) {
         const l = areaLight(decodeURIComponent(location.hash.slice(1)).replace(/^room-/, "").replace(/-/g, "_"));
         if (l) return l;
       }
+      if (!found.length && !location.hash) {   // Home without a light card on screen: this device's room (device location), its biggest light group
+        const L = DIAL().location, st = hass() && hass().states, nm = L && st && st[L.entity] && st[L.entity].state, rid = nm && (L.areas || {})[nm];
+        const l = rid && areaLight(rid); if (l) return l;
+      }
     } else if (/^#room-/.test(location.hash) && !inside.length) return null;   // a room pop-up without a player card: the room's dial player (targets)
     const use = inside.length ? inside : found;
     use.sort((x, y) => x.top - y.top);
@@ -113,8 +117,8 @@ export function start(api) {
       lh.setAttribute("popover", "manual");
       lh.style.cssText = "position:fixed;inset:auto;margin:0;border:0;padding:0;background:none;color:#fff;overflow:visible;pointer-events:none;font:600 14px system-ui;text-align:center;transition:opacity .25s;opacity:0";
       lh.innerHTML = '<div id="n" style="position:absolute;left:50%;top:14px;transform:translateX(-50%);white-space:nowrap;text-shadow:0 1px 4px #000;z-index:1;max-width:90%;overflow:hidden;text-overflow:ellipsis"></div>' +
-        '<div style="position:absolute;inset:0;border-radius:32px;background:rgba(46,51,60,.6);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 18px rgba(0,0,0,.45);overflow:hidden">' + GLASS_RIM +
-        '<div id="f" style="position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(rgba(255,215,122,.6),rgba(255,180,60,.6))"></div></div>' +
+        '<div style="position:absolute;inset:0;border-radius:32px;background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.03)),rgba(46,51,60,.45);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.25),0 10px 30px rgba(0,0,0,.35);overflow:hidden">' + GLASS_RIM + '' + GLASS_RIM +
+        '<div id="f" style="position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(180deg,rgba(255,215,122,.6),rgba(255,180,60,.35));box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 -6px 20px rgba(255,190,80,.35)"><div style="position:absolute;left:50%;top:7px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:rgba(255,255,255,.7)"></div></div></div>' +
         '<div id="v" style="position:absolute;left:0;right:0;bottom:16px;text-shadow:0 1px 5px #000;font-size:44px;z-index:1"></div>';
       document.body.appendChild(lh);
     }

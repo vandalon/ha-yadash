@@ -2250,6 +2250,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         conf["yadash_behaviour"]["dial"] = {"home": G.get("dial_player") or MAIN or None, "turn": int(G.get("dial_turn") or 180), "rooms": drooms,
                                              "volume": {c: speaker(c) for c in players if speaker(c) != c},   # the volume target per player (Volume control)
                                              "auto": {c: tv_auto(c) for c in players if tv_auto(c)}}   # a TV on automatic: its receiver while that plays the TV's sound
+        if DEV_AREA:   # device location: on Home the two-finger light gesture uses this device's room (its biggest light group) when no light card is on screen
+            conf["yadash_behaviour"]["dial"]["location"] = {"entity": DEV_AREA, "areas": {(rname(a) if a in R else areas[a].get("name", a)): a for a in areas}}
     if G.get("autohide_header"):   # read by frontend/yadash-b-autohide-header.js via the loader (empty users = everyone)
         conf["autohide_header"] = {"users": list(G["autohide_users"])} if G.get("autohide_users") else True
     if G.get("hue_icons") is False:   # hass-hue-icons not installed: its hue:* icons fall back to mdi ones

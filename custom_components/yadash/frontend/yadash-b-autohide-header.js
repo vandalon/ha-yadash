@@ -17,7 +17,7 @@ export function start(api) {
   };
   const LAND = matchMedia("(orientation: landscape)"); let BASE, PULLUP;
   const NOTCH = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) <= 500;   // phone: pull-up into the notch / island area (portrait only)
-  const upd = () => { const up = NOTCH && !LAND.matches; BASE = up ? "env(safe-area-inset-top, 0px)" : "max(env(safe-area-inset-top, 0px), 14px)"; const tab = matchMedia("(pointer: coarse)").matches; PULLUP = up ? "-24px" : tab ? (LAND.matches ? "-16px" : "-16px") : "0px"; }; upd();   // iPad: 16 px pull-up in portrait and landscape (user)   // landscape, and iPad / desktop in any orientation: no notch on top, so the pull-up would push the TTS bar / first chip row off the screen: margin instead
+  const upd = () => { const up = NOTCH && !LAND.matches; BASE = up ? "calc(env(safe-area-inset-top, 0px) + 8px)" : "max(env(safe-area-inset-top, 0px), 14px)"; const tab = matchMedia("(pointer: coarse)").matches; PULLUP = up ? "-24px" : tab ? (LAND.matches ? "-16px" : "-16px") : "0px"; }; upd();   // iPad: 16 px pull-up in portrait and landscape (user)   // landscape, and iPad / desktop in any orientation: no notch on top, so the pull-up would push the TTS bar / first chip row off the screen: margin instead
      // hidden: first row starts just below the dynamic island
   const SCAN = () => 20000;   // how long after a page change the pinned cards are searched for (they render one by one)
   let chip = null, scanned = 0, scanUntil = 0;
@@ -78,10 +78,12 @@ export function start(api) {
     shown = true; set(false); lastY = window.scrollY;
   };
   const detach = () => { if (hdr) { hdr.style.transform = ""; hdr.style.transition = ""; hdr.style.backgroundColor = ""; hdr.style.boxShadow = ""; hdr.style.borderBottom = ""; const tt = hdr.querySelector(".main-title"); if (tt) tt.style.visibility = ""; } if (box) { box.style.paddingLeft = ""; box.style.paddingRight = ""; box.style.paddingTop = ""; box.style.marginTop = ""; box.style.transition = ""; } for (const c of chip || []) { c.style.opacity = ""; c.style.pointerEvents = ""; if (c._top0 !== undefined) c.style.top = c._top0; } root = hdr = box = chip = null; };
-  let wheel = 0, topStart = false;
+  let wheel = 0, topStart = false, topAt = 0, wheelAt = 0;   // topAt: when the page reached the top; wheelAt: the last wheel event
+  const WPULL = 600, SETTLE = 700;   // desktop: a wheel / trackpad pull needs more than a finger, and it counts only when it starts after the page came to rest at the top (no left-over swing of a scroll up)
   L(window, "scroll", () => {
     if (!root) return;
     const y = window.scrollY, d = y - lastY; lastY = y;
+    if (y <= 0 && d < 0) topAt = Date.now();
     const max = document.documentElement.scrollHeight - window.innerHeight;
     pad();
     if (y <= 0 || y >= max - 2) return;   // ignore the iOS rubber-band bounce at the top/bottom
@@ -94,7 +96,8 @@ export function start(api) {
   let mine = false;
   for (const t of ["hashchange", "popstate", "location-changed"]) L(window, t, chain);
   chain(); offs.push(() => { if (mine) document.documentElement.style.overscrollBehavior = ""; });
-  L(window, "wheel", e => { if (e.defaultPrevented || popOpen() || inDialog(e)) { wheel = 0; return; } if (root && window.scrollY <= 0 && e.deltaY < 0 && (wheel -= e.deltaY) > PULL) set(true); if (e.deltaY > 0 || window.scrollY > 0) wheel = 0; }, { passive: true });
+  L(window, "wheel", e => { if (e.defaultPrevented || popOpen() || inDialog(e)) { wheel = 0; return; } const now = Date.now(), gap = now - wheelAt; wheelAt = now; if (gap > 300) wheel = 0;   // a new gesture
+    if (root && window.scrollY <= 0 && e.deltaY < 0 && now - topAt > SETTLE && (gap > 300 || wheel > 0) && (wheel -= e.deltaY) > WPULL) set(true); if (e.deltaY > 0 || window.scrollY > 0) wheel = 0; }, { passive: true });
   L(window, "touchstart", e => { ty = e.touches[0].clientY; topStart = window.scrollY <= 0 && !popOpen() && !inDialog(e); }, { passive: true });   // the pull must start at the top
   L(window, "touchmove", e => { if (!root || ty === null || e.defaultPrevented) return; const dy = e.touches[0].clientY - ty;
     if (topStart && window.scrollY <= 0 && dy > PULL) set(true); else if (shown && dy < -40) set(false); }, { passive: true });

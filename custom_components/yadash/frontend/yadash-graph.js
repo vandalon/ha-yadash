@@ -24,15 +24,15 @@
     const [src, hours] = key.split("|"), ids = [...C.want.get(key)]; C.want.delete(key);
     const end = Date.now(), start = end - hours * 36e5, iso = (t) => new Date(t).toISOString(); let r = null;
     try {
-      r = src === "stat"
-        ? await h.callWS({ type: "recorder/statistics_during_period", start_time: iso(start), end_time: iso(end), statistic_ids: ids, period: "hour", types: ["mean", "state"] })
+      r = src !== "hist"
+        ? await h.callWS({ type: "recorder/statistics_during_period", start_time: iso(start), end_time: iso(end), statistic_ids: ids, period: src === "stat5" ? "5minute" : "hour", types: ["mean", "state"] })
         : await h.callWS({ type: "history/history_during_period", start_time: iso(start), end_time: iso(end), entity_ids: ids, minimal_response: true, no_attributes: true });
     } catch (err) { r = null; }
     for (const e of ids) {
       const k = key + "|" + e, c = C.hist.get(k); if (!c) continue;
       if (!r) { C.hist.delete(k); c.res(null); continue; }   // asked again at the next update
       const rows = r[e] || [];
-      const pts = src === "stat"
+      const pts = src !== "hist"
         ? rows.map((x) => [typeof x.start === "number" ? x.start : Date.parse(x.start), x.mean != null ? x.mean : x.state]).filter((p) => p[1] != null)
         : rows.map((x) => [x.lu != null ? x.lu * 1000 : Date.parse(x.last_updated || x.last_changed), parseFloat(x.s != null ? x.s : x.state)]);
       c.res(pts.map((p) => [p[0], Number(p[1])]));
@@ -141,12 +141,13 @@
       this._at = Date.now();
       const hours = Math.max(1, Number(c.hours) || 24), bar = c.chart === "bar";
       const step = Math.max(1, Number(c.step) || (bar ? 60 : hours > 48 ? 60 : 15)) * 6e4;
-      const src = c.source === "statistics" || (c.source !== "history" && hours > 48) ? "stat" : "hist";
+      const src = c.source === "statistics" || (c.source !== "history" && hours > 48) ? "stat" : c.source !== "history" && hours > 6 ? "stat5" : "hist";   // over 6 h: the 5-minute statistics (a few hundred rows, not every state change)
       const now = Date.now(), start = Math.floor((now - hours * 36e5) / step) * step, n = Math.ceil((now - start) / step);
       const pw = this._isPower();
       const one = async (e) => {
         let pts = await points(h, src, hours, e);
-        if (src === "hist" && c.source !== "history" && pts && !pts.some((p) => Number.isFinite(p[1]))) pts = await points(h, "stat", hours, e);   // no history kept (excluded from the recorder): the statistics
+        if (src === "stat5" && pts && !pts.some((p) => Number.isFinite(p[1]))) pts = await points(h, "hist", hours, e);   // no statistics (no state class): the history
+        else if (src === "hist" && c.source !== "history" && pts && !pts.some((p) => Number.isFinite(p[1]))) pts = await points(h, "stat", hours, e);   // no history kept (excluded from the recorder): the statistics
         if (!pts) return null;
         const live = h.states[e], lv = live ? parseFloat(live.state) : NaN;
         if (Number.isFinite(lv)) pts = pts.concat([[now - 1, lv]]);   // up to now: the current state

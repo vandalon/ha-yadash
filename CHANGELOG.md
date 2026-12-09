@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Graphs over more than 6 hours load faster: they use the 5-minute statistics of Home Assistant instead of every state change. A sensor without statistics still uses its history.
+- iPhone with a notch or dynamic island: 8 px space between it and the first row when the top bar is hidden (it was 0).
+- Shutter buttons: up or down turns blue at once on a tap, stays blue while the shutter runs and 2 s after; stop clears it at once. No mark at rest.
+- Volume pop-up: the mute button works on phones (a tap did nothing there). Two-finger light slider: the same glass look as the volume pop-up. On the main screen, with device location on, the two-finger light gesture uses the room of this device when no light card is on screen.
+- Desktop: the top bar shows only after a clear scroll up when the page is already at the top, not at the end of a fast scroll up.
 - Player card: "Play on Sonos again?" no longer shows after a reload or restart. It asks only when the card has watched the group for 15 s and the change is still there 3 s later.
 - Glass theme, dark: tiles are 50 % see-through (was 40 %). Home top tiles show their color on the icon only, not on the tile.
 - Edit mode, car pop-up: each group (Car, Charging) has a blue frame with its name and its own cog for the group settings (Connected at home is there). A tap on a card opens only that card.

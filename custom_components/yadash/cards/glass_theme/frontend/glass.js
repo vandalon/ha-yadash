@@ -240,8 +240,8 @@
   const path = b => { const i = b.querySelector("ha-svg-icon"); return (i && i.path) || ""; };
   const MARK = {
     "hui-cover-open-close-card-feature": (so, bs) => {   // [open, stop, close] (stop only when the cover has it)
-      const k = bs.length === 2 ? ["open", "close"] : ["open", "stop", "close"], st = so.state, p = so.attributes.current_position;
-      const want = st === "opening" ? ["open", "run"] : st === "closing" ? ["close", "run"] : st === "closed" ? ["close", "lit"] : st === "open" && (p == null || p >= 100) ? ["open", "lit"] : [];
+      const k = bs.length === 2 ? ["open", "close"] : ["open", "stop", "close"], st = so.state;
+      const want = st === "opening" ? ["open", "run"] : st === "closing" ? ["close", "run"] : [];   // only a running cover marks its button (owner 2026-12-09: no state mark at rest)
       return bs.map((b, i) => k[i] === want[0] ? want[1] : "");
     },
     "hui-lock-commands-card-feature": (so, bs) => bs.map(b => { const v = b.dataset.service, st = so.state;
@@ -250,9 +250,14 @@
       return d === PAUSE && st === "cleaning" ? "run" : d.startsWith(DOCK) ? (st === "returning" ? "run" : "") : ""; }),
   };
   const markTrack = (el, fn) => {
-    const so = el.stateObj || el._stateObj, r = el.shadowRoot; if (!so || !r) return;
-    const bs = [...r.querySelectorAll("ha-control-button")], m = fn(so, bs);
+    const s0 = el.stateObj || el._stateObj, HS = (document.querySelector("home-assistant") || {}).hass, so = (s0 && HS && HS.states && HS.states[s0.entity_id]) || s0, r = el.shadowRoot; if (!so || !r) return;   // the newest state: the cached one was one update behind (the run mark came after the cover stopped)
+    const bs = [...r.querySelectorAll("ha-control-button")], m = fn(so, bs), now = Date.now();
+    // a running action keeps its mark 2 s after it ends (owner 2026-12-09), then the track is marked again from the state
+    const ri = m.indexOf("run"); if (ri >= 0) el.__runHold = { i: ri, until: 0 }; else if (el.__runHold) {
+      const H = el.__runHold; if (!H.until) H.until = now + 2000;
+      if (now < H.until && !m.some(Boolean)) { m[H.i] = "run"; clearTimeout(el.__runT); el.__runT = setTimeout(() => markTrack(el, fn), H.until - now + 20); } else el.__runHold = null; }
     bs.forEach((b, i) => { b.toggleAttribute("glass-lit", m[i] === "lit"); b.toggleAttribute("glass-run", m[i] === "run"); });
+    if (m.includes("run") && el.isConnected) { clearTimeout(el.__runP); el.__runP = setTimeout(() => markTrack(el, fn), 300); }   // the feature does not redraw on every state change: follow a running cover here until its mark is gone
   };
   // the tint of a tile that is on (owner's design). Only these domains (not media players, sensors, doors or covers); only with the glass
   // theme (its glass-tint-fill token is there). Climate follows what it does now (hvac_action), not its mode; mode off: no tint.
@@ -284,6 +289,16 @@
     const p = customElements.get(tag).prototype; if (p.__glassMark) return; p.__glassMark = true;
     const u = p.updated;
     p.updated = function () { const r = u ? u.apply(this, arguments) : undefined; try { markTrack(this, fn); } catch (e) { /* the track only */ } return r; };
+    if (tag === "hui-cover-open-close-card-feature") {   // a tap on open / close: its button turns blue at once (the state comes a moment later); stop: no mark
+      const f = p.updated; p.updated = function () { const r = f ? f.apply(this, arguments) : undefined;
+        if (!this.__glassTap && this.shadowRoot) { this.__glassTap = true; this.shadowRoot.addEventListener("click", ev => { try {
+          const bs = [...this.shadowRoot.querySelectorAll("ha-control-button")], b = ev.composedPath().find(x => bs.includes(x)); if (!b || b.disabled) return;
+          const i = bs.indexOf(b), stop = bs.length === 3 && i === 1;
+          bs.forEach((x, j) => { x.toggleAttribute("glass-run", !stop && j === i); x.toggleAttribute("glass-lit", false); });
+          this.__runHold = stop ? null : { i, until: Date.now() + 2000 }; clearTimeout(this.__runT);
+          if (!stop) this.__runT = setTimeout(() => markTrack(this, fn), 2020);   // no run came: the mark goes after 2 s
+        } catch (e) { /* the track only */ } }, true); } return r; };   // capture: before HA handles the tap
+    }
   }));
   // after a tap opened a more-info dialog, HA gives the focus back to the card when it closes, and the browser shows the focus ring
   // (a coloured border on the tile). Only after a pointer: a keyboard user keeps the ring.

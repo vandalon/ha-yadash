@@ -62,7 +62,7 @@ export function start(api) {
     vs.onpointermove = ev => { if (drag) { ev.preventDefault(); setc(p0 + (y0 - ev.clientY) / bar.getBoundingClientRect().height); } };
     vs.onpointerup = vs.onpointercancel = ev => { if (ev.composedPath().includes(mbtn)) { vsArm(); return; } ev.preventDefault(); if (drag) { drag = false; set(cur, true); vsArm(); } else if (vs.dataset.out) { vs.dataset.out = ""; vsHide(); } else vsArm(); };
     vs.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); };
-    vs.ontouchend = ev => ev.preventDefault();
+    vs.ontouchend = ev => { if (!ev.composedPath().includes(mbtn)) ev.preventDefault(); };   // the mute button keeps its click (a touch with preventDefault sends none: mute did nothing on phones)
     let wT;   // wheel up = louder: about 2% per mouse-wheel notch (100 px), trackpad deltas add up smoothly; the level is sent throttled like a drag, the final one 400 ms after the last scroll
     vs._wheel = ev => {
       ev.preventDefault(); if (drag) return;
