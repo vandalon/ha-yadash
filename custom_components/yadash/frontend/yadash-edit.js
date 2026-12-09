@@ -369,7 +369,7 @@
   }
   // The edit cog is always there but subtle (COG_DIM); it lights up for the first COG_INTRO_MS after the dashboard opens (or is shown again),
   // with the mouse near it (COG_NEAR px), and while it is pressed or focused. Hidden in edit mode.
-  const COG_DIM = 0.18, COG_INTRO_MS = 3000, COG_NEAR = 80;
+  const COG_DIM = 0.18, COG_INTRO_MS = 2000, COG_NEAR = 80;
   let cogT = 0, cogNear = false, cogPress = false;
   const cogEl = () => document.querySelector(".hd-cog");
   function cogLit() { const cog = cogEl(); if (!cog) return; cog.classList.toggle("show", cogNear || cogPress || cog.matches(":focus-visible") || Date.now() < (S.cogIntro || 0)); }
@@ -381,8 +381,10 @@
     cog.addEventListener("focus", cogLit); cog.addEventListener("blur", cogLit);
     cogIntro();
   }
-  window.addEventListener("mousemove", (e) => {   // a mouse near the cog lights it
-    const cog = cogEl(); if (!cog) return; const r = cog.getBoundingClientRect(); if (!r.width) return;
+  for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, () => { if (cogPress) { cogPress = false; cogLit(); } }, true);   // a press that ends off the cog (it was hidden by edit mode) must not keep it lit
+  window.addEventListener("pointermove", (e) => {   // a mouse near the cog lights it (not a touch: a tap left "near" set on phones)
+    if (e.pointerType !== "mouse") return;
+    const cog = cogEl(); if (!cog) return; const r = cog.getBoundingClientRect(); if (!r.width) { cogNear = false; return; }   // hidden (edit mode): the mouse left it, so it is dim again when it shows after Done
     const near = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < COG_NEAR;
     if (near !== cogNear) { cogNear = near; cogLit(); }
   }, { passive: true });
@@ -443,7 +445,7 @@
     try { if (dbgOn()) cogLog(why + " rect " + rs + " hits " + hits + "/" + tested + " best " + (top ? top.e.localName + (top.e.id ? "#" + top.e.id : "") + (top.e.className && top.e.className.baseVal === undefined ? "." + String(top.e.className).trim().replace(/\s+/g, ".") : "") + " [" + [top.b.left, top.b.top, top.b.width, top.b.height].map(Math.round).join(",") + "] cover " + top.f.toFixed(2) : "-") + " " + (away ? "HIT" : "miss") + " miss#" + cogMiss + " -> away=" + cogAway); } catch (_) {}
     cogApply(cog, "check " + why);
   }
-  const cogSoon = (ms, why, settle) => { cogCT.forEach(clearTimeout); cogCT = [setTimeout(() => { cogCheck(why); if (cogAway || settle) cogCT.push(setTimeout(() => cogCheck(why + "#2"), settle ? 700 : 500)); }, ms)]; };   // one debounced check (scroll end, tap, focus...); a second only to confirm that the cog may come back, or after a pop-up animation ("settle"). No periodic tick.
+  const cogSoon = (ms, why, settle) => { cogCT.forEach(clearTimeout); cogCT = [setTimeout(() => { cogCheck(why); if (cogAway || settle) cogCT.push(setTimeout(() => cogCheck(why + "#2"), settle ? (ms === 80 ? 720 : 700) : 500)); if (settle) cogCT.push(setTimeout(() => cogCheck(why + "#3"), ms === 80 ? 1920 : 1600)); }, ms)]; };   // a pop-up: 0.08, 0.8 and 2 s; #3: the first pop-up after a reload loads its cards and slides in slower   // one debounced check (scroll end, tap, focus...); a second only to confirm that the cog may come back, or after a pop-up animation ("settle"). No periodic tick.
   for (const t of ["scroll", "wheel", "touchend"]) window.addEventListener(t, () => cogSoon(200, t), { capture: true, passive: true });
   for (const t of ["resize", "orientationchange", "click"]) window.addEventListener(t, () => cogSoon(t === "click" ? 450 : 200, t), { capture: true, passive: true });
   for (const t of ["hashchange", "popstate", "location-changed"]) window.addEventListener(t, () => cogSoon(80, t, true));   // again once the pop-up animation has ended
@@ -2192,6 +2194,7 @@
   }
   // The floating cog never covers content: in an open pop-up (normal view) its scroll area gets room under the last tile, so the tile scrolls up clear of the cog.
   // Edit mode has its own room for the bar (reserveBar); the cog is hidden then.
+  const IS_PHONE = () => matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) <= 500;   // a phone (the cog is always in the same corner)
   function reserveCog() {
     S.cogPad = S.cogPad || new Map();
     const release = () => { for (const [n, v] of S.cogPad) { if (v[0]) n.style.setProperty("padding-bottom", v[0], v[1]); else n.style.removeProperty("padding-bottom"); } S.cogPad.clear(); };
@@ -2221,13 +2224,13 @@
     const r = best.getBoundingClientRect(), c = cog.getBoundingClientRect();
     const hit = r.bottom > c.top - 4 && r.right > c.left - 4 && r.left < c.right + 4;   // the scroll area reaches the cog's corner
     if (!hit) return release();
-    const want = "calc(env(safe-area-inset-bottom,0px) + 76px)";   // cog 44 + its 16 px margin + room
+    const want = "calc(env(safe-area-inset-bottom,0px) + 48px)";   // owner 2026-12-09: 48 px (was 76, then 60)
     if (!S.cogPad.has(best)) S.cogPad.set(best, [best.style.getPropertyValue("padding-bottom"), best.style.getPropertyPriority("padding-bottom")]);
     if (best.style.getPropertyValue("padding-bottom") !== want) best.style.setProperty("padding-bottom", want, "important");
   }
   setInterval(() => { if (!document.hidden) try { reserveCog(); } catch (e) { /* the page is in between */ } }, 1200);
   { let rem = false; new MutationObserver(() => { const r = document.body.classList.contains("hd-remote"); if (r !== rem) { rem = r; try { reserveCog(); } catch (e) { /* the page is in between */ } } }).observe(document.body, { attributes: true, attributeFilter: ["class"] }); }   // a remote appears or goes: its room under the gear at once, not at the next tick
-  for (const t of ["hashchange", "popstate", "location-changed"]) window.addEventListener(t, () => { setTimeout(reserveCog, 350); setTimeout(reserveCog, 1000); });
+  for (const t of ["hashchange", "popstate", "location-changed"]) window.addEventListener(t, () => { if (IS_PHONE()) for (let d = 0; d <= 340; d += 30) setTimeout(() => { try { reserveCog(); } catch (e) { /* not there yet */ } }, d); setTimeout(reserveCog, 350); setTimeout(reserveCog, 1000); });   // phone: the room is there before the pop-up slides in, so it opens at its final height
   function reserveBar() {   // the bar never covers content: room is kept for it at the end of the page / pop-up, or at the top of a bottom sheet (the bar moves there)
     const bar = document.querySelector(".hd-bar"); if (!bar) return;
     const room = openRoom(); const pop = !room && openPop();

@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-- Graphs over more than 6 hours load faster: they use the 5-minute statistics of Home Assistant instead of every state change. A sensor without statistics still uses its history.
+## 0.4.5
+
+- The settings cog is dim again after Done in edit mode. On phones it stayed lit, because the tap on the cog counted as a mouse near it.
+- Phone: a pop-up opens at once at its final height (it grew a moment later to make room under the settings cog), and that room is smaller (48 px, was 76 px).
+- Person pop-up: a tap on the name bar at the top opens the more-info of the person.
+- The settings cog no longer stays too high after the first pop-up that opens after a reload (it moved out of the way while the pop-up slid in).
+- Graphs load faster: by default they use the 5-minute statistics of Home Assistant instead of every state change. A sensor without statistics still uses its history.
 - iPhone with a notch or dynamic island: 8 px space between it and the first row when the top bar is hidden (it was 0).
 - Shutter buttons: up or down turns blue at once on a tap, stays blue while the shutter runs and 2 s after; stop clears it at once. No mark at rest.
 - Volume pop-up: the mute button works on phones (a tap did nothing there). Two-finger light slider: the same glass look as the volume pop-up. On the main screen, with device location on, the two-finger light gesture uses the room of this device when no light card is on screen.

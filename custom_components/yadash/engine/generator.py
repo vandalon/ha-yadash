@@ -550,7 +550,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for p in PEOPLE:
             n = p.split(".")[1]
             out.append({"type": "custom:popup-card", "card_type": "pop-up", "hash": "#person-" + n, "name": n.capitalize(), "icon": "mdi:account", "full_width_on_mobile": True,
-                        "cards": [{"type": "custom:mushroom-person-card", "entity": p, "layout": "horizontal", "primary_info": "name", "secondary_info": "state", "icon_type": "entity-picture", "fill_container": True, "tap_action": {"action": "none"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12}, "card_mod": {"style": PERSON_PIC_LAND}},
+                        "cards": [{"type": "custom:mushroom-person-card", "entity": p, "layout": "horizontal", "primary_info": "name", "secondary_info": "state", "icon_type": "entity-picture", "fill_container": True, "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12}, "card_mod": {"style": PERSON_PIC_LAND}},
                                   ({"type": "custom:trail-map-card", "entities": [{"entity": p}], "hours_to_show": 6, "hours_options": [1, 3, 6, 12, 24, 36], "hours_position": "top-right", "default_zoom": 14, "theme_mode": "auto", "aspect_ratio": "1", "grid_options": {"columns": 12}, "card_mod": {"style": PERSON_MAP_LAND}}
                                    if G.get("trail_map", True) else {"type": "map", "entities": [{"entity": p}], "hours_to_show": 6, "default_zoom": 14, "theme_mode": "auto", "aspect_ratio": "1", "grid_options": {"columns": 12}})], "grid_options": {"columns": 12}})
         return out

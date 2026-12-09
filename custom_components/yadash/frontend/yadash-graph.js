@@ -6,8 +6,8 @@
  *   title: text above the chart (optional), legend: true = names with the current value under the chart (default true)
  *   decimals: digits after the decimal point (default 1), unit: text (default: the unit of the first sensor)
  *   height: px of the chart area (default 150), source: auto | history | statistics (default auto)
- * Data: Home Assistant history for spans up to 48 h, long-term statistics (hourly mean) for longer spans or when the
- * history is empty. One shared cache for all graphs (5 min), fetched in one call per span for the graphs that ask at
+ * Data: Home Assistant 5-minute statistics for spans up to 48 h, hourly statistics for longer spans; the history only for a sensor
+ * without statistics or with source: history. One shared cache for all graphs (5 min), fetched in one call per span for the graphs that ask at
  * about the same moment. Power in W and kW is shown in one unit. A tap on a legend name opens the sensor.
  * Hover or touch on the chart shows the time and the values. Colours follow the theme (light, dark, glass). */
 (() => {
@@ -141,7 +141,7 @@
       this._at = Date.now();
       const hours = Math.max(1, Number(c.hours) || 24), bar = c.chart === "bar";
       const step = Math.max(1, Number(c.step) || (bar ? 60 : hours > 48 ? 60 : 15)) * 6e4;
-      const src = c.source === "statistics" || (c.source !== "history" && hours > 48) ? "stat" : c.source !== "history" && hours > 6 ? "stat5" : "hist";   // over 6 h: the 5-minute statistics (a few hundred rows, not every state change)
+      const src = c.source === "statistics" || (c.source !== "history" && hours > 48) ? "stat" : c.source !== "history" && step >= 3e5 ? "stat5" : "hist";   // a step under 5 min: the history (the statistics are too coarse)   // by default the 5-minute statistics (a few hundred rows, not every state change); history only without statistics or when asked
       const now = Date.now(), start = Math.floor((now - hours * 36e5) / step) * step, n = Math.ceil((now - start) / step);
       const pw = this._isPower();
       const one = async (e) => {
