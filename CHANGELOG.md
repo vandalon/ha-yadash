@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Edit mode in rooms: a card you add shows at its real size (one tile) while it is added, and your own cards resize in steps of one room column and keep that size after Done. A lone lock or light lines up with the grid tiles.
+- Player card: when a Sonos plays a station (for example an Apple Music station), Up next showed songs from an old queue, and a skip first showed one of those songs and then played another. Up next still opens on a station: it says that the Sonos gives no list of the next songs of a station and shows the Sonos queue (a tap stops the station and plays the queue from that song). A skip no longer shows a wrong next song.
+- Edit mode: a hold on your only own card in a room lifts that card, not the whole group around it.
+- Edit mode: in a room with 2 (or 4) pop-up columns, every card resizes in halves (or quarters), also a card alone in its row (a door lock). Before, it snapped to thirds.
+- Narrow tiles with a control in their line (a door lock, a shutter, any Home Assistant tile) show no control, like the vacuum and thermostat tiles. Before, the control was cut off.
+- Select cards: a tap on the arrow of an open list closes it (it closed and opened again at once).
+- Volume pop-up: a speaker in a group gets "This speaker" and "Whole group" at the top (the last choice is remembered on the device). Whole group moves all speakers by the same amount, so their balance stays: 12 and 10 become 22 and 20. A speaker that reaches 0 or 100 waits there and comes back to its own level while the pop-up is open. The bar at 0 makes all speakers silent.
+- Player card: "When the other speakers leave the group" is now saved on the server for each speaker, in the card editor and in the player dialog of edit mode. It is saved at once, not with Save. "Move at once" now runs on the server, so it also works when no screen is open. A value in an old card is copied to the server one time.
+- Glass theme: an open dropdown list (Charge mode, vacuum mode, any select) is glass like the pop-ups and menus: see-through with blur, not a flat solid or a thin see-through surface.
+- Car pop-up: the Charge mode and Target in use names scroll once when cut, not endlessly.
+- Player card is faster: it skips the updates of other entities, it looks up the Sonos behind a Music Assistant player once, the progress bar only runs while the card is on screen, and the cover crop does less work.
+- Player card at a small width: the extra buttons hide below 340 px, and below 240 px (half width on a phone) the card shows no buttons and no progress bar.
+- Player card with a keyboard or a screen reader: the progress bar is a slider (arrow keys move 10 s), the source badge and the artist line (Up next) are buttons, Shift+F10 is the hold action. Up next: arrow up and down move a song, and the focus starts in the list.
+- Up next: the buttons at the top wrap on a phone. If a remove, a move or a play fails, a message shows, and a removed or moved song goes back to its place.
+- Player card: a tap on the source badge shows "…" at once while the question is prepared (at most 5 s). A stop or the TV input during a fast skip shows at once. On a touch screen, the tap that opens a pop-up no longer presses a button in it. A cancelled slide on the progress bar no longer moves the song.
+- Player card editor: a new switch turns the progress bar hint off. The xb_top option works without a reload.
+- Group menu: the speaker itself can leave its group. Esc closes the group menu and the volume pop-up. The rows are switches for a keyboard and a screen reader, and the menu only redraws when the group changes. Volume pop-up: arrow keys set the volume.
+- Lite mode for older tablets, per device (Settings > Style): no blur behind cards, pop-ups and menus, no shadows or animations, and a tap gives a short flash instead of the spreading light. Only the device where you switch it on changes.
+- Settings cog on iPhone and iPad: the first tap lights it for 2 s with the hint again (it lit for a moment only, because iOS dropped the tap).
 - Desktop: a pull with the mouse wheel or trackpad at the top shows the top bar again (it needed too long a pull, mouse wheel clicks never added up, and in Safari the elastic pull at the top blocked it). The end of a fast scroll up still does not show it.
 - Landscape and desktop: the first rooms heading is level with the announce field again (it was 8 px low).
 - The entrance is a normal room. Its special layout (camera on top, big square lock, door opener and light tiles) and the stored settings for it are removed; the lock and light show as in any room, and you arrange them in edit mode.

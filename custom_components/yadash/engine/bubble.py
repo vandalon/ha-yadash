@@ -120,7 +120,7 @@ def vacuum(e, attrs=None, name=None) -> dict:
 
 
 def select(e, name=None, icon=None) -> dict:
-    c = {"type": BUBBLE, "card_type": "select", "entity": e, "scrolling_effect": False}
+    c = {"type": BUBBLE, "card_type": "select", "entity": e, "scrolling_effect": False, "yadash_glide": True}   # a cut name scrolls once when it comes into view
     if name: c["name"] = name
     if icon: c["icon"] = icon
     return c

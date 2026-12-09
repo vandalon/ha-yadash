@@ -20,6 +20,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .frontend_serve import async_serve
 from .art_cache import async_setup_art_cache
+from .autonative import async_setup_auto_native
 from .ma_api import async_setup_ma_api
 from homeassistant.components import websocket_api
 
@@ -89,6 +90,9 @@ async def async_setup_server(hass: HomeAssistant) -> None:
     try: await async_setup_art_cache(hass)   # album art cache shared by every browser (/api/yadash/art)
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Sonos cards: the album art cache could not be set up")
+    try: await async_setup_auto_native(hass)   # "When the other speakers leave": per Music Assistant player, the move runs here (also with no screen open)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("Sonos cards: When the other speakers leave could not be set up")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

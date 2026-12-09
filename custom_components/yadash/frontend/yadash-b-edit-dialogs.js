@@ -795,6 +795,11 @@ window.__yadashDialogs = function (X) {
     for (const [si, sec] of d.sections.entries()) {
       const f = built[si]; forms[sec.key] = f; starts[sec.key] = JSON.stringify(f.data);
       let extra = null;
+      if (sec.key === "style") {   // Lite mode: this device only (the browser keeps it), so it is not a stored option
+        const lite = el("input", { type: "checkbox" }); try { lite.checked = localStorage.getItem("yadash_lite") === "1"; } catch (e) { /* no storage */ }
+        lite.addEventListener("change", () => { try { localStorage.setItem("yadash_lite", lite.checked ? "1" : "0"); } catch (e) { /* no storage */ } window.dispatchEvent(new Event("yadash-lite-changed")); });
+        S.liteRow = el("div", { style: "margin:8px 0" }, [el("label", { style: "display:flex;gap:8px;align-items:center" }, [lite, "Lite mode on this device"]), el("div", { class: "hd-sub", style: "margin:2px 0 0 26px" }, "For older tablets: no blur, shadows or animations, a simple tap flash. Only this device changes.")]);
+      }
       if (sec.key === "style") {   // one Background field: the one of the mode this screen is in now (the other mode's choice stays as it is)
         const dark = !!(hass() && hass().themes && hass().themes.darkMode), drop = dark ? "background_preset" : "background_dark_preset", keep = dark ? "background_dark_preset" : "background_preset";
         f.schema = f.schema.filter((x) => x.name !== drop); const lab = f.computeLabel; f.computeLabel = (x) => x.name === keep ? "Background" : lab(x);
@@ -813,7 +818,7 @@ window.__yadashDialogs = function (X) {
           sortable(box, (from, to) => { all.splice(to, 0, all.splice(from, 1)[0]); f.data = { ...f.data, tab_domains: all.filter((x) => on().includes(x)) }; }); };
         draw(); extra = box;
       }
-      body.append(el("details", {}, [el("summary", { style: "font-weight:500;padding:8px 0" }, sec.title), f, extra, ...(sec.key === "general" ? [editRows] : []), ...(sec.key === "behaviour" ? [el("div", { class: "hd-sub", style: "margin:8px 0" }, "More options are in the integration settings (Settings > Devices & services > YADASH > Configure).")] : []), autoRow(f), ...(sec.key === "general" ? [buildLine] : [])]));
+      body.append(el("details", {}, [el("summary", { style: "font-weight:500;padding:8px 0" }, sec.title), f, extra, ...(sec.key === "style" && S.liteRow ? [S.liteRow] : []), ...(sec.key === "general" ? [editRows] : []), ...(sec.key === "behaviour" ? [el("div", { class: "hd-sub", style: "margin:8px 0" }, "More options are in the integration settings (Settings > Devices & services > YADASH > Configure).")] : []), autoRow(f), ...(sec.key === "general" ? [buildLine] : [])]));
     }
     let hs = { sections: [] };   // filled in after the dialog is shown. A Home section that is switched off cannot be tapped: open it from here (older backend: no order, no drag)
     let noCarousel = false;
@@ -1046,6 +1051,7 @@ window.__yadashDialogs = function (X) {
       body = el("div", {}, [f, el("div", { style: "font-weight:500;margin-top:12px" }, "Icon for the input button"), el("div", { class: "hd-sub" }, "The icon of the input button on the player card. Automatic: a television for TV and HDMI, a record player for phono, a plug for the others."), row]);
     }
     const st = hass().states[t.entity], tv = st && (st.attributes.device_class === "tv" || /^(media_player\.)?.*apple_?tv/i.test(t.entity));
+    if (window.__amcAutoNative && !tv) { const an = window.__amcAutoNative(hass(), t.entity); if (an) body = el("div", {}, [body, an]); }   // "When the other speakers leave" (advanced-media-card.js): saved on the server at once, per Music Assistant player
     if (window.__amcArtCache && !tv) body = el("div", {}, [body, window.__amcArtCache(hass())]);   // the album art cache of the music cards (advanced-media-card.js): size limit, size now, Clear; saved at once for all of them
     const panel = modal(d.name, kindSub(t.entity), body, [
       el("button", { class: "hd-btn warn", onclick: armed("Tap again to remove", () => call({ remove: true })) }, "Remove"),

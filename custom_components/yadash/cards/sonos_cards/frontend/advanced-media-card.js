@@ -61,6 +61,7 @@ window.yadashArt = window.yadashArt || (() => {   // album art through Home Assi
   f.init = h => { if (A.p || !h || !h.connection) return A.p; A.p = h.connection.sendMessagePromise({ type: "yadash/art_key" }).then(r => { A.k = r && r.key; A.on = !!(r && r.on && r.key); return A.on; }).catch(() => false); return A.p; };   // resolves true once the cache is usable
   return f;
 })();
+const capSet = (M, k, v) => { M.set(k, v); if (M.size > 300) M.delete(M.keys().next().value); };   // a wall tablet runs for days: keep the newest 300 covers / stations
 const ROWS = new Map();   // artwork url -> {E: detail per row (48 rows), t/b/l/r: flat border per side (fraction of the cover), N} | null
 const artKey = u => String(u).replace(/([?&])token=[^&]*&?/, "$1").replace(/[?&]$/, "");   // Home Assistant's proxy url gets a new token every few minutes: same cover, same entry
 const artRows = (url, cb) => {
@@ -94,9 +95,9 @@ const artRows = (url, cb) => {
       };
       E = { E, t: side((n, i) => G(n * M + i)), b: side((n, i) => G((M - 1 - n) * M + i)), l: side((n, i) => G(i * M + n)), r: side((n, i) => G(i * M + M - 1 - n)), N };
     } catch (e) { E = null; }
-    ROWS.set(ak, E); cb(E);
+    capSet(ROWS, ak, E); cb(E);
   };
-  im.onerror = () => { ROWS.set(ak, null); cb(null); };
+  im.onerror = () => { capSet(ROWS, ak, null); cb(null); };
   im.src = url;
 };
 const cropY = (E, ratio, cov) => {   // ratio = band height / cover height (< 1); cov(f) = share of the band row at f (0 top .. 1 bottom) behind chips; returns background-position-y in %
@@ -150,9 +151,9 @@ const palette = (url, cb) => {
         res = { bg: `rgb(${r},${g},${b})`, fg: dk.fg, sh: dk.sh, bgl: `rgb(${bgl})`, fgl: lt.fg, shl: lt.sh };
       }
     } catch (e) { /* tainted canvas: keep the default look */ }
-    PAL.set(ak, res); cb(res);
+    capSet(PAL, ak, res); cb(res);
   };
-  im.onerror = () => { PAL.set(ak, null); cb(null); };
+  im.onerror = () => { capSet(PAL, ak, null); cb(null); };
   im.src = url;
 };
 const BANNER = new Map(), BANNER_WAIT = new Map();   // "content id|station name" -> /local/<Station>_banner.png | null (radio: the station banner is the cover art, like an album cover); cards waiting for a lookup
@@ -162,7 +163,7 @@ const stationArt = (a, cb) => {
   if (BANNER_WAIT.has(key)) { BANNER_WAIT.get(key).add(cb); return undefined; }
   const db = window.__radioDB; if (!db) return null;   // station list not loaded (no favourites card): Music Assistant's art
   BANNER_WAIT.set(key, new Set([cb]));
-  const done = v => { BANNER.set(key, v); const w = BANNER_WAIT.get(key); BANNER_WAIT.delete(key); (w || []).forEach(f => { try { f(); } catch (e) {} }); };
+  const done = v => { capSet(BANNER, key, v); const w = BANNER_WAIT.get(key); BANNER_WAIT.delete(key); (w || []).forEach(f => { try { f(); } catch (e) {} }); };
   db.load().then(() => { const st = db.match(id, name); if (!st) return done(null);
     const url = "/local/" + encodeURIComponent(st.name) + "_banner.png", im = new Image();
     im.onload = () => done(url); im.onerror = () => done(null); im.src = url; }, () => done(null));
@@ -170,12 +171,31 @@ const stationArt = (a, cb) => {
 };
 // native Sonos play (e.g. an Apple Music share link started on the Sonos itself): the Music Assistant twin keeps its last track, so the card follows the Sonos entity for everything
 const maStream = a => /music assistant/i.test(a.media_playlist || "") || window.maStreamUrl(a.media_content_id) || /^x-sonos-vli:/.test(a.media_content_id || "");   // x-sonos-vli: MA syncing the Sonos with AirPlay speakers (line-in)   // what Music Assistant streams to a Sonos
-const sonosTwin = (h, e) => {   // Music Assistant player -> the Sonos-integration player of the same speaker: media_player.x for media_player.ma_x, else the one Sonos with the same name
+// results of the scans over all states (twins, names), kept per entity registry object (it changes when an entity is added / renamed);
+// a "none" found in the first 30 s is not kept (the states may still be loading)
+const TWC = new WeakMap(), memo = (h, key, f) => {
+  const r = h.entities; if (!r) return f();
+  let m = TWC.get(r); if (!m) TWC.set(r, m = new Map());
+  if (m.has(key)) { const v = m.get(key); if (v === null || h.states[v]) return v; }
+  const v = f(); if (v !== null || performance.now() > 30000) m.set(key, v); return v;
+};
+const sonosTwin = (h, e) => memo(h, "st|" + e, () => sonosTwin0(h, e));
+const sonosTwin0 = (h, e) => {   // Music Assistant player -> the Sonos-integration player of the same speaker: media_player.x for media_player.ma_x, else the one Sonos with the same name
   const reg = h.entities || {}, s = e && h.states[e], a = (s && s.attributes) || {}; if (!s || !("active_queue" in a || a.mass_player_type || (reg[e] || {}).platform === "music_assistant")) return null;
   const son = x => !!h.states[x] && ((reg[x] || {}).platform === "sonos" || "queue_size" in h.states[x].attributes), t = e.replace(/^media_player\.ma_/, "media_player.");
   if (t !== e && son(t)) return t;
   const same = a.friendly_name ? Object.keys(h.states).filter(x => x !== e && x.startsWith("media_player.") && h.states[x].attributes.friendly_name === a.friendly_name && son(x)) : [];
   return same.length === 1 ? same[0] : null;
+};
+// "When the other speakers leave" (auto_native) lives on the server per Music Assistant player (sonos_cards/auto_native, autonative.py), so "Move at once"
+// also works with no screen open. AN: Music Assistant player -> {mode, srv}; srv = the server has the setting (and does the move itself for "auto")
+const AN = window.__amcAN = window.__amcAN || new Map();
+const anAsk = (h, ma) => h.connection.sendMessagePromise({ type: "sonos_cards/auto_native", entity_id: ma });
+const anSet = (h, ma, mode) => h.connection.sendMessagePromise({ type: "sonos_cards/auto_native", entity_id: ma, mode }).then(r => { AN.set(ma, { mode: r.mode, srv: true }); return r; });
+const maOfEntity = (h, e) => {   // the Music Assistant player of a card / player: itself, media_player.ma_<name>, else the MA player whose Sonos twin it is
+  const S = h.states, reg = h.entities || {}, isMA = x => !!S[x] && ("active_queue" in (S[x].attributes || {}) || (reg[x] || {}).platform === "music_assistant");
+  if (!e) return null; if (isMA(e)) return e; const t = "media_player.ma_" + String(e).split(".")[1]; if (isMA(t)) return t;
+  return memo(h, "mae|" + e, () => Object.keys(S).find(x => x.startsWith("media_player.") && isMA(x) && sonosTwin(h, x) === e) || null);
 };
 const nativeOf = (h, c, shown) => {   // the Sonos-integration player (option native, else the first of entity / skip / ps / ctl / the entity's twin that is a Sonos, no MA active_queue) while it plays something MA did not start
   if (c.native === false) return null;
@@ -198,7 +218,8 @@ const sonosQueue = async (h, e) => {   // the Sonos's own queue: index of the pl
   const r = await h.connection.sendMessagePromise({ type: "call_service", domain: "sonos", service: "get_queue", service_data: { entity_id: e }, return_response: true });
   const l = ((r.response || r) || {})[e] || [], a = (h.states[e] || {}).attributes || {};
   const qp = +a.queue_position || 1; let ci = qp - 1; if (l[qp] && l[qp].media_title === a.media_title && (!l[ci] || l[ci].media_title !== a.media_title)) ci = qp;   // the attribute is 1-based (HA 2026.11); a 0-based one is caught by the title
-  return { ci, items: l.map(x => ({ title: x.media_title || "", artist: x.media_artist || "", album: x.media_album_name || "", am: (/song%3a(\d+)/i.exec(x.media_content_id || "") || [])[1] })) };
+  const station = /^x-sonosprog-|^x-sonosapi-(radio|stream|hls)|^x-rincon-mp3radio|^aac:|^hls-radio:/i.test(String(a.media_content_id || "")) || (!!a.media_title && !!l.length && !(l[ci] && l[ci].media_title === a.media_title));   // a station (Apple Music radio, TuneIn...) does not play from the queue: the queue is an old list and queue_position points into it
+  return { ci: station ? -1 : ci, station, items: l.map(x => ({ title: x.media_title || "", artist: x.media_artist || "", album: x.media_album_name || "", am: (/song%3a(\d+)/i.exec(x.media_content_id || "") || [])[1] })) };
 };
 const sonosSvc = (h, e, service, data) => h.callService("sonos", service, { entity_id: (((h.states[e] || {}).attributes || {}).group_members || [])[0] || e, ...data });   // queue positions are 0-based; play_queue / remove_from_queue only work on the group coordinator (first group member)
 const itunesArt = async ids => { const A = {}; ids = [...new Set(ids.filter(Boolean))]; if (!ids.length) return A; try { const j = await (await fetch("https://itunes.apple.com/lookup?country=" + (window.__amcCC || "us") + "&entity=song&id=" + ids.join(","))).json(); (j.results || []).forEach(x => { if (x.trackId && x.artworkUrl100) A[x.trackId] = x.artworkUrl100.replace("100x100bb", "200x200bb"); }); } catch (x) {} return A; };
@@ -207,7 +228,8 @@ const QGEN = new Map(), qBump = q => { if (q) QGEN.set(q, (QGEN.get(q) || 0) + 1
 const nextItems = async (h, queue, title) => {
   try {
     if (/^sonos:/.test(queue)) {   // native Sonos queue: qid = queue position
-      const { ci, items } = await sonosQueue(h, queue.slice(6)), nx = items.slice(ci + 1, ci + 6), A = await itunesArt(nx.map(x => x.am));
+      const { ci, items, station } = await sonosQueue(h, queue.slice(6)); if (station) return Object.assign([], { station: true });   // a station: no next song known (Up next still opens, with the Sonos queue)
+      const nx = items.slice(ci + 1, ci + 6), A = await itunesArt(nx.map(x => x.am));
       return nx.map((x, j) => ({ title: x.title, artist: x.artist, pic: A[x.am], qid: ci + 1 + j }));
     }
     const call = (command, args) => window.maApi(h, command, args);
@@ -279,6 +301,12 @@ const ICON = { prev: "M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z", next: "M16,18H18V6
   rep1: "M13,15V9H12L10,10V11H11.5V15M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z",
   voice: "M9,5A4,4 0 0,0 5,9A4,4 0 0,0 9,13A4,4 0 0,0 13,9A4,4 0 0,0 9,5M9,15C6.33,15 1,16.33 1,19V21H17V19C17,16.33 11.67,15 9,15M16.76,5.36L15.08,7.04C16.16,8.12 16.16,9.88 15.08,10.96L16.76,12.64C18.84,10.57 18.84,7.43 16.76,5.36M20.07,2L18.44,3.63C21.19,6.38 21.19,10.82 18.44,13.57L20.07,15.2C23.69,11.58 23.69,5.62 20.07,2Z" };
 
+const toast = text => {   // short message at the bottom, above any pop-up (top layer)
+  let t = document.getElementById("amc-toast");
+  if (!t) { t = document.createElement("div"); t.id = "amc-toast"; t.setAttribute("popover", "manual"); t.setAttribute("role", "status"); t.style.cssText = "position:fixed;inset:auto auto calc(24px + env(safe-area-inset-bottom,0px)) 50%;transform:translateX(-50%);margin:0;border:0;padding:8px 14px;border-radius:14px;background:rgba(0,0,0,.85);color:#fff;font:13px/1.3 system-ui,sans-serif;pointer-events:none;white-space:nowrap"; document.body.appendChild(t); }
+  t.textContent = text; try { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } catch (x) {}
+  clearTimeout(window.__amcToastT); window.__amcToastT = setTimeout(() => { try { t.hidePopover(); } catch (x) {} }, 2500);
+};
 const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of songs moved> (Music Assistant playing on Sonos-only speakers: "Play on Sonos" in the header)   // top-layer sheet with the upcoming queue items; tap one = jump to it
   const call = (command, args) => window.maApi(h, command, args);
   document.getElementById("sp-queue") && document.getElementById("sp-queue").remove();
@@ -286,7 +314,7 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
   w.style.cssText = "position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;z-index:99999;background:rgba(0,0,0,.92);display:flex;align-items:" + (matchMedia("(min-width:700px)").matches ? "center" : "flex-end") + ";justify-content:center";   // a phone: a sheet from the bottom; a wide screen: centred like the other pop-ups
   const sh = document.createElement("div");
   sh.style.cssText = "background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color,#fff);border-radius:" + (matchMedia("(min-width:700px)").matches ? "24px" : "24px 24px 0 0") + ";width:100%;max-width:560px;max-height:min(88dvh,820px);display:flex;flex-direction:column;box-shadow:0 -8px 30px rgba(0,0,0,.5);font:500 16px var(--paragraph-font-family,sans-serif)";
-  sh.innerHTML = '<div style="padding:8px 20px 8px;font-size:17px;font-weight:600;flex:none"><div style="width:40px;height:4px;border-radius:2px;background:rgba(127,127,127,.5);margin:0 auto 12px"></div><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>Up next</span><span class="na"></span></div></div><div class="l" style="flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:0 8px calc(14px + env(safe-area-inset-bottom,0px));-webkit-overflow-scrolling:touch"><div style="padding:14px 12px;opacity:.6">Loading…</div></div>';
+  sh.innerHTML = '<div style="padding:8px 20px 8px;font-size:17px;font-weight:600;flex:none"><div style="width:40px;height:4px;border-radius:2px;background:rgba(127,127,127,.5);margin:0 auto 12px"></div><div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px"><span>Up next</span><span class="na" style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px 0"></span></div></div><div class="l" style="flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:0 8px calc(14px + env(safe-area-inset-bottom,0px));-webkit-overflow-scrolling:touch"><div style="padding:14px 12px;opacity:.6">Loading…</div></div>';
   w.appendChild(sh); w.addEventListener("click", e => { if (e.target === w) w.remove(); });
   const esc = e => { if (e.key === "Escape") w.remove(); }, rm0 = w.remove.bind(w); document.addEventListener("keydown", esc); w.remove = () => { document.removeEventListener("keydown", esc); rm0(); };   // Esc closes the sheet
   w.setAttribute("role", "dialog"); w.setAttribute("aria-label", "Up next");
@@ -309,6 +337,7 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
   const end = () => { if (y0 === null) return; y0 = null; if (drag && dy > 80) w.remove(); else if (drag) { sh.style.transition = "transform .18s"; sh.style.transform = ""; } drag = false; };
   sh.addEventListener("touchend", end); sh.addEventListener("touchcancel", end);
   document.body.appendChild(w); try { w.showPopover(); } catch (e) {}
+  sh.tabIndex = -1; sh.style.outline = "none"; try { sh.focus({ preventScroll: true }); } catch (e) {}   // keyboard / screen reader: start in the sheet
   const l = sh.querySelector(".l"); l.style.minHeight = "0";
   const dsm = qu => {   // "Don't stop the music": Music Assistant adds similar songs when the queue runs low (Music Assistant queues only)
     if (!qu || !("dont_stop_the_music_enabled" in qu)) return;
@@ -332,14 +361,15 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
   (async () => {
     try {
       const sq = /^sonos:/.test(qid) ? qid.slice(6) : null;   // native Sonos queue: sonos.get_queue / play_queue / remove_from_queue (no reorder)
-      let ci, items;
-      if (sq) { const r = await sonosQueue(h, sq); ci = r.ci; items = r.items.slice(ci + 1, ci + 151).map(x => ({ media_item: { name: x.title, artists: x.artist ? [{ name: x.artist }] : [], album: x.album ? { name: x.album } : null, provider_mappings: x.am ? [{ provider_domain: "apple_music", item_id: x.am }] : [] } })); }
+      let ci, items, stn = false;
+      if (sq) { const r = await sonosQueue(h, sq); ci = r.ci; stn = r.station; items = r.items.slice(ci + 1, ci + 151).map(x => ({ media_item: { name: x.title, artists: x.artist ? [{ name: x.artist }] : [], album: x.album ? { name: x.album } : null, provider_mappings: x.am ? [{ provider_domain: "apple_music", item_id: x.am }] : [] } })); }
       else { const qu = await call("player_queues/get", { queue_id: qid }); ci = +(qu && qu.current_index) || 0; dsm(qu); items = (await call("player_queues/items", { queue_id: qid, limit: 150, offset: ci + 1 })) || []; }
-      l.textContent = ""; if (!items.length) { l.innerHTML = '<div style="padding:14px 12px;opacity:.6">Nothing queued</div>'; return; }
+      l.textContent = ""; if (!items.length) { l.innerHTML = '<div style="padding:14px 12px;opacity:.6">' + (stn ? "A station is playing: the Sonos gives no list of its next songs" : "Nothing queued") + '</div>'; return; }
+      if (stn) { const n = document.createElement("div"); n.className = "nq"; n.style.cssText = "padding:6px 12px 10px;opacity:.6;font-size:13px"; n.textContent = "A station is playing: the Sonos gives no list of its next songs. Below is the Sonos queue: tap a song to stop the station and play the queue from there."; l.before(n); }
       const hap = () => { try { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); } catch (x) {} };
       const rows = [], need = [];   // DOM order = queue order after the playing item; index in here = offset from the playing item - 1
       const idx = row => rows.indexOf(row);
-      const empty = () => { if (!rows.length) l.innerHTML = '<div style="padding:14px 12px;opacity:.6">Nothing queued</div>'; };
+      const empty = () => { if (!rows.length) l.innerHTML = '<div class="nq" style="padding:14px 12px;opacity:.6">Nothing queued</div>'; };
       items.forEach(it => {
         const mi = it.media_item || {}, pic0 = [it.image, mi.image, mi.album && mi.album.image, ...((mi.metadata && mi.metadata.images) || []), ...((mi.album && mi.album.metadata && mi.album.metadata.images) || [])].map(m => m && m.path).find(x => /^https:/.test(x || "")), pic = pic0 && pic0.replace(/(mzstatic\.com\/image\/thumb\/.+\/)\d+x\d+(bb\.\w+)$/, "$1200x200$2");   // Apple covers come as 1000 x 1000: 200 x 200 for a 44 px square (150 big covers are more than iOS Safari decodes: the rows stayed blank)   // local files only carry a NAS path: fall back to the streaming provider's artwork in metadata
         const t = mi.name || (it.name || "").replace(/^.*? - /, ""), ar = (mi.artists && mi.artists[0] && mi.artists[0].name) || "";
@@ -349,14 +379,22 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
           + '<div class="h" style="flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;opacity:.6;touch-action:none;cursor:grab"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3 15h18v-2H3v2zm0 4h18v-2H3v2zm0-8h18V9H3v2zm0-6v2h18V5H3z"/></svg></div>';
         let x = 0; for (const c of t) x = (x * 31 + c.charCodeAt(0)) % 360; const gr = `linear-gradient(135deg,hsl(${x} var(--sonos-ph-sat,42%) 34% / var(--sonos-ph-alpha,1)),hsl(${(x + 40) % 360} var(--sonos-ph-sat,48%) 17% / var(--sonos-ph-alpha,1))),var(--sonos-ph-base,transparent)`;   // placeholder art: same theme hooks as sonos-favorites (sonos-ph-*)
         row.firstChild.dataset.gr = gr; row.firstChild.style.background = (pic ? `url("${String(window.yadashArt(pic, 100)).replace(/"/g, "%22")}") center/cover, ` : "") + gr; row.querySelector(".a").textContent = t; row.querySelector(".b").textContent = ar;
-        row.onclick = () => { hap(); qBump(qid); const i = ci + 1 + idx(row); (sq ? sonosSvc(h, sq, "play_queue", { queue_position: i }) : call("player_queues/play_index", { queue_id: qid, index: i })).catch(() => {}); w.remove(); };
+        row.onclick = () => { hap(); qBump(qid); const i = ci + 1 + idx(row); (sq ? sonosSvc(h, sq, "play_queue", { queue_position: i }) : call("player_queues/play_index", { queue_id: qid, index: i })).catch(() => toast("Could not play this song")); w.remove(); };
         row.querySelector(".x").onclick = e => {   // remove from the queue
           e.stopPropagation(); hap(); const i = idx(row); if (i < 0) return; rows.splice(i, 1); row.remove(); empty(); qBump(qid);
-          (sq ? sonosSvc(h, sq, "remove_from_queue", { queue_position: ci + 1 + i }) : call("player_queues/delete_item", { queue_id: qid, item_id_or_index: it.queue_item_id })).catch(() => {});
+          (sq ? sonosSvc(h, sq, "remove_from_queue", { queue_position: ci + 1 + i }) : call("player_queues/delete_item", { queue_id: qid, item_id_or_index: it.queue_item_id })).catch(() => {   // not removed: the row comes back
+            if (!w.isConnected) return; const nq = l.querySelector(".nq"); if (nq) nq.remove(); rows.splice(Math.min(i, rows.length), 0, row); l.insertBefore(row, rows[rows.indexOf(row) + 1] || null); toast("Could not remove the song");
+          });
         };
         const hd = row.querySelector(".h"); hd.onclick = e => e.stopPropagation();
         const xb = row.querySelector(".x"), key = (n, f) => { n.tabIndex = 0; n.setAttribute("role", "button"); n.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); f(); } }); };   // keyboard: rows, remove and the handle are real buttons
-        row.setAttribute("aria-label", "Play " + t); key(row, () => row.click()); xb.setAttribute("aria-label", "Remove " + t + " from the queue"); key(xb, () => xb.click()); hd.setAttribute("aria-label", "Reorder " + t + " (drag)"); hd.setAttribute("role", "button");
+        row.setAttribute("aria-label", "Play " + t); key(row, () => row.click()); xb.setAttribute("aria-label", "Remove " + t + " from the queue"); key(xb, () => xb.click()); hd.setAttribute("aria-label", "Reorder " + t + " (drag, or arrow up and down)"); hd.setAttribute("role", "button");
+        if (!sq) { hd.tabIndex = 0; hd.addEventListener("keydown", e => {   // keyboard: arrow up / down moves the song one place
+          const d = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0; if (!d) return; e.preventDefault(); e.stopPropagation();
+          const i = idx(row), j = i + d; if (j < 0 || j >= rows.length) return;
+          rows.splice(i, 1); rows.splice(j, 0, row); l.insertBefore(row, rows[j + 1] || null); hd.focus(); qBump(qid);
+          call("player_queues/move_item", { queue_id: qid, queue_item_id: it.queue_item_id, pos_shift: d }).catch(() => toast("Could not move the song"));
+        }); }
         if (sq) hd.style.display = "none";   // the Sonos queue cannot be reordered from here
         else
         hd.addEventListener("pointerdown", e => {   // drag to reorder: the row follows the finger, the others make room; on release one move_item call
@@ -380,7 +418,9 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
             hd.removeEventListener("pointermove", mv); hd.removeEventListener("pointerup", up); hd.removeEventListener("pointercancel", up); cancelAnimationFrame(raf); cancelAnimationFrame(mvq);
             row.style.transition = "transform .15s"; row.style.willChange = ""; row.style.transform = ""; row.style.boxShadow = ""; row.style.background = "var(--card-background-color,#1c1c1c)"; setTimeout(() => { row.style.position = ""; row.style.zIndex = ""; row.style.transition = ""; }, 170);
             const to = idx(row);
-            if (to !== from) qBump(qid), call("player_queues/move_item", { queue_id: qid, queue_item_id: it.queue_item_id, pos_shift: to - from }).catch(() => {});   // pos_shift: places up (-) or down (+) from where it was
+            if (to !== from) qBump(qid), call("player_queues/move_item", { queue_id: qid, queue_item_id: it.queue_item_id, pos_shift: to - from }).catch(() => {   // not moved: back to its place
+              if (!row.isConnected) return; rows.splice(idx(row), 1); rows.splice(from, 0, row); l.insertBefore(row, rows[from + 1] || null); toast("Could not move the song");
+            });   // pos_shift: places up (-) or down (+) from where it was
           };
           hd.addEventListener("pointermove", mv); hd.addEventListener("pointerup", up); hd.addEventListener("pointercancel", up);
         });
@@ -524,7 +564,7 @@ class AdvancedMediaCard extends HTMLElement {
   setConfig(c) {
     if (!c.entity) throw new Error("entity required");
     this._config = this._base = c; this._k = null; this._cfk = null; this._nat = null;
-    if (!this.shadowRoot) this._build();
+    if (!this.shadowRoot) this._build(); else if ((c.xb_top || null) !== this._xbOn) this._xbTop();
     this._root.classList.toggle("nobg", !!c.nobg);
     for (const x of ["prev", "play", "next", "seek", "title", "artist", "shuf", "rep", "se", "xf"]) this._root.classList.toggle("h-" + x, (c.hide || []).includes(x));
     this._root.classList.toggle("h-ctl", ["prev", "play", "next"].every(x => (c.hide || []).includes(x)));
@@ -542,6 +582,9 @@ class AdvancedMediaCard extends HTMLElement {
       let raf = 0; this._ro = new ResizeObserver(() => { const w = this._root.clientWidth; this._placeArt(); if (w === this._rw) return; this._rw = w; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (this._cropPic) this._crop(this._cropPic); }); });
     }
     if (this._ro) this._ro.observe(this._root);
+    if (this._xbRo) this._xbRo.observe(this._root);
+    if (!this._io && window.IntersectionObserver && this._root) this._io = new IntersectionObserver(es => { const v = es[es.length - 1].isIntersecting; if (v === this._vis) return; this._vis = v; if (v) this._prog(); else { clearInterval(this._tm); this._tm = null; } });   // the 1 s progress tick only while the card is on screen (not in a closed pop-up)
+    if (this._io) this._io.observe(this._root);
     this._ms = this._ms || (() => { const P = window.__sfPop && window.__sfPop(this); if (this._root) this._root.classList.toggle("mini", !!(P && window.__sfSearch && window.__sfSearch.has(P))); });   // the full search (sonos-favorites) is open in this pop-up: one compact row, title + controls
     window.addEventListener("sonos-search", this._ms); setTimeout(this._ms, 0);
   }
@@ -549,7 +592,7 @@ class AdvancedMediaCard extends HTMLElement {
   _placeArt() {
     const w = this._wm; if (!w) return;
     const clear = () => ["left", "right", "top", "width", "height", "visibility", "--shb"].forEach((p) => w.style.removeProperty(p));
-    const geo = IDLE_GEO[this._ia]; if (!geo) return clear();
+    const geo = IDLE_GEO[this._ia]; if (!geo) { if (w._placed) { w._placed = false; clear(); } return; }   // nothing drawn: clear once, not on every update
     const r = this._root, box = r.getBoundingClientRect(), W = r.clientWidth, H = r.clientHeight; if (!W || !box.width) return;
     const k = box.width / W, edge = (el) => { if (!el) return 0; const g = document.createRange(); g.selectNodeContents(el); const b = g.getBoundingClientRect(); return b.width ? Math.min((b.right - box.left) / k, W - 18) : 0; };
     const ctl = r.querySelector(".ctl"), left = Math.max(edge(this._t), edge(this._s), ctl ? (ctl.getBoundingClientRect().right - box.left) / k : 0) + 8, right = W - 100;
@@ -557,14 +600,14 @@ class AdvancedMediaCard extends HTMLElement {
     let ht = seen / vh, wd = ht * aspect; const f = Math.min(1, (right - left) / (wd * vh)); ht *= f; wd *= f;
     const half = wd * vh / 2, mid = Math.max(left + half, Math.min(W * 2 / 3, right - half));
     Object.assign(w.style, { right: "auto", left: mid - wd / 2 + "px", width: wd + "px", top: H / 2 - ht * (1 - bottom - vh / 2) + "px", height: ht + "px", visibility: f < .6 ? "hidden" : "" });
-    w.style.setProperty("--shb", bottom * 100 + "%");
+    w.style.setProperty("--shb", bottom * 100 + "%"); w._placed = true;
   }
 
   _artUrl(pic) { const el = this._art, d = window.devicePixelRatio || 1; return window.yadashArt(pic, Math.ceil(Math.max(el.clientWidth, el.clientHeight, 300) * d)); }   // the cover through the art cache, at the size the art band needs
   _chipCover(el, w, h) {   // where chips cover the art band (the source chip, the speaker / input chips below, the volume chip at the top right): per band row, the share covered; null if none
-    const R = 24, X = 9, rc = el.getBoundingClientRect(), sr = this.shadowRoot, row = new Array(R).fill(0);
+    const R = 12, X = 5, rc = el.getBoundingClientRect(), sr = this.shadowRoot, row = new Array(R).fill(0);
     if (!rc.width || rc.bottom < 0 || rc.top > innerHeight) return null;
-    const deep = (x, y) => { let rt = document, e = null; for (;;) { const t = rt.elementFromPoint(x, y); if (!t || t === e) break; e = t; if (!t.shadowRoot) break; rt = t.shadowRoot; } return e; };   // the top element, through every shadow root (Home Assistant's page is all shadow DOM)
+    const deep = (x, y) => { let rt = document, e = null; for (let n = 0; n < 40; n++) { const t = rt.elementFromPoint(x, y); if (!t || t === e) break; e = t; if (!t.shadowRoot || t.shadowRoot === rt) break; rt = t.shadowRoot; } return e; };   // at most 40 shadow levels: a browser whose shadowRoot.elementFromPoint hands back an outer host would loop for ever   // the top element, through every shadow root (Home Assistant's page is all shadow DOM)
     const inCard = e => { for (let n = e; n; n = n.parentNode || n.host) if (n === this) return true; return false; };
     const sc = sr && sr.querySelector(".src"), sb = sc && sc.getBoundingClientRect().width ? sc.getBoundingClientRect() : null;   // the card's own source chip, by its box (it may let taps through)
     for (let j = 0; j < R; j++) for (let i = 0; i < X; i++) {
@@ -594,8 +637,10 @@ class AdvancedMediaCard extends HTMLElement {
 
   disconnectedCallback() {
     clearInterval(this._tm); this._tm = null; if (this._ro) this._ro.disconnect();
-    for (const t of ["_lt", "_gt", "_bt", "_ft", "_srT", "_ppT"]) { clearTimeout(this[t]); this[t] = null; }
+    for (const t of ["_lt", "_gt", "_bt", "_ft", "_srT", "_ppT", "_natT", "_flT"]) { clearTimeout(this[t]); this[t] = null; }
     if (this._ms) window.removeEventListener("sonos-search", this._ms);
+    if (this._xbRo) this._xbRo.disconnect(); if (this._io) this._io.disconnect(); this._vis = undefined;
+    if (this._sto) { this._sto.disconnect(); this._stw = null; }   // the station label is watched again after a reconnect
   }
 
   _build() {
@@ -606,7 +651,9 @@ class AdvancedMediaCard extends HTMLElement {
       :host{display:block;position:relative;z-index:2}
       .c{position:relative;height:141px;box-sizing:border-box;border-radius:var(--ha-card-border-radius,12px);overflow:hidden;isolation:isolate;--cbgv:var(--bg,var(--cbg,var(--ha-card-background,var(--card-background-color))));color:var(--fg,var(--primary-text-color));
         touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;cursor:pointer}
-      .c{box-shadow:var(--ha-card-box-shadow,none)}
+      .c{box-shadow:var(--ha-card-box-shadow,none);container-type:inline-size}
+      @container (max-width:340px){button.xb{display:none !important}}@container (max-width:240px){.ctl,.range{display:none !important}.t,.sr,.s{max-width:100% !important}}   /* narrow: no extra buttons; half width (phone): no controls, the tap opens the player */
+      .range:focus-visible,.src:focus-visible,.sr:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:6px}
       .c::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--cbgv);opacity:var(--glass-media-opacity,1);z-index:-1;pointer-events:none}   /* the background on its own layer: see-through with a glass theme (glass-media-opacity), text and art stay solid */
       .c::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:4;background:linear-gradient(90deg,var(--glass-rim-faint) 0%,var(--glass-rim-mid) 7%,var(--glass-rim-edge) 20%,var(--glass-rim-edge) 80%,var(--glass-rim-mid) 93%,var(--glass-rim-faint) 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}   /* glass rim from the theme (glass-rim-* vars; none without them) */
       .c.nobg{--cbgv:none;color:#fff}
@@ -649,7 +696,7 @@ class AdvancedMediaCard extends HTMLElement {
       <div class="range" data-no-hold><b></b><i></i></div></div>`;
     const c = this._root = r.querySelector(".c");
     c.setAttribute("role", "button"); c.tabIndex = 0;   // the card itself is the tap target: keyboard reachable
-    c.addEventListener("keydown", e => { if (e.target === c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); this._act("tap_action"); } });
+    c.addEventListener("keydown", e => { if (e.target !== c) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this._act("tap_action"); } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); this._act("hold_action"); } });   // the menu key / Shift+F10 = hold
     this._wm = r.querySelector(".wm"); this._lg = r.querySelector(".lg"); this._t = r.querySelector(".t span"); this._s = r.querySelector(".s"); this._art = r.querySelector(".art"); this._pp = r.querySelector(".pp path"); this._ppb = r.querySelector("button.pp");
     this._scrollTitle(); this._fs = r.querySelector(".fs"); this._favUri = null; this._fs.onclick = e => { e.stopPropagation(); this._favToggle(); }; this._fs.onpointerdown = e => e.stopPropagation();
     this._fill = r.querySelector(".range i"); this._rg = r.querySelector(".range"); this._src = r.querySelector(".src");
@@ -657,52 +704,24 @@ class AdvancedMediaCard extends HTMLElement {
     this._src.addEventListener("click", ev => {   // tap the badge: a question first, then Music Assistant <-> the Sonos itself
       if (!this._src.classList.contains("sw")) return; ev.stopPropagation();
       try { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); } catch (x) {}
+      if (this._moving) return;   // a question or a move is already under way
+      const sp = this._src.querySelector("span"), t00 = sp.textContent;
       const was = this._nat, go = async () => {
-        const b = this._src.querySelector("span"), t0 = b.textContent; b.textContent = "Moving…";
+        const b = this._src.querySelector("span"), t0 = t00; b.textContent = "Moving…"; this._moving = true;
         const kp = await this._keepState(); let n = 0, err = false; try { n = was ? await this._toMA() : await this._toNative(); } catch (x) { n = 0; err = true; console.warn("YADASH move failed:", (x && (x.message || x.code)) || x); }
         if (n) this._keepSet(kp);
-        b.textContent = t0; if (!n) { this._s.textContent = err ? "Move failed" : was ? "Not possible: no Apple Music song" : "Not possible: no Apple Music version"; this._s.classList.remove("hide"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 3000); }
+        b.textContent = t0; this._moving = false; if (!n) { this._s.textContent = err ? "Move failed" : was ? "Not possible: no Apple Music song" : "Not possible: no Apple Music version"; this._s.classList.remove("hide"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 3000); }
       };
       const ask = (extra) => askMove(was ? { title: "Play via Music Assistant?", text: "Move the music from the Sonos itself to Music Assistant (same song, same spot, rest of the queue).", yes: "Move", no: "Cancel", ok: go }
                   : { title: "Play on Sonos?", text: "Move the music from Music Assistant to the Sonos itself (same song, same spot, rest of the queue): faster skipping and scrubbing." + (extra || ""), yes: "Move", no: "Cancel", ok: go });
       if (was) { ask(); return; }
-      this._skipNote().then(ask, () => ask());   // Sonos can only play Apple Music songs: say first how many of the queue are left behind
+      const ask2 = x => { sp.textContent = t00; this._moving = false; ask(x); }; this._moving = true; sp.textContent = "…";   // the question needs the queue first: show that something happens
+      Promise.race([this._skipNote(), new Promise((_, no) => setTimeout(no, 5000))]).then(ask2, () => ask2());   // at most 5 s for the queue check   // Sonos can only play Apple Music songs: say first how many of the queue are left behind
     });
+    this._src.addEventListener("keydown", ev => { if ((ev.key === "Enter" || ev.key === " ") && this._src.classList.contains("sw")) { ev.preventDefault(); ev.stopPropagation(); this._src.click(); } });   // keyboard: the badge is a button while it can move the music
     r.querySelectorAll("button:not(.fs)").forEach(b => { b.onclick = e => { e.stopPropagation(); this._btn(b.dataset.a); }; b.onpointerdown = e => e.stopPropagation(); });
-    this._xbRo?.disconnect();
-    if (this._config.xb_top) {   // a narrow card (phone): shuffle + crossfade at the top, left of the volume chip (the button row is shared with the player chips); wider: in their row
-      const right = Number(this._config.xb_top), card = this._root, top = document.createElement("div");
-      top.className = "xtop"; top.style.cssText = "position:absolute;top:6px;display:flex;gap:6px;z-index:2;right:" + right + "px";
-      const ctl = card.querySelector(".ctl"), src = this._src, [shuf, rep, xf] = ["shuf", "rep", "xf"].map(a => card.querySelector(`[data-a=${a}]`));
-      card.appendChild(top);
-      this._xbRo = new ResizeObserver(() => {
-        const w = card.clientWidth; if (!w) return;
-        const narrow = w < 450; if (narrow === (shuf.parentNode === top)) return;
-        if (!narrow) [shuf, xf].forEach(b => b.removeAttribute("style")); else setTimeout(() => this._xbPlace?.(), 0);
-        [shuf, xf].forEach(b => { b.style.width = b.style.height = narrow ? "var(--chip-height, 36px)" : ""; b.style.background = narrow ? "rgba(var(--rgb-card-background-color, 28, 28, 28), .72)" : ""; });   // readable on any cover, like the volume chip beside them
-        if (narrow) top.append(shuf, xf); else { ctl.insertBefore(shuf, rep); ctl.insertBefore(xf, rep.nextSibling.nextSibling); }
-        src.style.maxWidth = narrow ? `calc(100% - ${right + 100}px)` : ""; src.style.overflow = narrow ? "hidden" : "";
-      });
-      this._xbRo.observe(card);
-      // the same gap to the volume chip as between the buttons: its width changes with the number, so it is measured
-      const find = n => { if (!n) return null; if (n.localName === "yadash-template-chip" || n.localName === "mushroom-template-chip") return n; for (const k of [...(n.shadowRoot?.children || []), ...n.children]) { const f = find(k); if (f) return f; } return null; };
-      const place = () => {
-        let n = this; while (n && n.localName !== "hui-vertical-stack-card") n = n.parentNode || n.host;
-        const chip = find(n), c = card.getBoundingClientRect(), v = chip?.getBoundingClientRect();
-        if (v && v.width && c.width && Math.abs(v.top - c.top) < 30) {
-          top.style.right = Math.round(c.right - v.left + 6) + "px";
-          if (shuf.parentNode === top) { top.style.top = Math.round(v.top - c.top) + "px"; const inner = n => { if (n !== chip && n.nodeType === 1) { const k = getComputedStyle(n); if (k.backgroundColor !== "rgba(0, 0, 0, 0)") return k; } for (const x of [...(n.shadowRoot?.children || []), ...n.children]) { const f = inner(x); if (f) return f; } return null; };
-            const k = inner(chip);
-            [shuf, xf].forEach(b => {
-              b.style.width = b.style.height = Math.round(v.height) + "px";
-              if (k) ["background", "border", "borderRadius", "boxShadow", "backdropFilter", "webkitBackdropFilter", "color"].forEach(p => { b.style[p] = k[p] || ""; });
-            }); }   // as high as the chip and with its look (theme, light / dark)
-        }
-      };
-      this._xbPlace = place; [300, 1500, 4000].forEach(t => setTimeout(place, t));
-      this._root.addEventListener("pointerenter", place);
-    }
-    r.querySelectorAll(".sr").forEach(x => { x.onpointerdown = e => e.stopPropagation(); x.onclick = e => { if (!c.classList.contains("q") || !c.classList.contains("n")) return; e.stopPropagation(); this._btn("queue"); }; });   // artist line (with the chevron) opens Up next
+    this._xbTop();
+    r.querySelectorAll(".sr").forEach(x => { x.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && c.classList.contains("q") && c.classList.contains("n")) { e.preventDefault(); e.stopPropagation(); this._btn("queue"); } }; x.onpointerdown = e => e.stopPropagation(); x.onclick = e => { if (!c.classList.contains("q") || !c.classList.contains("n")) return; e.stopPropagation(); this._btn("queue"); }; });   // artist line (with the chevron) opens Up next
     // tap / hold on the card itself (not on buttons or the progress bar)
     c.addEventListener("contextmenu", e => e.preventDefault());
     c.addEventListener("pointerdown", e => {
@@ -711,7 +730,7 @@ class AdvancedMediaCard extends HTMLElement {
       clearTimeout(this._lt); this._lt = setTimeout(() => { if (this._p === p) { p.hold = true; this._act("hold_action"); } }, 500);
     });
     c.addEventListener("pointermove", e => { const p = this._p; if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) { clearTimeout(this._lt); this._p = null; } });
-    c.addEventListener("pointerup", () => { const p = this._p; clearTimeout(this._lt); this._p = null; if (p && !p.hold && Date.now() - p.t < 500) this._act("tap_action"); });
+    c.addEventListener("pointerup", e => { const p = this._p; clearTimeout(this._lt); this._p = null; if (p && !p.hold && Date.now() - p.t < 500) { this._act("tap_action"); if (e.pointerType === "touch") this._eatClick(); } });
     c.addEventListener("pointercancel", () => { clearTimeout(this._lt); this._p = null; });
     // seek: tap or drag on the bar
     const seek = (e, commit) => {
@@ -723,6 +742,15 @@ class AdvancedMediaCard extends HTMLElement {
     // touch: press and hold the bar still for seek_hold ms (default 350) to grab it (buzz + thicker bar), then slide to scrub, release = seek.
     // Moving before that = a scroll / pop-up swipe, never a seek; a plain tap does nothing (tap_to_seek: true = a tap seeks). Mouse: press = seek, as before.
     const rg = this._rg, SLOP = 8;
+    rg.setAttribute("role", "slider"); rg.setAttribute("aria-label", "Song position"); rg.setAttribute("aria-valuemin", "0");
+    rg.addEventListener("keydown", e => {   // keyboard: arrows move 10 s
+      const d = { ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10 }[e.key]; if (!d) return;
+      const a = this._ctlAttrs(), dur = +a.media_duration || 0; if (!dur || rg.classList.contains("ro")) return; e.preventDefault(); e.stopPropagation();
+      const s = this._hass.states[this._config.entity]; let pos = +a.media_position || 0; if (s && s.state === "playing" && a.media_position_updated_at) pos += (Date.now() - Date.parse(a.media_position_updated_at)) / 1000;
+      if (this._hold && Date.now() - this._hold.t < 5000) pos = this._hold.f * dur;   // a step right after a step: from the new spot
+      const t = Math.min(dur, Math.max(0, pos + d)); this._fill.style.transform = "scaleX(" + t / dur + ")"; this._hold = { f: t / dur, t: Date.now(), u: a.media_position_updated_at };
+      this._call("media_player", "media_seek", { entity_id: this._sk(), seek_position: Math.round(t) });
+    });
     const grab = e => { this._g = null; try { rg.setPointerCapture(e.pointerId); } catch (x) {} this._drag = true; rg.classList.add("grab"); seek(e, false); };
     const drop = () => { clearTimeout(this._gt); this._g = null; rg.classList.remove("grab"); };
     rg.addEventListener("touchstart", e => e.stopPropagation(), { passive: true });   // the pop-up swipe handlers further up must not take a drag on the bar
@@ -761,14 +789,52 @@ class AdvancedMediaCard extends HTMLElement {
       if (this._drag) { this._drag = false; seek(e, true); return; }
       if (g && e.pointerId === g.id && this._config.tap_to_seek === true) seek(e, true);
     });
-    rg.addEventListener("pointercancel", () => { drop(); if (this._drag && this._sf != null) seek({ clientX: rg.getBoundingClientRect().left + this._sf * rg.getBoundingClientRect().width }, true); this._drag = false; this._seeking = false; });
+    rg.addEventListener("pointercancel", () => { drop(); this._drag = false; this._seeking = false; this._prog(); });   // cancelled (a system gesture, a scroll): no seek, the bar goes back to the real spot
+  }
+  _xbTop() {   // option xb_top (a narrow card on a phone): shuffle + crossfade at the top; set up again when the option changes
+    const card0 = this._root, ctl0 = card0.querySelector(".ctl"), old = card0.querySelector(".xtop");
+    if (this._xbRo) this._xbRo.disconnect(); this._xbRo = null; if (this._xbPE) card0.removeEventListener("pointerenter", this._xbPE); this._xbPE = null; this._xbPlace = null;
+    if (old) { const [shuf, rep, xf] = ["shuf", "rep", "xf"].map(a => card0.querySelector(`[data-a=${a}]`)); [shuf, xf].forEach(b => b.removeAttribute("style")); ctl0.insertBefore(shuf, rep); ctl0.insertBefore(xf, rep.nextSibling.nextSibling); old.remove(); this._src.style.maxWidth = ""; this._src.style.overflow = ""; }
+    this._xbOn = this._config.xb_top || null;
+    if (this._config.xb_top) {   // a narrow card (phone): shuffle + crossfade at the top, left of the volume chip (the button row is shared with the player chips); wider: in their row
+      const right = Number(this._config.xb_top), card = this._root, top = document.createElement("div");
+      top.className = "xtop"; top.style.cssText = "position:absolute;top:6px;display:flex;gap:6px;z-index:2;right:" + right + "px";
+      const ctl = card.querySelector(".ctl"), src = this._src, [shuf, rep, xf] = ["shuf", "rep", "xf"].map(a => card.querySelector(`[data-a=${a}]`));
+      card.appendChild(top);
+      this._xbRo = new ResizeObserver(() => {
+        const w = card.clientWidth; if (!w) return;
+        const narrow = w < 450; if (narrow === (shuf.parentNode === top)) return;
+        if (!narrow) [shuf, xf].forEach(b => b.removeAttribute("style")); else setTimeout(() => this._xbPlace?.(), 0);
+        [shuf, xf].forEach(b => { b.style.width = b.style.height = narrow ? "var(--chip-height, 36px)" : ""; b.style.background = narrow ? "rgba(var(--rgb-card-background-color, 28, 28, 28), .72)" : ""; });   // readable on any cover, like the volume chip beside them
+        if (narrow) top.append(shuf, xf); else { ctl.insertBefore(shuf, rep); ctl.insertBefore(xf, rep.nextSibling.nextSibling); }
+        src.style.maxWidth = narrow ? `calc(100% - ${right + 100}px)` : ""; src.style.overflow = narrow ? "hidden" : "";
+      });
+      this._xbRo.observe(card);
+      // the same gap to the volume chip as between the buttons: its width changes with the number, so it is measured
+      const find = n => { if (!n) return null; if (n.localName === "yadash-template-chip" || n.localName === "mushroom-template-chip") return n; for (const k of [...(n.shadowRoot?.children || []), ...n.children]) { const f = find(k); if (f) return f; } return null; };
+      const place = () => {
+        let n = this; while (n && n.localName !== "hui-vertical-stack-card") n = n.parentNode || n.host;
+        const chip = find(n), c = card.getBoundingClientRect(), v = chip?.getBoundingClientRect();
+        if (v && v.width && c.width && Math.abs(v.top - c.top) < 30) {
+          top.style.right = Math.round(c.right - v.left + 6) + "px";
+          if (shuf.parentNode === top) { top.style.top = Math.round(v.top - c.top) + "px"; const inner = n => { if (n !== chip && n.nodeType === 1) { const k = getComputedStyle(n); if (k.backgroundColor !== "rgba(0, 0, 0, 0)") return k; } for (const x of [...(n.shadowRoot?.children || []), ...n.children]) { const f = inner(x); if (f) return f; } return null; };
+            const k = inner(chip);
+            [shuf, xf].forEach(b => {
+              b.style.width = b.style.height = Math.round(v.height) + "px";
+              if (k) ["background", "border", "borderRadius", "boxShadow", "backdropFilter", "webkitBackdropFilter", "color"].forEach(p => { b.style[p] = k[p] || ""; });
+            }); }   // as high as the chip and with its look (theme, light / dark)
+        }
+      };
+      this._xbPlace = place; [300, 1500, 4000].forEach(t => setTimeout(place, t));
+      this._xbPE = place; card.addEventListener("pointerenter", place);
+    }
   }
   _source(h, c, s, ca, show) {   // source badge (show_source): Sonos itself (native) / Music Assistant (+ AirPlay sync) / none
     const sa = (s && s.attributes) || {}, ma = !this._nat && s && ["playing", "paused", "buffering"].includes(s.state) && ("active_queue" in sa || !!sa.mass_player_type || sa.app_id === "music_assistant");
     const lineIn = /^x-rincon-stream:/.test(ca.media_content_id || "") || /line-?in/i.test(ca.source || "");
     const kind = c.show_source === false || !show ? "" : this._nat ? (lineIn ? "" : maStream(ca) ? "ma" : "sonos") : ma ? (/^x-sonos-vli:/.test(ca.media_content_id || "") ? "air" : "ma") : "";
     const pos = c.source_pos === "controls" ? "controls" : "top", sw = kind === "sonos" ? !!this._maE(true) : kind === "ma" ? !!this._natOk() : false, key = kind + "|" + pos + "|" + sw;   // sw: a tap on the badge moves the music to the other source
-    if (this._srk === key) return; this._srk = key; this._src.classList.toggle("sw", sw);
+    if (this._srk === key) return; this._srk = key; this._src.classList.toggle("sw", sw); this._src.tabIndex = sw ? 0 : -1; if (sw) this._src.setAttribute("role", "button"); else this._src.removeAttribute("role");
     const el = this._src, ctl = this._root.querySelector(".ctl");
     if (pos === "controls" ? el.parentNode !== ctl : el.parentNode !== this._root) (pos === "controls" ? ctl : this._root).appendChild(el);
     el.classList.toggle("on", !!kind); if (!kind) return;
@@ -790,7 +856,7 @@ class AdvancedMediaCard extends HTMLElement {
       sts.forEach(x => { if (!this._stw.has(x)) { this._stw.add(x); this._sto.observe(x, { attributes: true, attributeFilter: ["style"], childList: true, characterData: true, subtree: true }); } });
     }
     const sp = el.querySelector("span"), txt = only ? lab : (el._base || "") + (lab ? " \u00b7 " + lab : "");
-    if (sp.textContent !== txt) sp.textContent = txt;
+    if (!this._moving && sp.textContent !== txt) sp.textContent = txt;
     if (!late && !this._srT) this._srT = setTimeout(() => { this._srT = null; this._srcRow(true); }, 600);   // the label's text can arrive / change a moment later (station list)
   }
   _tgt(feat, fb) {   // control_entity: who gets play / pause / previous / next. auto (default): the skip entity, else the Sonos / speaker twin of the Music Assistant player; ma: the Music Assistant player; or an entity id. Falls back to fb when the target is unknown / unavailable / lacks the feature (bit of supported_features)
@@ -799,6 +865,14 @@ class AdvancedMediaCard extends HTMLElement {
     if (m === "ma") return ma || fb;
     const t = m !== "auto" ? m : (c.skip || (ma && this._twinOf(ma))), s = t && h.states[t];
     return !s || s.state === "unavailable" || (feat && !((s.attributes || {}).supported_features & feat)) ? fb : t;
+  }
+  _deps(h) {   // the state objects this card reads (its players, their group members and twins, the TV, the switches) + the registries: all the same object = nothing to do
+    const b = this._base || this._config || {}, S = h.states, out = [h.entities, h.devices, h.themes, h.services], seen = new Set();
+    const add = e => { if (!e || typeof e !== "string" || seen.has(e)) return; seen.add(e); out.push(S[e]); };
+    [b.entity, b.alt, b.skip, b.ps, b.ctl, b.native, b.ma_entity, b.entity && "media_player.ma_" + String(b.entity).split(".")[1], b.stale, b.tv, ...Object.values(b.tv_inputs || {}), this._nat, this._sec && this._sec.id].forEach(add);
+    if (b.entity && S[b.entity]) add(sonosTwin(h, b.entity));
+    for (const e of [...seen]) { const s = S[e]; ((s && s.attributes && s.attributes.group_members) || []).forEach(m => { add(m); if (S[m] && "active_queue" in (S[m].attributes || {})) add(sonosTwin(h, m)); }); }   // group members (leader of a Sonos group, speakers that leave an MA group)
+    return out;
   }
   _ctl() { return this._config.ctl || this._config.entity; }
   _ps() { return this._config.ps || this._ctl(); }
@@ -876,7 +950,7 @@ class AdvancedMediaCard extends HTMLElement {
     const tw = sonosTwin(h, e); if (tw) return tw;   // MA and Sonos players with other entity ids (e.g. sonos_woonkamer + sonos_woonkamer_sonos_woonkamer): the Sonos with the same name
     if (e && e === this._maE()) { const b = this._base || this._config; return [b.native, b.skip, b.ps, b.ctl].find(x => typeof x === "string" && x !== e && son(x)) || null; }
     const nm = x => String(x || "").trim().toLowerCase().replace(/^(ma|music assistant|sonos)\s+/, ""), fn = nm(((h.states[e] || {}).attributes || {}).friendly_name);   // another room's MA player: the Sonos with the same name ("MA Woonkamer" = "Sonos Woonkamer"), never part of a name (a HomePod "Kitchen" is not the Sonos "Kitchen Sonos")
-    return (fn && Object.keys(h.states).find(x => son(x) && nm(h.states[x].attributes.friendly_name) === fn)) || null;
+    return (fn && memo(h, "nm|" + fn, () => Object.keys(h.states).find(x => son(x) && nm(h.states[x].attributes.friendly_name) === fn) || null)) || null;
   }   // MA player -> its Sonos twin
   _natOk() {   // Music Assistant plays (not radio) on Sonos speakers only: it can move to the Sonos itself
     if (this._nat || this._config.native === false || !this._hass) return false;
@@ -906,7 +980,7 @@ class AdvancedMediaCard extends HTMLElement {
   }
   _maOfSonos(son) {   // Sonos-integration player -> its Music Assistant player: media_player.ma_<name>, else the MA player whose twin it is
     const h = this._hass, t = son && "media_player.ma_" + son.split(".")[1]; if (t && h.states[t]) return t;
-    return Object.keys(h.states).find(e => e.startsWith("media_player.") && ((h.entities || {})[e] || {}).platform === "music_assistant" && sonosTwin(h, e) === son) || null;
+    return memo(h, "mos|" + son, () => Object.keys(h.states).find(e => e.startsWith("media_player.") && ((h.entities || {})[e] || {}).platform === "music_assistant" && sonosTwin(h, e) === son) || null);
   }
   async _keepState() {   // "keep the music going" on either side: Music Assistant's Don't stop the music, the Sonos side's switch (null = not available)
     const h = this._hass; let q = null, ma = false, so = null;
@@ -927,7 +1001,7 @@ class AdvancedMediaCard extends HTMLElement {
     const q = await this._maQOf(ma); if (!q) return warn("no queue found for " + ma);
     const at = (h.states[nat] || {}).attributes || {}, r = await sonosQueue(h, nat), ids = r.items.slice(r.ci).map(x => x.am);
     if (!ids[0]) return warn("the playing song has no Apple Music id (queue item " + r.ci + " of " + r.items.length + ")");   // nothing to find in Music Assistant
-    let pos = (+at.media_position || 0) + (at.media_position_updated_at && at.media_position_updated_at && ["playing"].includes((h.states[nat] || {}).state) ? (Date.now() - new Date(at.media_position_updated_at).getTime()) / 1000 : 0);
+    let pos = (+at.media_position || 0) + (at.media_position_updated_at && ["playing"].includes((h.states[nat] || {}).state) ? (Date.now() - new Date(at.media_position_updated_at).getTime()) / 1000 : 0);
     if (+at.media_duration && pos > +at.media_duration - 3) { console.warn("YADASH move to Music Assistant: position " + Math.round(pos) + " s is past the song (" + at.media_duration + " s), old position of the song before: start at 0"); pos = 0; }   // a seek past the end makes Music Assistant play the next song
     // pause, move, then play: the Sonos pauses, Music Assistant loads the queue muted, is paused at once, goes to the spot and only then plays (no start from 0:00 to be heard)
     const call = (c, a) => window.maApi(h, c, a), wasMuted = ma_a.is_volume_muted === true || ((h.states[nat] || {}).attributes || {}).is_volume_muted === true, state = () => (this._hass.states[ma] || {}).state;   // this._hass: h is the states object of the tap and does not change
@@ -955,12 +1029,13 @@ class AdvancedMediaCard extends HTMLElement {
     return ids.filter(Boolean).length;
   }
   async _toNative() {   // the sonos_cards.takeover service; resolves to the number of songs moved (0 = not possible)
-    const ma = this._maE(), k = ma + "|" + Math.floor(Date.now() / 20000), W = window.__amcNat = window.__amcNat || new Map();
-    if (!W.has(k)) W.set(k, this._hass.connection.sendMessagePromise({ type: "call_service", domain: "sonos_cards", service: "takeover", service_data: { entity_id: ma }, return_response: true }).then(r => +(((r && r.response) || {}).moved) || 0).catch(x => { W.delete(k); throw x; }));   // several cards / one tap: one move; an error rejects (the caller says "Move failed") and can be tried again
-    return W.get(k);
+    const ma = this._maE(), k = ma, W = window.__amcNat = window.__amcNat || new Map(), o = W.get(k);   // per player: several cards / one tap = one move
+    if (o && Date.now() - o.t < 20000) return o.p;
+    const e = { t: Date.now() }; e.p = this._hass.connection.sendMessagePromise({ type: "call_service", domain: "sonos_cards", service: "takeover", service_data: { entity_id: ma }, return_response: true }).then(r => +(((r && r.response) || {}).moved) || 0).catch(x => { if (W.get(k) === e) W.delete(k); throw x; });   // an error rejects (the caller says "Move failed") and can be tried again at once
+    W.set(k, e); return e.p;
   }
   _natWatch(h) {   // auto_native (off | ask | auto, default ask): the last non-Sonos speaker left a Music Assistant group that keeps playing
-    const mode = this._config.auto_native || "ask", ma = mode !== "off" && this._maE(); if (!ma) return;
+    const ma0 = this._maE(), mode = ma0 ? this._anMode(ma0) : "off", ma = mode !== "off" && ma0; if (!ma) return;
     const nonL = ((h.states[ma].attributes || {}).group_members || []).filter(x => !this._twinOf(x)), non = nonL.length > 0, was = this._hadNon, left = this._nonL || []; this._hadNon = non; this._nonL = nonL;
     const gone = () => left.length && left.every(x => { const s = this._hass.states[x]; return !s || ["unavailable", "unknown", "off"].includes(s.state); });   // the other speakers dropped out (asleep, unavailable): nobody took them out of the group
     if (!this._natSince) this._natSince = Date.now();
@@ -971,9 +1046,20 @@ class AdvancedMediaCard extends HTMLElement {
       if (!g.length || g.some(x => !this._twinOf(x)) || !this._natOk() || gone()) return;
       this._natAsk(mode); }, 3000);
   }
+  _anMode(ma) {   // the server's value for this Music Assistant player; asked once per page; an old card option is copied there once (administrators)
+    const o = AN.get(ma), cm = this._config.auto_native || "ask"; if (o) return o.mode || cm;
+    const h = this._hass; AN.set(ma, { mode: null });
+    anAsk(h, ma).then(r => {
+      if (!r || !r.available) return;   // an older server: the card option counts, the browser moves
+      AN.set(ma, { mode: r.mode || null, srv: true });
+      if (!r.mode && this._config.auto_native && r.admin) anSet(h, ma, this._config.auto_native).catch(() => {});
+    }, () => {});
+    return cm;
+  }
   _natAsk(mode) {
     if (document.visibilityState !== "visible") return;
-    if (mode === "auto") { this._toNative().catch(() => this._flash("Move to the Sonos failed")); return; }   // any screen that shows the card moves: the server runs one move at a time and skips a Sonos that already plays by itself
+    if (mode === "auto") { const o = AN.get(this._maE()) || {}; if (o.srv && o.mode === "auto") return;   // the server moves it (also with no screen open)
+      this._toNative().catch(() => this._flash("Move to the Sonos failed")); return; }   // any screen that shows the card moves: the server runs one move at a time and skips a Sonos that already plays by itself
     if (!document.hasFocus()) return;   // several tablets show this card: only the window someone is looking at asks
     askMove({ title: "Play on Sonos again?", text: "Only Sonos speakers are left in this group. Move the music back to the Sonos itself (same song, same spot): faster skipping and scrubbing.", yes: "Move", no: "Not now", ok: () => this._toNative().catch(() => this._flash("Move to the Sonos failed")) });
   }
@@ -1029,6 +1115,10 @@ class AdvancedMediaCard extends HTMLElement {
     this._favUri = null; this._fs.classList.remove("on"); this._t.textContent = it.title; this._s.textContent = it.artist; this._s.classList.toggle("hide", !it.artist);
     if (!this._config.nobg && it.pic) { const ap = this._artUrl(it.pic); this._art.style.backgroundImage = `url("${String(ap).replace(/"/g, "%22")}")`; this._crop(ap); palette(ap, p => { if (this._opt !== o) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
   }
+  _srA() {   // the artist line is a button (keyboard, screen reader) only while it opens Up next
+    const x = this._root.querySelector(".sr"), on = this._root.classList.contains("q") && this._root.classList.contains("n"); if (!x) return;
+    x.tabIndex = on ? 0 : -1; if (on) { x.setAttribute("role", "button"); x.setAttribute("aria-label", "Up next" + (this._s.textContent ? " (" + this._s.textContent + ")" : "")); } else { x.removeAttribute("role"); x.removeAttribute("aria-label"); }
+  }
   _hasApi() { return true; }   // Up next and the skip prefetch use the Music Assistant API proxy (window.maApi), which is always there; failures fall back quietly
   _pfKey(q, t) { return q + "|" + t + "|" + !!(((this._hass.states[this._xTarget()] || {}).attributes || {}).shuffle) + "|" + (QGEN.get(q) || 0); }   // the "next" list is only valid for this queue, song, shuffle state and queue version
   _pf(a) {   // prefetch the tracks after the playing one (not for radio / the Sonos-only cards)
@@ -1036,7 +1126,11 @@ class AdvancedMediaCard extends HTMLElement {
     if (!q || !t || !this._hasApi() || this._config.nobg || /^library:\/\/radio/.test(a.media_content_id || "")) return;
     const ck = this._pfKey(q, t); this._pfk = ck; this._pft = t;
     let p = NEXTC.get(ck); if (!p) { p = nextItems(this._hass, q, t); NEXTC.set(ck, p); if (NEXTC.size > 20) NEXTC.delete(NEXTC.keys().next().value); }
-    p.then(l => { if (this._pfk === ck) { this._nx = l.length ? l : null; this._root.classList.toggle("n", !!this._nx); } });   // "n": something is queued after this track (Up next trigger / chevron only then)
+    p.then(l => { if (this._pfk === ck) { this._nx = l.length ? l : null; this._root.classList.toggle("n", !!this._nx || !!l.station); this._srA(); } });   // "n": something is queued after this track (Up next trigger / chevron only then)
+  }
+  _eatClick() {   // the click a touch screen sends after the tap must not land on what the tap opened (a pop-up under the finger)
+    const eat = ev => { ev.stopImmediatePropagation(); ev.preventDefault(); off(); }, off = () => { clearTimeout(t); window.removeEventListener("click", eat, true); }, t = setTimeout(off, 450);
+    window.addEventListener("click", eat, true);
   }
   _act(key) {
     const c = this._config, a = c[key] || { action: "none" };
@@ -1053,16 +1147,19 @@ class AdvancedMediaCard extends HTMLElement {
   _prog() {
     if (!this._hass || !this._fill) return;
     const a = this._ctlAttrs(), dur = +a.media_duration || 0, s = this._hass.states[this._config.entity];
-    const run = !!dur && !!s && s.state === "playing";   // the 1 s tick only runs while a song with a duration plays
+    const run = !!dur && !!s && s.state === "playing" && this._vis !== false;   // the 1 s tick only runs while a song with a duration plays
     if (run && !this._tm) this._tm = setInterval(() => this._prog(), 1000); else if (!run && this._tm) { clearInterval(this._tm); this._tm = null; }
     if (this._seeking) return;
     this._rg.classList.toggle("hide", !dur); this._rg.classList.toggle("ro", !(((this._hass.states[this._sk()] || {}).attributes || {}).supported_features & 2));   // no seek feature: the bar only shows the position
+    const tab = dur && !this._rg.classList.contains("ro") ? 0 : -1; if (this._rg.tabIndex !== tab) this._rg.tabIndex = tab;
     if (!dur) return;
     const H = this._hold;   // after a seek keep the dropped position until the player reports a new one (or 5 s), so the bar doesn't snap back
     if (H) { if (Date.now() - H.t < 5000 && a.media_position_updated_at === H.u) { this._fill.style.transform = "scaleX(" + H.f + ")"; return; } this._hold = null; }
     let pos = +a.media_position || 0;
     if (s && s.state === "playing" && a.media_position_updated_at) pos += (Date.now() - Date.parse(a.media_position_updated_at)) / 1000;
     this._fill.style.transform = "scaleX(" + Math.min(1, Math.max(0, pos / dur)) + ")";
+    const mm = x => Math.floor(x / 60) + ":" + String(Math.floor(x % 60)).padStart(2, "0"), p = Math.round(Math.min(dur, pos));
+    if (this._rg._p !== p) { this._rg._p = p; this._rg.setAttribute("aria-valuemax", Math.round(dur)); this._rg.setAttribute("aria-valuenow", p); this._rg.setAttribute("aria-valuetext", mm(p) + " of " + mm(dur)); }
   }
   set hass(h) {
     const ak = window.yadashArt.init(h);   // the album art cache key, once per page
@@ -1072,6 +1169,8 @@ class AdvancedMediaCard extends HTMLElement {
     this._hass = h;
     const lt = !!(h.themes && h.themes.darkMode === false);
     if (this._root && lt !== this._light) { this._light = lt; this._root.classList.toggle("lt", lt); this._k = null; }   // light theme: light backgrounds, dark text
+    const dl = this._deps(h), same = this._k !== null && !this._opt && this._dl && this._dl.length === dl.length && dl.every((x, i) => x === this._dl[i]); this._dl = dl;
+    if (same) return;   // nothing this card shows changed (most updates are for other entities): no work
     if (this._base) {   // option "alt": a second entity of the same speaker (e.g. the HomePod itself next to its Music Assistant player); shown while it plays / is paused and the main entity does not (AirPlay, Siri ...)
       const b = this._base, on = e => { const x = h.states[e]; return !!x && (x.state === "playing" || x.state === "paused" || x.state === "buffering"); }, want = b.alt && !on(b.entity) && on(b.alt) ? b.alt : b.entity;
       const nat = nativeOf(h, b, want), key = want + "|" + (nat || "");   // the Sonos plays natively (not a Music Assistant stream): that entity for everything (info, seek, buttons, Up next)
@@ -1111,7 +1210,7 @@ class AdvancedMediaCard extends HTMLElement {
     if (!this._opt) this._favSync(h, c, live && !tvin ? a : {}, title);
     if (this._opt) {
       const ps = h.states[this._ps()], real = this._ps() === c.entity || !ps || (ps.attributes || {}).media_title === this._opt.title;   // confirmed = MA and the Sonos twin both show it
-      if ((title === this._opt.title && real) || (c.skip && ((h.states[c.skip] || {}).attributes || {}).media_title !== this._opt.sk) || Date.now() > this._opt.until) { this._carry = (this._nx || []).slice(this._skips); this._opt = null; this._skips = 0; this._k = null; } else return; }   // optimistic next track on screen until the player confirms it
+      if ((title === this._opt.title && real) || (c.skip && ((h.states[c.skip] || {}).attributes || {}).media_title !== this._opt.sk) || Date.now() > this._opt.until || !live || tvin) { this._carry = (this._nx || []).slice(this._skips); this._opt = null; this._skips = 0; this._k = null; } else { this._pp.setAttribute("d", play ? ICON.pause : ICON.play); this._ppb.setAttribute("aria-label", play ? "Pause" : "Play"); return; } }   // a stop or the TV input ends the guess; play / pause shows at once   // optimistic next track on screen until the player confirms it
     const an = ((a.app_name || a.source || "") + "").toLowerCase(), ap = s.state !== "off" && s.state !== "standby" && !(c.keep_name && s.state === "idle") && !(s.state === "paused" && !a.media_title && !a.media_duration) && ((tvin ? c.tv_apps : c.apps) || []).find(x => { const m = String(x.match || "").toLowerCase(); return m && (x.exact ? an === m : an.includes(m)); });
     this._root.classList.toggle("q", live && !!c.queue && !!a.active_queue && this._hasApi() && !/^library:\/\/radio/.test(a.media_content_id || "") && !c.nobg);
     const tg = h.states[this._tgt(0, c.skip || this._ctl())], tf = tg ? +(tg.attributes || {}).supported_features || 0 : 0;   // the player that gets the buttons cannot skip: no prev / next
@@ -1145,7 +1244,7 @@ class AdvancedMediaCard extends HTMLElement {
       if (pic) { const ap = this._artUrl(pic); this._art.style.backgroundImage = `url("${String(ap).replace(/"/g, "%22")}")`; this._crop(ap); palette(ap, p => { if (this._k !== k) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
       else { this._art.style.backgroundImage = ""; this._root.style.removeProperty("--bg"); this._root.style.removeProperty("--tsh"); const lb = this._light && c.bg_light; this._root.style.setProperty("--cbg", (lb || c.bg) || ""); if (lb) this._root.style.setProperty("--fg", c.fg_light || "#1c1c28"); else if (c.bg) this._root.style.setProperty("--fg", c.fg || "#fff"); else this._root.style.removeProperty("--fg"); }   // own bg: its text colour (bg_light / fg_light in a light theme)
     }
-    this._prog();
+    this._srA(); this._prog();
   }
 }
 if (!customElements.get("advanced-media-card")) customElements.define("advanced-media-card", AdvancedMediaCard);
@@ -1162,7 +1261,7 @@ const AMC_SCHEMA = [
     { name: "tap_action", selector: { ui_action: {} } }, { name: "hold_action", selector: { ui_action: {} } },
     { name: "hide", selector: { select: { multiple: true, options: [["prev", "Previous button"], ["play", "Play / pause button"], ["next", "Next button"], ["seek", "Progress bar"], ["title", "Song title"], ["artist", "Artist"], ["shuf", "Shuffle button"], ["rep", "Repeat button"], ["se", "Speech enhancement button (Sonos TV input)"], ["xf", "Crossfade button"]].map(([value, label]) => ({ value, label })) } } },
     { name: "repeat", selector: BOOL }, { name: "idle_controls", selector: BOOL }, { name: "seek_hold", selector: { number: { min: 0, max: 2000, step: 50, mode: "box", unit_of_measurement: "ms" } } },
-    { name: "tap_to_seek", selector: BOOL }, { name: "seek_hint", selector: TXT } ] },
+    { name: "tap_to_seek", selector: BOOL }, { name: "seek_hint", selector: TXT }, { name: "seek_hint_off", selector: BOOL } ] },
   { type: "expandable", title: "Look", icon: "mdi:palette", schema: [
     { name: "nobg", selector: BOOL }, { name: "noart", selector: BOOL }, { name: "noeq", selector: BOOL }, { name: "bg", selector: TXT }, { name: "bg_light", selector: TXT }, { name: "fg", selector: TXT }, { name: "fg_light", selector: TXT },
     { name: "watermark", selector: TXT }, { name: "idle_art", selector: { select: { mode: "dropdown", options: [{ value: "", label: "None" }, { value: "soundbar", label: "Soundbar" }, { value: "amp", label: "Amp" }, { value: "one", label: "Sonos One / Play:1" }, { value: "era100", label: "Era 100" }, { value: "era300", label: "Era 300" }, { value: "five", label: "Five / Play:5" }, { value: "move", label: "Move" }, { value: "roam", label: "Roam" }, { value: "homepod", label: "HomePod" }, { value: "homepodmini", label: "HomePod mini" }, { value: "echodot", label: "Echo Dot" }, { value: "echo", label: "Echo" }, { value: "echoshow", label: "Echo Show" }, { value: "echostudio", label: "Echo Studio" }, { value: "nestmini", label: "Nest Mini" }, { value: "nestaudio", label: "Nest Audio" }, { value: "nesthub", label: "Nest Hub" }, { value: "symshelf", label: "Symfonisk shelf" }, { value: "symlamp", label: "Symfonisk lamp" }, { value: "symframe", label: "Symfonisk frame" }, { value: "receiver", label: "AV receiver" }, { value: "streamer", label: "Streamer box" }, { value: "sony", label: "Sony speaker" }, { value: "generic", label: "Speaker" }] } } },
@@ -1179,12 +1278,12 @@ const AMC_LABELS = {
   skip: ["Player for play, next and seek", "The player that gets play, pause, previous, next and seek. Empty: chosen automatically."], alt: ["Second player", "Shown while it plays and the main player does not (for example the HomePod itself)."],
   control_entity: ["Where the buttons go", "Automatic: play, pause, next and previous go to the speaker that really plays (for example your Sonos), or to Music Assistant when that is not possible. Music Assistant player: always to Music Assistant. Or type the name of any player."],
   native_entity: ["Linked Sonos speaker", "The Sonos speaker behind this Music Assistant player. Only needed to override it: empty = found automatically."], native_off: ["Never switch to the Sonos itself", "On: the card always shows the Music Assistant player, even while something plays on the Sonos directly (for example Apple Music). Off: it follows what really plays."],
-  auto_native: ["When the other speakers leave the group", "When this Sonos is left alone after being grouped with other speakers, move the music back to the Sonos itself: Ask first, Move at once, or Off (do nothing)."],
+  auto_native: ["When the other speakers leave the group", "When only Sonos speakers are left in the group, move the music back to the Sonos itself: Ask first, Move at once, or Off (do nothing). Saved for this speaker on the server at once, not with Save, so Move at once also works when no screen is open."],
   ma_entity: ["Music Assistant player", "The Music Assistant player of this speaker. Only needed to override it: empty = found automatically."],
   repeat: ["Repeat button", "On: shows a repeat button when the player supports it. The shuffle button always shows when the player supports it; to leave it off, pick it under Hide parts."],
   queue: ["Up next list", "Adds a small arrow that opens the songs coming next. Needs Music Assistant."], stale: ["Radio song info is old", "A sensor that is on while the song shown for a radio station is out of date. The card then shows the station instead of the song."],
   tap_action: ["Tap action"], hold_action: ["Hold action"], hide: ["Hide parts", "Pick the buttons and texts to leave off the card, for example the previous and next buttons for a play-only card. Empty: show everything."], idle_controls: ["Buttons while idle"],
-  seek_hold: ["Hold time before sliding the progress bar (touch)", "How long to hold a finger on the progress bar before sliding moves the song, in milliseconds. Empty: 350."], tap_to_seek: ["A tap on the bar seeks"], seek_hint: ["Progress bar hint", "The text shown when someone slides the progress bar without holding it first."],
+  seek_hold: ["Hold time before sliding the progress bar (touch)", "How long to hold a finger on the progress bar before sliding moves the song, in milliseconds. Empty: 350."], tap_to_seek: ["A tap on the bar seeks"], seek_hint: ["Progress bar hint", "The text shown when someone slides the progress bar without holding it first."], seek_hint_off: ["No progress bar hint", "On: no text when someone slides the progress bar without holding it first."],
   nobg: ["Transparent", "On: the card has no background of its own, for example when a banner card sits behind it."], noart: ["Ignore the cover picture", "On: never show the cover art, only the background."], noeq: ["No equalizer", "Hide the bouncing bars shown while playing without a picture"], bg: ["Background", "The background when there is no cover picture, written as CSS (for example a colour or a gradient)."], bg_light: ["Background (light theme)"],
   fg: ["Text colour"], fg_light: ["Text colour (light theme)"], watermark: ["Watermark", "A faint logo on the right of the card, written as an SVG path."], idle_art: ["Idle drawing"],
   show_fav: ["Show favorite star", "Star next to the song title: filled when the song is a Music Assistant favorite, tap to change."],
@@ -1193,7 +1292,7 @@ const AMC_LABELS = {
   sub_attrs: ["Second line when there is no artist", "Attributes of the player to show on the second line when there is no artist. The first one that has a value is shown."], apps: ["App looks", "For experts: a list of looks per app, for example its own background and logo. Each entry has a match (part of the app name) and bg, fg, logo or text."],
   tv: ["TV", "The TV that is connected to this speaker."], tv_inputs: ["TV inputs", "For experts: which player to show per TV input. Each entry is part of the input name and the media player to show for it."], tv_apps: ["TV app looks"], tv_icon: ["TV input icon"],
 };
-const AMC_FIELDS = AMC_SCHEMA.flatMap(x => x.schema || [x]).map(x => x.name).filter(n => !["native_entity", "native_off"].includes(n));
+const AMC_FIELDS = AMC_SCHEMA.flatMap(x => x.schema || [x]).map(x => x.name).filter(n => !["native_entity", "native_off", "seek_hint_off"].includes(n));
 // album art cache (cards/sonos_cards/art_cache.py) part of a music card's settings: one size limit for the whole server, stored there (not in a card's YAML),
 // its size now and Clear. Shown by this card's editor and by YADASH edit mode's player dialog (window.__amcArtCache(hass) -> element)
 window.__amcArtCache = h => {
@@ -1220,9 +1319,31 @@ window.__amcArtCache = h => {
   ws({}).then(show).catch(() => box.remove());   // no Sonos cards server part (older version): no section
   return box;
 };
+// "When the other speakers leave" for YADASH edit mode's player dialog (window.__amcAutoNative(hass, player) -> element | null): saved on the server at once
+window.__amcAutoNative = (h, entity) => {
+  const ma = h && h.connection && maOfEntity(h, entity); if (!ma) return null;
+  const box = document.createElement("div"); box.style.cssText = "margin-top:16px";
+  const f = document.createElement("ha-form"); f.hass = h; f.data = { auto_native: "ask" }; f.disabled = true;
+  f.schema = [AMC_SCHEMA.flatMap(x => x.schema || [x]).find(x => x.name === "auto_native")];
+  f.computeLabel = () => AMC_LABELS.auto_native[0]; f.computeHelper = () => AMC_LABELS.auto_native[1];
+  anAsk(h, ma).then(r => { if (!r || !r.available) { box.remove(); return; } f.data = { auto_native: r.mode || "ask" }; f.disabled = !r.admin; }, () => box.remove());   // an older server: no section
+  f.addEventListener("value-changed", e => { e.stopPropagation(); const m = (e.detail.value || {}).auto_native; if (!m) return; f.data = { auto_native: m }; anSet(h, ma, m).catch(() => {}); });
+  box.append(f); return box;
+};
 class AdvancedMediaCardEditor extends HTMLElement {
   setConfig(c) { this._c = { ...c }; this._render(); }
-  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; this._art(); }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; this._art(); this._anLoad(); }
+  _anLoad() {   // the server's "When the other speakers leave" for this card's Music Assistant player (sonos_cards/auto_native)
+    const h = this._hass, c = this._c || {}; if (!h || !h.connection) return;
+    const ma = c.ma_entity || maOfEntity(h, c.entity); if (!ma || (this._an && this._an.ma === ma)) return;
+    const an = this._an = { ma, available: false, mode: null };
+    anAsk(h, ma).then(r => {
+      if (this._an !== an || !r || !r.available) return;
+      Object.assign(an, { available: true, mode: r.mode || null });
+      if (!r.mode && c.auto_native && r.admin) anSet(h, ma, c.auto_native).then(x => { an.mode = x.mode; }).catch(() => {});   // the old card option, once
+      this._render();
+    }, () => {});
+  }
   _art() {   // album art cache part (window.__amcArtCache): under the card fields
     if (this._ab || !this._hass || !this._hass.connection) return;
     this._ab = window.__amcArtCache(this._hass); this.appendChild(this._ab);
@@ -1234,8 +1355,8 @@ class AdvancedMediaCardEditor extends HTMLElement {
       f.addEventListener("value-changed", e => { e.stopPropagation(); this._changed(e.detail.value || {}); }); this.appendChild(f); if (this._ab) this.appendChild(this._ab);   // the art cache part stays under the card fields
     }
     const c = this._c;
-    this._f.data = { ...c, native_entity: typeof c.native === "string" ? c.native : "", native_off: c.native === false, control_entity: c.control_entity || "auto", auto_native: c.auto_native || "ask", idle_controls: c.idle_controls !== false,
-      seek_hold: c.seek_hold ?? 350, tv_icon: c.tv_icon || "soundbar", idle_art: c.idle_art || "", show_fav: c.show_fav !== false, show_source: c.show_source !== false, source_pos: c.source_pos || "top" };
+    this._f.data = { ...c, native_entity: typeof c.native === "string" ? c.native : "", native_off: c.native === false, control_entity: c.control_entity || "auto", auto_native: (this._an && this._an.available && this._an.mode) || c.auto_native || "ask", idle_controls: c.idle_controls !== false,
+      seek_hold: c.seek_hold ?? 350, seek_hint: typeof c.seek_hint === "string" ? c.seek_hint : "", seek_hint_off: c.seek_hint === false, tv_icon: c.tv_icon || "soundbar", idle_art: c.idle_art || "", show_fav: c.show_fav !== false, show_source: c.show_source !== false, source_pos: c.source_pos || "top" };
     if (this._hass) this._f.hass = this._hass;
   }
   _changed(v) {
@@ -1243,6 +1364,11 @@ class AdvancedMediaCardEditor extends HTMLElement {
     AMC_FIELDS.forEach(k => { const x = v[k]; if (empty(x)) delete out[k]; else out[k] = x; });
     if (v.native_off) out.native = false; else if (v.native_entity) out.native = v.native_entity; else delete out.native;
     for (const [k, d] of [["control_entity", "auto"], ["auto_native", "ask"], ["seek_hold", 350], ["tv_icon", "soundbar"], ["source_pos", "top"]]) if (out[k] === d && !(k in c)) delete out[k];
+    if (v.seek_hint_off) out.seek_hint = false;
+    const an = this._an; if (an && an.available) {   // saved on the server at once (not in the card): the server moves the music for Move at once
+      const m = v.auto_native || "ask"; if (m !== (an.mode || c.auto_native || "ask")) { an.mode = m; anSet(this._hass, an.ma, m).catch(() => {}); }
+      delete out.auto_native;
+    }
     if (v.idle_controls === false) out.idle_controls = false; else delete out.idle_controls;
     if (v.show_fav === false) out.show_fav = false; else delete out.show_fav;
     if (v.show_source === false) out.show_source = false; else delete out.show_source;

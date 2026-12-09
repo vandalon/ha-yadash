@@ -228,7 +228,7 @@
   // ---------- styles + cog button ----------
   const css = `
     .hd-cog{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);z-index:2147483001;width:44px;height:44px;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--primary-text-color);display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:var(--glass-cog-dim,var(--hd-cog-dim,.18));pointer-events:auto;transition:opacity .6s ease,background .6s ease}
-    .hd-cog.show{opacity:.9;border-color:transparent;background:var(--glass-button-sheen,none),var(--glass-button-fill,rgba(30,32,38,.45));box-shadow:var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.14));color:var(--glass-button-text,var(--primary-text-color));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:opacity .2s ease,background .2s ease}.hd-cog.on{background:var(--primary-color);color:var(--text-primary-color,#fff)}
+    .hd-cog.show{opacity:.9;border-color:transparent;background:var(--glass-button-sheen,none),var(--glass-button-fill,rgba(30,32,38,.45));box-shadow:var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.14));color:var(--glass-button-text,var(--primary-text-color));backdrop-filter:var(--yadash-lite-blur,blur(12px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(12px));transition:opacity .2s ease,background .2s ease}.hd-cog.on{background:var(--primary-color);color:var(--text-primary-color,#fff)}
     /* while dragging, our covers, outlines and handles step aside: they sit on top of the cards and stay put, so the preview (cards moving
        underneath) would look like nothing moved; the ghost and the drop slot show the drag */
     body.hd-dragging .hd-strip,body.hd-dragging .hd-resz{visibility:hidden}body.hd-dragging .hd-outline{opacity:.8;transition:opacity .12s}   /* the outlines stay (faded) while an item is dragged: the page does not look empty */
@@ -237,7 +237,7 @@
     .hd-bar{transition:opacity .1s ease}.hd-bar.busy{opacity:0;pointer-events:none;transition-duration:.2s}.hd-bar.top{bottom:auto}
     @media (prefers-reduced-motion:reduce){.hd-bar{transition:none}}
     .hd-cog.show:hover{opacity:1;background-image:var(--glass-hover-bg,linear-gradient(rgba(255,255,255,.16),rgba(255,255,255,.16)));box-shadow:var(--glass-hover-shadow,var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.3)))}   /* the icon at full strength under the pointer */
-    .hd-cog-hint{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);padding:8px 12px;border-radius:12px;white-space:nowrap;font-size:13px;font-weight:500;pointer-events:none;color:var(--glass-button-text,var(--primary-text-color));background:var(--glass-button-sheen,none),var(--glass-button-fill,rgba(30,32,38,.75));-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.14)),0 6px 20px rgba(0,0,0,.35)}
+    .hd-cog-hint{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);padding:8px 12px;border-radius:12px;white-space:nowrap;font-size:13px;font-weight:500;pointer-events:none;color:var(--glass-button-text,var(--primary-text-color));background:var(--glass-button-sheen,none),var(--glass-button-fill,rgba(30,32,38,.75));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(20px));backdrop-filter:var(--yadash-lite-blur,blur(20px));box-shadow:var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.14)),0 6px 20px rgba(0,0,0,.35)}
     .hd-cog.away{opacity:0 !important;pointer-events:none !important;transition:opacity .2s ease}
     @media (prefers-reduced-motion:reduce){.hd-cog{transition:none}}
     .hd-layer{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147482990}   /* no overflow-x:clip here: Safari then clipped the whole 0-high layer (no frames). Inside the scroll host (the page, or the pop-up's scroller): the browser scrolls it with the content, no JS follows a scroll */
@@ -298,7 +298,7 @@
     body.hd-dragging.no,body.hd-dragging.no *{cursor:not-allowed !important}
     .hd-coach{position:fixed;z-index:2147483045;padding:10px 16px;border-radius:14px;background:#fff;color:#222;font-size:14px;line-height:1.5;box-shadow:0 3px 14px rgba(0,0,0,.45);pointer-events:none}
     .hd-toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 16px);z-index:2147483050;padding:10px 16px;border-radius:20px;
-      background:rgba(30,32,38,.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;font-size:14px;pointer-events:none;transition:opacity .4s}
+      background:rgba(30,32,38,.85);backdrop-filter:var(--yadash-lite-blur,blur(12px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(12px));color:#fff;font-size:14px;pointer-events:none;transition:opacity .4s}
     dialog-form{visibility:visible}   /* HA's own window behind "Add" of a list field: the page under our dialog is hidden, that one must not be */
     .hd-toast.hd-undo{pointer-events:auto;z-index:2147483646}   /* above the dialogs (2147483100) and clickable: .hd-toast itself ignores the pointer */
     .hd-loading{display:flex;justify-content:center;padding:28px 0}.hd-spin{width:28px;height:28px;border-radius:50%;border:3px solid var(--divider-color,#555);
@@ -323,7 +323,7 @@
     .hd-tint{display:none !important;position:fixed;pointer-events:none;box-sizing:border-box;border-radius:12px;border:2px solid var(--k)}.hd-tint::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--k);opacity:.22}
     body.hd-dragging .hd-tint{visibility:hidden}body.hd-dragging .hd-group{visibility:hidden}
     .hd-bar .hd-btn{display:inline-flex;align-items:center;gap:6px;--mdc-icon-size:18px}
-    .hd-bar{position:fixed;left:calc(env(safe-area-inset-left,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);margin:0 auto;width:max-content;max-width:min(calc(100vw - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)),calc(100% - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));box-sizing:border-box;z-index:2147483000;display:flex;gap:6px;align-items:center;flex-wrap:nowrap;overflow:hidden;padding:6px;border-radius:24px;background:rgba(30,32,38,.8);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;font-size:14px;white-space:nowrap}
+    .hd-bar{position:fixed;left:calc(env(safe-area-inset-left,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);margin:0 auto;width:max-content;max-width:min(calc(100vw - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)),calc(100% - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));box-sizing:border-box;z-index:2147483000;display:flex;gap:6px;align-items:center;flex-wrap:nowrap;overflow:hidden;padding:6px;border-radius:24px;background:rgba(30,32,38,.8);backdrop-filter:var(--yadash-lite-blur,blur(12px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(12px));color:#fff;font-size:14px;white-space:nowrap}
     .hd-bar .hd-btn{flex:none}.hd-bar .hd-btn.primary{margin-left:auto}   /* Done: always whole, always last */
     .hd-bar.compact .hd-btn:not(.primary) .hd-lbl{display:none}.hd-bar.compact .hd-btn:not(.primary){padding-left:10px;padding-right:10px;min-width:40px;justify-content:center}.hd-bar.wrap{flex-wrap:wrap;justify-content:flex-end}
     .hd-btn{border:0;border-radius:18px;padding:8px 14px;font:inherit;cursor:pointer;background:rgba(255,255,255,.12);color:inherit}
@@ -389,7 +389,7 @@
   }
   function cogWatch(cog) {
     cog.style.setProperty("--hd-cog-dim", String(COG_DIM));
-    cog.addEventListener("pointerdown", (e) => { S.cogWasLit = cog.classList.contains("show"); S.cogTouch = e.pointerType !== "mouse"; cogPress = true; cogLit(); });
+    cog.addEventListener("pointerdown", (e) => { S.cogWasLit = cog.classList.contains("show"); S.cogTouch = e.pointerType !== "mouse"; if (S.cogTouch) return; cogPress = true; cogLit(); });   // touch: no change on the press itself (iOS drops the tap when a touch changes the look before the click); the click lights it
     for (const t of ["pointerup", "pointercancel", "pointerleave"]) cog.addEventListener(t, () => { cogPress = false; cogLit(); });
     cog.addEventListener("focus", cogLit); cog.addEventListener("blur", cogLit);
     cogIntro();
@@ -1183,7 +1183,7 @@
     else if (room && t.kind === "card" && t.entity) {
       const g = ((S.roomGroups || {})[room.area_id] || []).find((l) => l.includes(t.entity)); if (!g || g.length < 2) return null;
       same = (x) => x.kind === "card" && g.includes(x.entity);
-    } else if (room && t.kind === "custom") { if (((S.roomCards || {})[room.area_id] || []).length < 2) return null; same = (x) => x.kind === "custom"; }
+    } else if (room && t.kind === "custom") same = (x) => x.kind === "custom";   // also a lone card of your own: a hold lifts the card itself, not the part (Devices) it sits in
     else if (pop && t.kind === "card" && t.pkey) {   // inside the column (layout stack) it sits in: a card keeps its column on wide screens
       if (!P || (P.cards || []).length < 2) return null;
       const col = (x) => { for (let e = x.node.parentElement || (x.node.getRootNode() || {}).host; e; e = e.parentElement || (e.getRootNode() || {}).host) if (/^hui-(vertical|horizontal)-stack-card$/.test(e.localName) || e.localName === "popup-card") return e; return null; };
@@ -1984,9 +1984,9 @@
   function resizeInfo(t) {
     const room = openRoom(); const pop = !room && openPop();
     if (room && t.kind === "custom" && t.index !== undefined && !t.home) {   // an own card of a room pop-up (also a camera card): its grid_options in the room's extra cards
-      const cf = (S.roomCards[room.area_id] || [])[t.index] || cfgOf(t.node) || {}; const g = cf.grid_options || {}; const c = g.columns === undefined || g.columns === "full" ? 12 : parseInt(g.columns, 10) || 12;
-      const fixed = /^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-chips-card|custom:bubble-card)$/.test(cf.type || "") && !(cf.features && cf.features.length);
-      return { cur: Math.max(1, Math.min(12, c)), min: 1, max: 12, step: 1, rows: !fixed, curRows: typeof g.rows === "number" ? g.rows : null };
+      const cf = (S.roomCards[room.area_id] || [])[t.index] || cfgOf(t.node) || {}; const g = cf.grid_options || {}; const st = 12 / roomCols(room);   // steps of one column of the room's tile grid: the generator draws only whole cells (or the whole row)
+      const fixed = /^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-chips-card|custom:bubble-card|custom:yadash-entity)$/.test(cf.type || "") && !(cf.features && cf.features.length);   // an Entity card: its default card, one row
+      return { cur: ownCols(room, cf), min: st, max: 12, step: st, rows: !fixed, curRows: typeof g.rows === "number" ? g.rows : null };
     }
     if (room && t.kind !== "custom") {   // a generated card of a room pop-up (entity), the carousel, a media player: width only, rooms.<r>.sizes[key] (columns of 12, steps of 4 = a third; the pop-up grid has 3 columns). On a phone the drawn share counts, not the stored one (the stored size is a wide-screen size: a stored 12 on a half-width tile made the drag to 12 look like no change and it snapped back)
       const k = sizeKey(t); if (!k) return null;
@@ -1997,7 +1997,7 @@
         if (!root) { const pp = findPopup((location.hash || "").slice(1)); root = pp ? pp.getBoundingClientRect().width : 0; }
         c = root > 0 ? Math.round(w / root * 12) : 12;
       }
-      const gc = gridCols(t), st4 = gc >= 2 && gc <= 4 ? 12 / gc : 4;   // 12 / tracks of its grid (3 -> 4, 2 -> 6, 4 -> 3); a full-width card: thirds
+      const pcol = parseInt(room.popup_columns, 10) || 0, gc = (pcol >= 2 && pcol <= 4 ? pcol : 0) || gridCols(t), st4 = gc >= 2 && gc <= 4 ? 12 / gc : 4;   // a card outside a grid (a lone lock tile): the room's own column count (Pop-up columns) gives the steps   // 12 / tracks of its grid (3 -> 4, 2 -> 6, 4 -> 3); a full-width card: thirds
       const hh = /^(picture-entity|picture-glance|custom:[a-z-]*camera[a-z-]*)$/.test((cfgOf(t.node) || {}).type || "");   // a card whose height can change: a camera card
       return { cur: Math.max(st4, Math.min(12, Math.round(c / st4) * st4)), min: st4, max: 12, step: st4, rows: hh, curRows: hh && st && typeof st === "object" && typeof st.rows === "number" ? st.rows : null };
     }
@@ -2022,6 +2022,15 @@
       return { cur: Math.max(1, Math.min(12, c)), min: 1, max: 12, step: 1, rows: !fixed, curRows: typeof g.rows === "number" ? g.rows : null };
     }
     return null;
+  }
+  const roomW = (n) => `calc(${Math.round(n * 1e5 / 12) / 1e3}% + ${Math.round((n * 8 / 12 - 8) * 1e3) / 1e3}px)`;   // n columns of 12 as wide as n/12 of a grid with 8 px gaps (one cell of a 2-column grid: 50% - 4px), as engine/generator.py
+  function roomCols(room) { const pc = parseInt(room && room.popup_columns, 10); return pc >= 1 && pc <= 4 ? pc : 3; }   // the columns of a room pop-up's tile grids (rooms.<r>.popup_columns, else 3), as engine/generator.py
+  function ownCols(room, cf) {   // the width (columns of 12) the generator draws a card of your own in a room pop-up with: no size = one cell of the tile grid, else whole cells (rounded down) or the whole row
+    const st = 12 / roomCols(room), g = (cf && cf.grid_options) || {};
+    if (g.columns === undefined) return cf && cf.type === "custom:camera-snapshot-card" ? 12 : st;
+    const n = g.columns === "full" ? 12 : parseInt(g.columns, 10) || 12;
+    if (typeof g.rows === "number" || cf.type === "custom:camera-snapshot-card") return Math.max(1, Math.min(12, n));   // with a height (or a camera card): the pop-up's own 12 columns, any share
+    return n >= 12 ? 12 : Math.max(st, Math.floor(n / st) * st);
   }
   function homeGridW(t) {   // the width of the grid a Home card sits in (12 columns), 0 when none is found
     const n = t.box || t.node;
@@ -2060,7 +2069,7 @@
     const ri = resizeInfo(t); if (!ri) return;
     try { h.setPointerCapture(ev.pointerId); } catch (e) { /* optional */ }
     const r0 = (t.box || t.node).getBoundingClientRect(); let unit = r0.width / ri.cur;
-    if (openRoom() && t.kind !== "custom") {   // a generated card of a room pop-up: one column = 1/12 of the container it sits in, measured once (the item's own width / its stored columns drifts: grid gaps, phone layout, a stored value the layout does not show)
+    if (openRoom()) {   // a card of a room pop-up (generated or your own): one column = 1/12 of the container it sits in, measured once (the item's own width / its stored columns drifts: grid gaps, phone layout, a stored value the layout does not show)
       let cw = r0.width; for (let e = (t.box || t.node).parentElement || ((t.box || t.node).getRootNode() || {}).host; e && e !== document.body; e = e.parentElement || (e.getRootNode() || {}).host) { const w = e.getBoundingClientRect().width; if (w > r0.width + 2) { cw = w; break; } }
       unit = cw / 12;
     }
@@ -2152,7 +2161,7 @@
         const undo = () => { c.style.gridColumn = oc; c.style.gridRow = orow; c.style.minHeight = omh; par.style.gridTemplateRows = ogt; if (phEl) phEl.style.height = phH; }; undo.applied = true; return undo;
       }
       if (!openRoom() || t.kind === "custom") return none;
-      const old = n.style.width; n.style.width = cols >= 12 ? "" : Math.round(cols * 100 / 12) + "%"; const undo = () => { n.style.width = old; }; undo.applied = true; return undo;
+      const old = n.style.width; n.style.width = cols >= 12 ? "" : roomW(cols); const undo = () => { n.style.width = old; }; undo.applied = true; return undo;
     } catch (e) { return none; }
   }
   // In edit mode a button shows only its icon and name: the badges, sensor values and state texts inside it are covered (nothing in the config changes).
@@ -3068,11 +3077,13 @@
         if (again) return null;   // a dialog is still open over the page (its items are not drawn then): the next draw, once it is closed, puts the stand-in in
         (S.addedPh = S.addedPh || []).push({ wrap: { isConnected: false, remove() {} }, area, cfg }); requestAnimationFrame(() => setTimeout(() => { if (S.edit) draw(); }, 60));
         return () => { for (const x of (S.addedPh || []).filter((x) => x.cfg === cfg)) x.wrap.remove(); S.addedPh = (S.addedPh || []).filter((x) => x.cfg !== cfg); }; }
-      const g = cfg.grid_options || {}; const cols = g.columns === undefined ? (area === "home" && !["heading", "custom:camera-snapshot-card"].includes(cfg.type) ? 6 : 12) : g.columns === "full" ? 12 : Math.max(1, Math.min(12, parseInt(g.columns, 10) || 12));
-      // Home: an added card without its own size gets 6 columns in the generator (a heading 12), so its stand-in has that width too
-      const ph = { h: cfg.type === "tile" ? 56 : phGuess(cfg), w: 0, note: "Adding…" };   // a stand-in until the saved card is measured in its real place
+      const g = cfg.grid_options || {}; const rm = area !== "home" && !area.startsWith("#") ? Object.values((S.info && S.info.rooms) || {}).find((r) => r.area_id === area) : null;
+      const cols = rm && cfg.type !== "heading" ? ownCols(rm, cfg) : g.columns === undefined ? (area === "home" && !["heading", "custom:camera-snapshot-card"].includes(cfg.type) ? 6 : 12) : g.columns === "full" ? 12 : Math.max(1, Math.min(12, parseInt(g.columns, 10) || 12));
+      // Home: an added card without its own size gets 6 columns in the generator (a heading 12), so its stand-in has that width too. A room pop-up: one cell of its tile grid (Pop-up columns), as the generator draws it
+      const tr = (getComputedStyle(grid).gridTemplateColumns || "").split(" ").length, span = !rm ? "span " + cols : cols >= 12 ? "1 / -1" : tr >= 12 ? "span " + cols : "span " + Math.max(1, Math.round(cols * tr / 12));   // the grid it goes into: the pop-up's own 12 columns, or a tile grid of the room (2-4 columns)
+      const ph = { h: cfg.type === "tile" || (cfg.type === "custom:yadash-entity" && cols < 12) ? 56 : phGuess(cfg), w: 0, note: "Adding…" };   // a stand-in until the saved card is measured in its real place; an entity in a cell is a one-row tile (no controls)
       const n = document.createElement("yadash-placeholder"); n.setConfig({ type: PH, config: cfg, ph }); n.hass = hass();
-      const wrap = el("div", { class: "hd-new", style: `grid-column:span ${cols}` }, n);
+      const wrap = el("div", { class: "hd-new", style: `grid-column:${span}` }, n);
       if (area === "home") {   // after the last card of the Home column, before the pop-up rows at its end
         const isPop = (k) => { const c = cfgOf(k) || {}; return c.type === "custom:popup-card" || c.card_type === "pop-up"; }, kids = [...grid.children].filter((k) => k !== wrap);
         let at = null; for (let i = kids.length - 1; i >= 0; i--) if (!isPop(kids[i]) && kids[i].getBoundingClientRect().height > 1) { at = kids[i]; break; }

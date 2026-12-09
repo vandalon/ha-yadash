@@ -33,7 +33,7 @@ def test_columns_option_changes_the_span():
 
 def test_full_width_card_gets_a_width():
     c = next(c for c in pop({"sizes": {"light.living_all": 6}}) if c.get("entity") == "light.living_all")
-    assert "width: 50%" in c["styles"]
+    assert "width: calc(50.0% + -4.0px)" in c["styles"]   # as wide as one cell of a 2-column grid (8 px gap)
 
 
 def test_full_width_of_a_grid_cell_is_the_whole_row():   # it dropped back to half on a phone

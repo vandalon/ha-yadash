@@ -6,7 +6,8 @@
    A narrow slider works as an on / off button: a tap toggles the light or fan, the icon and a hold keep their own actions. */
 let offs = [], ro = null;
 const NARROW_PX = 240, SHARE = 0.6;
-const ours = c => !!c && (!!c.yadash_one_line || !!c.yadash_glide || c.card_type === "climate" || (c.card_type === "button" && (c.button_type === "slider" || String(c.entity || "").startsWith("vacuum."))));
+const tileInline = c => !!c && c.type === "tile" && c.features_position === "inline" && (c.features || []).length > 0;   // an HA tile with a control in its line (lock, cover, vacuum...)
+const ours = c => !!c && (tileInline(c) || !!c.yadash_one_line || !!c.yadash_glide || c.card_type === "climate" || (c.card_type === "button" && (c.button_type === "slider" || String(c.entity || "").startsWith("vacuum."))));
 const rowOf = el => { for (let p = el, i = 0; i < 14; i++) { p = p.parentElement || (p.parentNode && p.parentNode.host); if (!p) break;
   const d = getComputedStyle(p).display; if (d === "grid" || d === "inline-grid") return p; } return null; };
 const whole = el => {   // a one-line tile (engine/generator.py cost tiles, yadash_one_line): narrow -> its amount as a whole number ("16.8 kWh" -> "17 kWh"), wide -> as sent
@@ -35,10 +36,14 @@ const fit = el => {   // a name that is too long first gets a smaller font, down
 };
 const ease = x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
 const seenIn = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) setTimeout(() => { fit(e.target); glide(e.target); }, 300); }), { threshold: 0.9 });
+const cfg = el => el.config || el._config;
+const TILE_CSS = "ha-card{container-type:inline-size}@container (max-width: 239px){hui-card-features{display:none !important}}";   // a narrow tile: no control in its line (it was cut off); CSS, so it follows every width at once
+const tileCss = el => { const r = el.shadowRoot; if (!r || r.querySelector("style[data-yd-narrow]")) return; const st = document.createElement("style"); st.dataset.ydNarrow = ""; st.textContent = TILE_CSS; r.append(st); };
 const measure = el => {
   const w = el.offsetWidth; if (!w) return;   // hidden (a closed pop-up): measured when it shows
   const row = rowOf(el), rw = row ? row.clientWidth : 0;
   el.toggleAttribute("yadash-narrow", w < NARROW_PX || (rw > 0 && w < rw * SHARE));
+  if (el.localName === "hui-tile-card") { tileCss(el); return; }
   if (el.config && el.config.yadash_one_line) whole(el);
   if (el.config && (el.config.yadash_glide || el.config.yadash_fit_min)) fit(el);
   if (el.config && el.config.yadash_fit_min && !el.__ydText) {   // an amount that fills in or changes later (a cost template): fit again on each new text
@@ -49,17 +54,21 @@ const measure = el => {
 };
 export function start(api) {
   const seen = new WeakSet(), inRow = new Map();   // row element -> the cards measured against it
-  ro = new ResizeObserver(es => es.forEach(e => { if (e.target.localName === "bubble-card") measure(e.target); (inRow.get(e.target) || []).forEach(measure); }));
-  const watch = el => { if (seen.has(el) || !ours(el.config)) return; seen.add(el); ro.observe(el); const row = rowOf(el);
+  const safe = el => { try { measure(el); } catch (err) { console.warn("YADASH narrow:", err); } };   // one card that fails does not stop the others
+  ro = new ResizeObserver(es => es.forEach(e => { if (e.target.localName === "bubble-card" || e.target.localName === "hui-tile-card") safe(e.target); (inRow.get(e.target) || []).forEach(safe); }));
+  const watch = el => { if (seen.has(el) || !ours(cfg(el))) return; seen.add(el); if (el.localName === "hui-tile-card") { tileCss(el); return; } ro.observe(el); const row = rowOf(el);
     if (row) { if (!inRow.has(row)) { inRow.set(row, []); ro.observe(row); } inRow.get(row).push(el); } };
-  const scan = root => { for (const el of root.querySelectorAll("*")) { if (el.localName === "bubble-card") watch(el); if (el.shadowRoot) scan(el.shadowRoot); } };
+  const scan = root => { for (const el of root.querySelectorAll("*")) { if (el.localName === "bubble-card" || el.localName === "hui-tile-card") watch(el); if (el.shadowRoot) scan(el.shadowRoot); } };
   const P = customElements.get("bubble-card");
   const hook = C => { const p = C && C.prototype; if (!p || p.__ydNarrow) return; p.__ydNarrow = true; const sc = p.setConfig;
     p.setConfig = function (c) { const r = sc.apply(this, arguments); if (ours(c)) requestAnimationFrame(() => { if (this.isConnected) watch(this); measure(this); }); return r; }; };
   if (P) hook(P); else customElements.whenDefined("bubble-card").then(() => hook(customElements.get("bubble-card")));
+  customElements.whenDefined("hui-tile-card").then(() => hook(customElements.get("hui-tile-card")));   // HA tiles with an inline control
   const again = () => { try { scan(document); } catch (e) { /* page not ready */ } };
   again(); const t = setInterval(again, 2000); setTimeout(() => clearInterval(t), 20000);   // cards built before this module started
   offs.push(() => clearInterval(t));
+  const onHash = () => [300, 1200].forEach(ms => setTimeout(again, ms));   // a pop-up builds its cards when it opens (not connected before): find them then
+  window.addEventListener("hashchange", onHash); offs.push(() => window.removeEventListener("hashchange", onHash));
   // a narrow slider: no slide; a short tap toggles it
   const narrowSlider = path => {
     const card = path.find(n => n && n.localName === "bubble-card");

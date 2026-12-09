@@ -1303,24 +1303,30 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         MOD2 = MOD + "@media (max-width: 600px) {\n  #root { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }\n}\n@media (orientation: landscape) and (max-height: 500px) {\n  #root { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }\n}\n"
         out = []; i = 0
         def go(c): return c.get("grid_options", {}).get("columns")
+        def _ocols(c):
+            try: return int(go(c))
+            except (TypeError, ValueError): return 12   # "full" or nothing: the whole row
+        own_cell = lambda c: c.get("_keep_grid") and 1 <= _ocols(c) < 12 and "rows" not in c.get("grid_options", {}) and c.get("type") != "custom:camera-snapshot-card"   # a card of your own the editor made narrower than the row (no height of its own: a grid cell has none; a camera card keeps its place in the pop-up's 12 columns)
+        cell = lambda c: go(c) == 6 or own_cell(c)   # a cell of a tile grid: the default size, or such a card of your own
         def clean(c):
             c = copy.deepcopy(c); c.pop("_xg", None)
             if c.get("type") == "custom:media-carousel":   # in a room: the slides' cards fill the carousel, no own grid options
                 for s_ in c.get("slides", []):
                     for x in s_.get("cards", []): x.pop("grid_options", None)
             elif c.get("type") not in ("custom:blind-panels-card",) and c is not None and not c.get("_keep_grid"): c.pop("grid_options", None)
+            if own_cell(c): c["_own_cols"] = _ocols(c)   # a card of your own with a size set in the editor (columns of 12): it spans that many cells of the tile grid (below)
             if c.pop("_keep_grid", None) and c.get("type") == "tile": c["_keep"] = True
             return c
         while i < len(items):
             c = items[i]; xg = c.get("_xg"); n0 = len(out)
-            if go(c) == 2 and i + 1 < len(items) and go(items[i + 1]) == 10:
+            if go(c) == 2 and not c.get("_keep_grid") and i + 1 < len(items) and go(items[i + 1]) == 10 and not items[i + 1].get("_keep_grid"):
                 sl = items[i + 1]; ent = sl["entity"]
                 out.append(BB.light_slider(ent, name=strip_room(rid, fname(ent)) or None, tap=sl["tap_action"] if sl.get("tap_action", {}).get("action") not in (None, "toggle") else {"action": "more-info"}, hold=sl.get("hold_action"),   # icon: a group opens its lights, a single light more-info (a tap on the pill sets the brightness)
                                            color=color_nav(rid, ent))); i += 2
-            elif go(c) == 6:
+            elif cell(c):
                 grp = []
                 lt = lambda x: x.get("type") == "custom:mushroom-light-card" or (BB.is_bubble(x) and x.get("button_type") == "slider") or "lightbulb" in str(x.get("icon", ""))
-                while i < len(items) and go(items[i]) == 6 and items[i].get("_xg") == xg and (not DO or lt(items[i]) == lt(c)): grp.append(clean(items[i])); i += 1   # reordered devices: a tile moved next to the lights does not join their grid
+                while i < len(items) and cell(items[i]) and items[i].get("_xg") == xg and (not DO or lt(items[i]) == lt(c)): grp.append(clean(items[i])); i += 1   # reordered devices: a tile moved next to the lights does not join their grid
                 for x in grp:
                     if x.get("_keep"): x["grid_options"] = {"columns": 6}; x.pop("_keep")
                 ism = lambda x: (BB.is_bubble(x) and x.get("button_type") == "state" and x.get("entity", "").startswith("binary_sensor.")) or (x.get("type") == "tile" and x.get("color") == "blue" and x.get("entity", "").startswith("binary_sensor."))
@@ -1451,7 +1457,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if c.get("type") == "grid" and "grid-template-columns" in str((c.get("card_mod") or {}).get("style")):
                     c["card_mod"]["style"] = re.sub(r"repeat\((?:\d+|auto-fit), minmax\([^)]*\)\)", "repeat(auto-fill, minmax(max(150px, calc((100%% - %d * 8px) / %d)), 1fr))" % (pc - 1, pc), c["card_mod"]["style"])   # at most pc columns; fewer when the pop-up is too narrow (the window caps its width)
         SZ = RO.get("sizes") or {}   # rooms.<r>.sizes[entity | "carousel"] = columns of 12 (the editor's grip): a grid cell spans that share of the grid, a full-width card gets that width
-        if SZ:
+        OWN = any(x.get("_own_cols") for c in out if c.get("type") == "grid" for x in c.get("cards") or [])
+        if SZ or OWN:
             gcols = pc if 1 <= pc <= 4 else 3
             def _szn(k):
                 v = SZ.get(k); v = v.get("columns") if isinstance(v, dict) else v
@@ -1466,11 +1473,12 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 return c.get("entity") or c.get("climate") or _szkey(c.get("card")) or next((k for k in (_szkey(x) for x in c.get("cards") or []) if k), None)
             for c in out:
                 if c.get("type") == "grid" and "grid-template-columns" in str((c.get("card_mod") or {}).get("style")):
-                    spans = lambda gc: "".join("  #root > :nth-child(%d) { grid-column: %s; }\n" % (j, "1 / -1" if round(n * gc / 12) >= gc else "span %d" % max(1, round(n * gc / 12))) for j, x in enumerate(c.get("cards") or [], 1) for n in [_szn(_szkey(x))] if n)   # a whole row = 1 / -1 (fits whatever columns the grid shows)
+                    _cells = lambda x, gc: max(1, x["_own_cols"] * gc // 12) if x.get("_own_cols") else (round(_szn(_szkey(x)) * gc / 12) if _szn(_szkey(x)) else None)   # your own card: whole cells, rounded down (as the editor's steps)
+                    spans = lambda gc: "".join("  #root > :nth-child(%d) { grid-column: %s; }\n" % (j, "1 / -1" if k >= gc else "span %d" % max(1, k)) for j, x in enumerate(c.get("cards") or [], 1) for k in [_cells(x, gc)] if k)   # a whole row = 1 / -1 (fits whatever columns the grid shows)
                     css, pcss = spans(gcols), spans(min(pc, 2) if 1 <= pc <= 4 else 2)   # a phone: at most 2 columns wide (its grid shows 2 at 150px a tile), so no tile sticks out   # a phone (max-width 600px) has 2 columns (or popup_columns): the saved size is drawn there too, else it jumps back after Done
                     if css: c["card_mod"]["style"] += "@media (min-width: 601px) {\n" + css + "}\n@media (max-width: 600px) {\n" + pcss + "}\n"
                 elif c.get("type") not in ("heading", "grid") and (_szn(_szkey(c)) or 12) < 12:
-                    cm = c.setdefault("card_mod", {}); cm["style"] = (cm.get("style") or "") + "\n:host { display: block; width: %d%%; }" % round(_szn(_szkey(c)) * 100 / 12)
+                    n_ = _szn(_szkey(c)); cm = c.setdefault("card_mod", {}); cm["style"] = (cm.get("style") or "") + "\n:host { display: block; width: calc(%s%% + %spx); }" % (round(n_ * 100 / 12, 3), round(n_ * 8 / 12 - 8, 3))   # as wide as n cells of a tile grid (8 px gaps): half = 50% - 4px, the width of a cell of a 2-column grid
             for c in out:   # a stored height ({columns, rows}): the card's grid rows (a camera card, a media card)
                 v = SZ.get(_szkey(c)) if isinstance(c, dict) and c.get("type") not in ("heading", "grid") else None
                 if isinstance(v, dict) and isinstance(v.get("rows"), int) and 1 <= v["rows"] <= 12: c["grid_options"] = dict(c.get("grid_options") or {}, rows=v["rows"])
@@ -1487,6 +1495,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 _gsz = lambda x: _szn(_szkey(x)) if SZ else None
                 full = "".join("#root > :nth-child(%d) { grid-column: 1 / -1; }\n" % j for j, x in enumerate(c["cards"], 1) if x.get("type") == "custom:yadash-graph-card" and not _gsz(x) and not x.get("compact"))
                 c["card_mod"]["style"] += "#root { align-items: start; }\n" + full
+        for c in out:   # the editor's own-size marker (spans above) does not go into the dashboard
+            for x in (c.get("cards") or []) if c.get("type") == "grid" else []:
+                if isinstance(x, dict): x.pop("_own_cols", None)
         PR = H.get("printer") or {}
         if PR.get("printer") and PR.get("room") == rid:
             out = printer_layout(PR, out)
@@ -1897,7 +1908,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         def ic(role, name, icon, **kw):   # a select or number of the charger on one line (custom:yadash-inline-control)
             if role not in E: return
             if E[role].split(".")[0] in ("select", "input_select"):   # a choice: Bubble Card's select (the name left, the pull-down right)
-                out.append({"type": BB.BUBBLE, "card_type": "select", "entity": E[role], "name": name, "icon": icon, "show_state": True, "styles": BB.icon_css("var(--state-icon-color)") + ".bubble-icon-container { border-radius: 50% !important; width: 36px !important; height: 36px !important; min-width: 36px !important; }\n.bubble-name { font-weight: 500 !important; }\n.bubble-name { font-size: 14px !important; font-weight: 500 !important; } .bubble-state { font-size: 12px !important; opacity: .8 !important; }\n" + ".bubble-dropdown-arrow { border-radius: 50% !important; background: var(--glass-button-sheen, none), var(--glass-button-fill, rgba(255,255,255,.08)) !important; box-shadow: var(--glass-button-rim, inset 0 0 0 1px rgba(255,255,255,.14)) !important; color: var(--glass-button-text, var(--primary-text-color)) !important; }\n", "grid_options": {"columns": 6, "rows": 1}, **kw})   # the icon as on our other tiles; the pull-down button glass
+                out.append({"type": BB.BUBBLE, "card_type": "select", "entity": E[role], "name": name, "icon": icon, "show_state": True, "scrolling_effect": False, "yadash_glide": True, "styles": BB.icon_css("var(--state-icon-color)") + ".bubble-icon-container { border-radius: 50% !important; width: 36px !important; height: 36px !important; min-width: 36px !important; }\n.bubble-name { font-weight: 500 !important; }\n.bubble-name { font-size: 14px !important; font-weight: 500 !important; } .bubble-state { font-size: 12px !important; opacity: .8 !important; }\n" + ".bubble-dropdown-arrow { border-radius: 50% !important; background: var(--glass-button-sheen, none), var(--glass-button-fill, rgba(255,255,255,.08)) !important; box-shadow: var(--glass-button-rim, inset 0 0 0 1px rgba(255,255,255,.14)) !important; color: var(--glass-button-text, var(--primary-text-color)) !important; }\n", "grid_options": {"columns": 6, "rows": 1}, **kw})   # the icon as on our other tiles; the pull-down button glass
             else: out.append({"type": "custom:yadash-inline-control", "entity": E[role], "name": name, "icon": icon, "grid_options": {"columns": 6, "rows": 1}, **kw})   # an amount: our own - value + pill
         def t(role, name, cols=6, **kw):
             if role in E: out.append({"type": "tile", "entity": E[role], **({"name": name} if name else {}), "grid_options": {"columns": cols}, "icon_tap_action": {"action": "more-info"}, **kw})   # icon_tap_action: Home Assistant draws its round icon circle, as on the other charge tiles

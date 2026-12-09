@@ -12,7 +12,7 @@ export function start(api) {
     clearTimeout(hideT); clearTimeout(failT);
     if (!el) {
       el = document.createElement("div");
-      el.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);opacity:0;transition:opacity .2s;touch-action:none";
+      el.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);backdrop-filter:var(--yadash-lite-blur,blur(14px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(14px));opacity:0;transition:opacity .2s;touch-action:none";
       el.innerHTML = '<style>@keyframes rb{to{transform:rotate(360deg)}}</style><div style="width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;animation:rb .8s linear infinite"></div>';
       ["touchstart", "touchmove", "click", "pointerdown"].forEach(t => el.addEventListener(t, e => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }, { passive: false }));
       document.body.appendChild(el);

@@ -33,7 +33,7 @@ class TtsPill extends HTMLElement {
     this._mq = mq; this._ml = ml; this._place = place; mq.addEventListener("change", place); ml.addEventListener("change", place); place();
     this.shadowRoot.innerHTML = `<style>
       .pill{display:flex;align-items:center;gap:8px;height:30px;box-sizing:border-box;padding:0 5px 0 11px;border-radius:15px;
-        background:${c.background || "rgba(var(--rgb-primary-text-color, 255, 255, 255), .06)"};${c.blur ? "backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);" : ""}}
+        background:${c.background || "rgba(var(--rgb-primary-text-color, 255, 255, 255), .06)"};${c.blur ? "backdrop-filter:var(--yadash-lite-blur,blur(18px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(18px));" : ""}}
       svg{flex:none;width:14px;height:14px;fill:var(--primary-text-color, #fff);opacity:.35}
       .mic{flex:none;display:flex;align-items:center;justify-content:center;width:30px;height:30px;margin:0 -8px 0 -10px;padding:0;border:none;border-radius:50%;background:transparent;cursor:pointer;position:relative;z-index:1;
         touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
@@ -52,7 +52,7 @@ class TtsPill extends HTMLElement {
       .pbtn{flex:none;border:none;border-radius:10px;height:20px;padding:0 8px;margin:0;background:rgba(var(--rgb-primary-text-color, 255, 255, 255), .06);color:rgba(var(--rgb-primary-text-color, 255, 255, 255), .55);font:inherit;font-size:11px;cursor:pointer}
       .sbtn{flex:none;display:flex;align-items:center;justify-content:center;width:22px;height:22px;border:none;border-radius:50%;padding:0;margin:0 -1px 0 0;background:var(--primary-color, #0a84ff);cursor:pointer;-webkit-tap-highlight-color:transparent}
       .sbtn[hidden],.cbtn[hidden]{display:none}.sbtn svg{width:15px;height:15px;fill:#fff;opacity:1}
-      .menu{position:absolute;top:34px;right:0;z-index:10;display:none;flex-direction:column;min-width:170px;padding:4px;border-radius:var(--glass-menu-radius, 14px);background:var(--glass-menu-bg, var(--card-background-color, rgba(44,44,48,.97)));backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:var(--glass-menu-shadow, 0 6px 24px rgba(0,0,0,.3))}
+      .menu{position:absolute;top:34px;right:0;z-index:10;display:none;flex-direction:column;min-width:170px;padding:4px;border-radius:var(--glass-menu-radius, 14px);background:var(--glass-menu-bg, var(--card-background-color, rgba(44,44,48,.97)));backdrop-filter:var(--yadash-lite-blur,blur(18px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(18px));box-shadow:var(--glass-menu-shadow, 0 6px 24px rgba(0,0,0,.3))}
       .menu.open{display:flex}
       .menu button{border:none;background:transparent;text-align:left;color:var(--primary-text-color, rgba(255,255,255,.85));font:inherit;font-size:15px;padding:9px 12px;border-radius:10px;cursor:pointer}
       .menu button:active{background:rgba(var(--rgb-primary-text-color, 255, 255, 255), .12)}

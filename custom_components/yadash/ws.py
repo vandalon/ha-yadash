@@ -310,7 +310,7 @@ def ws_info(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     areas = {a.id: a.name for a in ar.async_get(hass).async_list_areas()}
     from .engine.options import GENERAL
     tcols = {**GENERAL, **(P.get("general") or {})}["tile_columns"]
-    rooms = {slug(rid): {"area_id": rid, "name": r.get("name") or areas.get(rid, rid), "columns": r.get("tile_columns") or tcols, "sizes": r.get("sizes") or {}} for rid, r in (P.get("rooms") or {}).items()}
+    rooms = {slug(rid): {"area_id": rid, "name": r.get("name") or areas.get(rid, rid), "columns": r.get("tile_columns") or tcols, "sizes": r.get("sizes") or {}, "popup_columns": r.get("popup_columns")} for rid, r in (P.get("rooms") or {}).items()}
     pl = (P.get("media") or {}).get("players") or []
     players = [p["entity"] for p in pl]
     pmap = {}   # every entity a player card can show (the player, its twin, its alternative) -> the player
