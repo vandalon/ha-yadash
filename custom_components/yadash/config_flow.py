@@ -818,7 +818,7 @@ def settings_apply(o, sec, u, themes=()) -> dict:
 
 # ---- Reset to defaults: clears the overrides made in the UI; stored legacy / personal keys are never touched ----
 
-ROOM_KEEP = ("entry", "pet", "badge_first", "blinds", "always", "simple_covers", "camera_card", "popup_padding", "light_subgroups", "tile_motion", "popup_motion", "motion_group")
+ROOM_KEEP = ("pet", "badge_first", "blinds", "always", "simple_covers", "camera_card", "popup_padding", "light_subgroups", "tile_motion", "popup_motion", "motion_group")
 GENERAL_KEEP = ("title", "url_path", "icon", "first_header_margin", "device_location", "location_entity", "room_sensor",
                 "alert_sensors", "autohide_users", "color_presets")
 VACUUM_PERSONAL = ("map_card", "mode_select", "map_select", "maps")

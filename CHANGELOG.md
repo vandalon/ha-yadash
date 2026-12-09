@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Landscape and desktop: the first rooms heading is level with the announce field again (it was 8 px low).
+- The entrance is a normal room. Its special layout (camera on top, big square lock, door opener and light tiles) and the stored settings for it are removed; the lock and light show as in any room, and you arrange them in edit mode.
+- Player card: a tap on "Move" or "Not now" in the "Play on Sonos again?" question no longer adds or removes the speaker under the button in the group menu.
+- Volume pop-up: after a drag unmuted a muted speaker, the mute button shows that, and the next tap mutes it again (it did nothing).
+- Group menu: adding a speaker from a speaker that is a group member goes through the group leader, so the music keeps playing.
+- Player card: a HomePod or another speaker of Music Assistant no longer counts as a Sonos because its name is part of a Sonos name. "Play on Sonos" is offered only when every speaker in the group is a Sonos.
+- Player card: if a move between Music Assistant and the Sonos fails, the card shows "Move failed", and the Sonos plays again when it played before. "No Apple Music version" shows only when that is the reason.
+- Player card: after shuffle or a change in Up next, Next no longer shows a song from the old order first.
+- Player card: "Move at once" (When the other speakers leave the group) now also works on a screen that is visible but not in focus, for example a wall tablet.
+- Player card: "Play on Sonos again?" no longer shows when the other speakers only went to sleep or became unavailable.
+- Player card: a move to Music Assistant waits until the new song is loaded before it goes to the same spot.
+- A dim settings cog no longer opens edit mode at the first tap. The first tap lights it for 2 s and shows "Tap again to open settings". A tap while it is bright, or a click with the mouse near it, opens edit mode.
+
 ## 0.4.5
 
 - The settings cog is dim again after Done in edit mode. On phones it stayed lit, because the tap on the cog counted as a mouse near it.

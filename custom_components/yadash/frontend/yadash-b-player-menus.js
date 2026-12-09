@@ -13,7 +13,7 @@ export function start(api) {
   const vsGo = (ids, again) => {
     vsPend = null; if (vsWant === null) return;
     const v = vsWant; vsLast = Date.now();
-    ids.forEach(i => { const st = (api.hass().states[i] || {}).attributes || {}; if (st.is_volume_muted === true) api.hass().callService("media_player", "volume_mute", { entity_id: i, is_volume_muted: false }); });   // moving the volume unmutes (a muted speaker stays silent otherwise)
+    ids.forEach(i => { const st = (api.hass().states[i] || {}).attributes || {}; if (st.is_volume_muted === true) { api.hass().callService("media_player", "volume_mute", { entity_id: i, is_volume_muted: false }); if (vs && vs._unmuted) vs._unmuted(); } });   // moving the volume unmutes (a muted speaker stays silent otherwise); the mute button follows
     ids.forEach(i => api.hass().callService("media_player", "volume_set", { entity_id: i, volume_level: v }));
     if (again) setTimeout(() => ids.forEach(i => api.hass().callService("media_player", "volume_set", { entity_id: i, volume_level: v })), 600);
     else vsWant = null;
@@ -41,7 +41,7 @@ export function start(api) {
       vs.addEventListener("wheel", ev => { if (vs._wheel) vs._wheel(ev); }, { passive: false });   // desktop: mouse wheel / trackpad scroll sets the volume (only while the pop-up is open: a hidden popover gets no events)
     }
     const mbtn = vs.querySelector("#m"), ICON_ON = "M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z", ICON_OFF = "M12,4L9.91,6.09L12,8.18M4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73M19,12C19,12.94 18.8,13.82 18.46,14.64L19.97,16.15C20.62,14.91 21,13.5 21,12C21,7.72 18,4.14 14,3.23V5.29C16.89,6.15 19,8.83 19,12M16.5,12C16.5,10.23 15.5,8.71 14,7.97V10.18L16.45,12.63C16.5,12.43 16.5,12.21 16.5,12Z";
-    let muted = st[id].attributes.is_volume_muted === true; const drawM = () => { vs.querySelector("#mp").setAttribute("d", muted ? ICON_OFF : ICON_ON); mbtn.style.background = muted ? "linear-gradient(180deg,rgba(255,140,140,.55),rgba(214,70,70,.45))" : "linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.03)),rgba(46,51,60,.45)";   /* glass; red glass while muted */ mbtn.setAttribute("aria-pressed", muted); }; drawM();
+    let muted = st[id].attributes.is_volume_muted === true; const drawM = () => { vs.querySelector("#mp").setAttribute("d", muted ? ICON_OFF : ICON_ON); mbtn.style.background = muted ? "linear-gradient(180deg,rgba(255,140,140,.55),rgba(214,70,70,.45))" : "linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.03)),rgba(46,51,60,.45)";   /* glass; red glass while muted */ mbtn.setAttribute("aria-pressed", muted); }; drawM(); vs._unmuted = () => { if (muted) { muted = false; drawM(); } };
     mbtn.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); muted = !muted; drawM(); ids.forEach(i => api.hass().callService("media_player", "volume_mute", { entity_id: i, is_volume_muted: muted })); vsArm(); };   // the mute button under the bar
     const bar = vs.querySelector("#b"), draw = p => { vs.querySelector("#f").style.height = p * 100 + "%"; vs.querySelector("#v").textContent = Math.round(p * 100) + "%"; };
     const set = (p, final) => {
@@ -107,7 +107,7 @@ export function start(api) {
           ev.stopPropagation(); if (status === "Applying\u2026" || Date.now() - lastAct < 600) return; lastAct = Date.now();
           const h = api.hass(), g0 = grp(), before = JSON.stringify(g0), my = ++busy;
           status = "Applying\u2026"; render();
-          (g0.includes(ent) ? h.callService("media_player", "unjoin", { entity_id: ent }) : h.callService("media_player", "join", { entity_id: id, group_members: [...g0.filter(x => x !== id), ent] }))
+          (g0.includes(ent) ? h.callService("media_player", "unjoin", { entity_id: ent }) : h.callService("media_player", "join", { entity_id: g0[0], group_members: [...g0.slice(1), ent] }))   // on the group leader: a member made leader would take over the group with its own (empty) queue
             .catch(() => { if (my === busy) { status = "The player refused the change."; render(); } });
           const t0 = Date.now(), poll = () => {   // wait for the group to actually change
             if (!wrap.isConnected || my !== busy) return;
@@ -126,6 +126,7 @@ export function start(api) {
     // pop-ups can keep pointer capture or swallow taps, so rows would never see their own: hit-test at window level while the menu is open
     const hit = ev => {
       if (!wrap.isConnected) { ["pointerup", "click"].forEach(t => window.removeEventListener(t, hit, true)); return; }
+      if (Date.now() < (window.__amcAskUntil || 0)) return;   // the late click of the tap that closed the "Play on Sonos" question above this menu: not a row tap
       const els = document.elementsFromPoint(ev.clientX, ev.clientY); if (!els[0] || !(els[0] === wrap || wrap.contains(els[0]))) return;
       ev.stopImmediatePropagation();
       const row = els.find(x => x._act); if (row) row._act(ev); else if (ev.type === "pointerup" && els[0] === wrap) shut();

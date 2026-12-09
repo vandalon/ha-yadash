@@ -74,19 +74,8 @@ def _entry_gen(extra=None):
     return out, T.popups(out)["#room-living"]
 
 
-def _entry_grid(pop):
-    return next(c for c in pop["cards"] if c.get("type") == "grid" and any(x.get("entity") == "lock.front" for x in c["cards"]))
-
-
-def test_entry_tiles_are_items_and_follow_columns_and_order():
+def test_entrance_is_a_normal_room():   # the special entrance layout is gone (owner 2026-12-09)
     out, pop = _entry_gen()
-    g = _entry_grid(pop)
-    assert [x.get("entity") for x in g["cards"]] == ["lock.front", "button.opener", "light.living"]   # each tile has its own entity (edit mode items)
-    assert "repeat(3, minmax(0, 1fr))" in g["styles"]
-    assert out["room_lists"]["living"]["entry"] == ["lock.front", "button.opener", "light.living"]
-    _, pop = _entry_gen({"popup_columns": 2})
-    assert "/ 2)), 1fr))" in _entry_grid(pop)["styles"] and "repeat(3," not in _entry_grid(pop)["styles"]
-    _, pop = _entry_gen({"entry_order": ["light.living", "lock.front"]})
-    assert [x["entity"] for x in _entry_grid(pop)["cards"]] == ["light.living", "lock.front", "button.opener"]
-    _, pop = _entry_gen({"sizes": {"lock.front": 6}})
-    assert "span" in _entry_grid(pop)["styles"]
+    assert not any(c.get("type") == "grid" and any(x.get("entity") in ("lock.front", "button.opener") for x in c.get("cards") or []) and len(c.get("cards")) <= 3 and c.get("columns") == 2 and not c.get("_xg") and "Open door" in str(c) for c in pop["cards"])
+    assert "Open door" not in str(pop) and "entry" not in (out["room_lists"].get("living") or {})
+    assert "entry" not in T.options.migrate_options({"rooms": {"living": {"entry": {"lock": "lock.front"}, "entry_order": ["lock.front"], "pet": []}}})["rooms"]["living"]

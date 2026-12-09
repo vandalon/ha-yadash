@@ -237,6 +237,7 @@
     .hd-bar{transition:opacity .1s ease}.hd-bar.busy{opacity:0;pointer-events:none;transition-duration:.2s}.hd-bar.top{bottom:auto}
     @media (prefers-reduced-motion:reduce){.hd-bar{transition:none}}
     .hd-cog.show:hover{opacity:1;background-image:var(--glass-hover-bg,linear-gradient(rgba(255,255,255,.16),rgba(255,255,255,.16)));box-shadow:var(--glass-hover-shadow,var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.3)))}   /* the icon at full strength under the pointer */
+    .hd-cog-hint{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);padding:8px 12px;border-radius:12px;white-space:nowrap;font-size:13px;font-weight:500;pointer-events:none;color:var(--glass-button-text,var(--primary-text-color));background:var(--glass-button-sheen,none),var(--glass-button-fill,rgba(30,32,38,.75));-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.14)),0 6px 20px rgba(0,0,0,.35)}
     .hd-cog.away{opacity:0 !important;pointer-events:none !important;transition:opacity .2s ease}
     @media (prefers-reduced-motion:reduce){.hd-cog{transition:none}}
     .hd-layer{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147482990}   /* no overflow-x:clip here: Safari then clipped the whole 0-high layer (no frames). Inside the scroll host (the page, or the pop-up's scroller): the browser scrolls it with the content, no JS follows a scroll */
@@ -374,9 +375,21 @@
   const cogEl = () => document.querySelector(".hd-cog");
   function cogLit() { const cog = cogEl(); if (!cog) return; cog.classList.toggle("show", cogNear || cogPress || cog.matches(":focus-visible") || Date.now() < (S.cogIntro || 0)); }
   function cogIntro() { S.cogIntro = Date.now() + COG_INTRO_MS; cogLit(); clearTimeout(cogT); cogT = setTimeout(cogLit, COG_INTRO_MS + 20); }
+  // a dim cog: the first tap only lights it (2 s) with a hint; a tap while it is bright opens edit mode (owner 2026-12-09: no settings by accident)
+  function cogClick() {
+    const cog = cogEl(), was = S.cogWasLit; S.cogWasLit = null;
+    if (S.edit || was !== false || !cog) { cogHint(null); return setEdit(!S.edit); }   // bright, a mouse near it, or the keyboard (no press): open
+    cogIntro(); cogHint((S.cogTouch ? "Tap" : "Click") + " again to open settings");
+  }
+  function cogHint(text) {
+    const cog = cogEl(); if (!cog) return; let m = cog.querySelector(".hd-cog-hint"); clearTimeout(S.cogHintT);
+    if (!text) { if (m) m.remove(); return; }
+    if (!m) { m = el("div", { class: "hd-cog-hint" }); cog.append(m); } m.textContent = text;
+    S.cogHintT = setTimeout(() => m.remove(), COG_INTRO_MS);
+  }
   function cogWatch(cog) {
     cog.style.setProperty("--hd-cog-dim", String(COG_DIM));
-    cog.addEventListener("pointerdown", () => { cogPress = true; cogLit(); });
+    cog.addEventListener("pointerdown", (e) => { S.cogWasLit = cog.classList.contains("show"); S.cogTouch = e.pointerType !== "mouse"; cogPress = true; cogLit(); });
     for (const t of ["pointerup", "pointercancel", "pointerleave"]) cog.addEventListener(t, () => { cogPress = false; cogLit(); });
     cog.addEventListener("focus", cogLit); cog.addEventListener("blur", cogLit);
     cogIntro();
@@ -482,7 +495,7 @@
     if (!document.getElementById("hd-edit-style")) document.head.append(el("style", { id: "hd-edit-style" }, css));
     let cog = document.querySelector(".hd-cog");
     if (!cog) {
-      cog = el("div", { class: "hd-cog", title: "Edit the dashboard", role: "button", tabindex: "0", onclick: () => setEdit(!S.edit) },
+      cog = el("div", { class: "hd-cog", title: "Edit the dashboard", role: "button", tabindex: "0", onclick: (e) => cogClick(e) },
         el("ha-icon", { icon: "mdi:cog" }));
       document.body.append(cog);
       cogWatch(cog); cogLog("cog element CREATED"); cogApply(cog, "created"); if (dbgOn()) new MutationObserver((ms) => ms.forEach((m) => cogLog("cog " + m.attributeName + " changed: class='" + cog.className + "' display='" + cog.style.display + "'"))).observe(cog, { attributes: true, attributeFilter: ["class", "style"] });
@@ -1139,7 +1152,7 @@
     }
     return best;
   }
-  const listOf = (room, e) => { const L = (S.roomLists || {})[room.area_id] || {}; for (const k of ["sliders", "openings", "entry", "devices"]) if ((L[k] || []).length > 1 && L[k].includes(e)) return [k, L[k]]; return null; };
+  const listOf = (room, e) => { const L = (S.roomLists || {})[room.area_id] || {}; for (const k of ["sliders", "openings", "devices"]) if ((L[k] || []).length > 1 && L[k].includes(e)) return [k, L[k]]; return null; };
   function dragInfo(t) {   // the group this item can be reordered in: { all: [the targets of the group, in page order] } or null
     const room = openRoom(); const pop = !room && openPop();
     if (combId(t)) {   // a Home unit or a Home group (heading + its cards): one sequence; a unit of several cards counts once

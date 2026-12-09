@@ -202,7 +202,8 @@ const sonosQueue = async (h, e) => {   // the Sonos's own queue: index of the pl
 };
 const sonosSvc = (h, e, service, data) => h.callService("sonos", service, { entity_id: (((h.states[e] || {}).attributes || {}).group_members || [])[0] || e, ...data });   // queue positions are 0-based; play_queue / remove_from_queue only work on the group coordinator (first group member)
 const itunesArt = async ids => { const A = {}; ids = [...new Set(ids.filter(Boolean))]; if (!ids.length) return A; try { const j = await (await fetch("https://itunes.apple.com/lookup?country=" + (window.__amcCC || "us") + "&entity=song&id=" + ids.join(","))).json(); (j.results || []).forEach(x => { if (x.trackId && x.artworkUrl100) A[x.trackId] = x.artworkUrl100.replace("100x100bb", "200x200bb"); }); } catch (x) {} return A; };
-const NEXTC = new Map();   // "queue|title" -> Promise<[{title, artist, pic, qid}]> (the tracks after the playing one)
+const NEXTC = new Map();   // "queue|title|shuffle|gen" -> Promise<[{title, artist, pic, qid}]> (the tracks after the playing one)
+const QGEN = new Map(), qBump = q => { if (q) QGEN.set(q, (QGEN.get(q) || 0) + 1); };   // queue -> number of changes made here (Up next edits, shuffle): an older "next" list is not used again
 const nextItems = async (h, queue, title) => {
   try {
     if (/^sonos:/.test(queue)) {   // native Sonos queue: qid = queue position
@@ -292,7 +293,7 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
   if (toNative) {   // move Music Assistant's playback back to the Sonos itself (same song, position, rest of the queue)
     const b = document.createElement("button"); b.textContent = "Play on Sonos"; b.title = "Move playback to the Sonos itself: faster skipping and scrubbing";
     b.style.cssText = "border:0;border-radius:14px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;background:var(--primary-color,#03a9f4);color:#fff;cursor:pointer";
-    b.onclick = async e => { e.stopPropagation(); if (b.disabled) return; b.disabled = true; b.textContent = "Moving…"; let n = 0; try { n = await toNative(); } catch (x) {} if (n) w.remove(); else { b.textContent = "Not possible: no Apple Music version"; b.style.background = "rgba(127,127,127,.35)"; } };
+    b.onclick = async e => { e.stopPropagation(); if (b.disabled) return; b.disabled = true; b.textContent = "Moving…"; let n = 0, err = false; try { n = await toNative(); } catch (x) { err = true; } if (n) w.remove(); else { b.textContent = err ? "Move failed" : "Not possible: no Apple Music version"; b.style.background = "rgba(127,127,127,.35)"; } };
     sh.querySelector(".na").appendChild(b);
   }
   w.style.overscrollBehavior = "contain"; sh.style.overscrollBehavior = "contain";
@@ -348,9 +349,9 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
           + '<div class="h" style="flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;opacity:.6;touch-action:none;cursor:grab"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3 15h18v-2H3v2zm0 4h18v-2H3v2zm0-8h18V9H3v2zm0-6v2h18V5H3z"/></svg></div>';
         let x = 0; for (const c of t) x = (x * 31 + c.charCodeAt(0)) % 360; const gr = `linear-gradient(135deg,hsl(${x} var(--sonos-ph-sat,42%) 34% / var(--sonos-ph-alpha,1)),hsl(${(x + 40) % 360} var(--sonos-ph-sat,48%) 17% / var(--sonos-ph-alpha,1))),var(--sonos-ph-base,transparent)`;   // placeholder art: same theme hooks as sonos-favorites (sonos-ph-*)
         row.firstChild.dataset.gr = gr; row.firstChild.style.background = (pic ? `url("${String(window.yadashArt(pic, 100)).replace(/"/g, "%22")}") center/cover, ` : "") + gr; row.querySelector(".a").textContent = t; row.querySelector(".b").textContent = ar;
-        row.onclick = () => { hap(); const i = ci + 1 + idx(row); (sq ? sonosSvc(h, sq, "play_queue", { queue_position: i }) : call("player_queues/play_index", { queue_id: qid, index: i })).catch(() => {}); w.remove(); };
+        row.onclick = () => { hap(); qBump(qid); const i = ci + 1 + idx(row); (sq ? sonosSvc(h, sq, "play_queue", { queue_position: i }) : call("player_queues/play_index", { queue_id: qid, index: i })).catch(() => {}); w.remove(); };
         row.querySelector(".x").onclick = e => {   // remove from the queue
-          e.stopPropagation(); hap(); const i = idx(row); if (i < 0) return; rows.splice(i, 1); row.remove(); empty();
+          e.stopPropagation(); hap(); const i = idx(row); if (i < 0) return; rows.splice(i, 1); row.remove(); empty(); qBump(qid);
           (sq ? sonosSvc(h, sq, "remove_from_queue", { queue_position: ci + 1 + i }) : call("player_queues/delete_item", { queue_id: qid, item_id_or_index: it.queue_item_id })).catch(() => {});
         };
         const hd = row.querySelector(".h"); hd.onclick = e => e.stopPropagation();
@@ -379,7 +380,7 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
             hd.removeEventListener("pointermove", mv); hd.removeEventListener("pointerup", up); hd.removeEventListener("pointercancel", up); cancelAnimationFrame(raf); cancelAnimationFrame(mvq);
             row.style.transition = "transform .15s"; row.style.willChange = ""; row.style.transform = ""; row.style.boxShadow = ""; row.style.background = "var(--card-background-color,#1c1c1c)"; setTimeout(() => { row.style.position = ""; row.style.zIndex = ""; row.style.transition = ""; }, 170);
             const to = idx(row);
-            if (to !== from) call("player_queues/move_item", { queue_id: qid, queue_item_id: it.queue_item_id, pos_shift: to - from }).catch(() => {});   // pos_shift: places up (-) or down (+) from where it was
+            if (to !== from) qBump(qid), call("player_queues/move_item", { queue_id: qid, queue_item_id: it.queue_item_id, pos_shift: to - from }).catch(() => {});   // pos_shift: places up (-) or down (+) from where it was
           };
           hd.addEventListener("pointermove", mv); hd.addEventListener("pointerup", up); hd.addEventListener("pointercancel", up);
         });
@@ -658,9 +659,9 @@ class AdvancedMediaCard extends HTMLElement {
       try { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); } catch (x) {}
       const was = this._nat, go = async () => {
         const b = this._src.querySelector("span"), t0 = b.textContent; b.textContent = "Moving…";
-        const kp = await this._keepState(); let n = 0; try { n = was ? await this._toMA() : await this._toNative(); } catch (x) { n = 0; console.warn("YADASH move failed:", (x && (x.message || x.code)) || x); }
+        const kp = await this._keepState(); let n = 0, err = false; try { n = was ? await this._toMA() : await this._toNative(); } catch (x) { n = 0; err = true; console.warn("YADASH move failed:", (x && (x.message || x.code)) || x); }
         if (n) this._keepSet(kp);
-        b.textContent = t0; if (!n) { this._s.textContent = was ? "Not possible: no Apple Music song" : "Not possible: no Apple Music version"; this._s.classList.remove("hide"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 3000); }
+        b.textContent = t0; if (!n) { this._s.textContent = err ? "Move failed" : was ? "Not possible: no Apple Music song" : "Not possible: no Apple Music version"; this._s.classList.remove("hide"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 3000); }
       };
       const ask = (extra) => askMove(was ? { title: "Play via Music Assistant?", text: "Move the music from the Sonos itself to Music Assistant (same song, same spot, rest of the queue).", yes: "Move", no: "Cancel", ok: go }
                   : { title: "Play on Sonos?", text: "Move the music from Music Assistant to the Sonos itself (same song, same spot, rest of the queue): faster skipping and scrubbing." + (extra || ""), yes: "Move", no: "Cancel", ok: go });
@@ -832,7 +833,7 @@ class AdvancedMediaCard extends HTMLElement {
   _xAct(a) {
     const h = this._hass, e = this._xTarget(), at = ((h.states[e] || {}).attributes) || {};
     if (a === "xf") { const x = this._xf; if (!x || x.v === null) return; const v = !x.v; x.v = v; this._flash("Crossfade " + (v ? "on" : "off")); this._xk = null; this._extras(h, false); window.maApi(h, "player_queues/crossfade", { queue_id: x.q, crossfade_enabled: v }).catch(() => { x.v = !v; this._xk = null; this._extras(h, false); }); return; }
-    if (a === "shuf") { this._flash("Shuffle " + (at.shuffle ? "off" : "on")); this._call("media_player", "shuffle_set", { entity_id: e, shuffle: !at.shuffle }); }
+    if (a === "shuf") { qBump(this._qid); this._flash("Shuffle " + (at.shuffle ? "off" : "on")); this._call("media_player", "shuffle_set", { entity_id: e, shuffle: !at.shuffle }); }
     else if (a === "rep") { const r = { off: "all", all: "one", one: "off" }[at.repeat] || "all"; this._flash("Repeat " + (r === "all" ? "all" : r === "one" ? "one" : "off")); this._call("media_player", "repeat_set", { entity_id: e, repeat: r }); }
     else { const se = this._seE(h); if (se) { this._flash("Speech " + ((h.states[se] || {}).state === "on" ? "off" : "on")); this._call("switch", "toggle", { entity_id: se }); } }
   }
@@ -853,7 +854,7 @@ class AdvancedMediaCard extends HTMLElement {
     if (a === "queue") { if (this._qid) openQueue(h, this._qid, this._natOk() ? () => this._toNative() : null); return; }
     if (a === "shuf" || a === "rep" || a === "se" || a === "xf") { this._xAct(a); return; }
     if (a === "pp") { const d0 = this._pp.getAttribute("d"); this._call("media_player", "media_play_pause", { entity_id: this._tgt(1, this._config.skip || this._ps()) }, () => this._pp.setAttribute("d", d0)); this._pp.setAttribute("d", d0 === ICON.pause ? ICON.play : ICON.pause); this._ppb.setAttribute("aria-label", d0 === ICON.pause ? "Play" : "Pause"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 2500); return; }   // flip the icon at once, the real state follows
-    const nx = a === "next" && this._nx && this._nx[(this._skips || 0)];
+    const nx = a === "next" && this._nx && this._pfk === this._pfKey(this._qid, this._pft) && this._nx[(this._skips || 0)];   // a list from before a queue change (shuffle, Up next edit): plain skip, no guess
     cl.add("wait");
     if (a === "next" && !nx && this._nat && this._radioOn()) return;   // native, last song of the Sonos queue: Music Assistant carries on with similar songs
     if (!nx) {   // prev, or no queue data: plain command, dim the title until the track changes
@@ -867,13 +868,15 @@ class AdvancedMediaCard extends HTMLElement {
   }
   _maE(any) { const c = this._base, h = this._hass, b = c.entity; return [b, c.ma_entity, c.skip, c.ps, c.ctl, "media_player.ma_" + b.split(".")[1]].find(e => e && h.states[e] && ("active_queue" in (h.states[e].attributes || {}) || (any && ((h.entities || {})[e] || {}).platform === "music_assistant"))) || null; }   // the Music Assistant player of this card (option ma_entity, else media_player.ma_<name>)
   _twinOf(e) {   // MA player -> its Sonos twin: media_player.<name> for media_player.ma_<name>; any other MA player: the Sonos entity this card was configured with (native / skip / ps / ctl)
+    const dv = (h0 => { const r = (h0.entities || {})[e]; return r && r.device_id && (h0.devices || {})[r.device_id]; })(this._hass);
+    if (dv && dv.manufacturer && !/sonos/i.test(dv.manufacturer)) return null;   // a HomePod / AirPlay / Chromecast player of Music Assistant: never a Sonos twin
     const h = this._hass, son = id => { const s = id && /^media_player\./.test(id) && h.states[id], r = id && h.entities && h.entities[id]; return !!s && ((r && r.platform === "sonos") || ("queue_size" in (s.attributes || {}) && !("active_queue" in (s.attributes || {})))); };
     const t = /^media_player\.ma_(.+)$/.exec(e || ""), id = t && "media_player." + t[1];
     if (son(id)) return id;
     const tw = sonosTwin(h, e); if (tw) return tw;   // MA and Sonos players with other entity ids (e.g. sonos_woonkamer + sonos_woonkamer_sonos_woonkamer): the Sonos with the same name
     if (e && e === this._maE()) { const b = this._base || this._config; return [b.native, b.skip, b.ps, b.ctl].find(x => typeof x === "string" && x !== e && son(x)) || null; }
-    const fn = String(((h.states[e] || {}).attributes || {}).friendly_name || "").trim().toLowerCase();   // another room's MA player: the Sonos with the same name (its friendly name contains it)
-    return (fn && Object.keys(h.states).find(x => son(x) && String(h.states[x].attributes.friendly_name || "").toLowerCase().includes(fn))) || null;
+    const nm = x => String(x || "").trim().toLowerCase().replace(/^(ma|music assistant|sonos)\s+/, ""), fn = nm(((h.states[e] || {}).attributes || {}).friendly_name);   // another room's MA player: the Sonos with the same name ("MA Woonkamer" = "Sonos Woonkamer"), never part of a name (a HomePod "Kitchen" is not the Sonos "Kitchen Sonos")
+    return (fn && Object.keys(h.states).find(x => son(x) && nm(h.states[x].attributes.friendly_name) === fn)) || null;
   }   // MA player -> its Sonos twin
   _natOk() {   // Music Assistant plays (not radio) on Sonos speakers only: it can move to the Sonos itself
     if (this._nat || this._config.native === false || !this._hass) return false;
@@ -928,11 +931,12 @@ class AdvancedMediaCard extends HTMLElement {
     if (+at.media_duration && pos > +at.media_duration - 3) { console.warn("YADASH move to Music Assistant: position " + Math.round(pos) + " s is past the song (" + at.media_duration + " s), old position of the song before: start at 0"); pos = 0; }   // a seek past the end makes Music Assistant play the next song
     // pause, move, then play: the Sonos pauses, Music Assistant loads the queue muted, is paused at once, goes to the spot and only then plays (no start from 0:00 to be heard)
     const call = (c, a) => window.maApi(h, c, a), wasMuted = ma_a.is_volume_muted === true || ((h.states[nat] || {}).attributes || {}).is_volume_muted === true, state = () => (this._hass.states[ma] || {}).state;   // this._hass: h is the states object of the tap and does not change
+    const wasPlaying = (h.states[nat] || {}).state === "playing", c0 = String(ma_a.media_content_id || ""), song = at.media_title, mat = () => (this._hass.states[ma] || {}).attributes || {};
     try {
       await h.callService("media_player", "media_pause", { entity_id: nat });
       if (!wasMuted) await h.callService("media_player", "volume_mute", { entity_id: ma, is_volume_muted: true });
       await call("player_queues/play_media", { queue_id: q, media: ids.filter(Boolean).map(i => "apple_music://track/" + i), option: "replace" });
-      for (let i = 0; i < 50 && !["playing", "buffering", "paused"].includes(state()); i++) await new Promise(r => setTimeout(r, 200));
+      for (let i = 0; i < 50 && !(["playing", "buffering", "paused"].includes(state()) && (String(mat().media_content_id || "") !== c0 || mat().media_title === song)); i++) await new Promise(r => setTimeout(r, 200));   // the new song loaded, not an old "paused" state
       await call("player_queues/pause", { queue_id: q });
       if (!wasMuted) [ma, nat].forEach(e => h.callService("media_player", "volume_mute", { entity_id: e, is_volume_muted: false }).catch(() => {}));   // paused, so silent: unmute now, the sound is there as soon as it plays
       const spot = Math.max(0, Math.round(pos)), at = () => Math.abs((+(((this._hass.states[ma] || {}).attributes || {}).media_position) || 0) - spot) <= 3;   // this._hass: the newest states
@@ -942,6 +946,9 @@ class AdvancedMediaCard extends HTMLElement {
         if (ok) break;
       }
       await call("player_queues/play", { queue_id: q });
+    } catch (x) {   // a step failed: the music must not stay stopped
+      if (wasPlaying) h.callService("media_player", "media_play", { entity_id: nat }).catch(() => {});
+      throw x;
     } finally {   // whatever happened: the speaker is not left muted (the Sonos and its Music Assistant player both, again a moment later)
       if (!wasMuted) { const un = () => [ma, nat].forEach(e => h.callService("media_player", "volume_mute", { entity_id: e, is_volume_muted: false }).catch(() => {})); un(); setTimeout(un, 1500); }
     }
@@ -949,24 +956,26 @@ class AdvancedMediaCard extends HTMLElement {
   }
   async _toNative() {   // the sonos_cards.takeover service; resolves to the number of songs moved (0 = not possible)
     const ma = this._maE(), k = ma + "|" + Math.floor(Date.now() / 20000), W = window.__amcNat = window.__amcNat || new Map();
-    if (!W.has(k)) W.set(k, this._hass.connection.sendMessagePromise({ type: "call_service", domain: "sonos_cards", service: "takeover", service_data: { entity_id: ma }, return_response: true }).then(r => +(((r && r.response) || {}).moved) || 0).catch(() => 0));   // several cards / one tap: one move
+    if (!W.has(k)) W.set(k, this._hass.connection.sendMessagePromise({ type: "call_service", domain: "sonos_cards", service: "takeover", service_data: { entity_id: ma }, return_response: true }).then(r => +(((r && r.response) || {}).moved) || 0).catch(x => { W.delete(k); throw x; }));   // several cards / one tap: one move; an error rejects (the caller says "Move failed") and can be tried again
     return W.get(k);
   }
   _natWatch(h) {   // auto_native (off | ask | auto, default ask): the last non-Sonos speaker left a Music Assistant group that keeps playing
     const mode = this._config.auto_native || "ask", ma = mode !== "off" && this._maE(); if (!ma) return;
-    const non = ((h.states[ma].attributes || {}).group_members || []).some(x => !this._twinOf(x)), was = this._hadNon; this._hadNon = non;
+    const nonL = ((h.states[ma].attributes || {}).group_members || []).filter(x => !this._twinOf(x)), non = nonL.length > 0, was = this._hadNon, left = this._nonL || []; this._hadNon = non; this._nonL = nonL;
+    const gone = () => left.length && left.every(x => { const s = this._hass.states[x]; return !s || ["unavailable", "unknown", "off"].includes(s.state); });   // the other speakers dropped out (asleep, unavailable): nobody took them out of the group
     if (!this._natSince) this._natSince = Date.now();
     if (!was || non || !this._natOk()) return;
-    if (Date.now() - this._natSince < 15000) return;   // a reload or restart: the speaker data or the Music Assistant group is not complete yet, so a "left" speaker is not real
+    if (Date.now() - this._natSince < 15000 || gone()) return;   // a reload or restart: the speaker data or the Music Assistant group is not complete yet, so a "left" speaker is not real
     clearTimeout(this._natT); this._natT = setTimeout(() => {   // still so 3 s later: a real change, not a group that is rebuilt
       const g = ((this._hass.states[ma] || {}).attributes || {}).group_members || [];
-      if (!g.length || g.some(x => !this._twinOf(x)) || !this._natOk()) return;
+      if (!g.length || g.some(x => !this._twinOf(x)) || !this._natOk() || gone()) return;
       this._natAsk(mode); }, 3000);
   }
   _natAsk(mode) {
-    if (document.visibilityState !== "visible" || !document.hasFocus()) return;   // several tablets show this card: only the window someone is looking at asks / moves (the script itself runs one at a time)
-    if (mode === "auto") { this._toNative(); return; }
-    askMove({ title: "Play on Sonos again?", text: "Only Sonos speakers are left in this group. Move the music back to the Sonos itself (same song, same spot): faster skipping and scrubbing.", yes: "Move", no: "Not now", ok: () => this._toNative() });
+    if (document.visibilityState !== "visible") return;
+    if (mode === "auto") { this._toNative().catch(() => this._flash("Move to the Sonos failed")); return; }   // any screen that shows the card moves: the server runs one move at a time and skips a Sonos that already plays by itself
+    if (!document.hasFocus()) return;   // several tablets show this card: only the window someone is looking at asks
+    askMove({ title: "Play on Sonos again?", text: "Only Sonos speakers are left in this group. Move the music back to the Sonos itself (same song, same spot): faster skipping and scrubbing.", yes: "Move", no: "Not now", ok: () => this._toNative().catch(() => this._flash("Move to the Sonos failed")) });
   }
   _radioOn() {   // MA radio from the playing song (the Sonos queue has nothing after it): seed + similar songs, then skip the seed. false = not possible (no Apple Music song / no MA player)
     const h = this._hass, sa = (h.states[this._nat] || {}).attributes || {}, id = (/song%3a(\d+)/i.exec(sa.media_content_id || "") || [])[1];
@@ -1021,10 +1030,11 @@ class AdvancedMediaCard extends HTMLElement {
     if (!this._config.nobg && it.pic) { const ap = this._artUrl(it.pic); this._art.style.backgroundImage = `url("${String(ap).replace(/"/g, "%22")}")`; this._crop(ap); palette(ap, p => { if (this._opt !== o) return; this._root.style.setProperty("--bg", p ? (this._light ? p.bgl : p.bg) : ""); this._root.style.setProperty("--fg", p ? (this._light ? p.fgl : p.fg) : ""); this._root.style.setProperty("--tsh", p ? (this._light ? p.shl : p.sh) || "none" : ""); }); }
   }
   _hasApi() { return true; }   // Up next and the skip prefetch use the Music Assistant API proxy (window.maApi), which is always there; failures fall back quietly
+  _pfKey(q, t) { return q + "|" + t + "|" + !!(((this._hass.states[this._xTarget()] || {}).attributes || {}).shuffle) + "|" + (QGEN.get(q) || 0); }   // the "next" list is only valid for this queue, song, shuffle state and queue version
   _pf(a) {   // prefetch the tracks after the playing one (not for radio / the Sonos-only cards)
     const q = a.active_queue, t = a.media_title; this._nx = null; this._qid = q;
     if (!q || !t || !this._hasApi() || this._config.nobg || /^library:\/\/radio/.test(a.media_content_id || "")) return;
-    const ck = q + "|" + t; this._pfk = ck;
+    const ck = this._pfKey(q, t); this._pfk = ck; this._pft = t;
     let p = NEXTC.get(ck); if (!p) { p = nextItems(this._hass, q, t); NEXTC.set(ck, p); if (NEXTC.size > 20) NEXTC.delete(NEXTC.keys().next().value); }
     p.then(l => { if (this._pfk === ck) { this._nx = l.length ? l : null; this._root.classList.toggle("n", !!this._nx); } });   // "n": something is queued after this track (Up next trigger / chevron only then)
   }

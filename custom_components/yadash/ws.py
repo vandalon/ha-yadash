@@ -543,9 +543,6 @@ def _openings(hass, mgr, rid, r, snap=None) -> list[str]:
     return oo + [e for e in opn if e not in oo]
 
 
-def _entry(hass, mgr, rid, r, snap=None) -> list[str]:
-    """The tiles (lock, door opener, light) of an entrance pop-up in their order, as the generator shows them."""
-    return list((((mgr.result or {}).get("room_lists") or {}).get(rid) or {}).get("entry") or [])
 
 
 def _devices(hass, mgr, rid, r, snap=None) -> list[str]:
@@ -583,17 +580,17 @@ def _sliders(hass, mgr, rid, r, snap=None) -> list[str]:
     return so + [e for e in base if e not in so] if master else base
 
 
-@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/list_place", vol.Required("area_id"): str, vol.Required("list"): vol.In(["sliders", "openings", "entry", "devices"]),
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/list_place", vol.Required("area_id"): str, vol.Required("list"): vol.In(["sliders", "openings", "devices"]),
                                   vol.Required("entity"): cv.entity_id, vol.Required("ref"): cv.entity_id, vol.Required("after"): bool})
 @websocket_api.async_response
 async def ws_list_place(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """Drag and drop inside a list of a room pop-up that mixes kinds: the light sliders (rooms.<r>.slider_order) or the doors and windows (openings_order)."""
     mgr = _mgr(hass); rid = msg["area_id"]; _snap(hass, rid); r = dict(_room(mgr, rid)); undo = copy.deepcopy(_opts(mgr))
-    order = {"sliders": _sliders, "openings": _openings, "entry": _entry, "devices": _devices}[msg["list"]](hass, mgr, rid, r)
+    order = {"sliders": _sliders, "openings": _openings, "devices": _devices}[msg["list"]](hass, mgr, rid, r)
     if msg["entity"] not in order or msg["ref"] not in order or msg["entity"] == msg["ref"]:
         connection.send_error(msg["id"], "not_movable", "You can only move a card among cards of the same kind in this room."); return
     order.remove(msg["entity"]); order.insert(order.index(msg["ref"]) + (1 if msg["after"] else 0), msg["entity"])
-    r[{"sliders": "slider_order", "openings": "openings_order", "entry": "entry_order", "devices": "devices_order"}[msg["list"]]] = order
+    r[{"sliders": "slider_order", "openings": "openings_order", "devices": "devices_order"}[msg["list"]]] = order
     await _write(hass, mgr, rid, r)
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 

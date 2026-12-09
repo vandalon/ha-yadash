@@ -1441,32 +1441,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 return [c["entity"]] if isinstance(c.get("entity"), str) and c.get("card_type") != "pop-up" else []
             ROOM_LISTS.setdefault(rid, {})["devices"] = list(dict.fromkeys(e for k, c in seq if k == "other" and not c.get("_xg") for e in leaves(c)))
         for c in out: c.pop("_xg", None); c.pop("_camg", None)
-        EN = RO.get("entry") or {}
-        if EN.get("lock") or EN.get("opener") or EN.get("light"):
-            cam = [c for c in out if c.get("type") == "picture-entity" or (c.get("type") == "grid" and c.get("cards") and all(x.get("type") == "picture-entity" for x in c["cards"])) or c is out[0] and "camera" in str(c.get("type"))]
-            xc = [c for c in out if "camera" in str(c.get("type")) and c.get("card_type") != "pop-up" and c not in cam]   # a camera card of your own (extra card)
-            if xc: cam = xc[:1]
-            for c in out:
-                if c.get("type") == "grid":
-                    c["cards"] = [x for x in c["cards"] if not str(x.get("entity", "")).startswith("light.")]
-            stl = "ha-card { aspect-ratio: 1 / 1; min-height: 0; background: BG !important; }\nha-tile-icon { --mdc-icon-size: 32px; --ha-icon-display-size: 32px; }"
-            lkbg = lambda e: "{{ 'rgba(76,175,80,0.18)' if is_state('" + e + "','locked') else 'rgba(244,67,54,0.18)' if is_state('" + e + "','unlocked') else 'rgba(128,128,128,0.12)' }}"
-            card = lambda n, ic, col, tap, bgc, extra={}: {"type": "custom:mushroom-template-card", "primary": n, "secondary": "", "icon": ic, "icon_color": col, "layout": "vertical", "fill_container": True, "tap_action": tap, "hold_action": {"action": "none"}, "card_mod": {"style": stl.replace("BG", bgc)}, **extra}
-            tiles = []
-            LK = EN.get("lock"); DOOR = EN.get("opener"); LT = EN.get("light")
-            if LK: tiles.append(card(G["text_door_lock"], "{{ 'mdi:lock' if is_state('" + LK + "','locked') else 'mdi:lock-open-variant' if is_state('" + LK + "','unlocked') else 'mdi:lock-alert' }}", "{{ 'green' if is_state('" + LK + "','locked') else 'red' if is_state('" + LK + "','unlocked') else 'grey' }}", {"action": "toggle", "confirmation": {"text": G["text_lock_confirm"]}}, lkbg(LK), {"entity": LK, "hold_action": {"action": "more-info", "entity": LK}}))
-            if DOOR: tiles.append({"type": "shortcut", "label": G["text_open_door"], "icon": "mdi:gesture-tap-button", "color": "orange", "vertical": True, "tap_action": {"action": "perform-action", "perform_action": DOOR.split(".")[0] + (".unlock" if DOOR.startswith("lock.") else ".press" if DOOR.startswith("button.") else ".turn_on"), "target": {"entity_id": DOOR}}, "hold_action": {"action": "more-info", "entity": DOOR}, "entity": DOOR, "card_mod": {"style": stl.split("\n")[0].replace("BG", lkbg(DOOR))}})
-            if LT: tiles.append(card(G["text_light"], "mdi:lightbulb", "{{ 'amber' if is_state('" + LT + "','on') else 'grey' }}", {"action": "toggle"}, "{{ 'rgba(255,193,7,0.18)' if is_state('" + LT + "','on') else 'rgba(128,128,128,0.12)' }}", {"entity": LT, "hold_action": {"action": "more-info", "entity": LT}}))
-            ow = [c for i, c in enumerate(out) if c.get("heading") == G["text_doors_windows"] or (i and out[i - 1].get("heading") == G["text_doors_windows"])]
-            mo = []
-            if EN.get("motion"): mo = [{"type": "heading", "heading": G["text_motion"], "heading_style": "subtitle"}, {"type": "grid", "columns": 2, "square": False, "cards": [{"type": "custom:mushroom-entity-card", "entity": m, "icon_color": "blue", "hold_action": {"action": "more-info"}} for m in EN["motion"]], "card_mod": {"style": MOD2}}]
-            ents = [t.get("entity") for t in tiles]   # every tile is its own item in edit mode (an entity, a place in the entry list), the grid takes the room's columns like any tile grid
-            eo = [e for e in RO.get("entry_order") or [] if e in ents]; eo += [e for e in ents if e not in eo]
-            tiles = sorted(tiles, key=lambda t: eo.index(t.get("entity")))
-            ROOM_LISTS.setdefault(rid, {})["entry"] = eo
-            n = max(1, len(tiles))
-            gm = "#root {\n  grid-template-columns: repeat(%d, minmax(0, 1fr)) !important;\n}\n@media (max-width: 600px) {\n  #root { grid-template-columns: repeat(%d, minmax(0, 1fr)) !important; }\n}\n" % (n, min(n, 2))
-            out = cam + [{"type": "grid", "columns": n, "square": False, "cards": tiles, "grid_options": {"columns": 12}, "card_mod": {"style": gm}}] + mo + ow
+        # an entrance is a normal room: its lock, opener and light are normal devices (owner 2026-12-09: the user arranges them in edit mode)
         AL = [x for x in (G.get("alert_sensors") or []) if x in st][:2]   # the room's warnings at the top of its pop-up (offline, alarms, low battery), also of devices hidden in the room; nothing when all is fine
         if AL: out.insert(0, {"type": "custom:alert-list", "entities": AL, "area": areas.get(rid, {}).get("name", rid), "quiet": True, "ignore": True, "grid_options": {"columns": 12}})
         try: pc = int(RO.get("popup_columns") or 0)
@@ -1515,7 +1490,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         PR = H.get("printer") or {}
         if PR.get("printer") and PR.get("room") == rid:
             out = printer_layout(PR, out)
-        if seq and not EN.get("lock") and not EN.get("opener") and not EN.get("light") and not (PR.get("printer") and PR.get("room") == rid):   # the layouts of an entrance / the printer rebuild the list: no parts there
+        if seq and not (PR.get("printer") and PR.get("room") == rid):   # the layouts of an entrance / the printer rebuild the list: no parts there
             ids = _unique([uid(c) for _, c in seq]); parts = []
             for (k, _), i in zip(seq, ids):
                 if parts and parts[-1]["key"] == k: parts[-1]["ids"].append(i)
@@ -2191,7 +2166,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         # the first group heading is as high as the talk field next to it (30 px, top edges level), so the first tile rows of both columns line up
         hc["card_mod"]["style"]["."] = hc["card_mod"]["style"]["."].replace("margin-top: 12px", "margin-top: 8px", 1).replace("--mush-chip-height: 26px", "--mush-chip-height: 30px", 1)
         if TTP and chip_cards:   # the talk bar next to it is pulled up 17px: in the two-column (landscape) layout the heading goes up as much
-            hc["card_mod"]["style"]["."] += " @media (orientation: landscape) and (min-width: 700px) { :host { margin-top: -9px !important; } }"
+            hc["card_mod"]["style"]["."] += " @media (orientation: landscape) and (min-width: 700px) { :host { margin-top: -17px !important; } }"   # the heading text level with the middle of the announce field (-9 left it 8 px low)
     if not any(u.startswith("group:") and u != OID for u, _ in grps):   # no rooms at all: say why and how to fix it, instead of an empty column
         why = area_warning(snap) or AREA_HINT.format(what="None of your areas has devices yet, so the dashboard has no rooms yet.")
         rc.append({"type": "markdown", "content": "**Areas are required**\n\n" + why, "grid_options": {"columns": 12}})

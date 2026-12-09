@@ -22,7 +22,6 @@ TEXTS = {   # every visible string of the generated dashboard (English defaults;
     "text_doors_windows": "Doors and windows", "text_appliances": "Appliances", "text_running": "Running", "text_appliance_off": "Off", "text_sensors": "Sensors", "text_colour": "color", "text_blind": "Shutter",
     "text_outside_temperature": "Outside temperature", "text_outside_humidity": "Outside humidity",
     "text_idle": "Nothing playing", "text_say": "Say something…", "text_say_in": "Say something in the {room}…", "text_say_to": "Say something to {name}…",
-    "text_door_lock": "Door lock", "text_open_door": "Open door", "text_light": "Light", "text_lock_confirm": "Change this lock? Please confirm.",
     "text_tap_to_show": "tap to show", "text_nothing_in": "Nothing to show in {room}", "text_rooms": "Rooms", "text_openings": "Doors and windows", "text_all_closed": "All doors and windows are closed", "text_open_red": "Critical", "text_open_orange": "Warning", "text_open_inside": "Ignored", "text_open_closed": "Closed",
 }
 
@@ -48,7 +47,7 @@ BEHAVIOUR = ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "e
 
 ROOM = {"include": None, "name": "", "icon": "", "hidden": None, "extra": [], "order": [], "temperature": None, "humidity": None,
         "appliances": None, "motion": None, "tile_motion": [], "popup_motion": [], "pet": [], "light_group": None, "featured_lights": [], "light_subgroups": [],
-        "hidden_devices": [], "hidden_parts": [], "heading_names": None, "color_popup": True, "motion_group": None, "section_order": None, "headers": None, "blinds": None, "entry": None,
+        "hidden_devices": [], "hidden_parts": [], "heading_names": None, "color_popup": True, "motion_group": None, "section_order": None, "headers": None, "blinds": None,
         "camera_card": None, "extra_cards": [], "popup_padding": None, "popup_width": None, "popup_columns": None, "sizes": None, "graphs": True, "graph_sensors": [], "switch_graph_off": [], "power_total": False, "always": False,
         "show_hidden": [], "tile_doors": None, "tile_windows": None, "tile_lights": None, "tile_players": None, "badge_first": "motion", "tile_alert": True, "alert_players": False, "alert_exclude": None, "tile_columns": None,
         "show_tts": True, "tts_hint": "", "tts_players": [], "dial": True, "dial_player": None}
@@ -68,6 +67,8 @@ def migrate_options(opts: dict[str, Any] | None) -> dict[str, Any]:
     g = o.get("general") or {}; m = o.get("media") or {}; h = o.get("home") or {}
     g.pop("kiosk_users", None); A.pop("kiosk_users", None)   # the option is gone: stored values are dropped quietly
     g.pop("chips", None); g.pop("presence_chips", None); A.pop("presence_chips", None)   # the top bar of status chips is gone (2026-12-08): stored values are dropped quietly
+    for r in (o.get("rooms") or {}).values():   # the special entrance layout is gone (2026-12-09): an entrance is a normal room
+        if isinstance(r, dict): r.pop("entry", None); r.pop("entry_order", None)
     for k in ("autohide_users",):
         if k in g: A[k] = g.pop(k)
     if "switch_users" in m: A["switch_users"] = m.pop("switch_users")

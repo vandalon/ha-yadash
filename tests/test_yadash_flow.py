@@ -147,8 +147,6 @@ def test_entrance_and_front_door_lock_are_not_in_the_ui():
     assert not {k for k in keys if k.startswith("entry_")}
     assert "lock" not in {str(k.schema) for k in cf.home_fields({"states": {}}, {"lock": "lock.door"}, details=True)}
     assert "lock" not in cf.HOME_SECTIONS
-    r = cf.room_details_apply({"entry": {"lock": "lock.door"}}, {"graphs": False})
-    assert r["entry"] == {"lock": "lock.door"}   # a stored legacy entrance layout is kept
 
 
 def test_global_settings_sections_round_trip():
@@ -197,13 +195,13 @@ def test_multi_entity_pickers_are_chip_selects():
 def test_reset_clears_ui_overrides_but_never_legacy_keys():
     cf = _load()
     r = {"name": "X", "hidden": ["light.a"], "tile_doors": ["binary_sensor.d"], "extra_cards": [{"type": "markdown"}], "entry": {"lock": "lock.l"}, "pet": ["binary_sensor.p"], "always": True, "blinds": {"windows": []}}
-    assert cf.reset_room(r) == {"extra_cards": [{"type": "markdown"}], "entry": {"lock": "lock.l"}, "pet": ["binary_sensor.p"], "always": True, "blinds": {"windows": []}}
-    assert "extra_cards" not in cf.reset_room(r, remove_cards=True) and cf.reset_room(r, True)["entry"] == {"lock": "lock.l"}
+    assert cf.reset_room(r) == {"extra_cards": [{"type": "markdown"}], "pet": ["binary_sensor.p"], "always": True, "blinds": {"windows": []}}
+    assert "extra_cards" not in cf.reset_room(r, remove_cards=True) and cf.reset_room(r, True)["pet"] == ["binary_sensor.p"]
     o = {"general": {"title": "T", "theme": "x", "chips": ["a"], "text_say": "Zeg", "currency": "$"}, "access": {"kiosk_users": ["k"]}, "floors": [{"name": "F"}], "media": {"players": []},
          "rooms": {"a": r, "b": {"name": "only ui"}}, "home": {"lock": "lock.v", "weather": "weather.x", "vacuum": {"entity": "vacuum.v", "map_card": {"type": "x"}}, "popups": {"#power": {"hidden": ["k"], "cards": [{"type": "markdown"}]}}}}
     out = cf.reset_all(o)
     assert out["general"] == {"title": "T", "text_say": "Zeg"} and out["access"] == {"kiosk_users": ["k"]} and "floors" not in out and "media" not in out
-    assert "b" not in out["rooms"] and out["rooms"]["a"]["entry"] and out["home"] == {"lock": "lock.v", "vacuum": o["home"]["vacuum"], "popups": {"#power": {"cards": [{"type": "markdown"}]}}}
+    assert "b" not in out["rooms"] and out["rooms"]["a"]["pet"] and out["home"] == {"lock": "lock.v", "vacuum": o["home"]["vacuum"], "popups": {"#power": {"cards": [{"type": "markdown"}]}}}
     assert "popups" not in cf.reset_all(o, True)["home"]
 
 
