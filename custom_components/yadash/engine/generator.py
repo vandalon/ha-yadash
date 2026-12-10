@@ -1264,7 +1264,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         gks = iter(k for k, _ in group_keys(RO.get("extra_cards"))); gk = None
         for c in RO.get("extra_cards") or []:
             if c.get("type") == "heading": gk = next(gks, None)   # a heading of your own starts a group (a part of the pop-up of its own)
-            cards.append(dict(copy.deepcopy(c), grid_options=c.get("grid_options", {"columns": 12 if c.get("type") == "custom:camera-snapshot-card" else 6}), **({"_xg": gk} if gk else {}), **({"_keep_grid": True} if c.get("grid_options") and c.get("type") != "heading" else {})))   # a size set in the editor (grid_options) is kept
+            cards.append(dict(copy.deepcopy(c), _own=True, grid_options=c.get("grid_options", {"columns": 12 if c.get("type") == "custom:camera-snapshot-card" else 6}), **({"_xg": gk} if gk else {}), **({"_keep_grid": True} if c.get("grid_options") and c.get("type") != "heading" else {})))   # a size set in the editor (grid_options) is kept
         if not any("camera" in str(c.get("type", "")) for c in RO.get("extra_cards") or []):   # a camera card of your own replaces the auto-detected cameras (as camera_card did)
             for c in r["camera"]: cards.append({"type": "picture-entity", "entity": c, "camera_view": "live", "show_state": False, "show_name": False, "grid_options": {"columns": 12}, "_cam": True})
         for m in ([x for x in RO["motion"] if x in st] if RO.get("motion") is not None else [x for x in r["motion"] if x not in (RO.get("popup_motion") or [])]): cards.append(dict(BB.button(m, state="state", color="blue"), grid_options={"columns": 6}))
@@ -1299,6 +1299,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if DO:
             at_ = [j for j, c in enumerate(items) if c.get("entity") in DO and not c.get("_xg")]
             for j, c in zip(at_, sorted((items[j] for j in at_), key=lambda c: DO.index(c["entity"]))): items[j] = c
+        OP = RO.get("own_place") or {}   # rooms.<r>.own_place[yadash_id] = {part, ref, after}: a card of your own dropped among the room's cards in edit mode (placed below, once all cards are there)
         MOD = "#root {\n  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;\n}\n@media (max-width: 600px) {\n  #root { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)) !important; }\n}\n"
         MOD2 = MOD + "@media (max-width: 600px) {\n  #root { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }\n}\n@media (orientation: landscape) and (max-height: 500px) {\n  #root { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }\n}\n"
         out = []; i = 0
@@ -1326,7 +1327,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             elif cell(c):
                 grp = []
                 lt = lambda x: x.get("type") == "custom:mushroom-light-card" or (BB.is_bubble(x) and x.get("button_type") == "slider") or "lightbulb" in str(x.get("icon", ""))
-                while i < len(items) and cell(items[i]) and items[i].get("_xg") == xg and (not DO or lt(items[i]) == lt(c)): grp.append(clean(items[i])); i += 1   # reordered devices: a tile moved next to the lights does not join their grid
+                camc = lambda x: (x.get("_place") or "cameras") == "cameras" and ("camera" in str(x.get("type")) or str(x.get("entity", "")).startswith("camera."))   # a camera card of your own: a grid of its own (the Cameras part), not inside the devices' grid
+                while i < len(items) and cell(items[i]) and items[i].get("_xg") == xg and (not DO or lt(items[i]) == lt(c)) and camc(items[i]) == camc(c): grp.append(clean(items[i])); i += 1   # reordered devices: a tile moved next to the lights does not join their grid
                 for x in grp:
                     if x.get("_keep"): x["grid_options"] = {"columns": 6}; x.pop("_keep")
                 ism = lambda x: (BB.is_bubble(x) and x.get("button_type") == "state" and x.get("entity", "").startswith("binary_sensor.")) or (x.get("type") == "tile" and x.get("color") == "blue" and x.get("entity", "").startswith("binary_sensor."))
@@ -1334,7 +1336,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 mo = sorted([x for x in grp if ism(x)], key=lambda x: x.get("entity") != MG)
                 M2 = MOD2 + ("#root > :first-child {\n  grid-column: 1 / -1;\n}\n@media (orientation: landscape) and (max-height: 500px) {\n  #root > :first-child { grid-column: auto; }\n}\n" if MG and any(x.get("entity") == MG for x in mo) else "")
                 for g, m in (([x for x in grp if not ism(x)], MOD), (mo, M2)):
-                    if g: out.append({"type": "grid", "columns": 2, "square": False, "cards": g, "card_mod": {"style": m}})
+                    if g: out.append({"type": "grid", "columns": 2, "square": False, "cards": g, "card_mod": {"style": m}, **({"_camg": True} if camc(c) else {}), **({"_own": True} if any(x.get("_own") for x in g) else {})})
             elif c.get("_cam"):   # auto-detected cameras: one column of the tile grid each (3 wide, popup_columns / phones follow the grid), not the full width
                 grp = []
                 while i < len(items) and items[i].get("_cam") and items[i].get("_xg") == xg: x = clean(items[i]); x.pop("_cam", None); grp.append(x); i += 1
@@ -1401,6 +1403,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         def cat_(c, cur):
             j = json.dumps(c)
             if c.get("_xg"): return c["_xg"]
+            if c.get("_place"): return c["_place"]   # a card of your own placed in a group (own_place)
             if c.get("_camg") or ("camera" in str(c.get("type")) and c.get("card_type") != "pop-up") or (c.get("type") in ("picture-entity", "picture-glance") and str(c.get("entity", "")).startswith("camera.")): return "cameras"   # also a camera card of your own
             if c.get("type") == "heading": return HDRS.get(c.get("heading"), cur)
             if cur in ("openings", "climate", "sensors", "switches", "appliances"): return cur
@@ -1422,11 +1425,25 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         GRPS = [k for k, _ in group_keys(RO.get("extra_cards"))]
         ORDER = [k for k in ORDER if not k.startswith("grp:") or k in GRPS]   # a stored group that is gone is dropped
         at_ = ORDER.index("openings") if "openings" in ORDER else len(ORDER); ORDER[at_:at_] = [k for k in GRPS if k not in ORDER]   # a group not placed yet: before the doors / windows (where the added cards stood), else last
+        yid_ = lambda x: (x.get("view_layout") or {}).get("yadash_id") if isinstance(x, dict) else None
+        for oid, pl in OP.items():   # own_place: take the card out of where it landed, put it before / after the card it was dropped on (also inside that card's grid)
+            ref = pl.get("ref"); hit = lambda x: isinstance(x, dict) and ref in (x.get("entity"), yid_(x))
+            src = next(((None, k) for k, x in enumerate(out) if yid_(x) == oid), None) or next(((g, k) for g in out if g.get("type") == "grid" for k, x in enumerate(g.get("cards") or []) if yid_(x) == oid), None)
+            dst = next(((None, k) for k, x in enumerate(out) if hit(x) or (x.get("type") == "vertical-stack" and any(hit(y) for y in x.get("cards") or []))), None) or next(((g, k) for g in out if g.get("type") == "grid" for k, x in enumerate(g.get("cards") or []) if hit(x)), None)
+            if not src or not dst or not ref: continue   # the card it stood by is gone: its default place
+            lst = src[0]["cards"] if src[0] else out; c = lst.pop(src[1])
+            if src[0] is not None and not src[0]["cards"]: out.remove(src[0])
+            dst = next(((None, k) for k, x in enumerate(out) if hit(x) or (x.get("type") == "vertical-stack" and any(hit(y) for y in x.get("cards") or []))), None) or next(((g, k) for g in out if g.get("type") == "grid" for k, x in enumerate(g.get("cards") or []) if hit(x)), None)
+            if dst[0] is not None: c.pop("_place", None); c.pop("grid_options", None) if not c.get("_own_cols") else None; dst[0]["cards"].insert(dst[1] + (1 if pl.get("after") else 0), c)   # a cell of that card's grid
+            else:   # beside a card of its own: the size you gave the card (default half width, as added)
+                c["_place"] = pl.get("part") or None
+                oc = next((x for x in RO.get("extra_cards") or [] if yid_(x) == oid), {}); c["grid_options"] = copy.deepcopy(oc.get("grid_options") or {"columns": 6})
+                out.insert(dst[1] + (1 if pl.get("after") else 0), c)
         tagged = []; cur = "other"
         HP = {k for k in (RO.get("hidden_parts") or []) if k not in ("header", "tts")}   # parts switched off with the x in edit mode
         for c in out:
             cur = cat_(c, cur)
-            if cur not in HP: tagged.append((ORDER.index(cur) if cur in ORDER else len(ORDER), c))
+            if cur not in HP or c.get("_own"): tagged.append((ORDER.index(cur) if cur in ORDER else len(ORDER), c))
         seq = []   # (part, card) in the order shown: the edit mode drags the parts of the pop-up by these
         if not RO.get("printer_layout"):
             out = []; prev = None
@@ -1446,7 +1463,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if c.get("cards"): return [e for x in c["cards"] for e in leaves(x)]
                 return [c["entity"]] if isinstance(c.get("entity"), str) and c.get("card_type") != "pop-up" else []
             ROOM_LISTS.setdefault(rid, {})["devices"] = list(dict.fromkeys(e for k, c in seq if k == "other" and not c.get("_xg") for e in leaves(c)))
-        for c in out: c.pop("_xg", None); c.pop("_camg", None)
+        def _unown(c):   # the generator's own marks leave the card
+            if isinstance(c, dict):
+                c.pop("_own", None); c.pop("_place", None)
+                for x in c.get("cards") or []: _unown(x)
+        for c in out: c.pop("_xg", None); c.pop("_camg", None); _unown(c)
         # an entrance is a normal room: its lock, opener and light are normal devices (owner 2026-12-09: the user arranges them in edit mode)
         AL = [x for x in (G.get("alert_sensors") or []) if x in st][:2]   # the room's warnings at the top of its pop-up (offline, alarms, low battery), also of devices hidden in the room; nothing when all is fine
         if AL: out.insert(0, {"type": "custom:alert-list", "entities": AL, "area": areas.get(rid, {}).get("name", rid), "quiet": True, "ignore": True, "grid_options": {"columns": 12}})

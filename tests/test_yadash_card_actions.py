@@ -36,3 +36,31 @@ def test_names_follow_the_entity_name():   # 2026-12-10: a lock renamed "Slot" s
 def test_entity_rename_rebuilds_the_dashboard():   # a rename showed only after a restart
     src = (Path(__file__).parent.parent / "custom_components/yadash/__init__.py").read_text()
     assert '"platform", "name"}' in src
+
+
+CAM = {"type": "custom:scrypted-camera-card", "device": "D", "name": "Cam", "view_layout": {"yadash_id": "cam1"}}
+
+
+def _parts(o):
+    import json
+    v = T.gen(o, T.snap())["config"]
+    return next(x for x in json.loads(json.dumps(v))["views"][0]["sections"][0]["cards"] if x.get("hash") == "#room-living")["cards"]
+
+
+def test_own_camera_gets_its_own_group():   # 2026-12-10: a half-width camera card joined the devices' grid and showed inside Devices
+    T.gen({"rooms": {"living": {"extra_cards": [CAM]}}}, T.snap())
+    rp = T.gen({"rooms": {"living": {"extra_cards": [CAM]}}}, T.snap())["room_parts"]["living"]
+    assert any(p["key"] == "cameras" and "custom:scrypted-camera-card|" in p["ids"] for p in rp)
+
+
+def test_own_card_shows_in_a_switched_off_group():   # Cameras switched off: the card you added still shows
+    rp = T.gen({"rooms": {"living": {"extra_cards": [CAM], "hidden_parts": ["cameras"]}}}, T.snap())["room_parts"]["living"]
+    assert any("custom:scrypted-camera-card|" in p["ids"] for p in rp)
+
+
+def test_own_card_placed_next_to_a_device():   # edit mode: the camera dropped after the plug, in the Switches group
+    o = {"rooms": {"living": {"extra_cards": [CAM], "own_place": {"cam1": {"part": "switches", "ref": "switch.living_plug", "after": True}}}}}
+    rp = T.gen(o, T.snap())["room_parts"]["living"]
+    sw = next(p for p in rp if p["key"] == "switches")
+    assert "custom:scrypted-camera-card|" in sw["ids"] and not any(p["key"] == "cameras" for p in rp)
+    cfg = str(T.gen(o, T.snap())["config"]); assert "'_place'" not in cfg and "'_own'" not in cfg

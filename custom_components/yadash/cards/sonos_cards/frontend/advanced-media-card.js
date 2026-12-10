@@ -93,7 +93,7 @@ const artRows = (url, cb) => {
         if (isNaN(mode) || near.length < mid.length * .4) return 0;   // no clear border line along most of the edge: the cover's own background, keep it
         return Math.max(...near) / M;   // deepest point of the border line: cut exactly there
       };
-      E = { E, t: side((n, i) => G(n * M + i)), b: side((n, i) => G((M - 1 - n) * M + i)), l: side((n, i) => G(i * M + n)), r: side((n, i) => G(i * M + M - 1 - n)), N };
+      E = { E, t: side((n, i) => G(n * M + i)), b: side((n, i) => G((M - 1 - n) * M + i)), l: side((n, i) => G(i * M + n)), r: side((n, i) => G(i * M + M - 1 - n)), N, ar: im.naturalWidth && im.naturalHeight ? im.naturalWidth / im.naturalHeight : 0 };   // ar: width / height (a TV still is 16:9, a cover square)
     } catch (e) { E = null; }
     capSet(ROWS, ak, E); cb(E);
   };
@@ -619,11 +619,11 @@ class AdvancedMediaCard extends HTMLElement {
   _crop(pic, again) {   // move the visible band of the cover so the cut lines miss its text (see cropY), and zoom past flat scan borders
     const el = this._art; this._cropPic = pic; el.style.backgroundPosition = ""; el.style.backgroundSize = "";
     artRows(pic, A => requestAnimationFrame(() => {
-      if (!A || el.style.backgroundImage.indexOf(pic) < 0) return;
+      if (!A || !(A.ar > 0) || el.style.backgroundImage.indexOf(pic) < 0) return;   // no measured size: no guess, the CSS (center / cover) keeps the picture's own shape
       const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
       const N = A.N, px = 1.5 / Math.max(w, h);   // + 1.5 screen px where a border was found: scaling blends the last border pixel into the image
       const bl = A.l && A.l + px, br = A.r && A.r + px, bt = A.t && A.t + px, bb = A.b && A.b + px, k = 1 / (1 - bl - br);   // zoom so the side borders fall outside
-      const imgW = Math.max(w, h) * k, imgH = imgW;   // the cover is square; background-size below makes it imgW wide
+      const ar = A.ar, imgW = Math.max(w, h * ar) * k, imgH = imgW / ar;   // the picture in its own shape (a square cover, a 16:9 TV still), big enough to cover the card; background-size below makes it imgW wide
       const posX = bl + br > 0 ? bl / (bl + br) * 100 : 50;
       const use = imgH * (1 - bt - bb), Et = A.E.slice(Math.round(bt * N), N - Math.round(bb * N));
       let top = bt * imgH + Math.max(0, use - h) / 2;

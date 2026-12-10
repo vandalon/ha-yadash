@@ -67,6 +67,9 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
     const bg = await p.evaluate(() => { const pp = window.__deep("popup-card").find((x) => x._open); const pn = pp && pp.shadowRoot.querySelector(".panel"); return pn ? getComputedStyle(pn).backgroundColor : null; });
     const al = bg ? +(((/\/\s*([\d.]+)\)/.exec(bg) || /rgba\([^)]*,\s*([\d.]+)\)/.exec(bg) || [0, 1])[1])) : 0;
     t.ok(al >= 0.8, "Lite mode: the pop-up fill is at least 80% opaque", bg);
+    const rgb = bg ? (bg.match(/[\d.]+/g) || []).map(Number) : [];
+    const dark = await p.evaluate(() => !!document.querySelector("home-assistant").hass.themes.darkMode);
+    t.ok(rgb.length >= 3 && (dark ? rgb[2] >= rgb[0] : rgb[0] > 200), "Lite mode: the pop-up fill is cool, not brown (blue at least red in dark mode)", bg + (dark ? " dark" : " light"));   // 2026-12-10: beta8 looked brown
     await p.evaluate(() => { localStorage.removeItem("yadash_lite"); window.dispatchEvent(new Event("yadash-lite-changed")); }); await L.clearHash(p); await L.sleep(800);
     // 7. Domain tab: search filters the tiles; the groups stack without gaps (masonry)
     const paths = await p.evaluate(() => (window.__deep("hui-root")[0]?.lovelace?.config?.views || []).map((v) => [v.path, v.type]));
@@ -80,6 +83,57 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
         const all = await vis(); await p.mouse.click(box[0], box[1]); await p.keyboard.type("door"); await L.sleep(800); const hit = await vis();
         t.ok(hit.length > 0 && hit.length < all.length, "domain tabs: the search leaves only the matching tiles", hit.length + " of " + all.length);
       }
+    }
+    // 9. A card you added in a room pop-up moves among the room's cards, into their group (2026-12-10: it could only move among your own cards)
+    await use((o) => { const r = o.rooms.entrance = { ...(o.rooms.entrance || {}) }; r.extra_cards = [{ type: "picture-entity", entity: "camera.demo_camera", camera_view: "auto", view_layout: { yadash_id: "rg9" } }]; r.extra = [...new Set([...(r.extra || []), "lock.back_door"])]; r.sizes = { "lock.entrance_door": 6, "lock.back_door": 6 }; delete r.own_place; });
+    await edit("#room-entrance");
+    const rr = await p.evaluate(() => { const S = window.__yadashEditApi.state, f = (k) => { const i = S.items.find((x) => x.t.key === k); if (!i) return null; const r = (i.t.box && i.t.box.isConnected ? i.t.box : i.t.node).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }; return { cam: f("c0"), lock: f("elock.back_door") }; });
+    if (t.ok(rr.cam && rr.lock, "own card: the camera and the lock are in edit mode", JSON.stringify(rr))) {
+      await p.mouse.move(rr.cam[0] + rr.cam[2] / 2, rr.cam[1] + rr.cam[3] / 2); await p.mouse.down(); await L.sleep(600);
+      await p.mouse.move(rr.lock[0] + rr.lock[2] * .8, rr.lock[1] + rr.lock[3] / 2, { steps: 15 }); await L.sleep(600); await p.mouse.up(); await L.sleep(2500);
+      await L.barBtn(p, "Done"); await L.sleep(10000);
+      const op = ((await opts(p)).rooms.entrance || {}).own_place || {};
+      t.ok(op.rg9 && op.rg9.part === "other" && /^lock\./.test(op.rg9.ref || ""), "own card: dropped by a lock, it is stored in the Devices group next to that lock", JSON.stringify(op));
+      await L.setHash(p, "#room-entrance"); await L.sleep(3500);
+      const ps = await p.evaluate(() => window.__deep("hui-card").filter((c) => c.config && /^(lock\.entrance_door|lock\.back_door|camera\.demo_camera)$/.test(c.config.entity) && c.getBoundingClientRect().width && c.getBoundingClientRect().top > 120).map((c) => [c.config.entity, Math.round(c.getBoundingClientRect().top)]));
+      const lt = (ps.find((x) => x[0] === "lock.entrance_door") || [])[1], ct = (ps.find((x) => x[0] === "camera.demo_camera") || [])[1];
+      const lt2 = ((ps.find((x) => x[0] === (op.rg9 || {}).ref) || [])[1]); t.ok(lt2 !== undefined && ct !== undefined && (op.rg9.after ? ct >= lt2 - 8 && ct - lt2 < 130 : Math.abs(lt2 - ct) < 8), "own card: the camera stands right after the lock it was dropped by (same row, or the next row when that row is full)", JSON.stringify({ ps, op }));
+      await L.clearHash(p); await L.sleep(800);
+    }
+    await ws(p, { type: "yadash/edit/restore", options: orig }); await L.sleep(6000); await p.reload(); await L.openDash(s); await stub();
+    // 10. Player card: a picture that is not square keeps its shape (2026-12-10: an Apple TV still was drawn square, stretched)
+    const sh = await p.evaluate(async () => { const c = window.__deep("advanced-media-card").find((x) => x._art && x._crop); if (!c) return "no player card";
+      const cv = document.createElement("canvas"); cv.width = 320; cv.height = 180; const g = cv.getContext("2d"); g.fillStyle = "#345"; g.fillRect(0, 0, 320, 180); g.fillStyle = "#ddd"; g.fillRect(100, 40, 120, 100);
+      const url = cv.toDataURL(); const el = c._art, keep = el.style.backgroundImage; el.style.backgroundImage = `url("${url}")`; c._crop(url, true);
+      await new Promise((r) => setTimeout(r, 1200)); const bs = el.style.backgroundSize; el.style.backgroundImage = keep; el.style.backgroundSize = ""; el.style.backgroundPosition = "";
+      const m = /([\d.]+)px ([\d.]+)px/.exec(bs); return m ? +(m[1] / m[2]).toFixed(2) : "size " + bs; });
+    t.ok(sh === 1.78, "player card: a 16:9 picture keeps 16:9 (not stretched to a square)", String(sh));
+    // 11. Remotes: the card's rounded corner does not cut off the first tile's frame (2026-12-10: top left of the Apple TV and LG remotes)
+    for (const h of ["#remote-atv", "#remote-tv"]) {
+      await L.setHash(p, h); await L.sleep(3500);
+      const cut = await p.evaluate(() => { const bt = window.__deep(".src button").find((b) => b.getBoundingClientRect().width > 0); if (!bt) return null; let c = bt; while (c && c.localName !== "ha-card") c = c.parentElement || (c.getRootNode() || {}).host;
+        if (!c) return null; const cs = getComputedStyle(c), rad = parseFloat(cs.borderTopLeftRadius) || 0, r = bt.getBoundingClientRect(), q = c.getBoundingClientRect(), d = Math.min(r.left - q.left, r.top - q.top);
+        return { rad, inset: Math.round(d), clips: cs.overflow !== "visible" && rad > 0 && d < rad * 0.3 }; });
+      if (cut) t.ok(!cut.clips, h + ": the card corner does not cut off the first tile", JSON.stringify(cut));
+      await L.clearHash(p); await L.sleep(1200);
+    }
+    // 12. Home page: no scrollbar when all cards fit (the gear's spacer only when the last card reaches the gear, 2026-12-10)
+    { await L.clearHash(p); await p.setViewportSize({ width: 1750, height: 1300 }); await L.sleep(3000); await p.evaluate(() => window.dispatchEvent(new Event("resize"))); await L.sleep(2500);
+      const sc = await p.evaluate(() => { let low = 0; for (const c of window.__deep("hui-card")) { const r = c.getBoundingClientRect(); if (r.height) low = Math.max(low, r.bottom); } return { low: Math.round(low), H: document.documentElement.scrollHeight, ih: innerHeight }; });
+      if (sc.low < sc.ih - 90) t.ok(sc.H <= sc.ih + 1, "home page: no scrollbar when every card fits", JSON.stringify(sc));
+      await p.setViewportSize(L.VIEWPORTS ? (L.VIEWPORTS.desktop || { width: 1280, height: 800 }) : { width: 1280, height: 800 }); await L.sleep(1500); }
+    // 8. Curtain card: a touch hold on a dot shows feedback beyond the finger (the dot itself is under the finger): the curtain area flashes
+    const cov = await p.evaluate(() => Object.keys(document.querySelector("home-assistant").hass.states).filter((e) => e.startsWith("cover.")).slice(0, 2));
+    if (t.ok(cov.length === 2, "curtains: two demo covers for a test card", cov.join(" "))) {
+      const fl = await p.evaluate(async (cov) => { await customElements.whenDefined("blind-panels-card"); const c = document.createElement("blind-panels-card");
+        c.setConfig({ windows: [{ name: "Test", entity_top: cov[0], entity_bottom: cov[1] }] }); c.hass = document.querySelector("home-assistant").hass;
+        c.style.cssText = "position:fixed;left:20px;top:80px;width:360px;z-index:9999"; document.body.append(c); await new Promise((r) => setTimeout(r, 800));
+        const d = c.shadowRoot.querySelector(".wall .d"), w = c.shadowRoot.querySelector(".wall"); if (!d || !w) { c.remove(); return "no dot or wall"; }
+        let n = 0; const o = w.animate.bind(w); w.animate = (...a) => { n++; return o(...a); };
+        const r = d.getBoundingClientRect(), e = { pointerId: 7, pointerType: "touch", clientX: r.left + 3, clientY: r.top + 3, bubbles: true, composed: true };
+        d.dispatchEvent(new PointerEvent("pointerdown", e)); await new Promise((r) => setTimeout(r, 900)); d.dispatchEvent(new PointerEvent("pointerup", e)); window.dispatchEvent(new PointerEvent("pointerup", e));
+        c.remove(); return n; }, cov);
+      t.ok(fl === 1, "curtains: a touch hold flashes the curtain area once (visible past the finger)", String(fl));
     }
   } finally {
     await ws(p, { type: "yadash/edit/restore", options: orig }).catch(() => {});

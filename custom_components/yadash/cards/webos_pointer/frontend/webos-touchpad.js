@@ -79,7 +79,7 @@ const cardStyle = c => ["card", "flat", "transparent"].includes(c.style) ? c.sty
 const STYLE_CSS = {
   card: "--rs:var(--remote-surface,var(--secondary-background-color));",
   flat: "border:none !important;box-shadow:none !important;--ha-card-border-width:0px;--rs:var(--remote-surface,var(--secondary-background-color));",
-  transparent: "background:none !important;border:none !important;box-shadow:none !important;--ha-card-border-width:0px;-webkit-backdrop-filter:none;backdrop-filter:none;--rs:var(--remote-surface,rgba(127,127,127,.14));",
+  transparent: "background:none !important;border:none !important;box-shadow:none !important;border-radius:0 !important;--ha-card-border-width:0px;-webkit-backdrop-filter:none;backdrop-filter:none;--rs:var(--remote-surface,rgba(127,127,127,.14));",
 };
 const PALETTE = ["#ef5350", "#ff7043", "#ffa726", "#ffca28", "#9ccc65", "#26a69a", "#26c6da", "#42a5f5", "#5c6bc0", "#7e57c2", "#ab47bc", "#ec407a"];
 const hash = n => { let h = 5381; for (const ch of n) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0; return h; };

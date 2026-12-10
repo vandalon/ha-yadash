@@ -949,7 +949,7 @@
   // asks for data, return_response, still goes), more-info and card actions are stopped. Our own edit commands (yadash/...) are not touched.
   function connOf() { const ha = document.querySelector("home-assistant"); return ha && ha.hass && ha.hass.connection; }
   // ---------- the draft: layout changes of an edit session are queued and saved with ONE batch on Done ----------
-  var DRAFT_OPS = new Set(["part_place", "list_place", "card/set", "room_place", "room_move", "part_hide", "room_hide", "group_hide", "group_place", "home_place", "resize", "room_cards/set", "home_cards/set", "popup/set"]);   // stage 1: tile moves and hides that are already on the page
+  var DRAFT_OPS = new Set(["part_place", "list_place", "card/set", "room_place", "room_move", "part_hide", "room_hide", "group_hide", "group_place", "home_place", "resize", "room_cards/set", "home_cards/set", "popup/set", "room_own_place"]);   // stage 1: tile moves and hides that are already on the page
   function dr() { return S.draft || (S.draft = []); }
   function draftKey() { return "yadash_draft:" + location.pathname.split("/")[1]; }
   const cancelBtn = () => el("button", { class: "hd-btn hd-cancel", onclick: () => cancelEdit() }, [el("ha-icon", { icon: "mdi:close" }), "Cancel"]);
@@ -1181,9 +1181,11 @@
     const mixed = room && t.kind === "card" && t.entity ? listOf(room, t.entity) : null;
     if (mixed) same = (x) => x.kind === "card" && mixed[1].includes(x.entity);   // lists that mix kinds move as one: the light sliders (main + featured), the doors and windows
     else if (room && t.kind === "card" && t.entity) {
-      const g = ((S.roomGroups || {})[room.area_id] || []).find((l) => l.includes(t.entity)); if (!g || g.length < 2) return null;
-      same = (x) => x.kind === "card" && g.includes(x.entity);
-    } else if (room && t.kind === "custom") same = (x) => x.kind === "custom";   // also a lone card of your own: a hold lifts the card itself, not the part (Devices) it sits in
+      const g = ((S.roomGroups || {})[room.area_id] || []).find((l) => l.includes(t.entity)) || [t.entity], pt = partOf(t), pk = pt && pt.part;
+      const ownHere = (x) => x.kind === "custom" && !x.home && !!pk && (partOf(x) || {}).part === pk;   // the cards you added in the same group: it moves among them too (your card's place is stored next to it)
+      if (g.length < 2 && !(S.items || []).some((x) => ownHere(x.t))) return null;
+      same = (x) => (x.kind === "card" && g.includes(x.entity)) || ownHere(x);
+    } else if (room && t.kind === "custom") same = (x) => (x.kind === "custom" && !x.home) || (x.kind === "card" && !!x.entity);   // a card of your own (also a lone one: a hold lifts the card itself, not its part) goes anywhere among the room's cards, into any group (rooms.<r>.own_place)
     else if (pop && t.kind === "card" && t.pkey) {   // inside the column (layout stack) it sits in: a card keeps its column on wide screens
       if (!P || (P.cards || []).length < 2) return null;
       const col = (x) => { for (let e = x.node.parentElement || (x.node.getRootNode() || {}).host; e; e = e.parentElement || (e.getRootNode() || {}).host) if (/^hui-(vertical|horizontal)-stack-card$/.test(e.localName) || e.localName === "popup-card") return e; return null; };
@@ -1555,6 +1557,7 @@
     const rU = rectU(t); const cap = t.kind === "part" ? Math.max(56, Math.round(innerHeight * 0.4)) : Infinity;   // a tall section: the ghost is capped (under the finger), its bottom fades out
     const r0 = rU.height > cap ? { left: rU.left, width: rU.width, height: cap, top: Math.min(Math.max(rU.top, g0.y0 - cap / 2), rU.top + rU.height - cap) } : rU;
     { const gw = Math.min(r0.width, innerWidth - 40); r0.left = Math.max(20, Math.min(r0.left, innerWidth - gw - 20)); r0.width = gw; }   // the ghost stays on the screen (room for its 1.04 scale)
+    S.liftRects = new Map((S.items || []).map((x) => { const n = x.t.box && x.t.box.isConnected ? x.t.box : x.t.node; const r = n && n.isConnected ? n.getBoundingClientRect() : null; return [x.t, r && r.width ? { left: r.left, top: r.top + (popScroller(findPopup((location.hash || "").slice(1))) || { scrollTop: 0 }).scrollTop, width: r.width, height: r.height, sc: true } : null]; }));   // where every card stood at the lift (the drop compares the pointer with these, not with the cards that moved aside)
     { const sh = room0() ? popScroller(findPopup((location.hash || "").slice(1))) : null; const rr = (q) => q && [q.left, q.top, q.width, q.height].map(Math.round).join(","); dbgSet("drag", { kind: t.kind, label: nameOf(t), from: grp.index, items: grp.list.length, scroller: rr(sh && sh.getBoundingClientRect()), dragged: rr(rU), ghost: rr(r0), clip: [clip.l, clip.r].map(Math.round).join("-"), rects: grp.list.map((i) => rr(rectU(i))).join(" | ") }); console.debug("YADASH edit: drag", JSON.stringify(S.dbg.drag)); }   // pop-ups and the Home screen
     const ghost = el("div", { class: "hd-ghost" + (rU.height > cap ? " clip" : ""), style: `--k:${k[1]};left:${r0.left}px;top:${r0.top}px;width:${r0.width}px;height:${r0.height}px` }, el("span", {}, nameOf(t) + (t.kind === "part" ? " (" + t.members.length + ")" : "")));
     const drop = el("div", { class: "hd-drop hd-slot", style: "display:none" }), hl = el("div", { class: "hd-grphl", style: "display:none" });
@@ -1942,9 +1945,27 @@
     const exch = (arr, a, b) => { const c = arr.slice(); [c[a], c[b]] = [c[b], c[a]]; return c; };
     const place = (len, from, refIdx) => { let to = refIdx + (after ? 1 : 0); if (from < to) to -= 1; return Math.max(0, Math.min(len - 1, to)); };
     let calls = [], done = null, local = null;   // local: a pop-up list as the draft holds it now (the next move builds on it)
+    if (dbgOn()) dbgSet("commit", { t: t.key, ref: ref && (ref.key || (ref.hg ? "hg" : ref.xg ? "xg" : "?")), after: !!after, swap: !!swap });
+    if (room && (t.kind === "custom" || t.kind === "card") && S.ptrXY) {   // your card and the room's cards: the card under the pointer is the reference, its left half = before, right half = after (the grid's landing slot can name a card elsewhere)
+      const scN = (popScroller(findPopup((location.hash || "").slice(1))) || { scrollTop: 0 }).scrollTop, [px, py0] = S.ptrXY, py = py0 + scN;   // page positions at the lift, the pointer in the same frame
+      const rr = (x) => { const q = S.liftRects && S.liftRects.get(x); return q ? { left: q.left, top: q.top, width: q.width, height: q.height, right: q.left + q.width, bottom: q.top + q.height } : null; };
+      const under = (S.items || []).map((x) => x.t).find((x) => x !== t && ((x.kind === "custom" && !x.home) || (x.kind === "card" && x.entity)) && (t.kind === "custom" || x.kind === "custom") && (() => { const r = rr(x); return r && r.width && px >= r.left && px <= r.right && py >= r.top && py <= r.bottom; })());
+      if (under) { const r = rr(under); ref = under; after = px > r.left + r.width / 2; swap = false; }
+    }
+    if (room && t.kind === "custom" && ref && ref.kind === "custom" && !after) {   // "before your card X" with a room card right before X on the page: the same spot is "after that room card" (it joins that card's group)
+      const R = (x) => { const n = x.box && x.box.isConnected ? x.box : x.node; const r = n && n.isConnected ? n.getBoundingClientRect() : null; return r && r.width ? r : null; };
+      const seq = (S.items || []).map((x) => x.t).filter((x) => x !== t && R(x) && ((x.kind === "custom" && !x.home) || (x.kind === "card" && x.entity))).sort((a, b) => { const p = R(a), q = R(b); return Math.abs(p.top - q.top) > 8 ? p.top - q.top : p.left - q.left; });
+      const k = seq.indexOf(ref), pv = k > 0 ? seq[k - 1] : null; if (pv && pv.kind === "card" && (partOf(pv) || {}).part === (partOf(ref) || {}).part) { ref = pv; after = true; }
+    }
     if (ref && ref.hg) { calls = [{ type: "yadash/edit/home_cards/set", cards: ref.hg.cards, undo: true }]; done = ref.hg.name ? "Moved to " + ref.hg.name + "." : "Moved out of the group."; }   // a Home card into / inside / out of a group of your own
     else if (ref && ref.xg) { calls = [{ type: "yadash/edit/room_move", area_id: A(t.key), group: ref.xg.group, ...(ref.xg.ref ? { ref: ref.xg.ref, after: ref.xg.after } : {}) }]; done = "Moved to " + ref.xg.group + "."; }
-    else if (room && t.kind === "custom") { const l = S.roomCards[room.area_id] || []; const nl = swap ? exch(l, t.index, ref.index) : move(l, t.index, place(l.length, t.index, ref.index)); calls = [{ type: "yadash/edit/room_cards/set", area_id: room.area_id, cards: nl, undo: true }]; local = () => { S.roomCards[room.area_id] = nl; }; }
+    else if (room && t.kind === "card" && ref && ref.kind === "custom") {   // a room card dropped by a card you added: that card's place is stored on the other side of it
+      const id = idOf((S.roomCards[room.area_id] || [])[ref.index]), pt = partOf(t); if (!id) return;
+      calls = [{ type: "yadash/edit/room_own_place", area_id: room.area_id, card_id: id, part: (pt && pt.part) || "other", ref: t.entity, after: !after }]; }
+    else if (room && t.kind === "custom" && ref && ref.kind === "card") {   // dropped by a card of the room: it joins that card's group, before / after it
+      const id = idOf((S.roomCards[room.area_id] || [])[t.index]), pt = partOf(ref); if (!id) return;
+      calls = [{ type: "yadash/edit/room_own_place", area_id: room.area_id, card_id: id, part: (pt && pt.part) || "other", ref: ref.entity, after: !!after }]; done = pt && pt.label ? "Moved to " + pt.label + "." : null; }
+    else if (room && t.kind === "custom") { const l = S.roomCards[room.area_id] || []; const id = idOf(l[t.index]); const nl = swap ? exch(l, t.index, ref.index) : move(l, t.index, place(l.length, t.index, ref.index)); calls = [{ type: "yadash/edit/room_cards/set", area_id: room.area_id, cards: nl, undo: true }, ...(id ? [{ type: "yadash/edit/room_own_place", area_id: room.area_id, card_id: id }] : [])]; local = () => { S.roomCards[room.area_id] = nl; }; }   // among your own cards: back to their own order (a place by a room card is dropped)
     else if (pop && t.kind === "card") {
       const P = S.pops[pop]; const rank = new Map((P.order || []).map((k, i) => [k, i]));
       const keys = (P.cards || []).map((c, i) => [c.key, i]).sort((a, b) => (rank.has(a[0]) ? rank.get(a[0]) : 1000 + a[1]) - (rank.has(b[0]) ? rank.get(b[0]) : 1000 + b[1])).map((p) => p[0]);
@@ -2230,7 +2251,10 @@
     if (!h && !S.edit && cog && cog.style.display !== "none") {   // the page itself: room under its end, so the last section scrolls up clear of the cog (a box that widens the scrollable area, like the bar's in edit mode; it must be painted a little: Safari ignores a hidden or fully transparent one)
       let box = sp; if (!box) { box = el("div", { class: "hd-cogspace", style: "position:relative;top:0;width:2px;pointer-events:none;background:rgba(127,127,127,.01);height:76px;padding-bottom:env(safe-area-inset-bottom,0px)" }); document.body.append(box); }
       if (document.documentElement.scrollHeight !== S.cogTotal || !box.style.top) {   // only when the page changed height: measuring hides the box, and a shorter page would pull the scroll position up
-        const y0 = scrollY; box.style.display = "none"; const H = document.documentElement.scrollHeight; box.style.display = ""; box.style.top = "0px";   // the page's own height, measured without the box
+        const y0 = scrollY; box.style.display = "none"; const H = document.documentElement.scrollHeight;   // the page's own height, measured without the box
+        let low = 0; if (H <= innerHeight + 1) walk(document.body, (n) => { if (n.nodeType === 1 && n.localName === "hui-card") { const r = n.getBoundingClientRect(); if (r.height) low = Math.max(low, r.bottom); } });
+        if (H <= innerHeight + 1 && low < innerHeight - 76) { box.style.top = "0px"; S.cogTotal = document.documentElement.scrollHeight; return release(); }   // the page does not scroll and its last card ends above the cog: no room needed (else a scrollbar for nothing, 2026-12-10)
+        box.style.display = ""; box.style.top = "0px";
         const F = box.getBoundingClientRect().top + y0, top = Math.round(H - F) + "px"; box.style.top = top;   // in the flow of the body (Safari does not count an absolute box), moved down to the end of the page
         if (Math.abs(scrollY - y0) > 1) scrollTo(scrollX, y0);
         S.cogTotal = document.documentElement.scrollHeight;
@@ -2346,6 +2370,7 @@
   window.addEventListener("resize", () => { if (S.edit) barGuard(); });
   if (window.visualViewport) for (const t of ["resize", "scroll"]) window.visualViewport.addEventListener(t, () => { if (S.edit) barGuard(); });
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel", "touchstart", "touchmove", "touchend", "touchcancel", "mousemove"]) window.addEventListener(t, () => { S.ptrAt = Date.now(); }, { capture: true, passive: true });
+  for (const t of ["pointermove", "pointerup"]) window.addEventListener(t, (e) => { S.ptrXY = [e.clientX, e.clientY]; }, { capture: true, passive: true });   // where the pointer was last (a drop between your cards and the room's cards: the card under it)
   const RO_SZ = new WeakMap();   // the size of each outlined card at the last look
   function itemWatch() {   // a card that changes size after it was outlined (a calendar that loads its events, an image): the outlines and group frames are drawn again
     if (!window.ResizeObserver || !S.edit) return;
@@ -3098,13 +3123,16 @@
         if (endC) endC.before(wrap); else if (host) grid.insertBefore(wrap, host.nextSibling); else if (at) at.after(wrap); else grid.append(wrap);
       } else if (host && host.nextSibling) grid.insertBefore(wrap, host.nextSibling);
       else if (host || area.startsWith("#") || area === "home") grid.append(wrap);
-      else {   // a room pop-up without own cards: the generator puts an added card into the 'Devices' section, right after the lights block
+      else {   // a room pop-up without own cards: the generator puts an added card into the 'Devices' section (a camera card: 'Cameras'), right after the lights block
+        const cam = /camera/.test(String(cfg.type || "")) || String(cfg.entity || "").startsWith("camera."), lab = cam ? "Cameras" : "Devices";
         const kids = [...grid.children], isH = (k) => { const c = cfgOf(k); return (c && c.type === "heading") || /heading/.test(k.localName || ""); };
         const hText = (k) => { const c = cfgOf(k) || {}; return String(c.heading || c.title || k.textContent || "").trim(); };
-        const dv = kids.findIndex((k) => isH(k) && /^devices$/i.test(hText(k)));
-        if (dv >= 0 && kids[dv + 1]) kids[dv + 1].after(wrap);   // the Devices grid is there: the card joins it
+        const dv = kids.findIndex((k) => isH(k) && (cam ? /^cameras?$/i : /^devices$/i).test(hText(k)));
+        const dv2 = cam && dv < 0 ? kids.findIndex((k) => isH(k) && /^devices$/i.test(hText(k))) : -1;   // no Cameras section: it comes right after the devices (as the generator orders the parts)
+        if (dv >= 0 && kids[dv + 1]) kids[dv + 1].after(wrap);   // the Devices (Cameras) grid is there: the card joins it
+        else if (dv2 >= 0 && kids[dv2 + 1]) { wrap.prepend(el("div", { style: "height:24px;margin-bottom:8px;font:600 14px/24px sans-serif;opacity:.7;padding-left:4px" }, lab)); kids[dv2 + 1].after(wrap); }
         else {   // no Devices section yet: the real card comes with a heading of its own (24 px + 8 px gap), so the stand-in carries the space
-          wrap.prepend(el("div", { style: "height:24px;margin-bottom:8px;font:600 14px/24px sans-serif;opacity:.7;padding-left:4px" }, "Devices"));
+          wrap.prepend(el("div", { style: "height:24px;margin-bottom:8px;font:600 14px/24px sans-serif;opacity:.7;padding-left:4px" }, lab));
           const hs = kids.map((k, i) => (isH(k) ? i : -1)).filter((i) => i >= 0), at = hs.find((i) => !/^lights?$/i.test(hText(kids[i])));   // before the first section that is not the lights block: never inside a group frame
           if (at !== undefined) kids[at].before(wrap); else grid.append(wrap);
         }   // else after the first section (the lights block)

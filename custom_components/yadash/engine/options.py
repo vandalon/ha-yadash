@@ -48,7 +48,7 @@ BEHAVIOUR = ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "e
 ROOM = {"include": None, "name": "", "icon": "", "hidden": None, "extra": [], "order": [], "temperature": None, "humidity": None,
         "appliances": None, "motion": None, "tile_motion": [], "popup_motion": [], "pet": [], "light_group": None, "featured_lights": [], "light_subgroups": [],
         "hidden_devices": [], "hidden_parts": [], "heading_names": None, "color_popup": True, "motion_group": None, "section_order": None, "headers": None, "blinds": None,
-        "camera_card": None, "extra_cards": [], "popup_padding": None, "popup_width": None, "popup_columns": None, "sizes": None, "actions": None, "graphs": True, "graph_sensors": [], "switch_graph_off": [], "power_total": False, "always": False,
+        "camera_card": None, "extra_cards": [], "popup_padding": None, "popup_width": None, "popup_columns": None, "sizes": None, "actions": None, "own_place": None, "graphs": True, "graph_sensors": [], "switch_graph_off": [], "power_total": False, "always": False,
         "show_hidden": [], "tile_doors": None, "tile_windows": None, "tile_lights": None, "tile_players": None, "badge_first": "motion", "tile_alert": True, "alert_players": False, "alert_exclude": None, "tile_columns": None,
         "show_tts": True, "tts_hint": "", "tts_players": [], "dial": True, "dial_player": None}
 

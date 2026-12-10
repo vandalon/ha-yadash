@@ -715,6 +715,21 @@ async def ws_room_cards_set(hass: HomeAssistant, connection, msg: dict[str, Any]
     connection.send_result(msg["id"], {"ok": True, **({"undo": undo} if undo is not None else {})})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/room_own_place", vol.Required("area_id"): str, vol.Required("card_id"): str,
+                                  vol.Optional("part"): vol.Any(str, None), vol.Optional("ref"): vol.Any(str, None), vol.Optional("after"): bool})
+@websocket_api.async_response
+async def ws_room_own_place(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """A card of your own in a room pop-up dropped among the room's cards: rooms.<r>.own_place[yadash_id] = {part, ref, after}, the group it joins and
+    the card it stands before / after (engine/generator.py). No part = back to its default place."""
+    mgr = _mgr(hass); rid = msg["area_id"]; _snap(hass, rid); undo = copy.deepcopy(_opts(mgr))
+    r = copy.deepcopy(_room(mgr, rid)); op = dict(r.get("own_place") or {})
+    if msg.get("part") and msg.get("ref"): op[msg["card_id"]] = {"part": msg["part"], "ref": msg["ref"], "after": bool(msg.get("after"))}
+    else: op.pop(msg["card_id"], None)
+    r["own_place"] = op or None
+    await _write(hass, mgr, rid, r)
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/home_cards/set",
                                   vol.Required("cards"): [vol.Schema({vol.Required("type"): str}, extra=vol.ALLOW_EXTRA)], vol.Optional("undo"): bool})
 @websocket_api.async_response
@@ -1626,7 +1641,7 @@ def ws_rooms(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
 
 MAX_BATCH_OPS = 400   # a draft is a few dozen moves; every op costs a copy of the options
 BATCH_OPS = ("popup/set", "list_place", "card/set", "room_cards/set", "home_cards/set", "room_place", "home_place", "home_sections/place",
-             "part_place", "part_hide", "room_move", "room_hide", "room_always", "group_hide", "group_place", "resize")   # the layout commands an edit-mode draft may hold
+             "part_place", "part_hide", "room_move", "room_hide", "room_always", "group_hide", "group_place", "resize", "room_own_place")   # the layout commands an edit-mode draft may hold
 
 
 class _Capture:
@@ -1690,7 +1705,7 @@ def async_register(hass: HomeAssistant) -> None:
         for k, c in list(_SNAP_CACHE.items()): _SNAP_CACHE[k] = (0.0, c[1], c[2])
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
-    for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_ev_group, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_top_tiles_set, ws_home_section_show, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
+    for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_ev_group, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_room_own_place, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_top_tiles_set, ws_home_section_show, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
               ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_color_presets_set, ws_popup_get, ws_popup_set,
               ws_doors_group_get, ws_doors_group_set, ws_doors_group_create):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))

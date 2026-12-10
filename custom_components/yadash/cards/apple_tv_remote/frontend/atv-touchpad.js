@@ -100,7 +100,7 @@ const cardStyle = c => ["card", "flat", "transparent"].includes(c.style) ? c.sty
 const STYLE_CSS = {
   card: "--rs:var(--remote-surface,var(--secondary-background-color));",
   flat: "border:none !important;box-shadow:none !important;--ha-card-border-width:0px;--rs:var(--remote-surface,var(--secondary-background-color));",
-  transparent: "background:none !important;border:none !important;box-shadow:none !important;--ha-card-border-width:0px;-webkit-backdrop-filter:none;backdrop-filter:none;--rs:var(--remote-surface,rgba(127,127,127,.14));",
+  transparent: "background:none !important;border:none !important;box-shadow:none !important;border-radius:0 !important;--ha-card-border-width:0px;-webkit-backdrop-filter:none;backdrop-filter:none;--rs:var(--remote-surface,rgba(127,127,127,.14));",
 };
 const PALETTE = ["#ef5350", "#ff7043", "#ffa726", "#ffca28", "#9ccc65", "#26a69a", "#26c6da", "#42a5f5", "#5c6bc0", "#7e57c2", "#ab47bc", "#ec407a"];
 const hash = n => { let h = 5381; for (const ch of n) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0; return h; };
@@ -1484,7 +1484,7 @@ button[hidden]{display:none !important}
     el.addEventListener("pointerdown", e => {
       if (e.target.closest && (e.target.closest(".tg") || e.target.closest("#prefs"))) return;
       id = e.pointerId; x0 = sx = lx = e.clientX; y0 = sy = ly = e.clientY; t0 = Date.now(); moved = 0; ls = 0; sv = 0; cg = null; circ = this._circleOn() ? { x: sx, y: sy, zone: this._onRing(el, sx, sy) } : null; endHold();
-      clearTimeout(ringT); ringT = circ ? setTimeout(() => { ringT = null; if (id !== null && !cg && !held) { clearTimeout(holdT); holdT = null; cg = this._ringStart(el, lx, ly); } }, Number(this._c.ring_hold) > 0 ? Number(this._c.ring_hold) : 350) : null;   // held still: the jog ring
+      clearTimeout(ringT); ringT = circ && circ.zone ? setTimeout(() => { ringT = null; if (id !== null && !cg && !held) { clearTimeout(holdT); holdT = null; cg = this._ringStart(el, lx, ly); } }, Number(this._c.ring_hold) > 0 ? Number(this._c.ring_hold) : 350) : null;   // held still on (or very near) the drawn ring: the jog ring; a hold elsewhere on the pad does not start it (owner 2026-12-10)
       try { el.setPointerCapture(id); } catch (err) {}
       e.preventDefault();
     });

@@ -105,9 +105,6 @@
       .slider::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:${RIM};pointer-events:none;z-index:1}
       .slider .slider-track-active{opacity:var(--glass-slider-fill-opacity,1)}`,
     // our own cards: their plain buttons get the glass button (sliders, toggles, segmented choices and coloured "on" buttons keep their look)
-    "tv-remote-card": `button:not(.on):not(.ok):not(.chip.on){${OWN("var(--secondary-background-color,rgba(127,127,127,.2))")}} button:not(.on):not(.ok):not(.off):not([disabled]){color:${OWN_TEXT}}`,
-    "atv-touchpad": `.row button:not(.on):not(.paused),.src:not(.tiles) button:not(.on){${OWN("var(--rs)")}}`,   // the buttons only: the touchpad surface (--rs) stays
-    "webos-touchpad": `.row button:not(.on):not(.paused),.src:not(.tiles) button:not(.on){${OWN("var(--rs)")}}`,   // the buttons only: the touchpad surface (--rs) stays
     "alert-list": `.ig:not(.arm){${OWN("rgba(127,127,127,.16)")};color:${BT("var(--primary-text-color)")};opacity:.55} .ig:not(.arm):hover,.ig:not(.arm):focus-visible{opacity:1}`,   // Ignore
     "yadash-hide-opening": `.ig:not(.arm){${OWN("rgba(127,127,127,.16)")};color:${BT("var(--primary-text-color)")};opacity:.55} .ig:not(.arm):hover,.ig:not(.arm):focus-visible{opacity:1}`,   // Hide in the doors pop-up (alert-glance.js): the same button as Ignore
     "yadash-top-power": `.x:not(.arm){${OWN("rgba(127,127,127,.16)")};color:${BT("var(--primary-text-color)")};opacity:.55} .x:not(.arm):hover,.x:not(.arm):focus-visible{opacity:1}`,   // the hide eye in "Live top power users" (yadash-graph.js): the same button as Hide in the doors pop-up
@@ -166,7 +163,7 @@
   // Bubble cards that are not one surface (a row of sub-buttons, a separator, a pop-up): no rim, like the invisible Mushroom chip rows
   const noRim = el => { const c = el.__glassCfg || el._config || el.config; return el.localName === "bubble-card" && !!c && ["sub-buttons", "separator", "pop-up", "horizontal-buttons-stack", "empty-column"].includes(c.card_type); };
   const CARDS = new Set(["mushroom-template-card", "mushroom-entity-card", "mushroom-person-card", "mushroom-chip", "yadash-chip", ...CARD_RIM,
-    "tv-remote-card", "atv-touchpad", "webos-touchpad", "sonos-player", "alert-list", "yadash-vacuum-card", "chat-assistant", "sonos-favorites"]);   // cards, not glass bars
+    "sonos-player", "alert-list", "yadash-vacuum-card", "chat-assistant", "sonos-favorites"]);   // cards, not glass bars (the TV, LG and Apple TV remotes: untouched by the glass buttons, owner 2026-12-08)
   // the YADASH edit dialogs are in the page itself (no shadow root): one page stylesheet. Save / Add (primary), Remove (warn) and links keep theirs;
   // the bottom bar is a glass bar already, so its buttons stay as they are.
   try { const d = new CSSStyleSheet(); d.replaceSync(`.hd-panel .hd-btn:not(.primary):not(.warn):not(.link){${OWN("rgba(255,255,255,.12)")}}`); document.adoptedStyleSheets = [...document.adoptedStyleSheets, d]; } catch (e) {}

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The home page no longer shows a scrollbar when all cards fit. The room under the gear button is only added when the last card reaches it.
+- Room pop-ups in edit mode: a card you drop now lands next to the card under your finger or mouse, also between your own cards and the room's cards. A generated camera moves on its own, not with its whole group.
+- LG and Apple TV remotes in a pop-up: the frame of the first app or input at the top left is no longer cut off by the card's rounded corner.
+- Player card: a picture that is not square (a TV still from the Apple TV) is no longer stretched; it keeps its own shape and covers the card.
+- TV, LG and Apple TV remotes: their buttons look as before the glass button change of 0.4.6 (the glass theme no longer restyles them).
+- Apple TV remote: holding the finger still starts the circle scroll (jog ring) only on or very near the ring round the logo, not anywhere on the touchpad.
+- Room pop-ups: a camera card you add gets its own Cameras group, also when you switched that group off. It no longer lands inside the Devices group.
+- Room pop-ups in edit mode: a card you added can now move anywhere among the room's cards and into another group, for example next to a lock. YADASH keeps that place.
+- Curtain card: a press and hold on a dot now shows a ring that spreads past the finger and a short flash of the curtain area (the dot grew under the finger, so a finger hid it).
+- Lite mode: the fill is a cool slate in dark mode and near-white in light mode (beta8 mixed the theme's gray card color with white, which looked brown over a warm background).
 - Domain tabs (not Cameras): the groups stack in columns without gaps next to a long list, and a search field at the top filters the tiles by name, entity id or group.
 - Switches tab: no switches of devices that an integration makes up (Stateful Scenes makes one per scene). A device without a model and without a hardware address does not count.
 - Card editor of a room card: "Tap" and "Press and hold" choose what the card does (Automatic, Toggle, Show more info or Nothing).
