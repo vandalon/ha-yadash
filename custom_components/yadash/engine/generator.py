@@ -1456,10 +1456,22 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             for c in out:
                 if c.get("type") == "grid" and "grid-template-columns" in str((c.get("card_mod") or {}).get("style")):
                     c["card_mod"]["style"] = re.sub(r"repeat\((?:\d+|auto-fit), minmax\([^)]*\)\)", "repeat(auto-fill, minmax(max(150px, calc((100%% - %d * 8px) / %d)), 1fr))" % (pc - 1, pc), c["card_mod"]["style"])   # at most pc columns; fewer when the pop-up is too narrow (the window caps its width)
+        ACT = RO.get("actions") or {}   # rooms.<r>.actions[entity] = {tap, hold}: your choice per card in the card editor (toggle, more-info, none)
+        if ACT:
+            def _act(c):
+                if not isinstance(c, dict): return
+                a = ACT.get(c.get("entity")) if c.get("type") not in ("heading", "grid") else None
+                if a:
+                    for k in ("tap", "hold"):
+                        if a.get(k): c[k + "_action"] = {"action": a[k]}
+                for x in c.get("cards") or []: _act(x)
+                _act(c.get("card"))
+            for c in out: _act(c)
         SZ = RO.get("sizes") or {}   # rooms.<r>.sizes[entity | "carousel"] = columns of 12 (the editor's grip): a grid cell spans that share of the grid, a full-width card gets that width
         OWN = any(x.get("_own_cols") for c in out if c.get("type") == "grid" for x in c.get("cards") or [])
-        if SZ or OWN:
-            gcols = pc if 1 <= pc <= 4 else 3
+        PRL = bool((H.get("printer") or {}).get("printer") and (H.get("printer") or {}).get("room") == rid)   # the printer layout puts the room into a stack: it keeps its tile grids (sizes as CSS spans, below)
+        if SZ or OWN or not PRL:
+            gcols = pc if 1 <= pc <= 4 else 3; pcols = min(pc, 2) if 1 <= pc <= 4 else 2   # the cells a row has: 3 (or popup_columns); a phone (max-width 600px) at most 2
             def _szn(k):
                 v = SZ.get(k); v = v.get("columns") if isinstance(v, dict) else v
                 try: v = int(v)
@@ -1471,19 +1483,52 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if c.get("type") == "custom:yadash-graph-card" and c.get("total"): return "power_total"   # the room's Total graph: its own size (as the editor's sizeKey)
                 if c.get("type") == "custom:yadash-graph-card": return next((x.get("entity") for x in c.get("series") or [] if isinstance(x, dict)), None)   # a sensor graph: its first sensor (as the editor's sizeKey)
                 return c.get("entity") or c.get("climate") or _szkey(c.get("card")) or next((k for k in (_szkey(x) for x in c.get("cards") or []) if k), None)
+            _cells = lambda x, gc: max(1, x["_own_cols"] * gc // 12) if x.get("_own_cols") else (round(_szn(_szkey(x)) * gc / 12) if _szn(_szkey(x)) else None)   # your own card: whole cells, rounded down (as the editor's steps); 0 / None: the default cell
+            # one grid: every card sits in the pop-up's own 12 columns (popup-card.js). A tile grid's cards go there one by one, each as wide as its cells (grid_options.columns), on a phone its phone cells (phone_columns)
+            flat = {}   # id(tile grid) -> its cards, sized; FL: those cards (their size is set here)
+            if not PRL:
+                for c in out:
+                    sty = str((c.get("card_mod") or {}).get("style")) if c.get("type") == "grid" else ""
+                    if "grid-template-columns" not in sty: continue
+                    two = "repeat(2, minmax(0, 1fr))" in sty   # a phone: two tiles a row (switches, doors, sensors, motion), else one (devices, cameras: auto-fit 230 px)
+                    xs = []
+                    for j, x in enumerate(c.get("cards") or [], 1):
+                        x = dict(x)
+                        wide = (j == 1 and "#root > :first-child" in sty) or (x.get("type") == "custom:yadash-graph-card" and not x.get("compact"))   # the motion group's own tile, a sensor graph: the whole row unless sized
+                        sz = None if x.get("_own_cols") else _szn(_szkey(x))   # a saved size: that many columns of 12, as on any card (a phone: whole phone cells)
+                        def w(gc, d, phone=False):
+                            if sz:
+                                if not phone: return sz
+                                k = max(1, round(sz * gc / 12))
+                            else:
+                                k = _cells(x, gc)   # your own card: whole cells
+                                if not k: return 12 if wide or d >= gc else 12 * d // gc
+                            return 12 if k >= gc else 12 * k // gc
+                        cols = w(gcols, 1); pcol = w(pcols, 1 if two or 1 <= pc <= 4 else pcols, True)
+                        x["grid_options"] = dict(x.get("grid_options") or {}, columns=cols)
+                        if pcol != cols: x["grid_options"]["phone_columns"] = pcol
+                        x.pop("_own_cols", None)
+                        if x.get("type") == "picture-entity": x["_cell"] = True   # a camera from a tile grid: its stored height on the card itself (below)
+                        xs.append(x)
+                    flat[id(c)] = xs
+            FL = {id(x) for xs in flat.values() for x in xs}
+            if flat:
+                out = [x for c in out for x in flat.get(id(c), [c])]
+                seq = [(k, x) for k, c in seq for x in flat.get(id(c), [c])]
             for c in out:
-                if c.get("type") == "grid" and "grid-template-columns" in str((c.get("card_mod") or {}).get("style")):
-                    _cells = lambda x, gc: max(1, x["_own_cols"] * gc // 12) if x.get("_own_cols") else (round(_szn(_szkey(x)) * gc / 12) if _szn(_szkey(x)) else None)   # your own card: whole cells, rounded down (as the editor's steps)
+                if c.get("type") == "grid" and "grid-template-columns" in str((c.get("card_mod") or {}).get("style")):   # the printer layout's tile grids
                     spans = lambda gc: "".join("  #root > :nth-child(%d) { grid-column: %s; }\n" % (j, "1 / -1" if k >= gc else "span %d" % max(1, k)) for j, x in enumerate(c.get("cards") or [], 1) for k in [_cells(x, gc)] if k)   # a whole row = 1 / -1 (fits whatever columns the grid shows)
                     css, pcss = spans(gcols), spans(min(pc, 2) if 1 <= pc <= 4 else 2)   # a phone: at most 2 columns wide (its grid shows 2 at 150px a tile), so no tile sticks out   # a phone (max-width 600px) has 2 columns (or popup_columns): the saved size is drawn there too, else it jumps back after Done
                     if css: c["card_mod"]["style"] += "@media (min-width: 601px) {\n" + css + "}\n@media (max-width: 600px) {\n" + pcss + "}\n"
-                elif c.get("type") not in ("heading", "grid") and (_szn(_szkey(c)) or 12) < 12:
+                elif c.get("type") not in ("heading", "grid") and id(c) not in FL and (_szn(_szkey(c)) or 12) < 12:
                     c["grid_options"] = dict(c.get("grid_options") or {}, columns=_szn(_szkey(c)))   # the pop-up grid has 12 columns: the card spans that share, so two halves sit next to each other (a width on a full row put them under each other)
+                    kp = max(1, round(_szn(_szkey(c)) * pcols / 12)); pcol = 12 if kp >= pcols else 12 * kp // pcols   # a phone: whole phone cells (at most 2 a row)
+                    if not PRL and pcol != c["grid_options"]["columns"]: c["grid_options"]["phone_columns"] = pcol
             for c in out:   # a stored height ({columns, rows}): the card's grid rows (a camera card, a media card)
                 v = SZ.get(_szkey(c)) if isinstance(c, dict) and c.get("type") not in ("heading", "grid") else None
                 if isinstance(v, dict) and isinstance(v.get("rows"), int) and 1 <= v["rows"] <= 12: c["grid_options"] = dict(c.get("grid_options") or {}, rows=v["rows"])
             # a camera found in the room sits in a grid, where grid_options has no say: its stored height goes on the card itself (56 px rows, 8 px gaps)
-            for x in (x for c in out if c.get("type") == "grid" for x in c.get("cards") or []):
+            for x in [x for c in out if c.get("type") == "grid" for x in c.get("cards") or []] + [c for c in out if c.pop("_cell", None)]:
                 v = SZ.get(x.get("entity"))
                 if x.get("type") == "picture-entity" and isinstance(v, dict) and isinstance(v.get("rows"), int) and 1 <= v["rows"] <= 12:
                     x["fit_mode"] = "cover"

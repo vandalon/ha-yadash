@@ -283,20 +283,23 @@ window.__yadashDialogs = function (X) {
     const pend = Object.assign({}, ...dr().filter(mine).map((o) => o.data));
     const tg = (d.toggles || []).map((x) => (x.name in pend ? { ...x, saved: x.on, on: !!pend[x.name] } : x));   // the dialog shows what waits for Done; saved: the stored value
     const f = document.createElement("ha-form");
-    f.hass = hass(); f.schema = [{ name: "shown", selector: { boolean: {} } }, ...tg.map((x) => ({ name: x.name, selector: { boolean: {} } }))];
-    f.data = { shown: d.shown, ...Object.fromEntries(tg.map((x) => [x.name, x.on])) };
-    f.computeLabel = (x) => x.name === "shown" ? "Show on the dashboard" : (tg.find((y) => y.name === x.name) || {}).label || x.name;
-    f.computeHelper = (x) => x.name === "shown" ? "Off: this card is left out of the room. The device keeps working." : (tg.find((y) => y.name === x.name) || {}).helper || "";
+    const ACT = () => ({ select: { mode: "dropdown", options: [{ value: "", label: "Automatic" }, { value: "toggle", label: "Toggle" }, { value: "more-info", label: "Show more info" }, { value: "none", label: "Nothing" }] } });   // tap / press and hold of this card
+    const A0 = { tap: (d.actions || {}).tap || "", hold: (d.actions || {}).hold || "" };
+    f.hass = hass(); f.schema = [{ name: "shown", selector: { boolean: {} } }, ...tg.map((x) => ({ name: x.name, selector: { boolean: {} } })), { name: "act_tap", selector: ACT() }, { name: "act_hold", selector: ACT() }];
+    f.data = { shown: d.shown, ...Object.fromEntries(tg.map((x) => [x.name, x.on])), act_tap: A0.tap, act_hold: A0.hold };
+    f.computeLabel = (x) => x.name === "act_tap" ? "Tap" : x.name === "act_hold" ? "Press and hold" : x.name === "shown" ? "Show on the dashboard" : (tg.find((y) => y.name === x.name) || {}).label || x.name;
+    f.computeHelper = (x) => x.name === "act_tap" ? "What a tap on this card does." : x.name === "act_hold" ? "What a press and hold on this card does." : x.name === "shown" ? "Off: this card is left out of the room. The device keeps working." : (tg.find((y) => y.name === x.name) || {}).helper || "";
     f.addEventListener("value-changed", (e) => { f.data = e.detail.value; });
     const call = () => { const c = { type: "yadash/edit/card/set", area_id: t.area, entity_id: t.entity };
       if (!!f.data.shown !== d.shown) c.shown = !!f.data.shown;
       const ch = Object.fromEntries(tg.filter((x) => !!f.data[x.name] !== x.on).map((x) => [x.name, !!f.data[x.name]])); if (Object.keys(ch).length) c.data = ch;
+      if ((f.data.act_tap || "") !== A0.tap || (f.data.act_hold || "") !== A0.hold) c.actions = { tap: f.data.act_tap || "", hold: f.data.act_hold || "" };   // saved at once (with any switches changed together)
       return Object.keys(c).length > 3 ? c : null; };
     const panel = modal(d.name, kindSub(t.entity), f, [
       d.shown !== d.default_shown ? el("button", { class: "hd-btn warn", onclick: () => save({ type: "yadash/edit/card/set", area_id: t.area, entity_id: t.entity, shown: d.default_shown }, panel) }, "Reset to automatic") : null,
       el("span", { class: "hd-grow" }),
       el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"),
-      el("button", { class: "hd-btn primary", onclick: () => { const c = call(); if (c && c.shown === undefined) {   // only its settings: they join the draft (one change per device), measured against the stored values
+      el("button", { class: "hd-btn primary", onclick: () => { const c = call(); if (c && c.shown === undefined && !c.actions) {   // only its settings: they join the draft (one change per device), measured against the stored values
           const all = Object.fromEntries(tg.filter((x) => "saved" in x || !!f.data[x.name] !== x.on).map((x) => [x.name, !!f.data[x.name]])), ch = Object.fromEntries(Object.entries(all).filter(([k, v]) => { const x = tg.find((y) => y.name === k); return v !== ("saved" in x ? x.saved : x.on); }));
           const L = dr(); for (let i = L.length - 1; i >= 0; i--) if (mine(L[i])) L.splice(i, 1);
           if (Object.keys(ch).length) save({ type: "yadash/edit/card/set", area_id: t.area, entity_id: t.entity, data: ch, __draft: true }, panel); else { closeDialog(); draw(); } return; }

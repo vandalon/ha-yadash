@@ -11,6 +11,7 @@
  "media-carousel/desktop": 5,
  "media-carousel/phone": 5,
  "options-flow/desktop": 3,
+ "regressions/desktop": 14,
  "remote-gear/desktop": 13,
  "remote-gear/phone": 17,
  "room-popups/desktop": 17,

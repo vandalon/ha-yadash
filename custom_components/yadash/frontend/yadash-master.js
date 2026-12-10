@@ -1,7 +1,7 @@
 /* YADASH master switch: one row with a name and a switch for a list of entities (lights, switches, fans, toggles).
  * type: custom:yadash-master-card
  *   name: text, icon: mdi icon (optional), entities: [entity ids], power: [power sensors] (optional: their sum is shown)
- * The switch is on when at least one entity is on. A tap turns all of them off when one is on, else all on
+ * The switch is on when at least one entity is on. A tap on the switch turns all of them off when one is on, else all on; a tap elsewhere shows more info (one entity) or a list of them
  * (homeassistant.turn_on / turn_off). Used by the domain tabs (engine/domain_tabs.py); hidden entities are not in the list. */
 (() => {
   if (customElements.get("yadash-master-card")) return;
@@ -47,7 +47,7 @@
           :host([one]) ha-card{gap:10px;padding:0 10px}:host([one]) ha-switch{display:none}:host([one]) .n{font-size:14px;font-weight:500}
           :host([one]) ha-icon{opacity:1;padding:8px;border-radius:50%;background:rgba(127,127,127,.15)}:host([one][on]) ha-icon{color:var(--state-active-color,#fdd835);background:rgba(253,216,53,.2)}svg.g{position:absolute;left:0;right:0;bottom:0;width:100%;height:60%;pointer-events:none;opacity:.14}svg.g path{fill:var(--primary-color);}.t,ha-icon,ha-switch{position:relative}</style>
           <ha-card><svg class="g" viewBox="0 0 48 10" preserveAspectRatio="none"><path></path></svg><ha-icon></ha-icon><div class="t"><div class="n"></div><div class="s"></div></div><ha-switch></ha-switch></ha-card>`;
-        this.shadowRoot.querySelector("ha-card").addEventListener("click", (ev) => { ev.stopPropagation(); this._toggle(); });
+        this.shadowRoot.querySelector("ha-card").addEventListener("click", (ev) => { ev.stopPropagation(); if (ev.composedPath().some((n) => n && n.localName === "ha-switch")) this._toggle(); else this._info(); });   // a tap shows more info; only the switch itself turns them on or off
       }
       const r = this.shadowRoot, ic = r.querySelector("ha-icon");
       ic.icon = c.icon || ""; ic.style.display = c.icon ? "" : "none";
@@ -65,6 +65,22 @@
       const mx = Math.max(...sum), mn = Math.min(...sum), y = (v) => (10 - (mx > mn ? 1 + (v - mn) / (mx - mn) * 8.5 : 1.5)).toFixed(2); const path = this.shadowRoot.querySelector("svg.g path"); if (!path) return;
       path.setAttribute("d", mx > 0 ? "M0 10 " + sum.map((v, i) => `L${i} ${y(v)} L${i + 1} ${y(v)}`).join(" ") + " L48 10Z" : "");
     }
+    _info() {   // one entity: its more-info; more: a list of them, a tap on one opens its more-info
+      const h = this._hass, ents = (this._c.entities || []).filter((e) => h.states[e]); if (!ents.length) return;
+      const more = (e) => this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: e } }));
+      if (ents.length === 1) return more(ents[0]);
+      const w = document.createElement("div"); w.setAttribute("popover", "manual"); w.setAttribute("role", "dialog"); w.setAttribute("aria-modal", "true"); w.setAttribute("aria-label", this._c.name || "");
+      w.style.cssText = "position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:99999";
+      const card = document.createElement("div"); card.style.cssText = "background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color,#fff);border-radius:24px;padding:10px 8px;min-width:260px;max-width:90vw;max-height:80vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5);font:500 16px var(--paragraph-font-family,sans-serif)";
+      const hd = document.createElement("div"); hd.style.cssText = "padding:8px 16px 6px;font-size:15px;font-weight:600"; hd.textContent = this._c.name || ""; card.appendChild(hd);
+      const shut = () => { w.remove(); window.removeEventListener("keydown", esc, true); }, esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); shut(); } };
+      for (const e of ents) { const st = h.states[e], row = document.createElement("div");
+        row.style.cssText = "display:flex;justify-content:space-between;gap:24px;padding:12px 16px;border-radius:16px;cursor:pointer"; row.tabIndex = 0;
+        const n = document.createElement("span"), v = document.createElement("span"); n.textContent = st.attributes.friendly_name || e; v.textContent = h.formatEntityState ? h.formatEntityState(st) : st.state; v.style.opacity = ".7";
+        row.append(n, v); row.addEventListener("click", (ev) => { ev.stopPropagation(); shut(); more(e); }); card.appendChild(row); }
+      w.appendChild(card); w.addEventListener("click", (ev) => { if (ev.target === w) shut(); }); window.addEventListener("keydown", esc, true);
+      document.body.appendChild(w); try { w.showPopover(); } catch (e) {}
+    }
     _toggle() {
       const h = this._hass, ents = (this._c.entities || []).filter((e) => h.states[e]); if (!ents.length) return;
       const any = ents.some((e) => h.states[e].state === "on");
@@ -72,6 +88,34 @@
     }
   }
   customElements.define("yadash-master-card", YadashMasterCard);
+  // Search field of a domain tab (custom:yadash-tab-search, first card of the tab): typing hides the tiles whose name, entity id or group does not match,
+  // and the groups left empty. A group whose name matches keeps all its tiles.
+  class YadashTabSearch extends HTMLElement {
+    setConfig(c) { this._c = c || {}; }
+    getCardSize() { return 1; }
+    set hass(h) { this._hass = h; if (this.shadowRoot) return;
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>ha-card{display:flex;align-items:center;gap:10px;padding:0 14px;height:48px}input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--primary-text-color);font:inherit;font-size:16px}ha-icon{opacity:.6;--mdc-icon-size:20px}.x{cursor:pointer;opacity:.6;display:none}</style><ha-card><ha-icon icon="mdi:magnify"></ha-icon><input type="text" placeholder="Search" aria-label="Search this tab" autocomplete="off"><ha-icon class="x" icon="mdi:close" role="button" aria-label="Clear"></ha-icon></ha-card>`;
+      const i = this.shadowRoot.querySelector("input"), x = this.shadowRoot.querySelector(".x");
+      i.addEventListener("input", () => { x.style.display = i.value ? "block" : "none"; this._filter(i.value); });
+      x.addEventListener("click", () => { i.value = ""; x.style.display = "none"; this._filter(""); i.focus(); });
+    }
+    _view() { let n = this; while (n && !/^hui-(masonry|sections)-view$/.test(n.localName || "")) n = n.parentElement || (n.getRootNode() || {}).host; return n; }
+    _filter(q) {
+      const v0 = this._view(); if (!v0) return; const v = v0.shadowRoot || v0, h = this._hass, w = q.trim().toLowerCase().split(/\s+/).filter(Boolean);   // the cards live in the view's shadow root
+      const deep = (r, o = []) => { for (const n of r.querySelectorAll("*")) { if (n.localName === "hui-card") o.push(n); if (n.shadowRoot) deep(n.shadowRoot, o); } return o; };
+      const text = (c) => { const k = c.config || {}, e = [k.entity, ...(k.entities || [])].filter(Boolean); return [k.name, k.heading, ...e, ...e.map((x) => ((h.states[x] || {}).attributes || {}).friendly_name)].filter(Boolean).join(" ").toLowerCase(); };
+      const hit = (t) => w.every((x) => t.includes(x));
+      const stacks = (r, o = []) => { for (const n of r.querySelectorAll("*")) { if (n.localName === "hui-vertical-stack-card") o.push(n); else if (n.shadowRoot) stacks(n.shadowRoot, o); } return o; };
+      for (const top of stacks(v)) {   // one group: [heading or group switch, grid of tiles] (masonry: the stack itself, no hui-card around it)
+        const c0 = ((top._config || top.config || {}).cards || [])[0] || {}, grid = deep(top.shadowRoot || top).find((c) => (c.config || {}).type === "grid");
+        const tiles = grid ? deep(grid) : []; const gHit = !w.length || hit(text({ config: c0 }));
+        let n = 0; for (const t of tiles) { const on = gHit || hit(text(t)); t.style.display = on ? "" : "none"; if (on) n++; }
+        ((top.parentElement && top.parentElement.localName === "hui-card") ? top.parentElement : top).style.display = n ? "" : "none";
+      }
+      for (const c of deep(v).filter((c) => /yadash-master-card/.test((c.config || {}).type || "") && ((c.config || {}).entities || []).length > 1 && /^All /.test((c.config || {}).name || ""))) c.style.display = w.length ? "none" : "";   // the switch for the whole tab: not while filtering
+    }
+  }
+  if (!customElements.get("yadash-tab-search")) customElements.define("yadash-tab-search", YadashTabSearch);
   window.customCards = window.customCards || [];
   window.customCards.push({ type: "yadash-master-card", name: "Master switch (YADASH)", description: "One switch for a list of lights, switches or fans.", preview: false });
 })();

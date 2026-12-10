@@ -2,10 +2,17 @@
 
 ## Unreleased
 
+- Domain tabs (not Cameras): the groups stack in columns without gaps next to a long list, and a search field at the top filters the tiles by name, entity id or group.
+- Switches tab: no switches of devices that an integration makes up (Stateful Scenes makes one per scene). A device without a model and without a hardware address does not count.
+- Card editor of a room card: "Tap" and "Press and hold" choose what the card does (Automatic, Toggle, Show more info or Nothing).
+- Domain tabs: a tap on an "All ..." row shows more info (one device) or a list of its devices. Only its switch turns them on or off.
+- Press and hold: a card pulses once when the hold registers, and a curtain dot grows once when it can move. Before, only the phone buzzed.
+- Lite mode: the fill is 85% opaque with a touch of white, so the cards look like glass and a warm background no longer makes them look brown.
 - Room cards with a saved size of half sit next to each other again (they took a whole row each, in edit mode and on the dashboard).
 - YADASH shows the name you gave an entity ("Slot"), not the device name plus that name ("Voordeur Slot Slot"). A rename shows at once, without a restart.
 - Lite mode: cards, pop-ups, sliders and the idle player are 80% opaque, because without the blur the glass fill showed too much of the background. The light-mode change of beta6 is undone (it was meant for Lite mode).
 - Speaker group menu: the speaker itself shows its own name in bold with "(me)", not "This speaker (leave the group)".
+- Room pop-ups: every card sits in one grid, so a resized tile and a resized lock, cover or camera card line up the same way. A tile saved at half width is now half, not two thirds. On a phone a resized card takes half or all of the row.
 - Up next on a Sonos speaker: songs from your Apple Music library show their cover again (their ids start with "librarytrack:a.", not "song:"). The now-playing cover of such a song uses the same id.
 - Speaker group menu: Esc closes only the menu, not the pop-up under it. When the pop-up closes another way (Back), the menu closes too.
 - Edit mode in rooms: a card snapped back when you dragged it to a size it had before a reset or an Undo (the editor read the old size, so the drag looked like no change). The editor now reads the size the card is drawn with. A half-width Bubble card (a light) also shows at its real width in edit mode, so it can be made wider again.

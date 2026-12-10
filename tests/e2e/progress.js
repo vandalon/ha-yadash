@@ -1,4 +1,4 @@
-// Live progress of an e2e run: an HTML page (results/progress.html) written after every check; it reloads itself every 5 seconds.
+// Live progress of an e2e run: an HTML page (results/progress.html) written after every check; it reloads itself every 5 seconds, a finished one every 10 (so an open page shows the next round when it starts).
 // The expected total is known before the run: check-counts.json in this folder (in the repo) holds the count of each test group, and every run updates it.
 const fs = require("fs"), path = require("path");
 
@@ -11,7 +11,7 @@ function start(outDir, planned) {
   const write = () => {
     const p = st.checks.filter((c) => c.k === "PASS").length, f = st.checks.filter((c) => c.k === "FAIL").length, kn = st.checks.filter((c) => c.k === "KNOWN").length, n = st.checks.length, tot = Math.max(st.total, n);
     const pct = st.done ? 100 : tot ? Math.min(99, Math.round(n * 100 / tot)) : 0;
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8">${st.done ? "" : '<meta http-equiv="refresh" content="5">'}<title>YADASH test progress ${pct}%</title><style>
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="${st.done ? 10 : 5}"><title>YADASH test progress ${pct}%</title><style>
 body{font-family:system-ui;margin:20px;color:#222}#bar{background:#eee;border-radius:6px;height:22px;max-width:640px}#bar i{display:block;background:${f ? "#c62828" : "#1a7f37"};height:22px;border-radius:6px;width:${pct}%}
 td{padding:2px 8px;border-bottom:1px solid #eee;font-size:13px}.FAIL td{background:#fde4e4}.KNOWN td{background:#fff4d6}.PASS td:last-child{color:#1a7f37}</style></head><body>
 <h1>YADASH test progress</h1><div id="bar"><i></i></div><p>${st.done ? "Finished. " : ""}${n}${tot ? " of " + (st.total && !st.done ? "about " : "") + tot : ""} checks (${pct}%) · ${p} passed, ${f} failed${kn ? ", " + kn + " known" : ""}</p>

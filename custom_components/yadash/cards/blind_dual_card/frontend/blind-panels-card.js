@@ -130,7 +130,7 @@ const hassTrack = (el, h, cfg) => {
         ev.preventDefault(); ev.stopPropagation(); clearTimeout(this._gt); this._g = null;
         if (ev.pointerType !== "touch" || !hold()) return start(ev);
         const g = this._g = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, ev };
-        this._gt = setTimeout(() => { if (this._g !== g) return; this._g = null; try { window.dispatchEvent(new CustomEvent("haptic", { detail: "medium" })); } catch (e) {} start(g.ev); }, hold());
+        this._gt = setTimeout(() => { if (this._g !== g) return; this._g = null; try { window.dispatchEvent(new CustomEvent("haptic", { detail: "medium" })); } catch (e) {} try { d.animate([{ transform: "scale(1)" }, { transform: "scale(1.6)", offset: .4 }, { transform: "scale(1)" }], { duration: 300, easing: "ease-out" }); } catch (e) {} start(g.ev); }, hold());   // the dot grows once: the hold registered, it moves now
       });
       d.addEventListener("pointermove", ev => {
         const g = this._g; if (!g || ev.pointerId !== g.id || Math.hypot(ev.clientX - g.x, ev.clientY - g.y) <= 8) return;

@@ -1991,7 +1991,7 @@
   function resizeInfo(t) {
     const room = openRoom(); const pop = !room && openPop();
     if (room && t.kind === "custom" && t.index !== undefined && !t.home) {   // an own card of a room pop-up (also a camera card): its grid_options in the room's extra cards
-      const cf = (S.roomCards[room.area_id] || [])[t.index] || cfgOf(t.node) || {}; const g = cf.grid_options || {}; const st = 12 / roomCols(room);   // steps of one column of the room's tile grid: the generator draws only whole cells (or the whole row)
+      const cf = (S.roomCards[room.area_id] || [])[t.index] || cfgOf(t.node) || {}; const g = cf.grid_options || {}; const st = roomStep(room);   // steps of one cell of the room's row (a phone: of its 2): the generator draws only whole cells (or the whole row)
       const fixed = /^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-chips-card|custom:bubble-card|custom:yadash-entity)$/.test(cf.type || "") && !(cf.features && cf.features.length);   // an Entity card: its default card, one row
       const dn = drawn12(t);   // as drawn (the card list can be behind the page after an Undo), else as the generator draws it
       return { cur: dn ? Math.max(st, Math.min(12, Math.round(dn / st) * st)) : ownCols(room, cf), min: st, max: 12, step: st, rows: !fixed, curRows: typeof g.rows === "number" ? g.rows : null };
@@ -2000,7 +2000,7 @@
       const k = sizeKey(t); if (!k) return null;
       const st = (room.sizes || {})[k]; let c = st && typeof st === "object" ? st.columns : st;
       { const d = drawn12(t); if (d) c = d; else if (!(c >= 1)) c = 12; }   // the drawn share counts, not the stored size: the stored list can be behind the page (a size reset or an Undo leaves it at the old value, and a drag to that value then looked like no change and snapped back)
-      const pcol = parseInt(room.popup_columns, 10) || 0, gc = (pcol >= 2 && pcol <= 4 ? pcol : 0) || gridCols(t), st4 = gc >= 2 && gc <= 4 ? 12 / gc : 4;   // a card outside a grid (a lone lock tile): the room's own column count (Pop-up columns) gives the steps   // 12 / tracks of its grid (3 -> 4, 2 -> 6, 4 -> 3); a full-width card: thirds
+      const pcol = parseInt(room.popup_columns, 10) || 0, gc = (pcol >= 2 && pcol <= 4 ? pcol : 0) || gridCols(t), st4 = phoneW() ? (pcol === 1 ? 12 : 6) : gc >= 2 && gc <= 4 ? 12 / gc : 4;   // a phone: halves (the generator draws at most 2 a row there)   // a card outside a grid (a lone lock tile): the room's own column count (Pop-up columns) gives the steps   // 12 / tracks of its grid (3 -> 4, 2 -> 6, 4 -> 3); a full-width card: thirds
       const hh = /^(picture-entity|picture-glance|custom:[a-z-]*camera[a-z-]*)$/.test((cfgOf(t.node) || {}).type || "");   // a card whose height can change: a camera card
       return { cur: Math.max(st4, Math.min(12, Math.round(c / st4) * st4)), min: st4, max: 12, step: st4, rows: hh, curRows: hh && st && typeof st === "object" && typeof st.rows === "number" ? st.rows : null };
     }
@@ -2027,10 +2027,12 @@
     return null;
   }
   const roomW = (n) => `calc(${Math.round(n * 1e5 / 12) / 1e3}% + ${Math.round((n * 8 / 12 - 8) * 1e3) / 1e3}px)`;   // n columns of 12 as wide as n/12 of a grid with 8 px gaps (one cell of a 2-column grid: 50% - 4px), as engine/generator.py
-  function roomCols(room) { const pc = parseInt(room && room.popup_columns, 10); return pc >= 1 && pc <= 4 ? pc : 3; }   // the columns of a room pop-up's tile grids (rooms.<r>.popup_columns, else 3), as engine/generator.py
+  function roomCols(room) { const pc = parseInt(room && room.popup_columns, 10); return pc >= 1 && pc <= 4 ? pc : 3; }
+  const phoneW = () => matchMedia("(max-width: 600px)").matches;   // a phone: the generator's phone_columns apply (at most 2 cells a row)
+  const roomStep = (room) => 12 / (phoneW() ? Math.min(2, roomCols(room)) : roomCols(room));   // one cell of a room pop-up's row, in columns of 12   // the columns of a room pop-up's tile grids (rooms.<r>.popup_columns, else 3), as engine/generator.py
   function ownCols(room, cf) {   // the width (columns of 12) the generator draws a card of your own in a room pop-up with: no size = one cell of the tile grid, else whole cells (rounded down) or the whole row
-    const st = 12 / roomCols(room), g = (cf && cf.grid_options) || {};
-    if (g.columns === undefined) return cf && cf.type === "custom:camera-snapshot-card" ? 12 : st;
+    const st = roomStep(room), g = (cf && cf.grid_options) || {};
+    if (g.columns === undefined) return cf && cf.type === "custom:camera-snapshot-card" || (phoneW() && !(parseInt(room && room.popup_columns, 10) >= 1)) ? 12 : st;   // a phone without Pop-up columns: one card a row (as the devices)
     const n = g.columns === "full" ? 12 : parseInt(g.columns, 10) || 12;
     if (typeof g.rows === "number" || cf.type === "custom:camera-snapshot-card") return Math.max(1, Math.min(12, n));   // with a height (or a camera card): the pop-up's own 12 columns, any share
     return n >= 12 ? 12 : Math.max(st, Math.floor(n / st) * st);

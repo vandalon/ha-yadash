@@ -55,9 +55,8 @@ def test_hidden_in_room_settings_still_counts_and_hours_setting():
 
 def test_total_graph_has_its_own_size():
     out = T.gen({"rooms": {"aaron": {"sizes": {"power_total": {"columns": 12}}, "power_total": True}}}, snap())
-    grid = next(c for c in popup(out) if c.get("type") == "grid" and any(x.get("total") for x in c.get("cards") or []))
-    css = grid.get("styles") or grid.get("card_mod", {}).get("style", "")
-    assert "nth-child(1) { grid-column: 1 / -1; }" in css and "nth-child(2) { grid-column" not in css   # the Total spans the row, the Fridge graph keeps its own size
+    gs = [c for c in popup(out) if c.get("type") == "custom:yadash-graph-card"]
+    assert [c["grid_options"]["columns"] for c in gs if c.get("total")] == [12] and all(c["grid_options"]["columns"] == 4 for c in gs if not c.get("total"))   # the Total spans the row, the Fridge graph keeps its own size (one cell)
 
 
 def test_total_graph_off_by_default_and_listed_in_hidden_items():

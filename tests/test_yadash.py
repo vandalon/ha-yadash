@@ -565,8 +565,7 @@ def test_switch_power_in_button():
     s["entities"].append({"entity_id": "switch.living_other", "area_id": None, "device_id": "d_other", "hidden_by": None, "disabled_by": None, "entity_category": None, "platform": "x"})
     s["devices"].append({"id": "d_other", "area_id": "living"})
     pop = popups(gen(s=s))["#room-living"]
-    grid = next(c for c in pop["cards"] if c.get("type") == "grid" and any(x.get("entity") == "switch.living_other" for x in c["cards"]))
-    byent = {x["entity"]: x for x in grid["cards"]}
+    byent = {x["entity"]: x for x in pop["cards"] if isinstance(x.get("entity"), str)}   # the cards sit in the pop-up's own grid
     assert byent["switch.living_other"]["type"] == "tile"
     w = byent["switch.living_plug"]
     assert w["type"] == "custom:yadash-graph-bg" and w["graph"] == "sensor.living_plug_power" and w["hours"] == 12   # a faint power graph behind the button (on by default)

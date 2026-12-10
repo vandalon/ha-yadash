@@ -9,6 +9,7 @@
    hash: "#cameras"           required; open it with a navigate action to "#cameras"
    cards: [...]               child cards; grid_options.columns (1-12, default 12) / rows per card like a sections view
                               grid_options.min_width (px): the card keeps its columns only while it gets at least that width, else a whole row
+                             grid_options.phone_columns (1-12): the columns on a phone (max-width 600px) instead
    name, icon, show_header    title row (default off: only the handle)
    height: auto | full        auto = as tall as its content, full = fills the screen
    animate_height: true       sheet with height auto: when the content gets taller / lower (a card switches lists ...) the sheet glides to its new height (transform only, smooth)
@@ -231,8 +232,13 @@
     }
     _fitSpans() {   // grid_options.min_width: a card keeps its columns only while it gets at least that width, else it takes the whole row
       const W = this._grid.clientWidth; if (!W || !this._kids) return;
-      const gap = parseFloat(getComputedStyle(this._grid).columnGap) || 0, col = (W - 11 * gap) / 12;
-      for (const k of this._kids) { if (!k.__pcMin || !k.__pcCols || k.__pcCols >= 12) continue; const w = col * k.__pcCols + gap * (k.__pcCols - 1), span = "span " + (w >= k.__pcMin ? k.__pcCols : 12); if (k.style.gridColumn !== span) k.style.gridColumn = span; }
+      const gap = parseFloat(getComputedStyle(this._grid).columnGap) || 0, col = (W - 11 * gap) / 12, ph = matchMedia("(max-width: 600px)").matches;
+      for (const k of this._kids) {
+        const pc = k.__pcPhone && k.__pcPhone !== k.__pcCols;   // grid_options.phone_columns: a phone (max-width 600px) gets that span instead
+        if (!pc && (!k.__pcMin || !k.__pcCols || k.__pcCols >= 12)) continue;
+        if (!k.__pcMin && k.__pcPh === ph) continue; k.__pcPh = ph;   // set only when phone / wide changes: a span the edit mode previews stays
+        const n = ph && pc ? k.__pcPhone : k.__pcCols, w = col * n + gap * (n - 1), span = "span " + (!k.__pcMin || n >= 12 || w >= k.__pcMin ? n : 12); if (k.style.gridColumn !== span) k.style.gridColumn = span;
+      }
     }
     static getStubConfig() { return { hash: "#popup", name: "Pop-up", cards: [] }; }
     getCardSize() { return this._isEdit() ? 1 : 0; }
@@ -381,7 +387,7 @@
           else if (helpers) { el = helpers.createCardElement(conf); el.hass = this._hass; }
           else { el = document.createElement("div"); el.textContent = "popup-card: no card helpers"; }
           const g = (conf && conf.grid_options) || {}, cols = g.columns === "full" || g.columns === undefined ? 12 : clamp(parseInt(g.columns, 10) || 12, 1, 12);
-          el.style.gridColumn = "span " + cols; el.__pcCols = cols; el.__pcMin = parseFloat(g.min_width) || 0;   // min_width: below that many px the card takes the whole row
+          el.style.gridColumn = "span " + cols; el.__pcCols = cols; el.__pcMin = parseFloat(g.min_width) || 0; el.__pcPhone = clamp(parseInt(g.phone_columns, 10) || 0, 0, 12);   // min_width: below that many px the card takes the whole row
           if (typeof g.rows === "number") el.style.height = this._rowsH(g.rows);
           el.__pcRows = g.rows;   // rows from the config (a number, "auto" or nothing)
           this._grid.appendChild(el); return el;

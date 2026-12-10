@@ -683,17 +683,24 @@ async def ws_card_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
     e = msg["entity_id"]
     connection.send_result(msg["id"], {"name": st.get("attributes", {}).get("friendly_name", e), "shown": card_shown(snap, rid, _room(mgr, rid), e),
                                        "default_shown": card_shown(snap, rid, {}, e),
-                                       "toggles": _entity_toggles(snap, rid, _room(mgr, rid), e)})
+                                       "toggles": _entity_toggles(snap, rid, _room(mgr, rid), e),
+                                       "actions": ((_room(mgr, rid).get("actions") or {}).get(e) or {})})   # tap / hold of this card: "" = automatic
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/card/set", vol.Required("area_id"): str,
                                   vol.Required("entity_id"): cv.entity_id, vol.Optional("shown"): bool, vol.Optional("data"): {str: bool},
+                                  vol.Optional("actions"): {vol.Optional("tap"): vol.In(["", "toggle", "more-info", "none"]), vol.Optional("hold"): vol.In(["", "toggle", "more-info", "none"])},
                                   vol.Optional("place"): vol.Schema({vol.Required("entity"): cv.entity_id, vol.Required("after"): bool})})
 @websocket_api.async_response
 async def ws_card_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    mgr = _mgr(hass); rid = msg["area_id"]; snap = _snap(hass, rid); r = _room(mgr, rid); undo = copy.deepcopy(_opts(mgr)) if (msg.get("place") or msg.get("data")) else None
+    mgr = _mgr(hass); rid = msg["area_id"]; snap = _snap(hass, rid); r = _room(mgr, rid); undo = copy.deepcopy(_opts(mgr)) if (msg.get("place") or msg.get("data") or "actions" in msg) else None
     if msg.get("data"): r = _entity_apply(snap, rid, r, msg["entity_id"], msg["data"])   # the per-entity switches (same options as the room dialog)
     if "shown" in msg: r = set_card_shown(snap, rid, r, msg["entity_id"], msg["shown"])
+    if "actions" in msg:   # rooms.<r>.actions[entity] = {tap, hold}: what a tap and a press-and-hold on this card do (empty = automatic)
+        acts = dict(r.get("actions") or {}); a = {k: v for k, v in msg["actions"].items() if v}
+        if a: acts[msg["entity_id"]] = a
+        else: acts.pop(msg["entity_id"], None)
+        r = {**r, "actions": acts} if acts else {k: v for k, v in r.items() if k != "actions"}
     if msg.get("place"): r = set_card_order_to(snap, rid, r, msg["entity_id"], msg["place"]["entity"], msg["place"]["after"])   # drag and drop on the dashboard
     await _write(hass, mgr, rid, r)
     connection.send_result(msg["id"], {"ok": True, **({"undo": undo} if undo is not None else {})})

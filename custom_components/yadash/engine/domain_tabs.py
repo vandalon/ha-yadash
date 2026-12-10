@@ -79,7 +79,7 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
             continue
         ents = [e for e in st if e.split(".", 1)[0] == dom and not (reg.get(e) or {}).get("entity_category") and (reg.get(e) or {}).get("platform") != "yadash"]
         if dom == "switch":   # switches of real devices only (owner 2026-12-09): no helpers, templates or groups without a device, no service devices (an integration's own "device")
-            svc = {d["id"] for d in snap.get("devices") or [] if d.get("entry_type") == "service"}
+            svc = {d["id"] for d in snap.get("devices") or [] if d.get("entry_type") == "service" or ("model" in d and not d.get("model") and not d.get("macs"))}   # also a device an integration makes up (Stateful Scenes: one per scene): no model and no hardware address (a child device has neither field and stays)
             ents = [e for e in ents if (reg.get(e) or {}).get("device_id") and (reg.get(e) or {}).get("device_id") not in svc]
         if dom == "switch":   # a switch shown as a fan / light / cover ... (HA "Show as", switch_as_x): the wrapper has its own tab, the switch stays off
             ents = [e for e in ents if not wrapped(e)]
@@ -116,8 +116,12 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
                     else {"type": "heading", "heading": label})
             tiles = [{**({"type": "custom:yadash-master-card", "name": name(e), "icon": st[e].get("attributes", {}).get("icon") or {"light": "mdi:lightbulb", "fan": "mdi:fan", "switch": "mdi:power-socket-eu"}.get(dom, "mdi:toggle-switch"), "entities": [e], "power": [power(e)], "grid_options": {"columns": 6}}
                          if power(e) else {"type": "tile", "entity": e}), **({"styles": HIDDEN_STYLE} if e in hidden else {})} for e in groups[g]]
-            secs.append({"type": "grid", "cards": [head, *tiles]})
-        view = {"type": "sections", "title": title, "path": "d-" + dom.replace("_", "-"), "icon": icon, "max_columns": G["max_columns"], "sections": secs}
+            for t_ in tiles: t_.pop("grid_options", None)
+            secs.append({"type": "vertical-stack", "cards": [head, {"type": "grid", "columns": 2, "square": False, "cards": tiles}]})   # one group: its heading (or group switch) over its tiles
+        if dom == "camera": view = {"type": "sections", "title": title, "path": "d-" + dom.replace("_", "-"), "icon": icon, "max_columns": G["max_columns"], "sections": secs}
+        else:   # masonry: each column stacks its groups without the gaps a sections view leaves next to a long list; a search field first
+            cards = [{"type": "custom:yadash-tab-search"}] + [c for x in secs for c in (x["cards"] if x.get("type") == "grid" else [x])]
+            view = {"type": "masonry", "title": title, "path": "d-" + dom.replace("_", "-"), "icon": icon, "cards": cards}
         bg, bg_modes = view_background(G)   # an old preset gets its new look; a second one for dark mode
         if bg: view["background"] = bg
         if G.get("theme") and G["theme"] != "none": view["theme"] = G["theme"]

@@ -1,5 +1,5 @@
 /* YADASH behaviour "long press" (always on with a YADASH dashboard; loaded by yadash-behaviour.js).
-   Haptic feedback on long press: a medium buzz when the hold registers, a light tick on release (through the haptics switch).
+   Feedback on long press: a medium buzz and a short pulse of the card when the hold registers, a light tick on release (through the haptics switch).
    Only fires on cards that really have a hold_action, so plain taps and scrolling stay quiet.
    Mushroom sliders swallow long presses (they only react to a drag or a quick tap), so a still press that starts on the
    slider of a card with a hold_action (e.g. a room's main light bar -> colour pop-up) runs that hold_action here: the
@@ -63,6 +63,10 @@ export function start(api) {
     }, 0);
   }));
   const clear = () => { clearTimeout(timer); timer = null; };
+  const pulse = el => {   // visual confirmation of a hold (as the lift in edit mode): the card dips and brightens once
+    const t = el && ((el.shadowRoot && el.shadowRoot.querySelector("ha-card")) || el); if (!t || !t.animate) return;
+    try { t.animate([{ transform: "scale(1)", filter: "brightness(1)" }, { transform: "scale(.96)", filter: "brightness(1.35)", offset: .45 }, { transform: "scale(1)", filter: "brightness(1)" }], { duration: 320, easing: "ease-out" }); } catch (err) { /* cue only */ }
+  };
   offs.push(api.listen("pointerdown", e => {
     if (document.documentElement.hasAttribute("data-yadash-edit")) return;   // dashboard edit mode: cards must not act
     if (window.__sliderGuardReplay) return;   // slider-guard.js handing a held-back press to its slider: the real press already started the timer
@@ -70,6 +74,7 @@ export function start(api) {
     if (!e.isPrimary || !hasHold(e.composedPath ? e.composedPath() : [])) return;
     if ((e.composedPath ? e.composedPath() : []).some(n => n && n.dataset && n.dataset.noHold !== undefined)) return;   // element opts out (data-no-hold), e.g. a press-and-hold seek bar: no hold_action, no buzz
     x0 = e.clientX; y0 = e.clientY; pid = e.pointerId;
+    const held = (e.composedPath ? e.composedPath() : []).find(n => holdOf(n));   // the card that owns the hold: it pulses when the hold registers
     const sh = sliderHold(e.composedPath ? e.composedPath() : []), rb = sh ? null : roomBtn(e.composedPath ? e.composedPath() : []);
     nativeHeld = false;
     const HM = (window.YADASH_BEHAVIOUR || {}).hold_ms || {};   // optional per pop-up hold time: { "#room-x": 700 } (tiles that register their more-info later)
@@ -77,6 +82,7 @@ export function start(api) {
     const holdMs = pop ? HM[(pop._config || pop.config).hash] : HOLD;
     timer = setTimeout(() => {
       timer = null; fired = true; buzz("medium");
+      pulse(held);
       if (rb) {   // room button: HA's own hold (fired on release) is unreliable and gets swallowed with the release, so run the hold_action here, once
         hz = true; const ha = document.querySelector("home-assistant"), hass = ha && ha.hass, h = holdOf(rb).hold_action, pa = h.perform_action || h.service;
         try {   // on-screen cue: a bulb pops up over the button, on (yellow) or off (grey); the target is the opposite of the current state of the lights this hold toggles
