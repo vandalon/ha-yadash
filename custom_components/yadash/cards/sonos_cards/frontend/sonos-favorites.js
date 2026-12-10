@@ -1148,7 +1148,9 @@ class SonosRadioBanner extends HTMLElement {
     const on = st && ps && (ps.state === "playing" || ps.state === "paused") && (inp || radio || (!a.entity_picture && a.media_content_id));
     if (!on) { this.style.display = "none"; this._key = null; return; }
     const lt = !!(h.themes && h.themes.darkMode === false);   // light theme: light backgrounds (the player card on top switches to dark text)
-    const key = (a.media_content_id || "") + "|" + src0 + "|" + (radio ? a.media_album_name : "") + "|" + lt;
+    const gl = !!getComputedStyle(this).getPropertyValue("--glass-player-idle-bg").trim();   // the glass theme can arrive after the first draw: part of the key, so it draws again
+    if (!gl && !this._glT) { this._h = h; let n = 0; const re = () => { this._glT = null; if (getComputedStyle(this).getPropertyValue("--glass-player-idle-bg").trim()) { this.hass = this._h; return; } if (++n < 20) this._glT = setTimeout(re, 250); }; this._glT = setTimeout(re, 250); }   // not there yet (page still loading): look again for 5 s, no wait for the next state change
+    const key = (a.media_content_id || "") + "|" + src0 + "|" + (radio ? a.media_album_name : "") + "|" + lt + "|" + gl;
     if (this._key === key) return;
     this._key = key;
     // TV audio (soundbar HDMI / optical) and line-in (phono / aux) have no artwork: draw a generated background instead
@@ -1160,6 +1162,8 @@ class SonosRadioBanner extends HTMLElement {
         : "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,5A7,7 0 0,1 19,12A7,7 0 0,1 12,19A7,7 0 0,1 5,12A7,7 0 0,1 12,5M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,11A1,1 0 0,1 13,12A1,1 0 0,1 12,13A1,1 0 0,1 11,12A1,1 0 0,1 12,11Z";
       const bg = lt ? (tv ? "radial-gradient(120% 140% at 85% 0%,#bfd8f3 0%,#d9e6f4 45%,#f1f5fa 100%)" : "radial-gradient(120% 140% at 85% 0%,#f0d2b9 0%,#f1e2d4 45%,#faf5f0 100%)")
         : tv ? "radial-gradient(120% 140% at 85% 0%,#2b5a8f 0%,#1d3557 45%,#0b1320 100%)" : "radial-gradient(120% 140% at 85% 0%,#8a4b22 0%,#4a2613 45%,#140b06 100%)";
+      const glass = gl;   // glass theme: the player on top has its own see-through background, so no blue banner under it (owner 2026-12-10)
+      if (glass) { this.style.display = ""; this.innerHTML = ""; this.style.cssText = this._c.fill ? "position:absolute;inset:0;z-index:0;pointer-events:none;background:none" : "display:none"; return; }
       const svg = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='" + (lt ? "black" : "white") + "' d='" + icon + "'/></svg>\")";
       this.style.display = ""; this.innerHTML = "";
       this.style.cssText = this._c.fill

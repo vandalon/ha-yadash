@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Player cards: with the glass theme every player without a cover or app look (TV, Apple TV, a Sonos on its TV input or line-in) has the same see-through background. No more blue, orange or dark grey backgrounds.
 - Up next on a Sonos speaker: the "Keep the music going" button shows only when it can do something, that is, when the speaker plays Apple Music by itself.
 - Music card: an artist that you open shows "Top songs" first, above the albums (Apple Music artists, 10 songs). A tap opens the list: play all, or start at any song; the songs after it follow.
 - BUG: opening a pop-up lit the gear button for 2 seconds, so one tap on it opened the settings at once. The gear now stays dim when a pop-up opens, and the first tap only shows "Tap again to open settings". The settings always need two taps or clicks, also when the gear is lit.
