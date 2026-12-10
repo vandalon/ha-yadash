@@ -291,7 +291,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
 
     def rname(rid): return R[rid]["name"] or areas.get(rid, {}).get("name", rid)
     def icon(rid): return R[rid]["icon"] or areas.get(rid, {}).get("icon") or room_icon_guess(rname(rid)) or "mdi:door"   # YADASH icon, then HA area icon, then a guess from the room name
-    def fname(e): return st.get(e, {}).get("attributes", {}).get("friendly_name", e)
+    def fname(e): return (registry_map_cached(snap).get(e) or {}).get("name") or st.get(e, {}).get("attributes", {}).get("friendly_name", e)   # the name you gave the entity ("Slot") first, not device + entity ("Voordeur Slot Slot")
     def vac_mode_entity(v):   # a vacuum's cleaning mode select on its device, when its options name at least two of the three modes
         dv = EDEV.get(v)
         return next((e for e, d in EDEV.items() if dv and d == dv and e.startswith("select.") and e in st
@@ -1478,7 +1478,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     css, pcss = spans(gcols), spans(min(pc, 2) if 1 <= pc <= 4 else 2)   # a phone: at most 2 columns wide (its grid shows 2 at 150px a tile), so no tile sticks out   # a phone (max-width 600px) has 2 columns (or popup_columns): the saved size is drawn there too, else it jumps back after Done
                     if css: c["card_mod"]["style"] += "@media (min-width: 601px) {\n" + css + "}\n@media (max-width: 600px) {\n" + pcss + "}\n"
                 elif c.get("type") not in ("heading", "grid") and (_szn(_szkey(c)) or 12) < 12:
-                    n_ = _szn(_szkey(c)); cm = c.setdefault("card_mod", {}); cm["style"] = (cm.get("style") or "") + "\n:host { display: block; width: calc(%s%% + %spx); }" % (round(n_ * 100 / 12, 3), round(n_ * 8 / 12 - 8, 3))   # as wide as n cells of a tile grid (8 px gaps): half = 50% - 4px, the width of a cell of a 2-column grid
+                    c["grid_options"] = dict(c.get("grid_options") or {}, columns=_szn(_szkey(c)))   # the pop-up grid has 12 columns: the card spans that share, so two halves sit next to each other (a width on a full row put them under each other)
             for c in out:   # a stored height ({columns, rows}): the card's grid rows (a camera card, a media card)
                 v = SZ.get(_szkey(c)) if isinstance(c, dict) and c.get("type") not in ("heading", "grid") else None
                 if isinstance(v, dict) and isinstance(v.get("rows"), int) and 1 <= v["rows"] <= 12: c["grid_options"] = dict(c.get("grid_options") or {}, rows=v["rows"])

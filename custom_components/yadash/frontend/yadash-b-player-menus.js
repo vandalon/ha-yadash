@@ -119,7 +119,7 @@ export function start(api) {
     };
     let shown = "";
     const render = () => {
-      const st = api.hass().states, g = grp(), list = g.length > 1 ? [[id, "This speaker (leave the group)"], ...peers()] : peers();   // grouped: the speaker itself can leave
+      const st = api.hass().states, g = grp(), list = g.length > 1 ? [[id, ((st[id] || {}).attributes || {}).friendly_name || id], ...peers()] : peers();   // grouped: the speaker itself can leave
       shown = JSON.stringify([g, list, status]); const fe = document.activeElement && document.activeElement.closest && wrap.contains(document.activeElement) ? document.activeElement.dataset.ent : null;
       card.innerHTML = '<div style="padding:8px 16px 6px;font-size:15px;font-weight:600"></div>'; card.firstChild.textContent = (st[id] && st[id].attributes.friendly_name) || id;
       if (!list.length) { const m = document.createElement("div"); m.style.cssText = "padding:8px 16px;font-size:14px;opacity:.75;max-width:260px"; m.textContent = "No other players of this kind to group with."; card.appendChild(m); }
@@ -128,7 +128,7 @@ export function start(api) {
         const row = document.createElement("div");
         row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 16px;border-radius:16px;cursor:pointer;touch-action:manipulation" + (pending ? ";opacity:.3;cursor:default" : "");
         row.innerHTML = '<span></span><span style="width:40px;height:22px;border-radius:11px;position:relative;flex:none;background:' + (on ? "var(--primary-color,#03a9f4)" : "rgba(127,127,127,.4)") + '"><span style="position:absolute;top:3px;left:' + (on ? 21 : 3) + 'px;width:16px;height:16px;border-radius:50%;background:#fff"></span></span>';
-        row.firstChild.textContent = name; row.dataset.ent = ent; row.tabIndex = 0; row.setAttribute("role", "switch"); row.setAttribute("aria-checked", String(on)); row.setAttribute("aria-label", name);
+        row.firstChild.textContent = ent === id ? name + " (me)" : name; if (ent === id) row.firstChild.style.fontWeight = "700"; row.dataset.ent = ent;   // the speaker itself: its own name, bold, "(me)" row.tabIndex = 0; row.setAttribute("role", "switch"); row.setAttribute("aria-checked", String(on)); row.setAttribute("aria-label", name);
         row.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); row._act(ev); } });   // keyboard: Enter / Space switch it
         row._act = ev => {
           ev.stopPropagation(); if (status === "Applying\u2026" || Date.now() - lastAct < 600) return; lastAct = Date.now();
@@ -152,7 +152,7 @@ export function start(api) {
     render(); document.body.appendChild(wrap); try { wrap.showPopover(); } catch (x) { /* no popover support: stays a fixed layer */ }
     wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");   /* a modal: the pop-up under it leaves Esc to this menu */ wrap.setAttribute("aria-label", "Group " + ((h0.states[id].attributes || {}).friendly_name || id)); window.addEventListener("keydown", esc, true); window.addEventListener("hashchange", gone); window.addEventListener("popstate", gone);
     { const r0 = card.querySelector("[data-ent]"); if (r0) try { r0.focus({ preventScroll: true }); } catch (x) {} }
-    live = setInterval(() => { if (!wrap.isConnected) clearInterval(live); else if (status !== "Applying\u2026") { const g = grp(), list = g.length > 1 ? [[id, "This speaker (leave the group)"], ...peers()] : peers(); if (JSON.stringify([g, list, status]) !== shown) render(); } }, 1500);   // redraw only when the group or the list changed   // only while the menu is open: keeps the switches in step with the real group
+    live = setInterval(() => { if (!wrap.isConnected) clearInterval(live); else if (status !== "Applying\u2026") { const g = grp(), list = g.length > 1 ? [[id, ((api.hass().states[id] || {}).attributes || {}).friendly_name || id], ...peers()] : peers(); if (JSON.stringify([g, list, status]) !== shown) render(); } }, 1500);   // redraw only when the group or the list changed   // only while the menu is open: keeps the switches in step with the real group
     // pop-ups can keep pointer capture or swallow taps, so rows would never see their own: hit-test at window level while the menu is open
     const hit = ev => {
       if (!wrap.isConnected) { ["pointerup", "click"].forEach(t => window.removeEventListener(t, hit, true)); return; }

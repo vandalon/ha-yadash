@@ -170,7 +170,7 @@
 .ph button{font:inherit;color:var(--primary-color);background:none;border:1px solid currentColor;border-radius:999px;padding:4px 12px;cursor:pointer}
 .backdrop{position:fixed;inset:0;z-index:var(--popup-card-z,6);background:var(--popup-card-backdrop,rgba(0,0,0,.12));backdrop-filter:var(--yadash-lite-blur,var(--popup-card-filter,blur(var(--popup-card-blur,6px))));-webkit-backdrop-filter:var(--yadash-lite-blur,var(--popup-card-filter,blur(var(--popup-card-blur,6px))));touch-action:none}
 .panel{position:fixed;z-index:calc(var(--popup-card-z,6) + 1);box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;color:var(--primary-text-color);
-  background:var(--popup-card-background,var(--ha-card-background,var(--card-background-color,#1c1c1e)));will-change:transform;
+  background:var(--yadash-lite-popup,var(--popup-card-background,var(--ha-card-background,var(--card-background-color,#1c1c1e))));will-change:transform;
   backdrop-filter:var(--yadash-lite-blur,var(--popup-card-panel-filter,none));-webkit-backdrop-filter:var(--yadash-lite-blur,var(--popup-card-panel-filter,none))}
 .panel::before{content:"";display:var(--popup-card-rim-display,none);position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:200;
   background:linear-gradient(90deg,var(--glass-rim-faint,transparent) 0%,var(--glass-rim-mid,transparent) 7%,var(--glass-rim-edge,transparent) 20%,var(--glass-rim-edge,transparent) 80%,var(--glass-rim-mid,transparent) 93%,var(--glass-rim-faint,transparent) 100%);

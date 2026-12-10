@@ -117,7 +117,7 @@ def snapshot_from_parts(p: dict[str, Any]) -> dict[str, Any]:
         "states": {s.entity_id: {"state": s.state, "attributes": dict(s.attributes)} for s in p["states"]},
         "entities": [{"entity_id": e.entity_id, "area_id": e.area_id, "device_id": e.device_id, "hidden_by": e.hidden_by, "disabled_by": e.disabled_by,
                       "entity_category": e.entity_category, "platform": e.platform, "unique_id": e.unique_id,
-                      "translation_key": getattr(e, "translation_key", None), "original_name": getattr(e, "original_name", None)} for e in p["entities"]],   # English in any HA language (appliance detection)
+                      "translation_key": getattr(e, "translation_key", None), "original_name": getattr(e, "original_name", None), "name": getattr(e, "name", None)} for e in p["entities"]],   # English in any HA language (appliance detection)
         "devices": [_device(d, by_id) for d in (by_id.get(i) for i in used) if d],
         "areas": [{"area_id": a.id, "name": a.name, "icon": a.icon, "floor_id": a.floor_id, "temperature_entity_id": getattr(a, "temperature_entity_id", None),
                    "humidity_entity_id": getattr(a, "humidity_entity_id", None)} for a in p["areas"]],
@@ -529,7 +529,7 @@ def _make_first(entry: ConfigEntry, mgr: Manager):
 _WATCH = {
     ar.EVENT_AREA_REGISTRY_UPDATED: {"name", "icon", "floor_id", "temperature_entity_id", "humidity_entity_id"},
     dr.EVENT_DEVICE_REGISTRY_UPDATED: {"area_id", "name", "name_by_user", "manufacturer", "model", "connections", "parent_device_id"},
-    er.EVENT_ENTITY_REGISTRY_UPDATED: {"area_id", "device_id", "hidden_by", "disabled_by", "entity_category", "entity_id", "platform"},
+    er.EVENT_ENTITY_REGISTRY_UPDATED: {"area_id", "device_id", "hidden_by", "disabled_by", "entity_category", "entity_id", "platform", "name"},   # name: a renamed entity shows its new name at once
     fr.EVENT_FLOOR_REGISTRY_UPDATED: {"name", "icon", "level"},
 }
 

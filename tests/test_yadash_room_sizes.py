@@ -31,9 +31,9 @@ def test_columns_option_changes_the_span():
     assert "span 1;" in g["styles"]
 
 
-def test_full_width_card_gets_a_width():
+def test_full_width_card_gets_a_width():   # 6 of the 12 pop-up columns, so two halves sit next to each other
     c = next(c for c in pop({"sizes": {"light.living_all": 6}}) if c.get("entity") == "light.living_all")
-    assert "width: calc(50.0% + -4.0px)" in c["styles"]   # as wide as one cell of a 2-column grid (8 px gap)
+    assert c["grid_options"]["columns"] == 6 and "width: calc" not in str(c.get("styles") or "")
 
 
 def test_full_width_of_a_grid_cell_is_the_whole_row():   # it dropped back to half on a phone
