@@ -78,7 +78,7 @@ def test_every_slide_has_chips_to_the_other_players_without_a_select_helper():
                      if (c.get("tap_action") or {}).get("action") == "fire-dom-event" and "media_carousel" in c["tap_action"]]
             assert sorted(c["tap_action"]["media_carousel"] for c in chips) == sorted(o for o in opts if o != str(sl["option"]))
             icons = {c["tap_action"]["media_carousel"]: c["icon"] for c in chips}
-            assert icons.get("media_player.atv_woonkamer", "mdi:set-top-box") == "mdi:set-top-box" and icons.get("media_player.woonkamer_tv", "mdi:television") == "mdi:television"
+            assert icons.get("media_player.atv_woonkamer", "mdi:apple") == "mdi:apple" and icons.get("media_player.woonkamer_tv", "mdi:television") == "mdi:television"
 
 
 def _right(card):   # (top, right) of an absolute overlay chip card
@@ -95,7 +95,7 @@ def test_switch_chips_sit_at_the_right_end_of_the_button_row():
             sw = [c for c in sl["cards"] if c.get("type") in ("custom:mushroom-chips-card", "custom:yadash-chips-card") and any((x.get("tap_action") or {}).get("action") == "fire-dom-event" for x in c["chips"])]
             assert len(sw) == 1 and _right(sw[0]) == (86, 8)   # bottom row, outermost right
             icons = [x["icon"] for x in sw[0]["chips"]]
-            assert icons == sorted(icons, key=["mdi:music-box-multiple-outline", "mdi:speaker", "mdi:television", "mdi:set-top-box"].index)   # music, TV, Apple TV from left to right
+            assert icons == sorted(icons, key=["mdi:music-box-multiple-outline", "mdi:speaker", "mdi:television", "mdi:apple"].index)   # music, TV, Apple TV from left to right
             if sl["option"] != "media_player.ma_woonkamer": continue
             k = len(sw[0]["chips"]); stack = sl["cards"][0]["card"]["cards"]
             chips = [c for c in stack if c.get("type") in ("custom:mushroom-chips-card", "custom:yadash-chips-card")]

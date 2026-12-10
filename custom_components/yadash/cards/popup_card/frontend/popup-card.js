@@ -202,7 +202,7 @@
 .sheet:not(.nosafe) .body::after{content:"";display:block;flex:none;height:env(safe-area-inset-bottom,0px)}   /* room for the home indicator, on top of the padding */
 .full .body{display:flex;flex-direction:column}.full .grid{flex:1 1 auto}
 .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--popup-card-row-gap,8px) var(--popup-card-gap,8px);align-content:start}
-.grid>*{grid-column:span 12;min-width:0;display:block}   /* a hidden card (visibility conditions) sets display:none inline, which still wins */
+.grid>*{grid-column:span 12;min-width:0;display:block}.grid>[yd-empty]{display:none !important}   /* a card with nothing to show (a quiet alert list): no cell, no gap */   /* a hidden card (visibility conditions) sets display:none inline, which still wins */
 .win.mcol .grid{grid-template-columns:repeat(var(--popup-card-window-columns,2),minmax(0,1fr));grid-auto-rows:1px;row-gap:0;grid-auto-flow:row dense}   /* window_columns: columns side by side, */
 .win.mcol .grid>*{grid-column:span 1 !important;align-self:start}   /* each card one column wide and as tall as it is (row span set by _masonry, 1 px rows) */`;
 
@@ -390,7 +390,7 @@
           el.style.gridColumn = "span " + cols; el.__pcCols = cols; el.__pcMin = parseFloat(g.min_width) || 0; el.__pcPhone = clamp(parseInt(g.phone_columns, 10) || 0, 0, 12);   // min_width: below that many px the card takes the whole row
           if (typeof g.rows === "number") el.style.height = this._rowsH(g.rows);
           el.__pcRows = g.rows;   // rows from the config (a number, "auto" or nothing)
-          this._grid.appendChild(el); return el;
+          this._grid.appendChild(el); if (typeof g.rows === "number") this._fixedRO().observe(el); return el;
         });
         this._fitSpans();
         if (this._open) requestAnimationFrame(() => this._watchMasonry());
@@ -406,6 +406,25 @@
     _watchMasonry() {   // cards change height (they load, open a section ...): lay out again
       if (!this._mro) this._mro = new ResizeObserver(() => { cancelAnimationFrame(this._mraf); this._mraf = requestAnimationFrame(() => this._masonry()); });
       this._mro.disconnect(); this._kids.forEach(k => this._mro.observe(k)); this._masonry();
+    }
+    // A card with a fixed size (rows) must stay in its cell: a picture card (camera, image: it keeps its shape) gets narrower until it fits,
+    // centred with margin at the sides; a card that grows with its content (lists, text) gets the cell's height and scrolls inside.
+    _fixedRO() { return this._fro || (this._fro = new ResizeObserver(es => es.forEach(e => { const el = e.target.__pcCell || e.target; cancelAnimationFrame(el.__fitRaf); el.__fitRaf = requestAnimationFrame(() => this._fitFixed(el)); }))); }
+    _fitFixed(el) {
+      const c = el.firstElementChild, C = el.clientHeight, W = el.clientWidth;
+      if (!c || !C || !W) { if ((el.__fitTry = (el.__fitTry || 0) + 1) < 40) setTimeout(() => this._fitFixed(el), 250); return; }   // the card loads later
+      if (!c.__pcCell) { c.__pcCell = el; this._fixedRO().observe(c); }   // the card itself: it can grow later (a picture loads)
+      const f = el.__fit; if (f && f.W === W && f.C === C && (f.m !== "none" || c.offsetHeight <= C + 1)) return;
+      const st = c.style; st.width = st.marginInline = st.height = st.overflow = ""; let m = "none";
+      if (c.offsetHeight > C + 1) {
+        if (getComputedStyle(c).display === "inline") st.display = "block";
+        st.width = Math.floor(W * C / c.offsetHeight) + "px"; st.marginInline = "auto";
+        if (c.offsetHeight <= C + 1) m = "narrow"; else { st.width = st.marginInline = ""; st.height = "100%"; st.overflow = "auto"; m = "scroll"; }
+      }
+      const hc = c.shadowRoot && c.shadowRoot.querySelector("ha-card");   // a card that fills its cell itself (markdown, entities) cuts its content off: let it scroll
+      if (m === "none" && hc && hc.scrollHeight > hc.clientHeight + 1 && getComputedStyle(hc).overflowY !== "visible") { hc.style.overflowY = "auto"; m = "scroll"; }
+      el.__fit = { W, C, m }; el.setAttribute("yd-fit", m);
+      if (m === "none" && (el.__fitLate = (el.__fitLate || 0) + 1) < 5) setTimeout(() => { el.__fit = null; this._fitFixed(el); }, 1000);   // content that arrives later (a markdown, a list) does not resize the cell
     }
     _rowsH(n) { return `calc(${n} * var(--row-height, 56px) + ${n - 1} * var(--popup-card-row-gap, 8px))`; }
     // A card that fills its grid cell (map, picture, iframe ...) has no height of its own in a grid row: give it the rows it asks for

@@ -90,6 +90,8 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
             if dom in BY_CLASS:
                 dc = st[e].get("attributes", {}).get("device_class")
                 g = dc.replace("_", " ").capitalize() if dc else ""
+                if dom == "sensor" and g and st[e].get("attributes", {}).get("state_class") in ("total", "total_increasing"):
+                    g += " totals"   # counters (daily, monthly, lifetime): their own group, folded at first (yadash-fold.js: keys ending in -totals)
             elif dom == "switch" and not is_power(e):
                 g = OTHER   # settings and feature switches: one group at the end, no master switch
             else:
@@ -107,23 +109,44 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
             secs = [{"type": "grid", "column_span": min(3, G["max_columns"]), "cards": [{"type": "heading", "heading": g or rest},
                      *({**cam(e), **({"styles": HIDDEN_STYLE} if e in hidden else {})} for e in groups[g])]} for g in order]
             order = []
-        if dom in SWITCHABLE and len(order) > 1:
-            secs.append({"type": "grid", "column_span": G["max_columns"], "cards": [{"type": "custom:yadash-master-card", "name": "All " + title.lower(), "icon": icon, "grid_options": {"columns": "full"}, "entities": main, "power": sorted({power(e) for e in main if power(e)})}]})
+        from .generator import fold_head, FOLD_CSS, FLOORC   # (lazy: the generator imports this module)
+        import re as _re
+        fk = lambda g: "f-d-" + _re.sub(r"[^a-z0-9]+", "-", (dom + " " + g).lower()).strip("-")   # noqa: E731  fold key per tab and group
+        allc = ({"type": "custom:yadash-master-card", "button": True, "name": "All " + title.lower(), "icon": icon, "entities": main, "power": sorted({power(e) for e in main if power(e)})}
+                if dom in SWITCHABLE and len(order) > 1 else None)   # the whole tab: a button on the search field's line
         for g in order:
             label = "Other switches" if g == OTHER else g or rest
             on = [e for e in groups[g] if e not in hidden]
-            head = ({"type": "custom:yadash-master-card", "name": label, "entities": on, "power": sorted({power(e) for e in on if power(e)})} if dom in SWITCHABLE and on and g != OTHER
-                    else {"type": "heading", "heading": label})
+            allb = ([{"type": "custom:yadash-master-card", "button": True, "name": "All", "icon": icon, "entities": on, "power": sorted({power(e) for e in on if power(e)})}]
+                    if dom in SWITCHABLE and len(on) > 1 and g != OTHER and dom != "camera" else [])   # the group's switch: the first button of the group, the same size as the others
+            head = fold_head(fk(label), icon, FLOORC[order.index(g) % len(FLOORC)], label, len(groups[g]))
             tiles = [{**({"type": "custom:yadash-master-card", "name": name(e), "icon": st[e].get("attributes", {}).get("icon") or {"light": "mdi:lightbulb", "fan": "mdi:fan", "switch": "mdi:power-socket-eu"}.get(dom, "mdi:toggle-switch"), "entities": [e], "power": [power(e)], "grid_options": {"columns": 6}}
                          if power(e) else {"type": "tile", "entity": e}), **({"styles": HIDDEN_STYLE} if e in hidden else {})} for e in groups[g]]
             for t_ in tiles: t_.pop("grid_options", None)
-            secs.append({"type": "vertical-stack", "cards": [head, {"type": "grid", "columns": 2, "square": False, "cards": tiles}]})   # one group: its heading (or group switch) over its tiles
+            body = [{"type": "grid", "columns": 2, "square": False, "cards": allb + tiles}]
+            if dom in ("sensor", "binary_sensor"):   # per device (owner 2026-12-10): a device with 2+ sensors here gets a sub-heading and short names; single ones stay together on top with their full name
+                devs: dict[str, list[int]] = {}
+                for i, e in enumerate(groups[g]): devs.setdefault((reg.get(e) or {}).get("device_id") or "", []).append(i)
+                dname = {d["id"]: d.get("name_by_user") or d.get("name") or "" for d in snap.get("devices") or []}
+                multi = [d for d, ix in devs.items() if d and len(ix) > 1 and dname.get(d)]
+                if multi:
+                    singles = [tiles[i] for d, ix in devs.items() if d not in multi for i in ix]
+                    body = [{"type": "grid", "columns": 2, "square": False, "cards": singles}] if singles else []
+                    for d in sorted(multi, key=lambda d: dname[d].lower()):
+                        dn = dname[d]
+                        def short(e, dn=dn):
+                            n = name(e); return n[len(dn):].strip(" -·:") if n.lower().startswith(dn.lower() + " ") else n
+                        body += [{"type": "heading", "heading": dn, "heading_style": "subtitle"},
+                                 {"type": "grid", "columns": 2, "square": False, "cards": [{**tiles[i], "name": short(groups[g][i])} if tiles[i].get("type") == "tile" else tiles[i] for i in devs[d]]}]
+            secs.append({"type": "vertical-stack", "cards": [head, {"type": "vertical-stack", "cards": body, "styles": FOLD_CSS % fk(label)}]})   # one group: the heading as on the home page (a tap folds it) over its buttons
         if dom == "camera": view = {"type": "sections", "title": title, "path": "d-" + dom.replace("_", "-"), "icon": icon, "max_columns": G["max_columns"], "sections": secs}
         else:   # masonry: each column stacks its groups without the gaps a sections view leaves next to a long list; a search field first
-            cards = [{"type": "custom:yadash-tab-search"}] + [c for x in secs for c in (x["cards"] if x.get("type") == "grid" else [x])]
+            cards = [{"type": "custom:yadash-tab-search", **({"all": allc} if allc else {})}] + [c for x in secs for c in (x["cards"] if x.get("type") == "grid" else [x])]
             view = {"type": "masonry", "title": title, "path": "d-" + dom.replace("_", "-"), "icon": icon, "cards": cards}
         bg, bg_modes = view_background(G)   # an old preset gets its new look; a second one for dark mode
         if bg: view["background"] = bg
         if G.get("theme") and G["theme"] != "none": view["theme"] = G["theme"]
+        from .assets import styles_pass
+        styles_pass(view)   # card_mod -> styles, as on the home page (the group headings)
         views.append(view)
     return views

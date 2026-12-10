@@ -79,9 +79,16 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
       await p.goto(p.url().split("#")[0].replace(/\/[^/]*$/, "/d-binary-sensor")); await L.sleep(7000);
       const box = await p.evaluate(() => { const s = window.__deep("yadash-tab-search")[0]; if (!s) return null; const r = s.shadowRoot.querySelector("input").getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; });
       if (t.ok(box, "domain tabs: a search field is on the tab")) {
+        const wd = await p.evaluate(() => { const s = window.__deep("yadash-tab-search")[0], v = window.__deep("hui-masonry-view")[0], c = v && v.shadowRoot.querySelector("#columns"); return s && c ? [Math.round(s.getBoundingClientRect().width), Math.round(c.getBoundingClientRect().width)] : null; });
+        t.ok(wd && wd[0] >= wd[1] - 24, "domain tabs: the search field spans the full width, above the columns", JSON.stringify(wd));
         const vis = () => p.evaluate(() => window.__deep("hui-card").filter((c) => (c.config || {}).type === "tile" && c.offsetParent).map((c) => c.config.entity));
         const all = await vis(); await p.mouse.click(box[0], box[1]); await p.keyboard.type("door"); await L.sleep(800); const hit = await vis();
         t.ok(hit.length > 0 && hit.length < all.length, "domain tabs: the search leaves only the matching tiles", hit.length + " of " + all.length);
+        await p.goto(p.url().split("#")[0].replace(/\/[^/]*$/, "/d-sensor")); await L.sleep(7000);   // sensors: a device sub-heading, counters in a "... totals" group folded at first
+        const sg = await p.evaluate(() => ({ subs: window.__deep("hui-card").filter((c) => (c.config || {}).type === "heading" && c.offsetParent).length,
+          folded: window.__deep("yadash-template-chip").filter((x) => / totals/.test(x.shadowRoot ? x.shadowRoot.textContent : "")).length }));
+        t.ok(sg.subs > 0, "sensors tab: a device with several sensors gets its own sub-heading", JSON.stringify(sg.subs));
+        t.ok(sg.folded > 0, "sensors tab: counters go to a \"... totals\" group", String(sg.folded));
       }
     }
     // 9. A card you added in a room pop-up moves among the room's cards, into their group (2026-12-10: it could only move among your own cards)
@@ -100,6 +107,27 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
       const lt2 = ((ps.find((x) => x[0] === (op.rg9 || {}).ref) || [])[1]); t.ok(lt2 !== undefined && ct !== undefined && (op.rg9.after ? ct >= lt2 - 8 && ct - lt2 < 130 : Math.abs(lt2 - ct) < 8), "own card: the camera stands right after the lock it was dropped by (same row, or the next row when that row is full)", JSON.stringify({ ps, op }));
       await L.clearHash(p); await L.sleep(800);
     }
+    // 13. a camera resized in a room pop-up (a set height) stays inside its cell: the picture fits with margins, it does not overlap the next row (owner 2026-12-10)
+    await use((o) => { const r = o.rooms.entrance = { ...(o.rooms.entrance || {}) }; r.sizes = { ...(r.sizes || {}), "camera.demo_camera": 8 }; });
+    await L.setHash(p, "#room-entrance"); await L.sleep(5000);
+    const cam = await p.evaluate(() => { const c = window.__deep("hui-card").find((c) => (c.config || {}).entity === "camera.demo_camera" && c.getBoundingClientRect().width > 0), k = window.__deep("camera-snapshot-card").find((x) => x.getBoundingClientRect().width > 0);
+      if (!c || !k) return null; const a = c.getBoundingClientRect(), b = k.shadowRoot.querySelector("ha-card").getBoundingClientRect(); return { over: Math.round(b.bottom - a.bottom), cell: Math.round(a.height), card: Math.round(b.height) }; });
+    t.ok(cam && cam.over <= 1, "room pop-up: a resized camera stays inside its cell (no overlap with the next row)", JSON.stringify(cam));
+    await L.clearHash(p); await L.sleep(800);
+    // 14. cards of a set size (rows) stay in their cell: a picture card narrows (margin at the sides), a long card scrolls inside; a quiet alert list with nothing takes no space (owner 2026-12-10, Entree)
+    await use((o) => { const r = o.rooms.entrance = { ...(o.rooms.entrance || {}) }; r.extra_cards = [{ type: "picture-entity", entity: "camera.demo_camera", camera_view: "auto", grid_options: { columns: 12, rows: 2 }, view_layout: { yadash_id: "fx1" } }, { type: "markdown", content: Array.from({ length: 30 }, (_, i) => "Line " + i).join("\n\n"), grid_options: { columns: 12, rows: 2 }, view_layout: { yadash_id: "fx2" } }]; });
+    await L.setHash(p, "#room-entrance"); await L.sleep(6000);
+    const fx = await p.evaluate(() => { const vis = (c) => c.getBoundingClientRect().width > 0, cells = window.__deep("hui-card").filter((c) => vis(c) && c.config && (c.config.type === "picture-entity" || c.config.type === "markdown") && (c.config.grid_options || {}).rows === 2);
+      const out = cells.map((c) => { const a = c.getBoundingClientRect(), k = c.firstElementChild, b = k ? k.getBoundingClientRect() : a; return { t: c.config.type, fit: c.getAttribute("yd-fit"), over: Math.round(b.bottom - a.bottom), w: Math.round(b.width), cw: Math.round(a.width) }; });
+      const cell = cells.find((c) => c.config.type === "picture-entity"), pc = window.__deep("popup-card").find((x) => (x._kids || []).includes(cell)); let nar = null;
+      if (cell && pc) { const d = document.createElement("div"); d.style.cssText = "display:block;aspect-ratio:16/9"; cell.prepend(d); cell.__fit = null; pc._fitFixed(cell);   // a card that keeps its shape (as a Scrypted camera)
+        const a = cell.getBoundingClientRect(), b = d.getBoundingClientRect(); nar = { fit: cell.getAttribute("yd-fit"), w: Math.round(b.width), cw: Math.round(a.width), over: Math.round(b.bottom - a.bottom) }; d.remove(); cell.__fit = null; pc._fitFixed(cell); }
+      const al = window.__deep("alert-list").filter((x) => (x._c || {}).quiet && x.shadowRoot.querySelector("#l") && !x.shadowRoot.querySelector("#l").textContent.trim()).map((x) => getComputedStyle(x.parentNode).display); return { out, al, nar }; });
+    const pic = fx.out.find((x) => x.t === "picture-entity"), md = fx.out.find((x) => x.t === "markdown");
+    t.ok(pic && pic.over <= 1 && fx.nar && fx.nar.fit === "narrow" && fx.nar.over <= 1 && fx.nar.w < fx.nar.cw, "room pop-up: a picture card of a set size gets narrower and stays in its cell", JSON.stringify({ pic, nar: fx.nar }));
+    t.ok(md && md.over <= 1 && md.fit === "scroll", "room pop-up: a long card of a set size scrolls inside its cell", JSON.stringify(md));
+    t.ok(fx.al.length > 0 && fx.al.every((d) => d === "none"), "room pop-up: a quiet alert list with nothing to show takes no space", JSON.stringify(fx.al));
+    await L.clearHash(p); await L.sleep(800);
     await ws(p, { type: "yadash/edit/restore", options: orig }); await L.sleep(6000); await p.reload(); await L.openDash(s); await stub();
     // 10. Player card: a picture that is not square keeps its shape (2026-12-10: an Apple TV still was drawn square, stretched)
     const sh = await p.evaluate(async () => { const c = window.__deep("advanced-media-card").find((x) => x._art && x._crop); if (!c) return "no player card";

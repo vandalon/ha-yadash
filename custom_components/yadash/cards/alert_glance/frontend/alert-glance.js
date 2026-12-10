@@ -72,7 +72,11 @@ class AlertList extends HTMLElement {
   _fromEntities() {   // entity mode: concatenate the items attribute of the given sensors
     const s = this._hass.states; this._n = [].concat(...this._c.entities.map(e => (s[e] && s[e].attributes.items) || [])); if (this._c.area) this._n = this._n.filter(x => x.a === this._c.area); this._draw();   // area: only the items of that room (a room pop-up)
   }
-  connectedCallback() { if (this._c && this._c.entities) { if (this._hass) this._fromEntities(); } else this._sub(); }
+  _cell() {   // quiet and nothing to show: the grid cell around it goes too (the pop-up hides a [yd-empty] cell; hui-card resets its own display)
+    const hc = this.parentNode; if (!this._c || !this._c.quiet || !hc || hc.localName !== "hui-card") return;
+    hc.style.display = this._empty ? "none" : ""; hc.toggleAttribute("yd-empty", !!this._empty);
+  }
+  connectedCallback() { requestAnimationFrame(() => this._cell()); if (this._c && this._c.entities) { if (this._hass) this._fromEntities(); } else this._sub(); }
   disconnectedCallback() { if (this._unsub) { this._unsub.then(u => u()).catch(() => {}); this._unsub = null; } }
   _sub() {
     const c = this._c, h = this._hass;
@@ -103,7 +107,7 @@ class AlertList extends HTMLElement {
       if (r.dataset.d) { sessionStorage.setItem("alertBack", location.pathname); history.pushState(null, "", "/config/devices/device/" + r.dataset.d); window.dispatchEvent(new CustomEvent("location-changed")); }
       else if (r.dataset.e) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: r.dataset.e }, bubbles: true, composed: true }));
     };
-    if (this._c.quiet) { this.style.display = html ? "" : "none"; const hc = this.parentNode; if (hc && hc.localName === "hui-card") hc.style.display = html ? "" : "none"; if (!html) { el.innerHTML = ""; return; } }   // quiet (a room pop-up): nothing at all while all is fine, also no empty grid cell (its gap)
+    if (this._c.quiet) { this.style.display = html ? "" : "none"; this._empty = !html; this._cell(); if (!html) { el.innerHTML = ""; return; } }   // quiet (a room pop-up): nothing at all while all is fine, also no empty grid cell (its gap)
     el.innerHTML = html || `<div class="ok"><ha-icon icon="mdi:check-circle"></ha-icon>All OK</div>`;
   }
   _ignore(r, b) {   // first tap: the eye turns orange with "Tap again to ignore" for 2 s (as Hide in the doors pop-up); a second tap in that time ignores the item

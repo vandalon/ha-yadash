@@ -11,8 +11,11 @@
   const LS = "yadash-fold", root = document.documentElement;
   let st = {};
   try { st = JSON.parse(localStorage.getItem(LS) || "{}") || {}; } catch (e) { st = {}; }
+  const dflt = k => /-totals$/.test(k);   // a "... totals" group (domain tabs: counters) starts folded; st[k] = 0 = you opened it
+  const folded = k => (k in st ? !!st[k] : dflt(k));
+  const seen = new Set();
   const apply = k => {
-    if (st[k]) { root.style.setProperty("--yadash-fold-" + k, "none"); root.style.setProperty("--yadash-rot-" + k, "180deg"); root.style.setProperty("--yadash-on-" + k, "inline-flex"); }
+    if (folded(k)) { root.style.setProperty("--yadash-fold-" + k, "none"); root.style.setProperty("--yadash-rot-" + k, "180deg"); root.style.setProperty("--yadash-on-" + k, "inline-flex"); }
     else { root.style.removeProperty("--yadash-fold-" + k); root.style.removeProperty("--yadash-rot-" + k); root.style.removeProperty("--yadash-on-" + k); }
   };
   const cards = new Set();   // hui-cards of a group (fold key), seen since load; the disconnected ones are dropped at each tap
@@ -27,7 +30,7 @@
     if (typeof orig !== "function" || typeof P._setElementVisibility !== "function" || orig.__yadash) return;   // another Home Assistant: the CSS still hides the card (the cell stays)
     const wrapped = function (t) {
       const k = keyOf(this.config);
-      if (k) { cards.add(this); if (st[k] && this._element && this.hass) return void this._setElementVisibility(false); }
+      if (k) { cards.add(this); if (!seen.has(k)) { seen.add(k); if (dflt(k)) apply(k); } if (folded(k) && this._element && this.hass) return void this._setElementVisibility(false); }
       return orig.call(this, t);
     };
     wrapped.__yadash = true; P._updateVisibility = wrapped;
@@ -37,7 +40,7 @@
   window.addEventListener("ll-custom", e => {
     const k = e.detail && e.detail.yadash_fold;
     if (typeof k !== "string" || !/^[a-z0-9-]+$/.test(k)) return;
-    if (st[k]) delete st[k]; else st[k] = 1;
+    if (folded(k)) { if (dflt(k)) st[k] = 0; else delete st[k]; } else { if (dflt(k)) delete st[k]; else st[k] = 1; }
     apply(k); refresh(k);
     try { localStorage.setItem(LS, JSON.stringify(st)); } catch (e2) { /* private mode */ }
   });

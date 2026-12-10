@@ -29,10 +29,11 @@ const glide = el => {   // a one-line name that is cut off: when the card comes 
 };
 const fit = el => {   // a name that is too long first gets a smaller font, down to 85 %; the scroll is for what still does not fit
   const n = (el.shadowRoot || el).querySelector(".bubble-name"); if (!n || n.__ydGlide || !n.clientWidth) return;
-  n.style.removeProperty("font-size"); const cs = getComputedStyle(n), fs = parseFloat(cs.fontSize), txt = n.textContent.trim();
-  const cx = (glide.cv = glide.cv || document.createElement("canvas")).getContext("2d"); cx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-  const w = cx.measureText(txt).width + (parseFloat(cs.letterSpacing) || 0) * txt.length; if (w <= n.clientWidth) return;
-  n.style.setProperty("font-size", Math.max((el.config && el.config.yadash_fit_min) || .85, n.clientWidth / w) * fs + "px", "important");
+  n.style.removeProperty("font-size"); const fs = parseFloat(getComputedStyle(n).fontSize);
+  const rg = document.createRange(); rg.selectNodeContents(n); const w = rg.getBoundingClientRect().width;   // the drawn text, in the fonts it really uses (a canvas guess missed a larger font on an inner part)
+  if (w <= n.clientWidth + .5) return;
+  n.style.setProperty("font-size", Math.max((el.config && el.config.yadash_fit_min) || .85, (n.clientWidth - 1) / w) * fs + "px", "important");
+  n.querySelectorAll("*").forEach(c => c.style.setProperty("font-size", "inherit", "important"));   // an inner part with its own size follows
 };
 const ease = x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
 const seenIn = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) setTimeout(() => { fit(e.target); glide(e.target); }, 300); }), { threshold: 0.9 });

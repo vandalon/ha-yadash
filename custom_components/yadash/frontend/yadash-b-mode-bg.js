@@ -14,7 +14,9 @@ export function start(api) {
   };
   mo = new MutationObserver(set); mo.observe(root, { attributes: true, attributeFilter: ["style", "class"] });
   window.addEventListener("yadash-behaviour", set); offs.push(() => window.removeEventListener("yadash-behaviour", set));
+  window.addEventListener("location-changed", set); offs.push(() => window.removeEventListener("location-changed", set));
   set();
+  let n = 0; const t = setInterval(() => { set(); if (++n >= 40) clearInterval(t); }, 250); offs.push(() => clearInterval(t));   // a page load: the mode or the dashboard config can come after start (a reload of a domain tab showed the light background in dark mode)
 }
 export function stop() {
   if (mo) mo.disconnect(); mo = null; offs.forEach(f => f()); offs = [];

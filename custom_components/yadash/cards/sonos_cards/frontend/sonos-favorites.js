@@ -398,8 +398,14 @@ class SonosFavorites extends HTMLElement {
   // config.streams: { "<name>": "<stream url>" } plays that URL as a Sonos radio stream instead of the favorite (for items Sonos cannot play, e.g. Station.m3u).
   async _openSonos(it) {   // a Sonos favourite list without a Music Assistant twin: open the Music Assistant playlist with the same name, never play on a tap
     const nz = x => String(x || "").replace(/\.(m3u8?|pls)$/i, "").trim().toLowerCase();
-    const r = await this._ma("music/search", { search_query: nz(it.title), media_types: ["playlist"], limit: 20 }).then(x => (x && x.playlists) || []).catch(() => []);
-    const f = r.find(x => nz(x.name) === nz(it.title) && x.uri);
+    const key = x => nz(x).replace(/[^\p{L}\p{N}]+/gu, "").replace(/mix$/, "");   // Sonos "Chillmix" / "Nieuwe muziek-mix" = Apple Music "Chill" / "Nieuwe muziek" in Music Assistant
+    const apple = x => (x.provider_mappings || []).some(m => /apple/.test(m.provider_domain || m.provider_instance || "")) || /apple/.test(x.provider || "");
+    const q = nz(it.title).replace(/[\s-]*mix$/, "");
+    const [r, lib] = await Promise.all([
+      this._ma("music/search", { search_query: q || nz(it.title), media_types: ["playlist"], limit: 30 }).then(x => (x && x.playlists) || []).catch(() => []),
+      this._ma("music/playlists/library_items", { search: q || nz(it.title), limit: 50 }).then(x => (x && (x.items || x)) || []).catch(() => [])]);
+    const all = [...(Array.isArray(lib) ? lib : []), ...r].filter(x => x && x.uri && key(x.name) === key(it.title));
+    const f = all.find(apple) || all[0];
     if (f) return this._openFrom({ media_content_id: f.uri, title: f.name, thumbnail: it.thumbnail });
     this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "No song list found for this Sonos favourite. Use the play button to play it." }, bubbles: true, composed: true }));
   }

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- BUG: in a room pop-up, a card from another project with a set size (for example a Scrypted camera at full width, 4 rows) could overlap the cards below it. A picture card now becomes narrower until it fits its space, with margin at the sides. A card with more content than fits scrolls inside its space.
+- BUG: a room pop-up showed an empty space at the top when the room's alert list had nothing to show. The quiet alert list now takes no space.
+- BUG: a camera that you resized in a room pop-up could overlap the cards below it. The camera now stays inside its own space, and the whole picture fits, with margins where the space has another shape.
+- Phones and tablets with "Hide the top bar": a pull down at the top of the page first only shows the top bar. When the bar shows, the next pull refreshes the page as usual.
+- The Apple TV chip on the media player shows the Apple logo again.
+- In a desktop browser (mouse, no touch screen), the top bar always shows. "Hide the top bar" now works only on phones and tablets.
+- BUG: an amount on the cost tiles (for example "€ 12.34") got cut off instead of a smaller font. The tile now measures the text as it is drawn.
+- BUG: in the music card, a tap on a Sonos favourite of an Apple Music mix (for example "Chillmix" or "Energie-mix") showed "No song list found". Music Assistant names these mixes without "mix" ("Chill", "Energie"). The card now finds them and opens their songs.
+- Car pop-up: the choice tiles (Charge mode, Target in) have no big pull-down button any more. A tap anywhere on the tile opens the list, and a small arrow after the choice shows it. The name has room on one line.
+- Sensors and Binary sensors tabs: a device with several sensors in a group gets its own small sub-heading, and its tiles drop the repeated device name. Counters (daily, monthly, lifetime) move to a "... totals" group per type, folded at first. The "All" button of a tab sits on the search field's line (stacked on a phone).
+- Domain tabs: the groups have the same heading as the floors on the home page (icon, name, a line and the fold arrow), and a tap on it folds the group. The "All ..." switch of a group is now a normal button at the start of that group, the same size as the others: a tap shows the list, a tap on its icon switches them all.
+- Domain tabs: a reload in dark mode no longer shows the light background.
+- Domain tabs: the search field spans the whole width above the columns, not only the first column.
+- Apple TV remote: swipe and hold starts fast forward or rewind sooner. The finger now rests 300 ms instead of 500 ms (change it in the remote's own settings: "Swipe and hold" with the rewind and fast forward icons), and a small wobble of the finger no longer restarts the wait.
 - The home page no longer shows a scrollbar when all cards fit. The room under the gear button is only added when the last card reaches it.
 - Room pop-ups in edit mode: a card you drop now lands next to the card under your finger or mouse, also between your own cards and the room's cards. A generated camera moves on its own, not with its whole group.
 - LG and Apple TV remotes in a pop-up: the frame of the first app or input at the top left is no longer cut off by the card's rounded corner.

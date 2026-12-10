@@ -44,16 +44,16 @@
           ha-card{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;padding:0 12px;height:100%;min-height:56px;box-sizing:border-box;cursor:pointer}
           .t{flex:1;min-width:0}.n{font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.s{font-size:12px;opacity:.7}
           ha-icon{--mdc-icon-size:22px;opacity:.85}
-          :host([one]) ha-card{gap:10px;padding:0 10px}:host([one]) ha-switch{display:none}:host([one]) .n{font-size:14px;font-weight:500}
-          :host([one]) ha-icon{opacity:1;padding:8px;border-radius:50%;background:rgba(127,127,127,.15)}:host([one][on]) ha-icon{color:var(--state-active-color,#fdd835);background:rgba(253,216,53,.2)}svg.g{position:absolute;left:0;right:0;bottom:0;width:100%;height:60%;pointer-events:none;opacity:.14}svg.g path{fill:var(--primary-color);}.t,ha-icon,ha-switch{position:relative}</style>
+          :host([one]) ha-card,:host([btn]) ha-card{gap:10px;padding:0 10px}:host([one]) ha-switch,:host([btn]) ha-switch{display:none}:host([one]) .n,:host([btn]) .n{font-size:14px;font-weight:500}
+          :host([one]) ha-icon,:host([btn]) ha-icon{opacity:1;padding:8px;border-radius:50%;background:rgba(127,127,127,.15)}:host([btn]) ha-icon{cursor:pointer}:host([btn][on]) ha-icon,:host([one][on]) ha-icon{color:var(--state-active-color,#fdd835);background:rgba(253,216,53,.2)}svg.g{position:absolute;left:0;right:0;bottom:0;width:100%;height:60%;pointer-events:none;opacity:.14}svg.g path{fill:var(--primary-color);}.t,ha-icon,ha-switch{position:relative}</style>
           <ha-card><svg class="g" viewBox="0 0 48 10" preserveAspectRatio="none"><path></path></svg><ha-icon></ha-icon><div class="t"><div class="n"></div><div class="s"></div></div><ha-switch></ha-switch></ha-card>`;
-        this.shadowRoot.querySelector("ha-card").addEventListener("click", (ev) => { ev.stopPropagation(); if (ev.composedPath().some((n) => n && n.localName === "ha-switch")) this._toggle(); else this._info(); });   // a tap shows more info; only the switch itself turns them on or off
+        this.shadowRoot.querySelector("ha-card").addEventListener("click", (ev) => { ev.stopPropagation(); if (ev.composedPath().some((n) => n && (n.localName === "ha-switch" || (this.hasAttribute("btn") && n.localName === "ha-icon")))) this._toggle(); else this._info(); });   // button: true = a tile-sized button, its icon switches all (like a tile's icon)   // a tap shows more info; only the switch itself turns them on or off
       }
       const r = this.shadowRoot, ic = r.querySelector("ha-icon");
       ic.icon = c.icon || ""; ic.style.display = c.icon ? "" : "none";
       r.querySelector(".n").textContent = c.name || "";
       r.querySelector(".s").textContent = (c.entities.length === 1 ? (on ? "On" : "Off") : `${on} of ${ents.length} on`) + pw;
-      this.toggleAttribute("one", c.entities.length === 1); this.toggleAttribute("on", on > 0);
+      this.toggleAttribute("one", c.entities.length === 1); this.toggleAttribute("btn", !!c.button && c.entities.length > 1); this.toggleAttribute("on", on > 0);
       this._graph();
       const sw = r.querySelector("ha-switch"); sw.checked = on > 0; sw.disabled = !ents.length;
     }
@@ -93,13 +93,24 @@
   class YadashTabSearch extends HTMLElement {
     setConfig(c) { this._c = c || {}; }
     getCardSize() { return 1; }
-    set hass(h) { this._hass = h; if (this.shadowRoot) return;
-      this.attachShadow({ mode: "open" }).innerHTML = `<style>ha-card{display:flex;align-items:center;gap:10px;padding:0 14px;height:48px}input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--primary-text-color);font:inherit;font-size:16px}ha-icon{opacity:.6;--mdc-icon-size:20px}.x{cursor:pointer;opacity:.6;display:none}</style><ha-card><ha-icon icon="mdi:magnify"></ha-icon><input type="text" placeholder="Search" aria-label="Search this tab" autocomplete="off"><ha-icon class="x" icon="mdi:close" role="button" aria-label="Clear"></ha-icon></ha-card>`;
+    set hass(h) { this._hass = h; if (this._all) this._all.hass = h; if (this.shadowRoot) return;
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:flex;gap:8px;align-items:stretch}ha-card{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:10px;padding:0 14px;height:56px;box-sizing:border-box}yadash-master-card{flex:0 0 min(260px,42%);display:block}@media (max-width:600px){:host{flex-direction:column}yadash-master-card{flex:none}}input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--primary-text-color);font:inherit;font-size:16px}ha-icon{opacity:.6;--mdc-icon-size:20px}.x{cursor:pointer;opacity:.6;display:none}</style><ha-card><ha-icon icon="mdi:magnify"></ha-icon><input type="text" placeholder="Search" aria-label="Search this tab" autocomplete="off"><ha-icon class="x" icon="mdi:close" role="button" aria-label="Clear"></ha-icon></ha-card>`;
+      if (this._c.all) { const a = document.createElement("yadash-master-card"); a.setConfig(this._c.all); a.hass = h; this._all = a; this.shadowRoot.appendChild(a); }   // the tab's All button on the same line (owner 2026-12-10)
       const i = this.shadowRoot.querySelector("input"), x = this.shadowRoot.querySelector(".x");
       i.addEventListener("input", () => { x.style.display = i.value ? "block" : "none"; this._filter(i.value); });
       x.addEventListener("click", () => { i.value = ""; x.style.display = "none"; this._filter(""); i.focus(); });
     }
     _view() { let n = this; while (n && !/^hui-(masonry|sections)-view$/.test(n.localName || "")) n = n.parentElement || (n.getRootNode() || {}).host; return n; }
+    connectedCallback() { setTimeout(() => this._place(), 0); }
+    _place() {   // full width: above the masonry columns, not in the first column (owner 2026-12-10)
+      const v = this._view(); if (!v || v.localName !== "hui-masonry-view" || !v.shadowRoot) return;
+      const cols = v.shadowRoot.querySelector("#columns"); if (!cols) { setTimeout(() => this._place(), 200); return; }
+      let bar = v.shadowRoot.querySelector(".yd-search-bar");
+      const cell = this.parentElement && this.parentElement.localName === "hui-card" ? this.parentElement : null;
+      if (bar && bar.firstChild && bar.firstChild !== this) { if (cell) cell.style.display = "none"; return; }   // the view drew the columns again: the bar already has a search field
+      if (!bar) { bar = document.createElement("div"); bar.className = "yd-search-bar"; bar.style.cssText = "margin:4px 4px 8px;padding:0 var(--masonry-view-card-margin, 4px)"; cols.before(bar); }
+      if (this.parentNode !== bar) { if (cell) cell.style.display = "none"; bar.appendChild(this); }
+    }
     _filter(q) {
       const v0 = this._view(); if (!v0) return; const v = v0.shadowRoot || v0, h = this._hass, w = q.trim().toLowerCase().split(/\s+/).filter(Boolean);   // the cards live in the view's shadow root
       const deep = (r, o = []) => { for (const n of r.querySelectorAll("*")) { if (n.localName === "hui-card") o.push(n); if (n.shadowRoot) deep(n.shadowRoot, o); } return o; };
@@ -107,12 +118,20 @@
       const hit = (t) => w.every((x) => t.includes(x));
       const stacks = (r, o = []) => { for (const n of r.querySelectorAll("*")) { if (n.localName === "hui-vertical-stack-card") o.push(n); else if (n.shadowRoot) stacks(n.shadowRoot, o); } return o; };
       for (const top of stacks(v)) {   // one group: [heading or group switch, grid of tiles] (masonry: the stack itself, no hui-card around it)
-        const c0 = ((top._config || top.config || {}).cards || [])[0] || {}, grid = deep(top.shadowRoot || top).find((c) => (c.config || {}).type === "grid");
-        const tiles = grid ? deep(grid) : []; const gHit = !w.length || hit(text({ config: c0 }));
-        let n = 0; for (const t of tiles) { const on = gHit || hit(text(t)); t.style.display = on ? "" : "none"; if (on) n++; }
+        const c0 = ((top._config || top.config || {}).cards || [])[0] || {}, all = deep(top.shadowRoot || top);
+        const gHit = !w.length || hit(text({ config: { ...c0, heading: (c0.chips || []).map((x) => x.content || "").join(" ") || c0.heading } }));
+        let n = 0, sub = null;
+        for (const c of all) {   // a group may hold several grids (sensors: one per device, after a sub-heading): each grid and its heading hide when nothing in it matches
+          const ty = (c.config || {}).type;
+          if (ty === "heading") { sub = c; continue; }
+          if (ty !== "grid") continue;
+          const sHit = gHit || (sub && hit(text(sub))); let m = 0;
+          for (const t of deep(c)) { const on = sHit || hit(text(t)); t.style.display = on ? "" : "none"; if (on) m++; }
+          c.style.display = m ? "" : "none"; if (sub) sub.style.display = m ? "" : "none"; sub = null; n += m;
+        }
         ((top.parentElement && top.parentElement.localName === "hui-card") ? top.parentElement : top).style.display = n ? "" : "none";
       }
-      for (const c of deep(v).filter((c) => /yadash-master-card/.test((c.config || {}).type || "") && ((c.config || {}).entities || []).length > 1 && /^All /.test((c.config || {}).name || ""))) c.style.display = w.length ? "none" : "";   // the switch for the whole tab: not while filtering
+      for (const c of deep(v).filter((c) => /yadash-master-card/.test((c.config || {}).type || "") && ((c.config || {}).entities || []).length > 1 && /^All( |$)/.test((c.config || {}).name || ""))) c.style.display = w.length ? "none" : "";   // the switch for the whole tab: not while filtering
     }
   }
   if (!customElements.get("yadash-tab-search")) customElements.define("yadash-tab-search", YadashTabSearch);

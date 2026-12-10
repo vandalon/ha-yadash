@@ -31,12 +31,14 @@ const remember = (entity, img) => {
 class CameraSnapshotCard extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity || !String(c.entity).startsWith("camera.")) throw new Error("camera-snapshot-card: entity (a camera) is required");
-    this._c = c;
+    this._c = c; this.toggleAttribute("fixed", typeof (c.grid_options || {}).rows === "number");
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;height:100%}
       ha-card{position:relative;width:100%;height:100%;min-height:56px;aspect-ratio:16/9;overflow:hidden;cursor:pointer;background:var(--ha-card-background,var(--card-background-color,#222))}
       img{position:absolute;inset:0;width:100%;height:100%;object-fit:${c.fit === "contain" ? "contain" : "cover"};display:block}
+      :host([fixed]) ha-card{aspect-ratio:auto;min-height:0}   /* a set height (rows): the card fills its cell, never taller (it overlapped the next row) */
+      :host([fixed]) img{object-fit:contain}   /* the whole picture fits, with margins where the cell has another shape (owner 2026-12-10) */
       #b{opacity:0;transition:opacity .35s ease}
       #b.on{opacity:1}
       ha-icon{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);--mdc-icon-size:28px;color:var(--secondary-text-color);opacity:.5}

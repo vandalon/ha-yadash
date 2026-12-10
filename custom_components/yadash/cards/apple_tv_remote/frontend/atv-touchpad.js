@@ -38,7 +38,7 @@
    remote: remote.x                  # optional: the remote entity (found automatically)
    swipe_hold: true                  # swipe sideways and keep the finger down: the arrow key is held until you lift (fast forward / rewind, like holding the ring of the Siri Remote). Not while Seek is on
    hold_swipe: 30                    # swipe and hold: px of sideways movement after which resting the finger starts the hold
-   swipe_hold_ms: 500                # swipe and hold: ms the finger has to rest before the hold starts
+   swipe_hold_ms: 300                # swipe and hold: ms the finger has to rest before the hold starts
    hold_notch: 40                    # swipe and hold: px the finger moves outward / inward for one step faster / slower
    hold_profiles: {}                 # swipe and hold: what a step means per app, app name -> cycle | smooth | step | hold. Built in: TV: cycle, YouTube: smooth, Netflix: step; other apps: hold
    idle_paused_apps: [Netflix]       # apps that report "idle" while a video is paused: the card treats that as paused (play button, scrubbing)
@@ -416,10 +416,10 @@ class AtvTouchpad extends HTMLElement {
     if (p === undefined) {
       const byApp = {}, sp = lc(r.circle_speed_apps), ac = lc(r.circle_accel_apps);
       Object.keys(sp).forEach(k => { byApp[k] = { ...(byApp[k] || {}), circle: sp[k] }; }); Object.keys(ac).forEach(k => { byApp[k] = { ...(byApp[k] || {}), accel: ac[k] }; });
-      return { radius: this._radiusOwn(), swipe: r.swipe_sensitivity, circle: r.circle_speed, accel: r.circle_accel, skip: r.skip_seconds, vdelay: r.volume_repeat_delay, vms: r.volume_repeat_ms, vsteps: r.volume_repeat_steps, haptics: r.haptics, rows: r.source_rows, labels: r.app_names, byApp, names: lc(r.source_names), apps: {}, order: [] };
+      return { radius: this._radiusOwn(), swipe: r.swipe_sensitivity, circle: r.circle_speed, accel: r.circle_accel, skip: r.skip_seconds, hold: r.swipe_hold_ms, vdelay: r.volume_repeat_delay, vms: r.volume_repeat_ms, vsteps: r.volume_repeat_steps, haptics: r.haptics, rows: r.source_rows, labels: r.app_names, byApp, names: lc(r.source_names), apps: {}, order: [] };
     }
     const n = { ...r }, set = (k, v, dflt) => { if (v === undefined || v === null || v === dflt) delete n[k]; else n[k] = v; };
-    set("swipe_sensitivity", p.swipe, 1); set("circle_speed", p.circle, 1); set("circle_accel", p.accel); set("skip_seconds", p.skip, 10);
+    set("swipe_sensitivity", p.swipe, 1); set("circle_speed", p.circle, 1); set("circle_accel", p.accel); set("skip_seconds", p.skip, 10); set("swipe_hold_ms", p.hold, 300);
     set("volume_repeat_delay", p.vdelay, 400); set("volume_repeat_ms", p.vms, 200); set("volume_repeat_steps", p.vsteps, 1);
     if (p.vslider !== undefined) n.volume_slider = p.vslider;   // volume slider button instead of volume - / +
     set("haptics", p.haptics, true); set("source_rows", p.rows); if (p.radius !== this._radiusOwn()) {   // per screen size (other phones keep theirs); null = automatic by model
@@ -729,6 +729,7 @@ class AtvTouchpad extends HTMLElement {
           (own ? `<button class="pgen">${esc(app)}: same as the other apps</button>` : "");
       })() +
       row("skip", "Skip buttons", 5, 30, 5, c.skip_seconds, v => v + " s") +
+      row("hold", `<div style="display:flex;align-items:center;gap:2px">Swipe and hold&nbsp;(<ha-icon icon="mdi:rewind" style="--mdc-icon-size:18px;color:inherit;display:inline-flex;position:static;opacity:1;pointer-events:none"></ha-icon><ha-icon icon="mdi:fast-forward" style="--mdc-icon-size:18px;color:inherit;display:inline-flex;position:static;opacity:1;pointer-events:none"></ha-icon>)</div>`, 150, 1500, 50, Number(c.swipe_hold_ms) > 0 ? Number(c.swipe_hold_ms) : 300, v => v + " ms") +
       (c.volume !== false && c.volume_repeat !== false && c.mute_hold !== true ? `<div class="psec">Volume hold</div>` +
         row("vdelay", "Hold before repeating", 150, 1500, 50, Number(c.volume_repeat_delay) || 400, v => v + " ms") +
         row("vms", "Time between repeats", 80, 1000, 10, Number(c.volume_repeat_ms) || 200, v => v + " ms") +
@@ -754,7 +755,7 @@ class AtvTouchpad extends HTMLElement {
     }, this._brSt, () => this._buzz());
     box.querySelectorAll("input[type=range]").forEach(i => i.oninput = () => { const k = i.dataset.pk, q = this._prefs(), app = this._app().toLowerCase();
       if ((k === "circle" || k === "accel") && app) { q.byApp = { ...(q.byApp || {}) }; q.byApp[app] = { ...(q.byApp[app] || {}), [k]: Number(i.value) }; } else q[k] = Number(i.value);
-      this._prefs(q); if (k === "radius") this._corners(); box.querySelector("#pv-" + k).textContent = k === "rows" ? (Number(i.value) ? i.value : "all") : k === "skip" ? i.value + " s" : k === "radius" ? i.value + " px" : k === "vdelay" || k === "vms" ? i.value + " ms" : k === "vsteps" ? i.value : k === "accel" ? Number(i.value).toFixed(1) : "x" + Number(i.value).toFixed(1); });
+      this._prefs(q); if (k === "radius") this._corners(); box.querySelector("#pv-" + k).textContent = k === "rows" ? (Number(i.value) ? i.value : "all") : k === "skip" ? i.value + " s" : k === "radius" ? i.value + " px" : k === "vdelay" || k === "vms" || k === "hold" ? i.value + " ms" : k === "vsteps" ? i.value : k === "accel" ? Number(i.value).toFixed(1) : "x" + Number(i.value).toFixed(1); });
     const ra = box.querySelector('input[data-pk="rauto"]'); if (ra) ra.onchange = () => { const q = this._prefs(); q.radius = ra.checked ? null : this._radius(); this._prefs(q); this._corners(); const top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top; };   // automatic: no slider
     const vsl = box.querySelector('input[data-pk="vslider"]'); if (vsl) vsl.onchange = e => { const q = this._prefs(); q.vslider = e.target.checked; this._prefs(q); const top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top; };   // the button rows below follow the setting
     box.querySelector('input[data-pk="haptics"]').onchange = e => { const q = this._prefs(); q.haptics = e.target.checked; this._prefs(q); };
@@ -1478,7 +1479,7 @@ button[hidden]{display:none !important}
       }
       this._buzz(); showLvl();
     };
-    const armHold = (k, x, y) => { clearTimeout(holdT); hk = k; hx = x; hy = y; holdT = setTimeout(() => { holdT = null; if (id === null) return; startHold(k); }, Number(this._c.swipe_hold_ms) > 0 ? Number(this._c.swipe_hold_ms) : 500); };
+    const armHold = (k, x, y) => { clearTimeout(holdT); hk = k; hx = x; hy = y; holdT = setTimeout(() => { holdT = null; if (id === null) return; startHold(k); }, Number(this._c.swipe_hold_ms) > 0 ? Number(this._c.swipe_hold_ms) : 300); };   // 300 ms rest (500 felt slow, 2026-12-10)
     const endHold = () => { clearTimeout(holdT); holdT = null; if (!held) return false; clearInterval(beat); clearTimeout(stepT); clearTimeout(upT); if (keyDown) holdKey(held, false); held = null; return true; };
     const flash = () => { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 90); };
     el.addEventListener("pointerdown", e => {
@@ -1519,7 +1520,7 @@ button[hidden]{display:none !important}
         if (circ.on) { clearTimeout(holdT); holdT = null; cg = this._circleStart(circ, el, e.clientX, e.clientY); if (!cg.ring) el.classList.add("scrub"); return; }
         if (Math.abs(circ.turn || 0) >= CIRCLE.hint) return;   // bending: no arrow keys until it is clear whether this becomes a circle
       }
-      if (holdT && Math.hypot(e.clientX - hx, e.clientY - hy) > 8) armHold(hk, e.clientX, e.clientY);   // still moving: the hold starts when the finger rests
+      if (holdT && Math.hypot(e.clientX - hx, e.clientY - hy) > 14) armHold(hk, e.clientX, e.clientY);   // still moving: the hold starts when the finger rests
       const c = this._c, dx = e.clientX - x0, dy = e.clientY - y0;
       moved = Math.max(moved, Math.hypot(e.clientX - sx, e.clientY - sy));
       // acceleration: slow drags step one item at a time, fast swipes repeat quickly

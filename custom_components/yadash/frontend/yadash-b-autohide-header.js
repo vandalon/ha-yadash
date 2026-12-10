@@ -4,6 +4,7 @@
    after opening the dashboard once with ?autohide=1 (stored in this browser; ?autohide=0 = back to normal). The switch (and its users) comes from the dashboard config (autohide_header), read by the loader. Reaches into HA's internal hui-root, so re-check after big frontend updates. */
 let offs = [];
 export function start(api) {
+  if (matchMedia("(hover: hover) and (pointer: fine)").matches && !navigator.maxTouchPoints) return;   // a desktop browser (mouse, no touch): the top bar always shows (owner 2026-12-10)
   const L = (t, type, fn, o) => { t.addEventListener(type, fn, o); offs.push(() => t.removeEventListener(type, fn, o)); };
   const PULL = 90;   // px of pull-down at the top needed before the bar shows
   const HIDE_AFTER = 4000;   // ms: a shown bar with no tap in it hides again (owner 2026-12-09) (also on a tap elsewhere, a swipe up or scrolling down)
@@ -57,6 +58,7 @@ export function start(api) {
   let hideT = 0;
   const later = () => { clearTimeout(hideT); if (shown) hideT = setTimeout(() => set(false), HIDE_AFTER); };   // shown bar goes away by itself (pages that cannot scroll down too)
   const set = on => {
+    if ((location.hash || "").length <= 1 && !(on && ty !== null)) document.documentElement.style.overscrollBehaviorY = on ? "" : "none";   // shown by a finger: the page stays put until that finger lifts (touchend frees the pull)   // bar hidden: a pull at the top only shows the bar; bar shown: the next pull refreshes the page (owner 2026-12-10)
     if (!hdr || on === shown) return;
     if (on) haptic(); shown = on; hdr.style.transform = on ? "" : "translateY(-110%)"; pad(); later();
   };
@@ -92,12 +94,14 @@ export function start(api) {
   // A pop-up (the URL has a #hash) or a touch that starts inside a dialog is never a pull-down on the page: scrolling or swiping in the pop-up must not reveal the bar.
   const popOpen = () => (location.hash || "").length > 1;
   const inDialog = e => { try { return e.composedPath().some(n => n && n.localName && (/dialog|popup|more-info|bottom-sheet/.test(n.localName) || (n.getAttribute && n.getAttribute("role") === "dialog"))); } catch (x) { return false; } };
-  const chain = () => { const d = document.documentElement.style; if (popOpen()) { if (d.overscrollBehavior !== "none") { d.overscrollBehavior = "none"; mine = true; } } else if (mine) { d.overscrollBehavior = ""; mine = false; } };   // no scroll chaining / bounce of the page behind an open pop-up (iOS 16+)
+  const chain = () => { const d = document.documentElement.style; if (popOpen()) { if (d.overscrollBehavior !== "none") { d.overscrollBehavior = "none"; mine = true; } } else if (mine) { d.overscrollBehavior = ""; mine = false; if (!shown) d.overscrollBehaviorY = "none"; } };   // no scroll chaining / bounce of the page behind an open pop-up (iOS 16+)
   let mine = false;
   for (const t of ["hashchange", "popstate", "location-changed"]) L(window, t, chain);
+  document.documentElement.style.overscrollBehaviorY = "none"; offs.push(() => { document.documentElement.style.overscrollBehaviorY = ""; });
   chain(); offs.push(() => { if (mine) document.documentElement.style.overscrollBehavior = ""; });
   L(window, "wheel", e => { if (e.defaultPrevented || popOpen() || inDialog(e)) { wheel = 0; return; } const now = Date.now(), gap = now - wheelAt; wheelAt = now; if (gap > 800) wheel = 0;   // a long pause: a new gesture (mouse wheel clicks come up to ~0.5 s apart)
     if (root && window.scrollY <= 0 && e.deltaY < 0 && now - topAt > SETTLE && (gap > 300 || wheel > 0) && (wheel -= e.deltaY) > WPULL) set(true); if (e.deltaY > 0 || window.scrollY > 0) wheel = 0; }, { passive: true });
+  L(window, "touchend", () => { ty = null; if (shown && (location.hash || "").length <= 1) setTimeout(() => { if (shown && ty === null) document.documentElement.style.overscrollBehaviorY = ""; }, 250); }, { passive: true });   // the pull that showed the bar ends: only a new pull refreshes
   L(window, "touchstart", e => { ty = e.touches[0].clientY; topStart = window.scrollY <= 0 && !popOpen() && !inDialog(e); }, { passive: true });   // the pull must start at the top
   L(window, "touchmove", e => { if (!root || ty === null || e.defaultPrevented) return; const dy = e.touches[0].clientY - ty;
     if (topStart && window.scrollY <= 0 && dy > PULL) set(true); else if (shown && dy < -40) set(false); }, { passive: true });
