@@ -107,8 +107,9 @@ export function start(api) {
     card.style.cssText = "background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color,#fff);border-radius:24px;padding:10px 8px;min-width:240px;max-height:80vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5);font:500 16px var(--paragraph-font-family,sans-serif)";
     wrap.appendChild(card);
     let status = "", busy = 0, lastAct = 0, live = 0;
-    const esc = ev => { if (ev.key === "Escape") { ev.preventDefault(); shut(); } };   // Esc closes the menu
-    const shut = () => { clearInterval(live); document.removeEventListener("keydown", esc, true); wrap.remove(); if (menu === wrap) menu = null; const eat = ev => { ev.stopImmediatePropagation(); ev.preventDefault(); }; window.addEventListener("click", eat, true); setTimeout(() => window.removeEventListener("click", eat, true), 500); };   // the click after a closing tap must not land underneath
+    const esc = ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); shut(); } };   // Esc closes the menu only (not the pop-up under it)
+    const gone = () => shut();   // the pop-up under it closed (back button, hash change): the menu goes too
+    const shut = () => { clearInterval(live); window.removeEventListener("keydown", esc, true); window.removeEventListener("hashchange", gone); window.removeEventListener("popstate", gone); wrap.remove(); if (menu === wrap) menu = null; const eat = ev => { ev.stopImmediatePropagation(); ev.preventDefault(); }; window.addEventListener("click", eat, true); setTimeout(() => window.removeEventListener("click", eat, true), 500); };   // the click after a closing tap must not land underneath
     const grp = () => { const s = api.hass().states[id]; const g = (s && s.attributes.group_members) || []; return g.length ? g : [id]; };
     const peers = () => {   // players of the same integration that can be grouped (they report group_members)
       const h = api.hass(), pf = h.entities && h.entities[id] && h.entities[id].platform;
@@ -149,7 +150,7 @@ export function start(api) {
       if (fe) { const r = card.querySelector(`[data-ent="${CSS.escape(fe)}"]`); if (r) r.focus({ preventScroll: true }); }   // keyboard focus stays on the same speaker after a redraw
     };
     render(); document.body.appendChild(wrap); try { wrap.showPopover(); } catch (x) { /* no popover support: stays a fixed layer */ }
-    wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "Group " + ((h0.states[id].attributes || {}).friendly_name || id)); document.addEventListener("keydown", esc, true);
+    wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");   /* a modal: the pop-up under it leaves Esc to this menu */ wrap.setAttribute("aria-label", "Group " + ((h0.states[id].attributes || {}).friendly_name || id)); window.addEventListener("keydown", esc, true); window.addEventListener("hashchange", gone); window.addEventListener("popstate", gone);
     { const r0 = card.querySelector("[data-ent]"); if (r0) try { r0.focus({ preventScroll: true }); } catch (x) {} }
     live = setInterval(() => { if (!wrap.isConnected) clearInterval(live); else if (status !== "Applying\u2026") { const g = grp(), list = g.length > 1 ? [[id, "This speaker (leave the group)"], ...peers()] : peers(); if (JSON.stringify([g, list, status]) !== shown) render(); } }, 1500);   // redraw only when the group or the list changed   // only while the menu is open: keeps the switches in step with the real group
     // pop-ups can keep pointer capture or swallow taps, so rows would never see their own: hit-test at window level while the menu is open

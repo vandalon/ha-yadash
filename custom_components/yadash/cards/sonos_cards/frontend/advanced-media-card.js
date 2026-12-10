@@ -219,7 +219,7 @@ const sonosQueue = async (h, e) => {   // the Sonos's own queue: index of the pl
   const l = ((r.response || r) || {})[e] || [], a = (h.states[e] || {}).attributes || {};
   const qp = +a.queue_position || 1; let ci = qp - 1; if (l[qp] && l[qp].media_title === a.media_title && (!l[ci] || l[ci].media_title !== a.media_title)) ci = qp;   // the attribute is 1-based (HA 2026.11); a 0-based one is caught by the title
   const station = /^x-sonosprog-|^x-sonosapi-(radio|stream|hls)|^x-rincon-mp3radio|^aac:|^hls-radio:/i.test(String(a.media_content_id || "")) || (!!a.media_title && !!l.length && !(l[ci] && l[ci].media_title === a.media_title));   // a station (Apple Music radio, TuneIn...) does not play from the queue: the queue is an old list and queue_position points into it
-  return { ci: station ? -1 : ci, station, items: l.map(x => ({ title: x.media_title || "", artist: x.media_artist || "", album: x.media_album_name || "", am: (/song%3a(\d+)/i.exec(x.media_content_id || "") || [])[1] })) };
+  return { ci: station ? -1 : ci, station, items: l.map(x => ({ title: x.media_title || "", artist: x.media_artist || "", album: x.media_album_name || "", am: (/(?:song|librarytrack)%3a(?:a\.)?(\d+)/i.exec(x.media_content_id || "") || [])[1] })) };
 };
 const sonosSvc = (h, e, service, data) => h.callService("sonos", service, { entity_id: (((h.states[e] || {}).attributes || {}).group_members || [])[0] || e, ...data });   // queue positions are 0-based; play_queue / remove_from_queue only work on the group coordinator (first group member)
 const itunesArt = async ids => { const A = {}; ids = [...new Set(ids.filter(Boolean))]; if (!ids.length) return A; try { const j = await (await fetch("https://itunes.apple.com/lookup?country=" + (window.__amcCC || "us") + "&entity=song&id=" + ids.join(","))).json(); (j.results || []).forEach(x => { if (x.trackId && x.artworkUrl100) A[x.trackId] = x.artworkUrl100.replace("100x100bb", "200x200bb"); }); } catch (x) {} return A; };
@@ -1063,7 +1063,7 @@ class AdvancedMediaCard extends HTMLElement {
     askMove({ title: "Play on Sonos again?", text: "Only Sonos speakers are left in this group. Move the music back to the Sonos itself (same song, same spot): faster skipping and scrubbing.", yes: "Move", no: "Not now", ok: () => this._toNative().catch(() => this._flash("Move to the Sonos failed")) });
   }
   _radioOn() {   // MA radio from the playing song (the Sonos queue has nothing after it): seed + similar songs, then skip the seed. false = not possible (no Apple Music song / no MA player)
-    const h = this._hass, sa = (h.states[this._nat] || {}).attributes || {}, id = (/song%3a(\d+)/i.exec(sa.media_content_id || "") || [])[1];
+    const h = this._hass, sa = (h.states[this._nat] || {}).attributes || {}, id = (/(?:song|librarytrack)%3a(?:a\.)?(\d+)/i.exec(sa.media_content_id || "") || [])[1];
     if (!id || +sa.queue_position < +sa.queue_size) return false;
     const ma = this._maE(), q = ma && h.states[ma].attributes.active_queue; if (!q) return false;
     const call = (command, args) => window.maApi(h, command, args);
