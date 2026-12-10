@@ -3,7 +3,7 @@ const L = require("../lib"); const BANNED = require("../banned");
 module.exports = { name: "settings-dialog", viewports: ["desktop", "phone"], async run(t, b, vp) {
   const s = await L.session(b, vp); await L.openDash(s); const p = s.page;
   const c = await p.evaluate(() => { const e = window.__deep(".hd-cog")[0].getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2]; });
-  await p.mouse.click(c[0], c[1]); await p.waitForFunction(() => document.documentElement.hasAttribute("data-yadash-edit"), null, { timeout: 15000 }); await L.editReady(p, t); await L.sleep(2500);
+  await p.mouse.click(c[0], c[1]); await L.sleep(150); await p.mouse.click(c[0], c[1]); await p.waitForFunction(() => document.documentElement.hasAttribute("data-yadash-edit"), null, { timeout: 15000 }); await L.editReady(p, t); await L.sleep(2500);
   for (const label of ["Settings", "Add card", "Groups"]) {
     if (!t.ok(await L.barBtn(p, label), label + " button exists")) continue;
     await L.sleep(1500);

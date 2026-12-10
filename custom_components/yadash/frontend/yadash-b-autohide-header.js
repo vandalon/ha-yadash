@@ -55,7 +55,7 @@ export function start(api) {
       else { c.style.opacity = shown ? "" : "0"; c.style.pointerEvents = shown ? "" : "none"; }
     }
   };
-  let hideT = 0;
+  let hideT = 0, tapHide = false;   // tapHide: a touch at the top of the page while the bar shows: it may be the pull that refreshes, so the bar hides only when the finger lifts without a pull (owner 2026-12-10)
   const later = () => { clearTimeout(hideT); if (shown) hideT = setTimeout(() => set(false), HIDE_AFTER); };   // shown bar goes away by itself (pages that cannot scroll down too)
   const set = on => {
     if ((location.hash || "").length <= 1 && !(on && ty !== null)) document.documentElement.style.overscrollBehaviorY = on ? "" : "none";   // shown by a finger: the page stays put until that finger lifts (touchend frees the pull)   // bar hidden: a pull at the top only shows the bar; bar shown: the next pull refreshes the page (owner 2026-12-10)
@@ -63,7 +63,7 @@ export function start(api) {
     if (on) haptic(); shown = on; hdr.style.transform = on ? "" : "translateY(-110%)"; pad(); later();
   };
   const inBar = e => { const p = e.composedPath(); return !!hdr && (p.includes(hdr) || (chip || []).some(c => p.includes(c))); };   // the bar or the cards that show with it (chips)
-  L(window, "pointerdown", e => { if (!root || !shown) return; if (inBar(e)) later(); else set(false); }, { capture: true, passive: true });   // a tap elsewhere hides it, a tap on the bar keeps it
+  L(window, "pointerdown", e => { if (!root || !shown) return; if (inBar(e)) later(); else if (e.pointerType === "touch" && window.scrollY <= 0 && !popOpen()) tapHide = true; else set(false); }, { capture: true, passive: true });   // a tap elsewhere hides it, a tap on the bar keeps it
   L(window, "click", e => { if (root && shown && inBar(e) && e.composedPath().some(x => /TAB$/i.test(x.tagName || "") && !/GROUP$/i.test(x.tagName))) { clearTimeout(hideT); hideT = setTimeout(() => set(false), 2000); } }, { capture: true, passive: true });   // a tap on a tab: the bar hides 2 s later (time to pick another tab)
   L(LAND, "change", () => { upd(); hdrH = 0; padKey = ""; pad(); });
   L(window, "resize", () => { hdrH = 0; padKey = ""; });
@@ -101,9 +101,10 @@ export function start(api) {
   chain(); offs.push(() => { if (mine) document.documentElement.style.overscrollBehavior = ""; });
   L(window, "wheel", e => { if (e.defaultPrevented || popOpen() || inDialog(e)) { wheel = 0; return; } const now = Date.now(), gap = now - wheelAt; wheelAt = now; if (gap > 800) wheel = 0;   // a long pause: a new gesture (mouse wheel clicks come up to ~0.5 s apart)
     if (root && window.scrollY <= 0 && e.deltaY < 0 && now - topAt > SETTLE && (gap > 300 || wheel > 0) && (wheel -= e.deltaY) > WPULL) set(true); if (e.deltaY > 0 || window.scrollY > 0) wheel = 0; }, { passive: true });
-  L(window, "touchend", () => { ty = null; if (shown && (location.hash || "").length <= 1) setTimeout(() => { if (shown && ty === null) document.documentElement.style.overscrollBehaviorY = ""; }, 250); }, { passive: true });   // the pull that showed the bar ends: only a new pull refreshes
+  L(window, "touchend", () => { ty = null; if (tapHide) { tapHide = false; set(false); return; } if (shown && (location.hash || "").length <= 1) setTimeout(() => { if (shown && ty === null) document.documentElement.style.overscrollBehaviorY = ""; }, 250); }, { passive: true });   // the pull that showed the bar ends: only a new pull refreshes
   L(window, "touchstart", e => { ty = e.touches[0].clientY; topStart = window.scrollY <= 0 && !popOpen() && !inDialog(e); }, { passive: true });   // the pull must start at the top
   L(window, "touchmove", e => { if (!root || ty === null || e.defaultPrevented) return; const dy = e.touches[0].clientY - ty;
+    if (Math.abs(dy) > 10) tapHide = false;   // the finger moves: a pull or a scroll, not a tap
     if (topStart && window.scrollY <= 0 && dy > PULL) set(true); else if (shown && dy < -40) set(false); }, { passive: true });
   // phones: never dock the sidebar (HA docks it in landscape because the screen is wide). Same as the profile setting "Always hide the sidebar"; stored per browser.
   const hideSidebar = () => {

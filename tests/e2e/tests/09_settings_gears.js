@@ -21,7 +21,7 @@ module.exports = { name: "settings-gears", viewports: ["desktop", "phone"], asyn
   };
   // enter edit mode from the gear
   const c = await p.evaluate(() => { const e = window.__deep(".hd-cog")[0].getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2]; });
-  await p.mouse.click(c[0], c[1]); await p.waitForFunction(() => document.documentElement.hasAttribute("data-yadash-edit"), null, { timeout: 15000 }); await L.editReady(p, t); await L.sleep(2500);
+  await p.mouse.click(c[0], c[1]); await L.sleep(150); await p.mouse.click(c[0], c[1]); await p.waitForFunction(() => document.documentElement.hasAttribute("data-yadash-edit"), null, { timeout: 15000 }); await L.editReady(p, t); await L.sleep(2500);
   await check("main screen");
   const hashes = await p.evaluate(() => window.__deep("popup-card").map((e) => e._config?.hash || e.getAttribute("hash")).filter((h) => /^#(room|player)-/.test(h)));
   t.ok(hashes.length > 0, "found pop-ups", hashes.length + "");

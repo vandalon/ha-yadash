@@ -375,11 +375,11 @@
   const cogEl = () => document.querySelector(".hd-cog");
   function cogLit() { const cog = cogEl(); if (!cog) return; cog.classList.toggle("show", cogNear || cogPress || cog.matches(":focus-visible") || Date.now() < (S.cogIntro || 0)); }
   function cogIntro() { S.cogIntro = Date.now() + COG_INTRO_MS; cogLit(); clearTimeout(cogT); cogT = setTimeout(cogLit, COG_INTRO_MS + 20); }
-  // a dim cog: the first tap only lights it (2 s) with a hint; a tap while it is bright opens edit mode (owner 2026-12-09: no settings by accident)
+  // the first press only lights the cog (2 s) with a hint; a second press in that time opens edit mode (owner 2026-12-09/10: no settings by accident, also when it was lit)
   function cogClick() {
-    const cog = cogEl(), was = S.cogWasLit; S.cogWasLit = null;
-    if (S.edit || was !== false || !cog) { cogHint(null); return setEdit(!S.edit); }   // bright, a mouse near it, or the keyboard (no press): open
-    cogIntro(); cogHint((S.cogTouch ? "Tap" : "Click") + " again to open settings");
+    const cog = cogEl(); S.cogWasLit = null;
+    if (S.edit || !cog || Date.now() < (S.cogArmed || 0)) { S.cogArmed = 0; cogHint(null); return setEdit(!S.edit); }   // a second press within 2 s opens (also when the cog was lit: owner 2026-12-10, always a double press); in edit mode one press closes
+    S.cogArmed = Date.now() + COG_INTRO_MS; cogIntro(); cogHint((S.cogTouch ? "Tap" : "Click") + " again to open settings");
   }
   function cogHint(text) {
     const cog = cogEl(); if (!cog) return; let m = cog.querySelector(".hd-cog-hint"); clearTimeout(S.cogHintT);
@@ -401,7 +401,7 @@
     const near = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < COG_NEAR;
     if (near !== cogNear) { cogNear = near; cogLit(); }
   }, { passive: true });
-  window.addEventListener("location-changed", () => cogIntro());   // the dashboard shown again after navigating
+  window.addEventListener("location-changed", () => { if ((location.hash || "").length <= 1) cogIntro(); });   // the dashboard shown again after navigating; not when a pop-up opens (owner 2026-12-10: a lit cog opened settings on one tap)
   document.addEventListener("visibilitychange", () => { if (!document.hidden) cogIntro(); });
   // The cog fades out (.away: opacity 0, no pointer events) while something clickable of the dashboard sits under its centre (e.g. a chat card's send button).
   // Checked on events only (no timer): pop-up open/close (again after its animation), scroll end, resize, a tap. Own UI (cog, bar, dialogs) does not count.

@@ -523,6 +523,7 @@ class SonosFavorites extends HTMLElement {
     return true;
   }
   async _play(it, ctx) {
+    if (it.kind === "top" || (ctx && ctx.src && ctx.src.kind === "top")) return this._playList((ctx && ctx.src && ctx.src.uris) || it.uris || [], it.kind === "track" ? it.media_content_id : null);   // an artist's top songs: no list of its own in MA, so the songs go in the queue
     const k = it.kind === "station" ? "radio" : it.kind || it.media_content_type;   // albums / playlists / stations go in the play history (Recent)
     if (it.ma && it.media_content_id && ["album", "playlist", "radio"].includes(k)) sfPlayed([{ title: it.title, media_content_id: it.media_content_id, media_content_type: it.media_content_type, thumbnail: /^https:/.test(it.thumbnail || "") ? it.thumbnail : undefined, kind: k, sub: it.sub, t: Date.now() }]);
     const S = this._sonos();
@@ -766,17 +767,29 @@ class SonosFavorites extends HTMLElement {
     const all = await Promise.all(qs.map(q => this._ma("music/artists/artist_albums", q).catch(() => [])));
     const seen = new Set(); return [].concat(...all.map(x => x || [])).filter(x => { const k = (x.name || "").toLowerCase() + "|" + (x.year || ""); if (seen.has(k)) return false; seen.add(k); return true; });
   }
-  async _open(it) {   // album -> songs, artist -> albums, playlist -> songs
-    const cmd = { album: "music/albums/album_tracks", artist: "music/artists/artist_albums", playlist: "music/playlists/playlist_tracks" }[it.kind]; if (!cmd) return;
+  async _playList(uris, start) {   // a list of song uris (an artist's top songs) in the queue of the MA player, from start (or the first)
+    if (!uris.length) return;
+    window.dispatchEvent(new CustomEvent("sonos-loading", { detail: { entities: [this._c.entity, this._me()].filter(Boolean) } }));
+    const q = ((this._h.states[this._me()] || {}).attributes || {}).active_queue;
+    if (q) try { await this._ma("player_queues/play_media", { queue_id: q, media: uris, option: "replace", ...(start ? { start_item: start } : {}) }); return; } catch (e) { /* plain play below */ }
+    return this._h.callService("media_player", "play_media", { entity_id: this._me(), media_content_id: start || uris[0], media_content_type: "music" });
+  }
+  async _open(it) {   // album -> songs, artist -> albums (Top songs first), playlist / top songs -> songs
+    const cmd = { album: "music/albums/album_tracks", artist: "music/artists/artist_albums", playlist: "music/playlists/playlist_tracks", top: "top" }[it.kind]; if (!cmd) return;
     const n = this._sn = (this._sn || 0) + 1; const gs = this._root && this._root.querySelector("#res"); this._nav = [...(this._nav || []), { title: it.title, items: null, from: gs ? gs.scrollTop : 0 }]; this._sl = true; this._sRes();   // from: where the list behind it was scrolled to
     try {
       let r;
       if (it.kind === "artist") {   // the library artist only lists library albums: ask every service mapping (Apple Music has the full discography) and merge
-        r = await this._artistAlbums({ item_id: it.id, provider: it.prov, provider_mappings: (it.maps || []).map(m => ({ provider_instance: m.p, item_id: m.i, provider_domain: m.d })) });
-      } else r = (await this._ma(cmd, { item_id: it.id, provider_instance_id_or_domain: it.prov })) || [];
+        const am = (it.maps || []).find(m => m.d === "apple_music" && /^\d+$/.test(m.i));   // the artist's top songs (Apple Music gives 10): one "Top songs" tile above the albums (owner 2026-12-10)
+        const [al, tt] = await Promise.all([this._artistAlbums({ item_id: it.id, provider: it.prov, provider_mappings: (it.maps || []).map(m => ({ provider_instance: m.p, item_id: m.i, provider_domain: m.d })) }),
+          am ? this._ma("music/artists/top_tracks", { item_id: am.i, provider_instance_id_or_domain: am.p }).catch(() => []) : []]);
+        r = al; it._top = (tt || []).filter(x => x && x.uri);
+      } else if (it.kind === "top") r = it.tracks || [];
+      else r = (await this._ma(cmd, { item_id: it.id, provider_instance_id_or_domain: it.prov })) || [];
       if (n !== this._sn) return;
       const k = it.kind === "artist" ? "album" : "track", nav = this._nav[this._nav.length - 1];
-      nav.items = this._mk(r, k); nav.kind = k; if (it.kind !== "artist") { nav.src = it; this._amLink(it).catch(() => {}); } this._se = "";   // warm the list's share-link lookup: the first song tap starts as fast as the next
+      nav.items = this._mk(r, k); nav.kind = k; if (it.kind !== "artist") { nav.src = it; if (it.kind !== "top") this._amLink(it).catch(() => {}); }
+      if (it.kind === "artist" && it._top && it._top.length) nav.items.unshift({ kind: "top", title: "Top songs", sub: it._top.length + " songs", thumbnail: it.thumbnail, tracks: it._top, uris: it._top.map(x => x.uri), ma: true, doms: ["apple_music"], maps: [] }); this._se = "";   // warm the list's share-link lookup: the first song tap starts as fast as the next
     } catch (e) { if (n !== this._sn) return; this._nav[this._nav.length - 1].items = []; this._se = String(e.message || e); }
     this._sl = false; this._sRes();
   }
@@ -979,14 +992,14 @@ class SonosFavorites extends HTMLElement {
     if (!list.length) { g.innerHTML = `<div class="e">${sfQ(this._se) || (top || this._sr ? "No results" : "")}</div>`; return; }
     const esc = sfQ;
     const num = !!(top && top.src && top.kind === "track");   // opened album / playlist: songs get their number
-    if (num) list.unshift({ kind: "playall", title: "Play now", sub: (top.src.kind === "playlist" ? "Whole playlist" : "Whole album") + " · " + list.length + " songs", src: top.src });   // first row of an opened album / playlist: play the whole thing
+    if (num) list.unshift({ kind: "playall", title: "Play now", sub: (top.src.kind === "playlist" ? "Whole playlist" : top.src.kind === "top" ? "All top songs" : "Whole album") + " · " + list.length + " songs", src: top.src });   // first row of an opened album / playlist: play the whole thing
     const allT = list.every(it => it.kind === "track" || it.kind === "playall"), vkey = this._vkey = allT ? "track" : (this._st || "artist"), vk = (this._vw || {})[vkey], lv = vk ? vk === "list" : allT;   // each kind of list keeps its own choice (songs / artists / albums / playlists / stations; saved as vw2). Defaults: songs list, the rest tiles
     g.classList.toggle("l", lv); g.classList.toggle("s", lv && allT); g.classList.toggle("n", num && lv && allT);
     const vb = this._root.querySelector("[data-view] ha-icon"); if (vb) vb.setAttribute("icon", lv ? "mdi:view-grid" : "mdi:view-list");
-    const GN = it => it.kind !== "album" ? "" : ({ album: "Albums", ep: "EPs", single: "Singles" }[it.at] || "Live, compilations & more"), BD = { ep: "EP", single: "Single", live: "Live", compilation: "Compilation", soundtrack: "Soundtrack" };
+    const GN = it => it.kind === "top" ? "Top songs" : it.kind !== "album" ? "" : ({ album: "Albums", ep: "EPs", single: "Singles" }[it.at] || "Live, compilations & more"), BD = { ep: "EP", single: "Single", live: "Live", compilation: "Compilation", soundtrack: "Soundtrack" };
     const PM = it => it.ma && ["track", "station", "album", "playlist"].includes(it.kind);   // Music Assistant items that have the play options menu (play now / next / add, keep or replace the queue)
     const SP = { track: 1, station: 1, playall: 1 };   // play on a single press
-    const ICON = { playall: "mdi:play-circle-outline", artist: "mdi:account-music", album: "mdi:album", playlist: "mdi:playlist-music", station: "mdi:radio-tower" };
+    const ICON = { top: "mdi:playlist-star", playall: "mdi:play-circle-outline", artist: "mdi:account-music", album: "mdi:album", playlist: "mdi:playlist-music", station: "mdi:radio-tower" };
     const SI = d => /^filesystem/.test(d) ? "mdi:harddisk" : d === "apple_music" ? "mdi:apple" : "mdi:music-box-multiple", SRC = it => (it.vers || []).length > 1 ? `<i class="sv" title="Versions">${[...new Set([...it.doms].sort((a, b) => /^filesystem/.test(b) - /^filesystem/.test(a)).map(SI))].map(c => `<ha-icon icon="${c}"></ha-icon>`).join("")}<b>${it.vers.length}</b></i>` : "";   // merged from several versions / sources: chip with their icons + count, tap = list them
     let th; const tile = (it, i) => (GN(it) && (i === 0 || GN(list[i - 1]) !== GN(it)) ? `<div class="h">${GN(it)}</div>` : "") + `<div class="t ${it.kind === "artist" ? "a" : ""}${SP[it.kind] ? " sp" : ""}${it.kind === "playall" ? " pl" : ""}${PM(it) ? " pm" : ""}" data-i="${i}">${num && it.kind === "track" ? `<i class="no">${i}</i><i class="eq"><b></b><b></b><b></b></i>` : ""}${(th = window.__sfca(it)) && (th = window.yadashArt(th, 300)) && !(window.__sfbad && window.__sfbad.has(th)) ? `<img src="${sfQ(th)}" alt="" style="${window.__sfbg(it.title)}" decoding="async" onerror="__sfie(this)">` : window.__sfph(it.kind, it.title, ICON[it.kind])}${it.kind === "album" && BD[it.at] ? `<i class="bd">${BD[it.at]}</i>` : ""}${SRC(it)}${sfTag(it, this._c)}${it.ma && ["album", "artist", "playlist"].includes(it.kind) ? `<b class="rf" title="Refresh artwork"><ha-icon icon="mdi:refresh"></ha-icon></b>` : ""}${it.radio ? `<b class="fv${it.lib ? " on" : ""}" title="${it.lib ? "Remove from Radio" : "Add to Radio"}"><ha-icon icon="mdi:heart${it.lib ? "" : "-outline"}"></ha-icon></b>` : ""}${PM(it) ? `<b class="po" title="Play options"><ha-icon icon="mdi:dots-vertical"></ha-icon></b>` : ""}<span>${esc(it.title)}</span><small>${esc(it.sub)}</small><b class="p" data-p="${i}"><ha-icon icon="mdi:play"></ha-icon></b></div>`;
     const CH = 60; let shown = Math.min(CH, list.length);   // big lists render in chunks of 60 as you scroll

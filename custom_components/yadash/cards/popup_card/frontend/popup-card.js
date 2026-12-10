@@ -184,7 +184,7 @@
 .panel.win{left:50%;top:50%;translate:-50% -50%;width:min(var(--popup-card-width,580px),92vw,calc(100vw - 2 * var(--popup-card-side-space,0px)));max-height:calc(100dvh - 48px);border-radius:var(--popup-card-radius,24px);box-shadow:var(--popup-card-shadow,0 12px 48px rgba(0,0,0,.35))}
 .panel.win.full{height:min(var(--popup-card-window-height,760px),calc(100dvh - 48px))}
 .panel.inline{position:relative;width:auto;max-height:none;border-radius:var(--ha-card-border-radius,12px);border:1px solid var(--divider-color,#888)}
-.top{flex:none;position:relative;z-index:2;height:28px;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
+.top{flex:none;position:relative;z-index:2;height:24px;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
 .grip{width:40px;height:5px;border-radius:3px;background:var(--primary-text-color);opacity:.3}
 .side{display:none;position:absolute;top:0;bottom:0;width:var(--popup-card-side-handle,18px);z-index:3;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
 .side .grip{width:auto;height:auto;background:none;opacity:.4;display:grid;grid-template-columns:repeat(2,4px);gap:4px}.side .grip i{width:4px;height:4px;border-radius:50%;background:var(--primary-text-color)}   /* six-dot grab glyph */
@@ -192,13 +192,13 @@
 .panel.side-l{padding-left:4px}.panel.side-r{padding-right:4px}   /* + the body padding = room for the handle */
 .panel:is(.side-l,.side-r) .top{height:14px}.panel:is(.side-l,.side-r) .top .grip{display:none}   /* phone on its side: the handle sits on the side away from the camera, a swipe there never reaches the iOS Notification Center */
 .win.movable .top,.win.movable .header{cursor:grab}.win.moving .top,.win.moving .header{cursor:grabbing}
-.win .top{height:44px}   /* room for the close button: it never overlaps the content */
+.win .top{height:24px}   /* room for the close button: it never overlaps the content */
 .panel.nogrip .top{height:var(--popup-card-top-space,18px)}.panel.nogrip .top .grip{display:none}.panel.nogrip .top{z-index:100;transform:translateZ(0)}.panel.nogrip .close{top:8px;margin-top:0}.panel.nogrip .close:is(:hover,:focus-visible){opacity:1;background:var(--popup-card-background,var(--ha-card-background,var(--card-background-color,#1c1c1e)));box-shadow:0 0 0 1px rgba(127,127,127,.35),0 2px 8px rgba(0,0,0,.3);backdrop-filter:var(--yadash-lite-blur,blur(14px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(14px))}   /* no touch: no grab handle, top gap = bottom padding; the close button floats in the corner, above every card (own layer, Safari too), solid while hovered */
 .close{position:absolute;right:8px;top:50%;margin-top:-16px;width:32px;height:32px;border:0;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--primary-text-color);background:rgba(127,127,127,.18);z-index:1}
 .close ha-icon{--mdc-icon-size:20px}
 @media (hover:hover){.win .close{opacity:.25;transition:opacity .15s}.win:is(:has(.top:hover),:has(.header:hover)) .close,.win .close:focus-visible{opacity:1}}   /* mouse: the x is faint until the pointer is over the top edge; touch screens keep it fully visible */
 .header{flex:none;display:flex;align-items:center;gap:10px;padding:0 16px 10px;font-size:18px;font-weight:500;touch-action:none}
-.body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:var(--popup-card-padding,0 18px 18px)}
+.body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:var(--popup-card-padding,0 18px 18px)}
 .sheet:not(.nosafe) .body::after{content:"";display:block;flex:none;height:env(safe-area-inset-bottom,0px)}   /* room for the home indicator, on top of the padding */
 .full .body{display:flex;flex-direction:column}.full .grid{flex:1 1 auto}
 .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--popup-card-row-gap,8px) var(--popup-card-gap,8px);align-content:start}
@@ -353,7 +353,7 @@
       const ts = this._c ? this._c.top_space : undefined, auto = ts === undefined || ts === null || ts === "" || ts === "auto";
       const ng = !inl && !p.classList.contains("side-l") && !p.classList.contains("side-r") && (!auto || !matchMedia("(any-pointer: coarse)").matches);   // no touch at all (or top_space set): no grab handle
       p.classList.toggle("nogrip", ng);
-      if (ng) { const bs = getComputedStyle(this._body), gap = auto ? Math.max(0, (parseFloat(bs.paddingBottom) || 0) - (parseFloat(bs.paddingTop) || 0)) + "px" : typeof ts === "number" || /^\d+$/.test(String(ts)) ? ts + "px" : String(ts);
+      if (ng) { const bs = getComputedStyle(this._body), gap = auto ? Math.max(0, 12 - (parseFloat(bs.paddingTop) || 0)) + "px" : typeof ts === "number" || /^\d+$/.test(String(ts)) ? ts + "px" : String(ts);
         this.style.setProperty("--popup-card-top-space", gap); } else this.style.removeProperty("--popup-card-top-space");
       if (inl) { p.hidden = false; this._bd.hidden = true; } else if (!this._open) p.hidden = true;
       if (sheet || inl) p.style.translate = ""; else if (this._open) this._applyPos();
@@ -411,10 +411,11 @@
     // centred with margin at the sides; a card that grows with its content (lists, text) gets the cell's height and scrolls inside.
     _fixedRO() { return this._fro || (this._fro = new ResizeObserver(es => es.forEach(e => { const el = e.target.__pcCell || e.target; cancelAnimationFrame(el.__fitRaf); el.__fitRaf = requestAnimationFrame(() => this._fitFixed(el)); }))); }
     _fitFixed(el) {
-      const c = el.firstElementChild, C = el.clientHeight, W = el.clientWidth;
+      const c = el.firstElementChild; let C = el.clientHeight; const W = el.clientWidth;
       if (!c || !C || !W) { if ((el.__fitTry = (el.__fitTry || 0) + 1) < 40) setTimeout(() => this._fitFixed(el), 250); return; }   // the card loads later
       if (!c.__pcCell) { c.__pcCell = el; this._fixedRO().observe(c); }   // the card itself: it can grow later (a picture loads)
-      const f = el.__fit; if (f && f.W === W && f.C === C && (f.m !== "none" || c.offsetHeight <= C + 1)) return;
+      const f = el.__fit, h = c.offsetHeight; if (f && f.W === W && f.C === C && (f.m === "narrow" || f.m === "scroll" || (f.m === "shrink" ? Math.abs(h - C) <= 1 : h <= C + 1))) return;
+      el.style.height = this._rowsH(el.__pcRows); C = el.clientHeight;   // start from the set rows (the cell may have shrunk to a lower card before)
       const st = c.style; st.width = st.marginInline = st.height = st.overflow = ""; let m = "none";
       if (c.offsetHeight > C + 1) {
         if (getComputedStyle(c).display === "inline") st.display = "block";
@@ -423,6 +424,7 @@
       }
       const hc = c.shadowRoot && c.shadowRoot.querySelector("ha-card");   // a card that fills its cell itself (markdown, entities) cuts its content off: let it scroll
       if (m === "none" && hc && hc.scrollHeight > hc.clientHeight + 1 && getComputedStyle(hc).overflowY !== "visible") { hc.style.overflowY = "auto"; m = "scroll"; }
+      if (m === "none" && c.offsetHeight > 20 && c.offsetHeight < C - 1) { el.style.height = c.offsetHeight + "px"; C = el.clientHeight; m = "shrink"; }   // a lower card (a camera on a phone): the cell shrinks to it, no empty strip below
       el.__fit = { W, C, m }; el.setAttribute("yd-fit", m);
       if (m === "none" && (el.__fitLate = (el.__fitLate || 0) + 1) < 5) setTimeout(() => { el.__fit = null; this._fitFixed(el); }, 1000);   // content that arrives later (a markdown, a list) does not resize the cell
     }

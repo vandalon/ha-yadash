@@ -100,7 +100,7 @@ module.exports = { name: "beta-flows", viewports: ["desktop", "phone"], async ru
   const before = await getOpts(p);
   const cog = await center(p, ".hd-cog");
   if (t.ok(cog, "the edit gear is shown")) {
-    await p.mouse.click(cog[0], cog[1]);
+    await p.mouse.click(cog[0], cog[1]); await L.sleep(150); await p.mouse.click(cog[0], cog[1]);
     await p.waitForFunction(() => document.documentElement.hasAttribute("data-yadash-edit"), null, { timeout: 15000 }).catch(() => {});
     await L.editReady(p, t); await L.sleep(2500);
     const box = await L.waitFor(p, () => { const o = window.__deep(".hd-outline:not(.hd-hdr):not(.hd-merged):not(.hd-sub)").find((x) => x.offsetWidth > 60 && x.offsetHeight > 40); if (!o) return null; const r = o.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });

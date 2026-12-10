@@ -121,11 +121,18 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
       const out = cells.map((c) => { const a = c.getBoundingClientRect(), k = c.firstElementChild, b = k ? k.getBoundingClientRect() : a; return { t: c.config.type, fit: c.getAttribute("yd-fit"), over: Math.round(b.bottom - a.bottom), w: Math.round(b.width), cw: Math.round(a.width) }; });
       const cell = cells.find((c) => c.config.type === "picture-entity"), pc = window.__deep("popup-card").find((x) => (x._kids || []).includes(cell)); let nar = null;
       if (cell && pc) { const d = document.createElement("div"); d.style.cssText = "display:block;aspect-ratio:16/9"; cell.prepend(d); cell.__fit = null; pc._fitFixed(cell);   // a card that keeps its shape (as a Scrypted camera)
-        const a = cell.getBoundingClientRect(), b = d.getBoundingClientRect(); nar = { fit: cell.getAttribute("yd-fit"), w: Math.round(b.width), cw: Math.round(a.width), over: Math.round(b.bottom - a.bottom) }; d.remove(); cell.__fit = null; pc._fitFixed(cell); }
+        const a = cell.getBoundingClientRect(), b = d.getBoundingClientRect(); nar = { fit: cell.getAttribute("yd-fit"), w: Math.round(b.width), cw: Math.round(a.width), over: Math.round(b.bottom - a.bottom) }; d.style.aspectRatio = "8/1"; cell.__fit = null; pc._fitFixed(cell); const a2 = cell.getBoundingClientRect(), b2 = d.getBoundingClientRect(); nar.low = { fit: cell.getAttribute("yd-fit"), gap: Math.round(a2.bottom - b2.bottom) };   // a lower card: the cell shrinks to it
+        d.remove(); cell.__fit = null; pc._fitFixed(cell); }
       const al = window.__deep("alert-list").filter((x) => (x._c || {}).quiet && x.shadowRoot.querySelector("#l") && !x.shadowRoot.querySelector("#l").textContent.trim()).map((x) => getComputedStyle(x.parentNode).display); return { out, al, nar }; });
     const pic = fx.out.find((x) => x.t === "picture-entity"), md = fx.out.find((x) => x.t === "markdown");
     t.ok(pic && pic.over <= 1 && fx.nar && fx.nar.fit === "narrow" && fx.nar.over <= 1 && fx.nar.w < fx.nar.cw, "room pop-up: a picture card of a set size gets narrower and stays in its cell", JSON.stringify({ pic, nar: fx.nar }));
+    t.ok(fx.nar && fx.nar.low && fx.nar.low.fit === "shrink" && Math.abs(fx.nar.low.gap) <= 1, "room pop-up: a card lower than its set size gets a smaller cell (no empty strip below it)", JSON.stringify(fx.nar && fx.nar.low));
     t.ok(md && md.over <= 1 && md.fit === "scroll", "room pop-up: a long card of a set size scrolls inside its cell", JSON.stringify(md));
+    await L.clearHash(p); await L.sleep(2500); await L.setHash(p, "#room-entrance"); await L.sleep(400);   // the gear check needs a fresh open (it lit for 2 s)
+    const lit = await p.evaluate(() => { const c = document.querySelector(".hd-cog"); return c ? c.classList.contains("show") : null; });
+    t.ok(lit === false, "room pop-up: opening it does not light the gear (one tap would open settings)", String(lit));   // owner 2026-12-10
+    const ox = await p.evaluate(() => { const pc = window.__deep("popup-card").find((x) => x._open); return pc ? getComputedStyle(pc.shadowRoot.querySelector(".body")).overflowX : null; });
+    t.ok(ox === "hidden", "room pop-up: the content never scrolls sideways (a too-wide card is cut off)", String(ox));   // owner 2026-12-10: phone pop-up moved sideways until a reload
     t.ok(fx.al.length > 0 && fx.al.every((d) => d === "none"), "room pop-up: a quiet alert list with nothing to show takes no space", JSON.stringify(fx.al));
     await L.clearHash(p); await L.sleep(800);
     await ws(p, { type: "yadash/edit/restore", options: orig }); await L.sleep(6000); await p.reload(); await L.openDash(s); await stub();

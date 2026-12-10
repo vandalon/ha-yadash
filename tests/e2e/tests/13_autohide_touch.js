@@ -19,6 +19,13 @@ module.exports = { name: "autohide-touch", viewports: ["phone"], async run(t, b,
     await L.clearHash(p); await L.sleep(1200);
     await swipe(195, 200, 560); const h3 = await hdr(p);
     t.ok(!h3.hidden, "on the main screen a pull down at the top shows the header", JSON.stringify(h3));
+    // the bar shows: a second pull that starts on the page (not on the bar) may refresh: the bar stays and the page is free to pull (owner 2026-12-10: only a pull on the bar refreshed)
+    await L.sleep(400); await touch("touchStart", [[195, 300]]); for (let i = 1; i <= 6; i++) { await touch("touchMove", [[195, 300 + i * 30]]); await L.sleep(25); }
+    const ov = await p.evaluate(() => document.documentElement.style.overscrollBehaviorY); const h3b = await hdr(p); await touch("touchEnd", []); await L.sleep(700);
+    t.ok(!h3b.hidden && ov !== "none", "a second pull that starts on the page keeps the bar and lets the page pull (refresh)", JSON.stringify({ ov, hidden: h3b.hidden }));
+    await touch("touchStart", [[195, 300]]); await L.sleep(60); await touch("touchEnd", []); await L.sleep(700); const h3c = await hdr(p);
+    t.ok(h3c.hidden, "a tap on the page (no pull) still hides the bar", JSON.stringify(h3c));
+    await swipe(195, 200, 560);   // show it again for the swipe-up check
     await swipe(195, 560, 200); const h4 = await hdr(p);
     t.ok(h4.hidden, "a swipe up hides it again", JSON.stringify(h4));
     await t.shot(s, "autohide");

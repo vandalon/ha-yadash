@@ -100,10 +100,11 @@ def async_setup_listener(hass: HomeAssistant) -> None:
     hass.bus.async_listen(EVENT_STATE_CHANGED, _on_change, event_filter=_filter)
 
 
-@websocket_api.websocket_command({vol.Required("type"): "sonos_cards/keep_playing", vol.Optional("enabled"): bool})
+@websocket_api.websocket_command({vol.Required("type"): "sonos_cards/keep_playing", vol.Optional("enabled"): bool, vol.Optional("entity_id"): str})
 @websocket_api.async_response
 async def ws_keep_playing(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """The YADASH switch "Keep the music going" for the card: {} -> {available, enabled}; {enabled: bool} sets it (admins only)."""
+    """The YADASH switch "Keep the music going" for the card: {} -> {available, enabled}; {enabled: bool} sets it (admins only).
+    entity_id: also `works` = the switch does something for that Sonos now (it plays Apple Music on its own); the card hides the button otherwise."""
     entries = [e for e in hass.config_entries.async_entries("yadash") if not e.disabled_by]
     if not entries:
         connection.send_result(msg["id"], {"available": False, "enabled": False}); return
@@ -113,4 +114,9 @@ async def ws_keep_playing(hass: HomeAssistant, connection: websocket_api.ActiveC
         for e in entries:
             o = dict(e.options); m = dict(o.get("media") or {}); m["keep_playing"] = bool(msg["enabled"]); o["media"] = m
             hass.config_entries.async_update_entry(e, options=o)
-    connection.send_result(msg["id"], {"available": True, "enabled": keep_playing_on(hass)})
+    res = {"available": True, "enabled": keep_playing_on(hass)}
+    if msg.get("entity_id"):
+        st = hass.states.get(msg["entity_id"]); cs = st and hass.states.get((st.attributes.get("group_members") or [msg["entity_id"]])[0]) or st
+        if cs is not None: await ma_stream(hass)   # the real stream port, read once
+        res["works"] = bool(cs is not None and song_id(cs.attributes) and is_native(cs.state, cs.attributes, stream_port(hass)))
+    connection.send_result(msg["id"], res)

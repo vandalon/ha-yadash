@@ -348,8 +348,8 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
     sh.querySelector(".na").prepend(b);
   };
   const keep = () => {   // Sonos mode: "Keep the music going" (adds similar songs to the Sonos queue; the YADASH switch, asked through sonos_cards/keep_playing)
-    h.connection.sendMessagePromise({ type: "sonos_cards/keep_playing" }).then(r => {
-      if (!r || !r.available) return;
+    h.connection.sendMessagePromise({ type: "sonos_cards/keep_playing", entity_id: qid.slice(6) }).then(r => {
+      if (!r || !r.available || r.works === false) return;   // no function now (not Apple Music on the Sonos itself): no button (owner 2026-12-10)
       let on = !!r.enabled; const b = document.createElement("button");
       const paint = () => { b.textContent = "Keep the music going"; b.setAttribute("aria-pressed", on); b.style.background = on ? "var(--primary-color,#03a9f4)" : "rgba(127,127,127,.35)"; b.style.color = on ? "#fff" : "inherit"; };
       b.title = "Keep adding similar songs to the Sonos queue when it runs low"; b.style.cssText = "border:0;border-radius:14px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;margin-right:8px"; paint();

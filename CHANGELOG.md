@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Up next on a Sonos speaker: the "Keep the music going" button shows only when it can do something, that is, when the speaker plays Apple Music by itself.
+- Music card: an artist that you open shows "Top songs" first, above the albums (Apple Music artists, 10 songs). A tap opens the list: play all, or start at any song; the songs after it follow.
+- BUG: opening a pop-up lit the gear button for 2 seconds, so one tap on it opened the settings at once. The gear now stays dim when a pop-up opens, and the first tap only shows "Tap again to open settings". The settings always need two taps or clicks, also when the gear is lit.
+- BUG: on a phone, the content of a pop-up could move sideways (for example after a camera started), and stayed so until a reload. A pop-up now scrolls only up and down.
+- BUG: phones and tablets with "Hide the top bar": when the top bar showed, a pull to refresh worked only when it started on the bar. A touch elsewhere hid the bar first. Now a pull anywhere at the top refreshes, and a tap on the page (no pull) still hides the bar.
+- Pop-ups: less empty space at the top. On a computer the top space is 12 px on all pop-ups. On phones and tablets the grab bar area is 24 px.
+- BUG: a card of a set size that is lower than its space (for example a camera on a phone) left an empty strip below it. The space now shrinks to the card.
 - BUG: in a room pop-up, a card from another project with a set size (for example a Scrypted camera at full width, 4 rows) could overlap the cards below it. A picture card now becomes narrower until it fits its space, with margin at the sides. A card with more content than fits scrolls inside its space.
 - BUG: a room pop-up showed an empty space at the top when the room's alert list had nothing to show. The quiet alert list now takes no space.
 - BUG: a camera that you resized in a room pop-up could overlap the cards below it. The camera now stays inside its own space, and the whole picture fits, with margins where the space has another shape.
