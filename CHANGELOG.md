@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Glass theme, light mode: cards, pop-ups, sliders and the idle player are 80% opaque (they were 70%, pop-ups 45%), so less shows through.
 - Up next on a Sonos speaker: songs from your Apple Music library show their cover again (their ids start with "librarytrack:a.", not "song:"). The now-playing cover of such a song uses the same id.
 - Speaker group menu: Esc closes only the menu, not the pop-up under it. When the pop-up closes another way (Back), the menu closes too.
 - Edit mode in rooms: a card snapped back when you dragged it to a size it had before a reset or an Undo (the editor read the old size, so the drag looked like no change). The editor now reads the size the card is drawn with. A half-width Bubble card (a light) also shows at its real width in edit mode, so it can be made wider again.
