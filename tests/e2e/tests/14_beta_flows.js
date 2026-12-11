@@ -89,7 +89,7 @@ module.exports = { name: "beta-flows", viewports: ["desktop", "phone"], async ru
   t.ok(/gradient|url/.test(bg), "the view has the glass background", bg.slice(0, 80));
   if (vp === "desktop") {
     const sb = await p.evaluate(() => { const e = window.__deep("ha-sidebar")[0]; return e ? getComputedStyle(e).backgroundColor : ""; });
-    t.ok(/rgba\(.*,\s*0?\.\d+\)|transparent/.test(sb), "the desktop sidebar is see-through on the glass view", sb);
+    t.ok(/rgba\(.*,\s*0?\.\d+\)|rgba\(.*,\s*0\)|transparent/.test(sb), "the desktop sidebar is see-through on the glass view", sb);   // fully transparent counts too (0.4.7 beta01: no layer at all)
   }
 
   // 8. Media card (look only, never click): each card on screen has its art area and its play button

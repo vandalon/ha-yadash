@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.7
+
 - EV charge cost: a charger with a Powercalc estimate next to its own meters now uses its own energy and power meters. Before, the cost counted the small Powercalc estimate and showed 0.
 - Edit mode: in a room pop-up without a main light group, you can move one light (or fan) among the others. Before, a drag moved the whole Lights group.
 - Edit mode: in a room pop-up you can move one appliance among the other appliances. Before, a drag on an appliance moved the whole Appliances group.
