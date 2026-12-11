@@ -105,6 +105,13 @@ def test_the_charging_setups_and_which_one_a_car_gets():
     assert pick(None, "sensor.other", 2) is None and pick(None, "sensor.other", 1) == "sem:ev_charger"   # a setup that reads another battery is not used
 
 
+def test_sem_gives_the_battery_size_for_the_kwh_choices():
+    """Min. and Max. charge in kWh are lists in steps of 5 % of the battery size: the setup carries SEM's battery capacity number."""
+    snap = charging_snap(); e = "number.sem_charger_ev_charger_ev_battery_capacity_kwh"
+    snap["states"][e] = S("24.5"); snap["entities"].append({"entity_id": e, "platform": "solar_energy_management", "unique_id": "sem_charger_ev_charger_ev_battery_capacity_kwh", "disabled_by": None})
+    assert ev.charge_setups(snap)[1]["entities"]["capacity"] == e
+
+
 def test_the_switch_offers_one_setup_of_each_system_that_serves_the_car():
     setups = [{"id": "evsc:a", "system": "evsc", "battery": "sensor.a"}, {"id": "evsc:b", "system": "evsc", "battery": "sensor.b"},
               {"id": "sem:c", "system": "sem", "battery": None}]

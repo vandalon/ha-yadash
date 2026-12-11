@@ -2004,7 +2004,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             for kind, state in (("kwh", "kwh"), ("soc", "soc")):
                 for role, name in (("min_" + kind, "Min. charge"), ("max_" + kind, "Max. charge")):
                     vis = {"visibility": [{"condition": "state", "entity": E["target_type"], "state": state}]} if "target_type" in E else {}
-                    ic(role, name, "mdi:arrow-collapse-up" if role.startswith("min") else "mdi:arrow-collapse-down", **vis)
+                    lst = {"from": 0, "to": 50} if role.startswith("min") else {"from": 50, "to": 100}   # a list of choices in 5 % steps (owner 2026-12-11): Min. up to half, Max. from half; in kWh the steps are 5 % of the battery size
+                    if kind == "kwh" and "capacity" in E: lst["capacity"] = E["capacity"]
+                    ic(role, name, "mdi:arrow-collapse-up" if role.startswith("min") else "mdi:arrow-collapse-down", **vis, **({"list": lst} if kind == "soc" or "capacity" in E else {}))   # kWh without a known battery size: the - value + control
             t("power", "Charging power")
             t("session", "Session energy")
             t("solar_share", "Solar share")

@@ -1,0 +1,29 @@
+/* YADASH behaviour "dropdown guard" (core). While a Home Assistant list (ha-dropdown: a select, a Bubble Card select, a menu) is open,
+   the first tap outside it only closes the list. The button, card or slider under the finger does not get that tap.
+   (HA's own list has no layer behind it: a tap outside closed the list AND pressed what was under it. Owner 2026-12-11.)
+   The open lists are followed by their own events (wa-show / wa-after-hide reach the window), so a tap costs no search of the page. */
+let offs = [];
+const TAGS = /^(ha-dropdown|wa-dropdown)$/;
+export function start(api) {
+  const open = new Set();
+  let guard = 0;   // > now: the tap that closed a list is still on its way (pointerup, mouse and touch events, click): all swallowed
+  const on = (t, fn) => { window.addEventListener(t, fn, true); offs.push(() => window.removeEventListener(t, fn, true)); };
+  const dd = (e) => { const n = e.composedPath()[0]; return n && n.localName && TAGS.test(n.localName) ? n : null; };
+  on("wa-show", (e) => { const n = dd(e); if (n) open.add(n); });
+  on("wa-after-hide", (e) => { const n = dd(e); if (n) open.delete(n); });
+  const live = () => { for (const n of [...open]) if (!n.isConnected || !(n.open || n.hasAttribute("open"))) open.delete(n); return open.size; };
+  const down = (e) => {
+    if (guard && Date.now() < guard) { api.stopAll(e); return; }
+    if (!open.size || !live()) return;
+    const path = e.composedPath();
+    if ([...open].some((n) => path.includes(n))) return;   // a tap in the list itself (a choice, its scroll bar) or on its own field
+    for (const n of [...open]) { try { n.open = false; } catch (x) { /* gone */ } }
+    guard = Date.now() + 1500; api.stopAll(e);
+  };
+  const mid = (e) => { if (guard && Date.now() < guard) api.stopAll(e); };
+  const up = (e) => { if (guard && Date.now() < guard) { api.stopAll(e); guard = Math.min(guard, Date.now() + 500); } };   // no click follows a scroll or a drag: the guard ends soon
+  const click = (e) => { if (guard && Date.now() < guard) { api.stopAll(e); e.preventDefault(); guard = 0; } };
+  // first in line: the other behaviours (hold actions, sliders) must not see the tap either
+  for (const [t, fn] of [["pointerdown", down], ["mousedown", mid], ["touchstart", mid], ["pointerup", up], ["mouseup", mid], ["touchend", mid], ["click", click]]) offs.push(api.listen(t, fn, { first: true }));
+}
+export function stop() { offs.forEach((f) => f()); offs = []; }

@@ -189,12 +189,40 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
           t.ok((await st()).arrow === "none", "choice tile: our styles are in use (no big pull-down button)");
           await p.mouse.click(bb.x + 120, bb.y + 25); await L.sleep(1200);
           const o = await st(); t.ok(o.open, "choice tile: a tap on the tile opens the list", JSON.stringify(o));
+          // an open list: the first tap outside only closes it, the button under the tap gets nothing (dropdown guard, 2026-12-11)
+          await p.evaluate(() => { const b = document.createElement("button"); b.id = "ydselbtn"; b.textContent = "x"; b.style.cssText = "position:fixed;left:260px;top:520px;width:80px;height:50px;z-index:99999"; window.__ydBtn = { down: 0, click: 0 };
+            b.addEventListener("pointerdown", () => window.__ydBtn.down++); b.addEventListener("click", () => window.__ydBtn.click++); document.body.append(b); });
+          await p.mouse.click(300, 545); await L.sleep(900);
+          const g1 = await p.evaluate(() => window.__ydBtn), o1 = await st();
+          t.ok(!o1.open, "open list: a tap outside closes it", JSON.stringify(o1));
+          t.ok(g1.down === 0 && g1.click === 0, "open list: the button under that tap is not pressed", JSON.stringify(g1));
+          await p.mouse.click(300, 545); await L.sleep(400);
+          const g2 = await p.evaluate(() => window.__ydBtn); t.ok(g2.click === 1, "closed list: the next tap presses the button", JSON.stringify(g2));
+          await p.evaluate(() => document.querySelector("#ydselbtn").remove());
+          await p.mouse.click(bb.x + 120, bb.y + 25); await L.sleep(1200);
+          t.ok((await st()).open, "choice tile: the list opens again after an outside tap");
           const ib = await (await p.evaluateHandle(() => { const el = document.querySelector("#ydsel").firstChild; return [...(el.shadowRoot || el).querySelectorAll("ha-dropdown-item")][1]; })).boundingBox();
           if (ib) { await p.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2); await L.sleep(800); }
           const c = await st(); t.ok(c.calls.length === 1 && c.calls[0][1] === "select_option", "choice tile: a tap on a choice sets it", JSON.stringify(c));
         }
         await p.evaluate(() => { const b = document.querySelector("#ydsel"); if (b) b.remove(); });
       }
+      // 14. Car pop-up Min. / Max. charge: a number as a list tile, choices in 5 % steps (in kWh: 5 % of the battery size), 2026-12-11
+      { const made = await p.evaluate(async () => { const h0 = document.querySelector("home-assistant").hass; window.__ydNum = [];
+          const h = { ...h0, callService: async (...a) => { window.__ydNum.push(a.slice(0, 3)); }, states: { ...h0.states,
+            "number.t_min": { entity_id: "number.t_min", state: "20.0", attributes: { min: 0, max: 200, step: 0.5, unit_of_measurement: "kWh" } }, "number.t_cap": { entity_id: "number.t_cap", state: "24.5", attributes: {} },
+            "number.t_soc": { entity_id: "number.t_soc", state: "85.0", attributes: { min: 0, max: 100, step: 5, unit_of_measurement: "%" } } } };
+          const H = await window.loadCardHelpers(), box = document.createElement("div"); box.id = "ydnum"; box.style.cssText = "position:fixed;left:8px;top:150px;width:380px;z-index:99999;display:grid;grid-template-columns:1fr 1fr;gap:8px;grid-auto-rows:56px";
+          for (const c of [{ entity: "number.t_min", name: "Min. charge", list: { from: 0, to: 50, capacity: "number.t_cap" } }, { entity: "number.t_soc", name: "Max. charge", list: { from: 50, to: 100 } }]) { const e = H.createCardElement({ type: "custom:yadash-inline-control", ...c }); e.hass = h; box.append(e); }
+          document.body.append(box); await new Promise((r) => setTimeout(r, 1500));
+          return [...box.children].map((e) => [...e.shadowRoot.querySelectorAll("ha-dropdown-item")].map((i) => i.textContent)); });
+        t.ok(made[0].length === 11 && made[0][0] === "0 kWh" && made[0][1] === "1.23 kWh" && made[0][10] === "12.25 kWh", "Min. charge in kWh: 0 to half the battery in steps of 5 %", made[0].join(","));
+        t.ok(made[1].length === 11 && made[1][0] === "50 %" && made[1][10] === "100 %", "Max. charge in %: 50 to 100 in steps of 5", made[1].join(","));
+        const nb = await (await p.$("#ydnum")).boundingBox(); await p.mouse.click(nb.x + 120, nb.y + 28); await L.sleep(1000);
+        const io = await (await p.evaluateHandle(() => document.querySelector("#ydnum").children[0].shadowRoot.querySelectorAll("ha-dropdown-item")[4])).boundingBox();
+        if (t.ok(!!io, "Min. charge: a tap on the tile opens the list")) { await p.mouse.click(io.x + 20, io.y + 15); await L.sleep(700); }
+        const nc = await p.evaluate(() => window.__ydNum); t.ok(nc.length === 1 && nc[0][1] === "set_value" && nc[0][2].value === 4.9, "Min. charge: a tap on a choice sets the number", JSON.stringify(nc));
+        await p.evaluate(() => document.querySelector("#ydnum").remove()); }
       await p.reload(); await L.sleep(4000); }   // the page gets its real callService back
   } finally {
     await ws(p, { type: "yadash/edit/restore", options: orig }).catch(() => {});

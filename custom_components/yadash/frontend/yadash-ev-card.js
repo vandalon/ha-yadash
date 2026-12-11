@@ -232,16 +232,27 @@
         .v{padding:0 2px;white-space:nowrap}
         select{appearance:none;-webkit-appearance:none;border:0;background:none;color:inherit;font:inherit;padding:0 22px 0 10px;height:34px;cursor:pointer;max-width:130px;text-overflow:ellipsis}
         .s{position:relative;display:flex;align-items:center}.s::after{content:"";position:absolute;right:10px;top:15px;border:4px solid transparent;border-top-color:currentColor;pointer-events:none}
-        option{color:#000}</style>
+        option{color:#000}
+        ha-card.l{padding:0}ha-card.l ha-dropdown{display:block;width:100%;height:100%}
+        .row{display:flex;align-items:center;gap:8px;height:100%;min-height:56px;box-sizing:border-box;padding:0 8px 0 10px;cursor:pointer}.row .u{display:block}
+        ha-dropdown-item{min-width:calc(var(--ydw,0px) - 12px);box-sizing:border-box}ha-dropdown-item.on{font-weight:600}</style>
         <ha-card><div class="ic"><ha-icon></ha-icon></div><div class="n"><div class="t"></div><div class="u"></div></div><div class="p"></div></ha-card>`;
+      if (this._c.list) {   // a list of choices for a number: the look of the choice tiles (name, then the value with a small arrow), a tap anywhere opens the list
+        const c = r.querySelector("ha-card"); c.classList.add("l");
+        c.innerHTML = `<ha-dropdown placement="bottom-start"><div class="row" slot="trigger"><div class="ic"><ha-icon></ha-icon></div><div class="n"><div class="t"></div><div class="u"></div></div></div></ha-dropdown>`;
+        c.querySelector("ha-dropdown").addEventListener("wa-select", (e) => { const v = parseFloat(e.detail && e.detail.item && e.detail.item.value); if (!isNaN(v)) this._call("set_value", { value: v }); });
+        c.querySelector("ha-dropdown").addEventListener("wa-show", () => this.style.setProperty("--ydw", this.offsetWidth + "px"));   // the list is as wide as the tile, as the list of the choice tiles
+        r.querySelector(".ic").addEventListener("pointerdown", (e) => e.stopPropagation());   // the icon opens more-info, not the list
+      }
       r.querySelector("ha-icon").icon = this._c.icon || "mdi:tune";
-      r.querySelector(".ic").addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: this._c.entity }, bubbles: true, composed: true })));
-      this._kind = null; this._upd();
+      r.querySelector(".ic").addEventListener("click", (e) => { if (this._c.list) e.stopPropagation(); this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: this._c.entity }, bubbles: true, composed: true })); });
+      this._kind = null; this._key = null; this._upd();
     }
     _upd() {
       const r = this.shadowRoot, h = this._h; if (!r || !h) return;
       const st = h.states[this._c.entity]; r.querySelector(".t").textContent = this._c.name || (st && st.attributes.friendly_name) || this._c.entity;
       const un = st && st.attributes.unit_of_measurement; r.querySelector(".u").textContent = un && !Array.isArray(st.attributes.options) ? "in " + un : "";   // what the number counts in
+      if (this._c.list) { this._list(st, un); return; }
       const p = r.querySelector(".p"); if (!st) { p.textContent = "–"; return; }
       const a = st.attributes, isSel = Array.isArray(a.options);
       if (isSel) {
@@ -262,6 +273,26 @@
         const v = parseFloat(st.state), u = "";   // the unit is on the second line
         p.querySelector(".v").textContent = isNaN(v) ? st.state : (Math.round(v * 10) / 10) + u;
       }
+    }
+    _choices(st) {   // [{ v, t }]: 5 % steps from list.from to list.to; with list.capacity (a battery size in kWh) the steps are 5 % of that size
+      const L = this._c.list, a = st.attributes, cap = L.capacity ? parseFloat((this._h.states[L.capacity] || {}).state) : 100;
+      if (isNaN(cap) || cap <= 0) return [];
+      const out = [], seen = new Set();
+      for (let pc = L.from; pc <= L.to; pc += 5) {
+        const v = L.capacity ? Math.round(cap * pc) / 100 : pc;   // exactly 5 % of the size per step (owner 2026-12-11), 2 decimals
+        if (a.min != null && v < a.min || a.max != null && v > a.max || seen.has(v)) continue;
+        seen.add(v); out.push({ v, t: v + (a.unit_of_measurement ? " " + a.unit_of_measurement : "") });
+      }
+      return out;
+    }
+    _list(st, un) {
+      const r = this.shadowRoot, u = r.querySelector(".u"), dd = r.querySelector("ha-dropdown");
+      if (!st) { u.textContent = "–"; return; }
+      const v = parseFloat(st.state), ch = this._choices(st), key = ch.map((x) => x.v).join("|") + "@" + v;
+      u.textContent = (isNaN(v) ? st.state : (Math.round(v * 100) / 100) + (un ? " " + un : "")) + " \u25be";
+      if (this._key === key) return; this._key = key;
+      dd.querySelectorAll("ha-dropdown-item").forEach((e) => e.remove());
+      for (const x of ch) { const e = document.createElement("ha-dropdown-item"); e.value = String(x.v); e.textContent = x.t; if (x.v === v) e.classList.add("on"); dd.append(e); }
     }
   }
   customElements.define("yadash-inline-control", YadashInlineControl);
