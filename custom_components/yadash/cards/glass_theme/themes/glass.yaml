@@ -137,7 +137,7 @@ glass:
       popup-card-backdrop: "rgba(0, 0, 0, 0.12)"
       popup-card-shadow: "inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 12px 48px rgba(0, 0, 0, 0.25)"
       popup-card-card-background: "rgba(255, 255, 255, 0.85)"
-      app-header-background-color: "rgba(255, 255, 255, 0.5)"
+      app-header-background-color: "transparent"   # fully see-through, no blur (owner 2026-12-11); the docked sidebar takes the same (glass.js)
       glass-tab-fade: "transparent"   # glass.js: no fade behind the tab bar arrows (the bar is see-through)
       app-header-text-color: "var(--primary-text-color)"
     dark:
@@ -228,6 +228,6 @@ glass:
       popup-card-backdrop: "rgba(0, 0, 0, 0.22)"
       popup-card-shadow: "inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 48px rgba(0, 0, 0, 0.5)"
       popup-card-card-background: "rgba(46, 51, 60, 0.5)"   # the same as ha-card-background: a tile looks the same in a pop-up as on Home
-      app-header-background-color: "rgba(0, 0, 0, 0.35)"
+      app-header-background-color: "transparent"   # fully see-through, no blur (owner 2026-12-11); the docked sidebar takes the same (glass.js)
       glass-tab-fade: "transparent"   # glass.js: no fade behind the tab bar arrows (the bar is see-through)
       app-header-text-color: "var(--primary-text-color)"

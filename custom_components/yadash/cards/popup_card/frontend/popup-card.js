@@ -101,7 +101,7 @@
     const cs = getComputedStyle(el), a0 = {};
     Object.keys(to).forEach(k => { a0[k] = from && from[k] !== undefined ? from[k] : cs[k]; });
     el.getAnimations().forEach(a => a.cancel());
-    if (!ms) { Object.assign(el.style, to); return Promise.resolve(true); }
+    if (!ms || document.documentElement.classList.contains("yadash-lite")) { Object.assign(el.style, to); return Promise.resolve(true); }   // Lite mode (yadash-b-lite.js): no slide and no fade, the pop-up is there at once (owner 2026-12-11: the 0.34 s slide was most of the wait on an old tablet)
     const a = el.animate([a0, to], { duration: ms, easing, fill: "forwards" });
     return a.finished.then(() => { Object.assign(el.style, to); a.cancel(); return true; }, () => false);
   };
