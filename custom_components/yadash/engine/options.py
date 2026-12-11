@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from .backgrounds import PRESETS
-from .discovery import candidates, registry_map_cached, room_entities
+from .discovery import candidates, clear_build_memos, device_index, registry_map_cached, room_entities
 
 TEXTS = {   # every visible string of the generated dashboard (English defaults; options can translate)
     "text_home": "Home", "text_climate": "Climate", "text_outside": "Outside", "text_layout": "Layout",
@@ -380,6 +380,7 @@ def general_options(opts: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def _resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | None = None) -> dict[str, Any]:
+    clear_build_memos(snap)
     o = migrate_options(opts)   # room groups of version 4 are migrated once (async_migrate_entry, the import step): here an extra-rooms-only group looks the same and would hide every room in no group
     A = o.get("access") or {}
     G = _merge(GENERAL, o.get("general"))
@@ -724,7 +725,7 @@ HOMEPOD_MODELS = ("homepod", "audioaccessory")
 
 def _device(snap, eid: str) -> dict:
     d = registry_map_cached(snap).get(eid, {}).get("device_id")
-    return next((x for x in snap.get("devices") or [] if d and x.get("id") == d), {}) if d else {}
+    return device_index(snap).get(d, {}) if d else {}
 
 
 def guess_type(snap, eid: str) -> str:

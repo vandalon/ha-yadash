@@ -151,8 +151,12 @@ def inputs_key(snap: dict[str, Any], *rest: Any) -> str:
     """A hash of what a build is made of, without the state values: which entities have a state, which attributes they have and the ones
     that say what they are. Only for the builds after registry events: the same hash needs no new dashboard."""
     st = {e: [sorted(s["attributes"]), [s["attributes"].get(k) for k in _KEY_ATTRS], s["state"] == "unavailable"] for e, s in snap["states"].items()}
-    data = {**snap, "states": st, "devices": sorted(snap["devices"], key=lambda d: d["id"])}
-    return hashlib.sha1(json.dumps([data, rest], sort_keys=True, default=str).encode()).hexdigest()
+    data = {**{k: v for k, v in snap.items() if not k.startswith("_")}, "states": st, "devices": sorted(snap["devices"], key=lambda d: d["id"])}   # "_..." keys are memos of a build or an edit call (filled or not): never part of the key
+    try:   # orjson: about 4 times faster than json (the key is only compared within this run, so its exact text does not matter)
+        from homeassistant.helpers.json import json_bytes_sorted
+        return hashlib.sha1(json_bytes_sorted([data, rest])).hexdigest()
+    except Exception:  # noqa: BLE001 - no orjson helper (tests) or a value orjson refuses
+        return hashlib.sha1(json.dumps([data, rest], sort_keys=True, default=str).encode()).hexdigest()
 
 
 def compiled_templates(hass: HomeAssistant, res: dict[str, Any]) -> list[Any]:
@@ -220,7 +224,11 @@ async def missing_cards(hass: HomeAssistant, profile: dict | None = None, config
 
 
 def _differs(a: Any, b: Any) -> bool:
-    return json.dumps(a, sort_keys=True) != json.dumps(b, sort_keys=True)
+    try:   # orjson, as Home Assistant stores and sends the dashboard: about 4 times faster than json on a big dashboard
+        from homeassistant.helpers.json import json_bytes_sorted
+        return json_bytes_sorted(a) != json_bytes_sorted(b)
+    except Exception:  # noqa: BLE001 - no orjson helper (tests) or a value orjson refuses: the json module decides
+        return json.dumps(a, sort_keys=True) != json.dumps(b, sort_keys=True)
 
 
 class Manager:

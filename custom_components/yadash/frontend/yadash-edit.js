@@ -1157,7 +1157,7 @@
     }
     return best;
   }
-  const listOf = (room, e) => { const L = (S.roomLists || {})[room.area_id] || {}; for (const k of ["sliders", "openings", "devices"]) if ((L[k] || []).length > 1 && L[k].includes(e)) return [k, L[k]]; return null; };
+  const listOf = (room, e) => { const L = (S.roomLists || {})[room.area_id] || {}; for (const k of ["sliders", "openings", "devices", "appliances"]) if ((L[k] || []).length > 1 && L[k].includes(e)) return [k, L[k]]; return null; };
   function dragInfo(t) {   // the group this item can be reordered in: { all: [the targets of the group, in page order] } or null
     const room = openRoom(); const pop = !room && openPop();
     if (combId(t)) {   // a Home unit or a Home group (heading + its cards): one sequence; a unit of several cards counts once
@@ -2608,7 +2608,7 @@
     }
     if (room && !(room.area_id in S.roomCards)) {
       const store = S.roomCards;
-      got = await once(store, room.area_id, async () => { try { const rd = await roomGetLite(room.area_id); S.roomCards[room.area_id] = rd.cards || []; (S.roomGroups = S.roomGroups || {})[room.area_id] = Object.values(rd.groups || {}); (S.roomParts = S.roomParts || {})[room.area_id] = rd.parts || []; (S.roomLists = S.roomLists || {})[room.area_id] = { sliders: rd.sliders || [], openings: rd.openings || [], devices: rd.devices || [] }; (S.roomOrder = S.roomOrder || {})[room.area_id] = rd.order || []; }
+      got = await once(store, room.area_id, async () => { try { const rd = await roomGetLite(room.area_id); S.roomCards[room.area_id] = rd.cards || []; (S.roomGroups = S.roomGroups || {})[room.area_id] = Object.values(rd.groups || {}); (S.roomParts = S.roomParts || {})[room.area_id] = rd.parts || []; (S.roomLists = S.roomLists || {})[room.area_id] = { sliders: rd.sliders || [], openings: rd.openings || [], devices: rd.devices || [], appliances: rd.appliances || [] }; (S.roomOrder = S.roomOrder || {})[room.area_id] = rd.order || []; }
       catch (e) { S.roomCards[room.area_id] = []; } });
     }
     return got;   // true: new data arrived (the outlines need drawing again)

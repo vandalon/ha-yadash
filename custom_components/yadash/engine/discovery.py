@@ -102,6 +102,32 @@ def registry_map_cached(snap: dict[str, Any]) -> dict[str, dict]:
     return m
 
 
+BUILD_MEMOS = ("_devix", "_mprows", "_switchable", "_devents", "_cars")   # lookup memos on the snapshot (here, top_power.py, ev.py)
+
+
+def clear_build_memos(snap: dict[str, Any]) -> None:
+    """Made again by each resolve and build: a snapshot changed between two builds (the tests do that) gets no stale lookups."""
+    for k in BUILD_MEMOS: snap.pop(k, None)
+
+
+def _media_rows(snap: dict[str, Any]) -> list[tuple[str, dict]]:
+    """The registry rows of media players, in registry order, once per snapshot: a scan of every entity per speaker lookup is slow."""
+    m = snap.get("_mprows")
+    if m is None:
+        m = snap["_mprows"] = [(e, x) for e, x in registry_map_cached(snap).items() if e.startswith("media_player.")]
+    return m
+
+
+def device_index(snap: dict[str, Any]) -> dict[str, dict]:
+    """Devices by id (the first one of an id, as a scan with next() finds it), once per snapshot: a scan per lookup is slow with many devices."""
+    m = snap.get("_devix")
+    if m is None:
+        m = {}
+        for d in snap.get("devices") or []: m.setdefault(d.get("id"), d)
+        snap["_devix"] = m
+    return m
+
+
 def default_hidden(snap: dict[str, Any], eid: str) -> bool:
     """Shown by default unless hidden in the entity registry."""
     return bool(registry_map_cached(snap).get(eid, {}).get("hidden_by"))
@@ -315,7 +341,7 @@ def _ma_twin(snap: dict[str, Any], entity: str, hint: str | None = None) -> str 
     # not called ma_<name>: the one Music Assistant player with the same name, else the only one in the same area
     nm = lambda e: re.sub(r"^ma[\s_-]+|[\s_-]+ma$", "", str((st.get(e) or {}).get("attributes", {}).get("friendly_name") or e.split(".", 1)[1]).strip().lower())
     taken = {e for e, ys in _ma_peers(snap).items() if ys - {e, entity}}   # already the twin of another speaker by id (a Sonos and its Music Assistant player)
-    mine = [e for e, x in reg.items() if e.startswith("media_player.") and x.get("platform") == "music_assistant" and e != entity and is_ma(e) and e not in taken]
+    mine = [e for e, x in _media_rows(snap) if x.get("platform") == "music_assistant" and e != entity and is_ma(e) and e not in taken]
     same = [e for e in mine if nm(e) == nm(entity)]
     if len(same) == 1: return same[0]
     ar = (reg.get(entity) or {}).get("area_id")
@@ -354,13 +380,13 @@ def sonos_link(snap: dict[str, Any], entity: str, hint: str | None = None) -> st
 def _sonos_link(snap: dict[str, Any], entity: str, hint: str | None = None) -> str | None:
     """The Sonos player linked to a player: the override `hint`, the entity itself when it is a Sonos, else the Sonos entity with the same
     unique_id (the pair of a Music Assistant player), else media_player.<name> without the ma_ prefix when that is a Sonos. None = no Sonos."""
-    reg = {e["entity_id"]: e for e in snap.get("entities") or []}
+    reg = registry_map_cached(snap)
     son = lambda e: bool(e and e in (snap.get("states") or {}) and (reg.get(e) or {}).get("platform") == "sonos")
     if hint == "none": return None
     if hint and hint in (snap.get("states") or {}): return hint
     if son(entity): return entity
     uid = (reg.get(entity) or {}).get("unique_id")
-    same = [e for e, x in reg.items() if uid and x.get("unique_id") == uid and e.startswith("media_player.") and e != entity and son(e)]
+    same = [e for e, x in _media_rows(snap) if uid and x.get("unique_id") == uid and e != entity and son(e)]
     if len(same) == 1: return same[0]
     t = "media_player." + entity.split(".", 1)[1].removeprefix("ma_")
     return t if t != entity and son(t) else None

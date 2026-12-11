@@ -17,7 +17,7 @@ from .assets import (APPLIANCE_CSS, mdi_path, APP_BG, ATV_BG, ATV_BG_LIGHT, ATV_
                      TV_BG, TV_BG_LIGHT, styles_pass, ASSIST_CHIP_CSS, VACUUM_POPUP_CSS)
 from .alert_ignore import ignored as alert_ignored
 from .appliances import detect as detect_appliances, look as appliance_look
-from .discovery import AREA_HINT, area_warning, area_entities_cached, candidates, default_hidden, ma_twin, registry_map_cached, room_entities, sonos_link
+from .discovery import AREA_HINT, area_warning, area_entities_cached, candidates, clear_build_memos, default_hidden, ma_twin, registry_map_cached, room_entities, sonos_link
 from .top_power import top_power
 from . import bubble as BB
 
@@ -247,6 +247,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     """Returns {"config": lovelace config, "room_sensors": {area: {"state": tpl, attr: tpl}}, "alerts": {...} | None,
     "folds": [(key, name)], "warnings": [str]}."""
     _T = Laps("dashboard parts")   # debug timing, off unless debug logging is on
+    clear_build_memos(snap)
     st = snap["states"]
     areas = {a["area_id"]: a for a in snap.get("areas", [])}
     ROOM_LISTS: dict[str, dict] = {}   # per room: the lists that mix kinds and move as one in edit mode (light sliders, doors and windows), in their shown order
@@ -1210,6 +1211,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 for e in SO + [x for x in [master] + FEAT if x not in SO]: cards += blocks[e]
             else: cards += mc
         else:
+            LO = [e for e in (RO.get("slider_order") or []) if e in L]   # no main group: the sliders in the order of an edit mode drag too (owner 2026-12-11: a drag lifted the whole Lights group)
+            L = LO + [l for l in L if l not in LO]
+            if len(L) > 1: ROOM_LISTS.setdefault(rid, {})["sliders"] = list(L)
             for l in L: cards += feat_cards(l)   # no main group: each light gets its own YADASH light slider (the pair becomes one slider in room_popups)
         BL = (RO.get("blinds") or {}).get("windows") or []
         if BL:
@@ -1400,6 +1404,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 out[-1]["cards"] = sorted(out[-1]["cards"], key=KEY)
         elif grs: out.append({"type": "grid", "columns": 2, "square": False, "cards": grs, "card_mod": {"style": MOD2}})   # graphs without sensor tiles: a grid of their own
         APL = [a for a in appliances(rid) if a["entity"] in st] if G.get("detect_appliances") else []   # compact appliance rows: only with Detect appliances on (off = as before)
+        AO = [e for e in (RO.get("appliances_order") or []) if any(a["entity"] == e for a in APL)]   # the rows in an order of their own (edit mode drag, owner 2026-12-11); unset = as found
+        APL = [a for e in AO for a in APL if a["entity"] == e] + [a for a in APL if a["entity"] not in AO]
+        if len(APL) > 1: ROOM_LISTS.setdefault(rid, {})["appliances"] = [a["entity"] for a in APL]
         if APL:
             out.append({"type": "heading", "heading": G["text_appliances"], "heading_style": "subtitle"})
             out.append({"type": "grid", "columns": 2, "square": False, "cards": [appliance_tile(rid, a) for a in APL], "card_mod": {"style": MOD2}})
@@ -1467,6 +1474,15 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if c.get("cards"): return [e for x in c["cards"] for e in leaves(x)]
                 return [c["entity"]] if isinstance(c.get("entity"), str) and c.get("card_type") != "pop-up" else []
             ROOM_LISTS.setdefault(rid, {})["devices"] = list(dict.fromkeys(e for k, c in seq if k == "other" and not c.get("_xg") for e in leaves(c)))
+            if "sliders" not in ROOM_LISTS[rid]:   # the Lights part with no slider list of its own (a light and a fan): its cards in one order too (owner 2026-12-11: a drag lifted the whole group)
+                LE = list(dict.fromkeys(e for k, c in seq if k == "light" for e in leaves(c)))
+                if len(LE) > 1:
+                    SO2 = [e for e in (RO.get("slider_order") or []) if e in LE]; LE = SO2 + [e for e in LE if e not in SO2]
+                    ROOM_LISTS[rid]["sliders"] = LE
+                    if SO2:   # a grid of the part keeps its places; its cards take the stored order
+                        pos_ = lambda x: next((LE.index(e) for e in leaves(x) if e in LE), len(LE))
+                        for k, c in seq:
+                            if k == "light" and c.get("type") == "grid" and c.get("cards"): c["cards"] = sorted(c["cards"], key=pos_)
         def _unown(c):   # the generator's own marks leave the card
             if isinstance(c, dict):
                 c.pop("_own", None); c.pop("_place", None)

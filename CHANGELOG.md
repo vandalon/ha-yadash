@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- EV charge cost: a charger with a Powercalc estimate next to its own meters now uses its own energy and power meters. Before, the cost counted the small Powercalc estimate and showed 0.
+- Edit mode: in a room pop-up without a main light group, you can move one light (or fan) among the others. Before, a drag moved the whole Lights group.
+- Edit mode: in a room pop-up you can move one appliance among the other appliances. Before, a drag on an appliance moved the whole Appliances group.
+- The dashboard builds faster, so Done in edit mode and other changes save faster. Devices, cars and power sensors are looked up once per build instead of again for each item, and the comparison with the saved dashboard uses Home Assistant's faster JSON.
 - Edit mode: when you press Done, the whole view dims with a spinner and a large "Saving…" until the new page is there. Before, only a small message showed at the bottom.
 - Two-finger brightness works while a remote or a player pop-up is open: it sets the lights of the room of that TV or player, else the lights of the room this device is in. Before, it did nothing there.
 - Curtain card: the hint "Press and hold to move" shows just above the finger, not under it.

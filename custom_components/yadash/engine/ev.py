@@ -6,17 +6,32 @@ and energy sensors and a charging / plug state (or a name that says so) but no b
 """
 from __future__ import annotations
 
+import copy
 import re
 from typing import Any
 
 CHARGER_WORDS = re.compile(r"charger|wallbox|evse|laad|charge ?point|charging station", re.I)
 
 
+def _device(snap: dict[str, Any], device_id: str) -> dict[str, Any]:
+    """A device by id, from an index made once per snapshot (the same one as discovery.device_index; this module imports nothing of the engine)."""
+    m = snap.get("_devix")
+    if m is None:
+        m = {}
+        for d in snap.get("devices") or []: m.setdefault(d.get("id"), d)
+        snap["_devix"] = m
+    return m.get(device_id, {})
+
+
 def _device_entities(snap: dict[str, Any]) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
-    for e in snap.get("entities", []):
-        if e.get("device_id") and not e.get("disabled_by") and e["entity_id"] in snap.get("states", {}):
-            out.setdefault(e["device_id"], []).append(e["entity_id"])
+    """The enabled entities with a state per device, once per snapshot (read only)."""
+    out = snap.get("_devents")
+    if out is None:
+        out = {}
+        for e in snap.get("entities", []):
+            if e.get("device_id") and not e.get("disabled_by") and e["entity_id"] in snap.get("states", {}):
+                out.setdefault(e["device_id"], []).append(e["entity_id"])
+        snap["_devents"] = out
     return out
 
 
@@ -52,25 +67,29 @@ def car_of(snap: dict[str, Any], device_id: str, ents: list[str] | None = None) 
     if "battery" not in car or "range" not in car: return None   # a battery alone (phone, vacuum, sensor) is not a car; neither is a range alone
     if not any(k in car for k in ("charging", "plug", "limit", "tracker", "climate", "lock")): return None
     if "power" in car and "energy" in car and not any(k in car for k in ("tracker", "climate", "lock")): return None   # an energy manager (home battery) reports power and energy, a car has a position, a climate or a lock
-    d = next((x for x in snap.get("devices", []) if x["id"] == device_id), {})
+    d = _device(snap, device_id)
     car["name"] = d.get("name") or (snap["states"].get(car["battery"], {}).get("attributes", {}).get("friendly_name") or car["battery"]).rsplit(" Battery", 1)[0]
-    ents_area = {e["entity_id"]: e.get("area_id") for e in snap.get("entities", [])}
-    car["area_id"] = d.get("area_id") or ents_area.get(car["battery"])
+    car["area_id"] = d.get("area_id") or next((e.get("area_id") for e in reversed(snap.get("entities", [])) if e["entity_id"] == car["battery"]), None)   # the last row, as a dict of all rows gives
     return car
 
 
 def detect_cars(snap: dict[str, Any]) -> list[dict[str, Any]]:
-    devs = _device_entities(snap)
-    cars = [c for d, ents in devs.items() if (c := car_of(snap, d, ents))]
-    return sorted(cars, key=lambda c: c["name"].lower())
+    """The cars found, once per snapshot (a build asks three times); each call gets its own copy."""
+    got = snap.get("_cars")
+    if got is None:
+        devs = _device_entities(snap)
+        cars = [c for d, ents in devs.items() if (c := car_of(snap, d, ents))]
+        got = snap["_cars"] = sorted(cars, key=lambda c: c["name"].lower())
+    return copy.deepcopy(got)
 
 
 def detect_chargers(snap: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     names = {d["id"]: d.get("name") or "" for d in snap.get("devices", [])}
+    calc = {e["entity_id"] for e in snap.get("entities", []) if e.get("platform") == "powercalc"}   # Powercalc estimates (e.g. the own use of the charger's switch): the device's real meters go first (owner 2026-12-11: the cost counted the estimate, 0 kWh)
     for d, ents in _device_entities(snap).items():
         roles = {}
-        for e in sorted(ents):
+        for e in sorted(ents, key=lambda x: (x in calc, x)):
             r = role(snap, e)
             if r and r not in roles: roles[r] = e
         if "battery" in roles or "power" not in roles: continue

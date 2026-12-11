@@ -507,7 +507,7 @@ async def ws_room_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         connection.send_result(msg["id"], {"name": area_name(snap, rid), "customised": bool(r), "order": section_order_view(r), "cards": r.get("extra_cards") or [],
                                            "groups": {k: list(v) for k, v in room_entities(snap, rid, r).items()},
                                            "parts": ((mgr.result or {}).get("room_parts") or {}).get(rid) or [],
-                                           "sliders": _sliders(hass, mgr, rid, r, snap), "devices": _devices(hass, mgr, rid, r), "openings": _openings(hass, mgr, rid, r, snap) if getattr(hass, "states", None) else []})
+                                           "sliders": _sliders(hass, mgr, rid, r, snap), "devices": _devices(hass, mgr, rid, r), "appliances": _appliances(hass, mgr, rid, r), "openings": _openings(hass, mgr, rid, r, snap) if getattr(hass, "states", None) else []})
         return
     from .config_flow import room_auto
     if msg.get("options"):   # the full option lists of one form's big pickers (the lazy room dialog fetches them after it opened)
@@ -552,6 +552,13 @@ def _devices(hass, mgr, rid, r, snap=None) -> list[str]:
     return do + [e for e in got if e not in do]
 
 
+def _appliances(hass, mgr, rid, r, snap=None) -> list[str]:
+    """The appliance rows of a room pop-up in their order (a stored move that is not regenerated yet counts)."""
+    got = list((((mgr.result or {}).get("room_lists") or {}).get(rid) or {}).get("appliances") or [])
+    ao = [e for e in r.get("appliances_order") or [] if e in got]
+    return ao + [e for e in got if e not in ao]
+
+
 def _sliders(hass, mgr, rid, r, snap=None) -> list[str]:
     """The light sliders of a room pop-up in their order: the main light (group) and the featured lights."""
     got = (((mgr.result or {}).get("room_lists") or {}).get(rid) or {}).get("sliders")
@@ -580,17 +587,17 @@ def _sliders(hass, mgr, rid, r, snap=None) -> list[str]:
     return so + [e for e in base if e not in so] if master else base
 
 
-@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/list_place", vol.Required("area_id"): str, vol.Required("list"): vol.In(["sliders", "openings", "devices"]),
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/list_place", vol.Required("area_id"): str, vol.Required("list"): vol.In(["sliders", "openings", "devices", "appliances"]),
                                   vol.Required("entity"): cv.entity_id, vol.Required("ref"): cv.entity_id, vol.Required("after"): bool})
 @websocket_api.async_response
 async def ws_list_place(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """Drag and drop inside a list of a room pop-up that mixes kinds: the light sliders (rooms.<r>.slider_order) or the doors and windows (openings_order)."""
     mgr = _mgr(hass); rid = msg["area_id"]; _snap(hass, rid); r = dict(_room(mgr, rid)); undo = copy.deepcopy(_opts(mgr))
-    order = {"sliders": _sliders, "openings": _openings, "devices": _devices}[msg["list"]](hass, mgr, rid, r)
+    order = {"sliders": _sliders, "openings": _openings, "devices": _devices, "appliances": _appliances}[msg["list"]](hass, mgr, rid, r)
     if msg["entity"] not in order or msg["ref"] not in order or msg["entity"] == msg["ref"]:
         connection.send_error(msg["id"], "not_movable", "You can only move a card among cards of the same kind in this room."); return
     order.remove(msg["entity"]); order.insert(order.index(msg["ref"]) + (1 if msg["after"] else 0), msg["entity"])
-    r[{"sliders": "slider_order", "openings": "openings_order", "devices": "devices_order"}[msg["list"]]] = order
+    r[{"sliders": "slider_order", "openings": "openings_order", "devices": "devices_order", "appliances": "appliances_order"}[msg["list"]]] = order
     await _write(hass, mgr, rid, r)
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 

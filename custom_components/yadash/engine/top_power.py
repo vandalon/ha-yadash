@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .discovery import registry_map_cached
+from .discovery import device_index, registry_map_cached
 
 # helpers that combine or derive other sensors
 COMBINE_PLATFORMS = {"group", "min_max", "integration", "utility_meter", "statistics", "derivative", "filter", "threshold", "combine", "sum"}
@@ -16,6 +16,14 @@ WHOLE_HOME_PLATFORMS = {"dsmr", "dsmr_reader", "p1_monitor", "slimmelezer", "you
 WORDS = re.compile(r"(?:^|[\s_.\-])(total|sum|grid|net|import|export|house|home|whole|consumption|production|solar|pv|inverter)(?:$|[\s_.\-])", re.I)
 ID_PREFIX = ("sensor.sem_",)   # Solar Energy Management: its sensors are flows of the whole home
 CONTROL = ("switch.", "light.", "fan.", "climate.", "media_player.", "vacuum.", "water_heater.", "humidifier.", "cover.", "lock.", "valve.")
+
+
+def _switchable(snap: dict[str, Any]) -> set:
+    """The devices with an entity you can switch (CONTROL), once per snapshot: a scan of every entity per power sensor is slow."""
+    m = snap.get("_switchable")
+    if m is None:
+        m = snap["_switchable"] = {x.get("device_id") for x in snap.get("entities") or [] if x["entity_id"].startswith(CONTROL)}
+    return m
 
 
 def auto_reason(snap: dict[str, Any], e: str, skip: set[str]) -> str | None:
@@ -29,9 +37,9 @@ def auto_reason(snap: dict[str, Any], e: str, skip: set[str]) -> str | None:
     if p in WHOLE_HOME_PLATFORMS or e.startswith(ID_PREFIX): return "whole home"
     dev = r.get("device_id")
     if dev:
-        d = next((x for x in snap.get("devices") or [] if x.get("id") == dev), {}) or {}
+        d = device_index(snap).get(dev) or {}
         if re.search(r"\bP1\b", str(d.get("model") or ""), re.I): return "whole home"   # a P1 meter (HomeWizard and others)
-        if any(x.get("device_id") == dev and x["entity_id"].startswith(CONTROL) for x in snap.get("entities") or []): return None   # a device you can switch: a real device, whatever its name
+        if dev in _switchable(snap): return None   # a device you can switch: a real device, whatever its name
     if WORDS.search(e.split(".", 1)[-1]) or WORDS.search(str(a.get("friendly_name") or "")): return "name"
     return None
 

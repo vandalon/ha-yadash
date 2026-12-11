@@ -125,3 +125,15 @@ def test_sem_gets_the_home_energy_plan_when_it_has_one():
     snap = charging_snap()
     snap["states"]["sensor.sem_energy_plan"] = S("idle"); snap["entities"].append({"entity_id": "sensor.sem_energy_plan", "platform": "solar_energy_management", "unique_id": "sem_energy_plan", "disabled_by": None})
     assert ev.charge_setups(snap)[1]["entities"]["plan"] == "sensor.sem_energy_plan"
+
+
+def test_charger_meters_before_powercalc_estimates():
+    """A charger device with a Powercalc estimate next to its real meters (owner 2026-12-11: the charge cost counted the estimate, 0 kWh)."""
+    snap = build({"c": ("EV Charger", {"sensor.ev_charger_device_energy": ("1.2", dict(device_class="energy", unit_of_measurement="kWh")),
+                                       "sensor.ev_charger_device_power": ("2", dict(device_class="power", unit_of_measurement="W")),
+                                       "sensor.ev_charger_energy": ("1165", dict(device_class="energy", unit_of_measurement="kWh")),
+                                       "sensor.ev_charger_power": ("2280", dict(device_class="power", unit_of_measurement="W"))})})
+    for e in snap["entities"]:
+        if "device_" in e["entity_id"]: e["platform"] = "powercalc"
+    c = ev.detect_chargers(snap)[0]
+    assert (c["energy"], c["power"]) == ("sensor.ev_charger_energy", "sensor.ev_charger_power")
