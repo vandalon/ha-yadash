@@ -283,6 +283,8 @@
         if (a.min != null && v < a.min || a.max != null && v > a.max || seen.has(v)) continue;
         seen.add(v); out.push({ v, t: v + (a.unit_of_measurement ? " " + a.unit_of_measurement : "") });
       }
+      const cur = parseFloat(st.state);   // a current value that is not a step (25 kWh with a 24.5 kWh battery, or one outside the range): in the list too, in order, so the list shows what is set
+      if (!isNaN(cur) && !seen.has(cur)) { out.push({ v: cur, t: (Math.round(cur * 100) / 100) + (a.unit_of_measurement ? " " + a.unit_of_measurement : "") }); out.sort((x, y) => x.v - y.v); }
       return out;
     }
     _list(st, un) {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Lists: an open list marks the current choice, not the first one. This works for all lists on the dashboard.
+- Car pop-up, Min. and Max. charge: a current value that is not one of the steps is in the list too.
 - Car pop-up: Min. charge and Max. charge are list tiles, as Charge mode. The choices go in steps of 5 %: Min. from 0 to 50 %, Max. from 50 to 100 %. With a target in kWh, a step is 5 % of the battery size (SEM's battery capacity), from 0 to half the size for Min. and from half to the full size for Max.
 - Lists (a select, a choice tile, a menu): while a list is open, the first tap outside it only closes the list. The button or card under your finger is not pressed any more. This works on the whole dashboard.
 - BUG: car pop-up choice tiles (Charge mode, Target in): a tap on the tile did not open the list. A layer of our own over the tile took the tap. A new browser test taps the tile and a choice.

@@ -216,10 +216,13 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
           for (const c of [{ entity: "number.t_min", name: "Min. charge", list: { from: 0, to: 50, capacity: "number.t_cap" } }, { entity: "number.t_soc", name: "Max. charge", list: { from: 50, to: 100 } }]) { const e = H.createCardElement({ type: "custom:yadash-inline-control", ...c }); e.hass = h; box.append(e); }
           document.body.append(box); await new Promise((r) => setTimeout(r, 1500));
           return [...box.children].map((e) => [...e.shadowRoot.querySelectorAll("ha-dropdown-item")].map((i) => i.textContent)); });
-        t.ok(made[0].length === 11 && made[0][0] === "0 kWh" && made[0][1] === "1.23 kWh" && made[0][10] === "12.25 kWh", "Min. charge in kWh: 0 to half the battery in steps of 5 %", made[0].join(","));
+        t.ok(made[0].length === 12 && made[0][0] === "0 kWh" && made[0][1] === "1.23 kWh" && made[0][10] === "12.25 kWh", "Min. charge in kWh: 0 to half the battery in steps of 5 %", made[0].join(","));
+        t.ok(made[0][11] === "20 kWh", "Min. charge: a current value that is not a step is in the list too", made[0].join(","));
         t.ok(made[1].length === 11 && made[1][0] === "50 %" && made[1][10] === "100 %", "Max. charge in %: 50 to 100 in steps of 5", made[1].join(","));
         const nb = await (await p.$("#ydnum")).boundingBox(); await p.mouse.click(nb.x + 120, nb.y + 28); await L.sleep(1000);
         const io = await (await p.evaluateHandle(() => document.querySelector("#ydnum").children[0].shadowRoot.querySelectorAll("ha-dropdown-item")[4])).boundingBox();
+        const act = await p.evaluate(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a ? a.textContent.trim() : ""; });
+        t.ok(act === "20 kWh", "open list: the current choice is the marked item, not the first one", act);
         if (t.ok(!!io, "Min. charge: a tap on the tile opens the list")) { await p.mouse.click(io.x + 20, io.y + 15); await L.sleep(700); }
         const nc = await p.evaluate(() => window.__ydNum); t.ok(nc.length === 1 && nc[0][1] === "set_value" && nc[0][2].value === 4.9, "Min. charge: a tap on a choice sets the number", JSON.stringify(nc));
         await p.evaluate(() => document.querySelector("#ydnum").remove()); }
