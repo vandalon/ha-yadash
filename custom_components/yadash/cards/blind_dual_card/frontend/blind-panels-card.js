@@ -169,7 +169,7 @@ const hassTrack = (el, h, cfg) => {
       h.textContent = text;
       h.style.cssText = "position:fixed;z-index:2147483000;pointer-events:none;left:" + (r.left + r.width / 2) + "px;top:" + (r.top + r.height / 2) + "px;" +
         "transform:translate(-50%,-50%) translateY(6px);opacity:0;transition:opacity .2s,transform .2s;padding:6px 12px;border-radius:14px;background:rgba(0,0,0,.8);" +
-        "-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font:13px/1.3 var(--ha-font-family-body, sans-serif);white-space:nowrap";
+        "-webkit-backdrop-filter:var(--yadash-lite-blur,blur(8px));backdrop-filter:var(--yadash-lite-blur,blur(8px));color:#fff;font:13px/1.3 var(--ha-font-family-body, sans-serif);white-space:nowrap";
       requestAnimationFrame(() => { h.style.opacity = "1"; h.style.transform = "translate(-50%,-50%)"; });
       clearTimeout(window.__bpcHintTo); window.__bpcHintTo = setTimeout(() => { h.style.opacity = "0"; h.style.transform = "translate(-50%,-50%) translateY(6px)"; }, 2500);
     }

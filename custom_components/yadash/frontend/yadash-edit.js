@@ -227,7 +227,7 @@
 
   // ---------- styles + cog button ----------
   const css = `
-    .hd-cog{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);z-index:2147483001;width:44px;height:44px;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--primary-text-color);display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:var(--glass-cog-dim,var(--hd-cog-dim,.18));pointer-events:auto;transition:opacity .6s ease,background .6s ease}
+    .hd-cog{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);z-index:2147483001;width:44px;height:44px;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--primary-text-color);display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:var(--glass-cog-dim,var(--hd-cog-dim,.18));pointer-events:auto;transition:opacity .6s ease,background .6s ease;transform:translateZ(0);will-change:opacity;backdrop-filter:blur(0px);-webkit-backdrop-filter:blur(0px)}   /* own layer: Safari did not repaint the lit state until the mouse left again (measured 2026-12-11: class show, opacity .9, drawn dim). The blur is always there (0 px at rest), so lighting up never adds a blur layer */
     .hd-cog.show{opacity:.9;border-color:transparent;background:var(--glass-button-sheen,none),var(--glass-button-fill,rgba(30,32,38,.45));box-shadow:var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.14));color:var(--glass-button-text,var(--primary-text-color));backdrop-filter:var(--yadash-lite-blur,blur(12px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(12px));transition:opacity .2s ease,background .2s ease}.hd-cog.on{background:var(--primary-color);color:var(--text-primary-color,#fff)}
     /* while dragging, our covers, outlines and handles step aside: they sit on top of the cards and stay put, so the preview (cards moving
        underneath) would look like nothing moved; the ghost and the drop slot show the drag */
@@ -236,6 +236,7 @@
     .hd-ver{align-self:center;font:10px/1 sans-serif;color:#fff;opacity:.55;padding:0 6px 0 4px;white-space:nowrap;pointer-events:none;user-select:none;-webkit-user-select:none}.hd-bar.nover .hd-ver{display:none}
     .hd-bar{transition:opacity .1s ease}.hd-bar.busy{opacity:0;pointer-events:none;transition-duration:.2s}.hd-bar.top{bottom:auto}
     @media (prefers-reduced-motion:reduce){.hd-bar{transition:none}}
+    @media (hover:hover){.hd-cog:hover{opacity:.9;border-color:transparent;background:var(--glass-button-sheen,none),var(--glass-button-fill,rgba(30,32,38,.45));box-shadow:var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.14));color:var(--glass-button-text,var(--primary-text-color));backdrop-filter:var(--yadash-lite-blur,blur(12px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(12px));transition:opacity .2s ease,background .2s ease;opacity:1}}   /* a mouse on the gear lights it by CSS alone, also when no mouse event reaches the code (Safari, 2026-12-11); not on touch screens, where :hover stays after a tap */
     .hd-cog.show:hover{opacity:1;background-image:var(--glass-hover-bg,linear-gradient(rgba(255,255,255,.16),rgba(255,255,255,.16)));box-shadow:var(--glass-hover-shadow,var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.3)))}   /* the icon at full strength under the pointer */
     .hd-cog-hint{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);padding:8px 12px;border-radius:12px;white-space:nowrap;font-size:13px;font-weight:500;pointer-events:none;color:var(--glass-button-text,var(--primary-text-color));background:var(--glass-button-sheen,none),var(--glass-button-fill,rgba(30,32,38,.75));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(20px));backdrop-filter:var(--yadash-lite-blur,blur(20px));box-shadow:var(--glass-button-rim,inset 0 0 0 1px rgba(255,255,255,.14)),0 6px 20px rgba(0,0,0,.35)}
     .hd-cog.away{opacity:0 !important;pointer-events:none !important;transition:opacity .2s ease}
@@ -373,7 +374,7 @@
   const COG_DIM = 0.18, COG_INTRO_MS = 2000, COG_NEAR = 80;
   let cogT = 0, cogNear = false, cogPress = false;
   const cogEl = () => document.querySelector(".hd-cog");
-  function cogLit() { const cog = cogEl(); if (!cog) return; cog.classList.toggle("show", cogNear || cogPress || cog.matches(":focus-visible") || Date.now() < (S.cogIntro || 0)); }
+  function cogLit() { const cog = cogEl(); if (!cog) return; const on = cogNear || cogPress || cog.matches(":focus-visible") || Date.now() < (S.cogIntro || 0); if (cog.classList.contains("show") !== on) { cog.classList.toggle("show", on); cog.style.outline = "0 solid transparent"; void cog.offsetWidth; cog.style.outline = ""; } }   // the outline flip + layout read: Safari paints the change at once
   function cogIntro() { S.cogIntro = Date.now() + COG_INTRO_MS; cogLit(); clearTimeout(cogT); cogT = setTimeout(cogLit, COG_INTRO_MS + 20); }
   // the first press only lights the cog (2 s) with a hint; a second press in that time opens edit mode (owner 2026-12-09/10: no settings by accident, also when it was lit)
   function cogClick() {
@@ -392,6 +393,8 @@
     cog.addEventListener("pointerdown", (e) => { S.cogWasLit = cog.classList.contains("show"); S.cogTouch = e.pointerType !== "mouse"; if (S.cogTouch) return; cogPress = true; cogLit(); });   // touch: no change on the press itself (iOS drops the tap when a touch changes the look before the click); the click lights it
     for (const t of ["pointerup", "pointercancel", "pointerleave"]) cog.addEventListener(t, () => { cogPress = false; cogLit(); });
     cog.addEventListener("focus", cogLit); cog.addEventListener("blur", cogLit);
+    cog.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse" && !cogNear) { cogNear = true; cogLit(); } });   // the mouse on the cog always lights it, also when no move event came (the page moved under a still mouse, 2026-12-11)
+    cog.addEventListener("mouseover", () => { if (!S.cogTouch && !cogNear && matchMedia("(hover:hover)").matches) { cogNear = true; cogLit(); } });
     cogIntro();
   }
   for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, () => { if (cogPress) { cogPress = false; cogLit(); } }, true);   // a press that ends off the cog (it was hidden by edit mode) must not keep it lit
@@ -400,7 +403,7 @@
     const cog = cogEl(); if (!cog) return; const r = cog.getBoundingClientRect(); if (!r.width) { cogNear = false; return; }   // hidden (edit mode): the mouse left it, so it is dim again when it shows after Done
     const near = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < COG_NEAR;
     if (near !== cogNear) { cogNear = near; cogLit(); }
-  }, { passive: true });
+  }, { passive: true, capture: true });   // capture: a card or pop-up under the mouse that stops its pointer events (player, remotes) must not keep the cog dim
   window.addEventListener("location-changed", () => { if ((location.hash || "").length <= 1) cogIntro(); });   // the dashboard shown again after navigating; not when a pop-up opens (owner 2026-12-10: a lit cog opened settings on one tap)
   document.addEventListener("visibilitychange", () => { if (!document.hidden) cogIntro(); });
   // The cog fades out (.away: opacity 0, no pointer events) while something clickable of the dashboard sits under its centre (e.g. a chat card's send button).

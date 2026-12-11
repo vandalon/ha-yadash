@@ -104,10 +104,10 @@ export function start(api) {
     if (!bd) {
       bd = document.createElement("div");
       bd.setAttribute("popover", "manual");
-      bd.style.cssText = "position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;pointer-events:none;background:rgba(0,0,0,"+dim+");backdrop-filter:blur("+px+"px);-webkit-backdrop-filter:blur("+px+"px);transition:opacity .25s;opacity:0";
+      bd.style.cssText = "position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;pointer-events:none;background:rgba(0,0,0,"+dim+");backdrop-filter:var(--yadash-lite-blur,blur("+px+"px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur("+px+"px));transition:opacity .25s;opacity:0";
       document.body.appendChild(bd);
     }
-    bd.style.background = "rgba(0,0,0," + dim + ")"; bd.style.backdropFilter = bd.style.webkitBackdropFilter = "blur(" + px + "px)";
+    bd.style.background = "rgba(0,0,0," + dim + ")"; bd.style.backdropFilter = bd.style.webkitBackdropFilter = "var(--yadash-lite-blur,blur(" + px + "px))";   // lite mode: no blur
     try { if (!bd.matches(":popover-open")) bd.showPopover(); } catch (e) {}
     bd.style.transition = "opacity .25s"; bd.style.opacity = "1";
   };

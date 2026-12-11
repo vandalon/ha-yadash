@@ -32,7 +32,7 @@ from .engine.options import INPUT_ICONS, input_source, default_players as _defau
 from .engine.options import (BEHAVIOUR, GENERAL, group_keys, ROOM, apply_devices, apply_groups, device_ticked, floors_view, found_players, guess_type, home_carousel,
                              migrate_options, resolve, room_carousel)
 
-BACKGROUNDS = [("none", "None (theme default)")] + [(k, v[0]) for k, v in PRESETS.items()]
+BACKGROUNDS = [("none", "None (theme default)")] + sorted(((k, v[0]) for k, v in PRESETS.items()), key=lambda b: b[1].lower())   # by name, A to Z (owner 2026-12-11)
 BG_CSS = {k: v[1] for k, v in PRESETS.items()}
 
 

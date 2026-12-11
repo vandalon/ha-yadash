@@ -789,7 +789,7 @@
     const el = document.createElement("div");
     const root = el.attachShadow({ mode: "open" });
     root.innerHTML = `<style>
-      .bd{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+      .bd{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5);-webkit-backdrop-filter:var(--yadash-lite-blur,blur(6px));backdrop-filter:var(--yadash-lite-blur,blur(6px))}
       .pn{width:min(560px,100%);height:min(720px,100%);max-height:100%;border-radius:var(--ha-card-border-radius,16px);overflow:hidden;box-shadow:0 12px 48px rgba(0,0,0,.5);background:var(--card-background-color,#1c1c1c);display:flex}
       .pn>*{flex:1;min-width:0}
       @media (max-width:600px){.pn{width:100%;height:100%;border-radius:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);box-sizing:border-box}}

@@ -59,7 +59,7 @@
         const b = document.createElement("button");
         b.setAttribute("aria-label", "Move camera " + d);
         b.style.cssText = "position:absolute;pointer-events:auto;width:40px;height:40px;padding:0;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;"
-          + "background:rgba(0,0,0,.38);color:#fff;opacity:.8;border:1px solid rgba(255,255,255,.28);box-shadow:0 1px 4px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);transition:opacity .15s,background .15s;-webkit-tap-highlight-color:transparent;" + POS[d];
+          + "background:rgba(0,0,0,.38);color:#fff;opacity:.8;border:1px solid rgba(255,255,255,.28);box-shadow:0 1px 4px rgba(0,0,0,.35);-webkit-backdrop-filter:var(--yadash-lite-blur,blur(3px));backdrop-filter:var(--yadash-lite-blur,blur(3px));transition:opacity .15s,background .15s;-webkit-tap-highlight-color:transparent;" + POS[d];
         b.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="' + ARROW[d] + '"/></svg>';
         b.addEventListener("click", (e) => {
           e.stopPropagation();

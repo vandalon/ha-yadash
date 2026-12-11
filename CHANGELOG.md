@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Lite mode: the blur is now off in all cards too (music library tiles, player card, remotes, curtain card, camera buttons, assistant, two-finger volume). Before, about 30 blur spots in the cards stayed on.
+- Backgrounds: the lists are in alphabetical order.
+- Backgrounds: new choice "YADASH", the background of the YADASH start screen. It is in the light-mode list and in the dark-mode list, each with its own colors.
+- BUG: on a computer, the gear button sometimes stayed dim with the mouse on it. The mouse on the gear now always lights it.
 - Lists: an open list marks the current choice, not the first one. This works for all lists on the dashboard.
 - Car pop-up, Min. and Max. charge: a current value that is not one of the steps is in the list too.
 - Car pop-up: Min. charge and Max. charge are list tiles, as Charge mode. The choices go in steps of 5 %: Min. from 0 to 50 %, Max. from 50 to 100 %. With a target in kWh, a step is 5 % of the battery size (SEM's battery capacity), from 0 to half the size for Min. and from half to the full size for Max.

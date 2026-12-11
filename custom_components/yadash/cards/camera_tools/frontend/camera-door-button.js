@@ -31,7 +31,7 @@
       const b = document.createElement("button");
       b.setAttribute("aria-label", label);
       b.style.cssText = "position:absolute;left:50%;transform:translateX(-50%);bottom:12px;z-index:4;width:40px;height:40px;padding:0;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;"
-        + "background:rgba(0,0,0,.38);color:#fff;opacity:.8;border:1px solid rgba(255,255,255,.28);box-shadow:0 1px 4px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);-webkit-tap-highlight-color:transparent;touch-action:manipulation";
+        + "background:rgba(0,0,0,.38);color:#fff;opacity:.8;border:1px solid rgba(255,255,255,.28);box-shadow:0 1px 4px rgba(0,0,0,.35);-webkit-backdrop-filter:var(--yadash-lite-blur,blur(3px));backdrop-filter:var(--yadash-lite-blur,blur(3px));-webkit-tap-highlight-color:transparent;touch-action:manipulation";
       const set = (t, done) => { b.innerHTML = done ? DONE : ICON; b.title = t; b.setAttribute("aria-label", t); b.style.color = done ? "#4ade80" : "#fff"; };
       set(label);
       let busy = false, timer = null;
