@@ -146,7 +146,12 @@
       .bubble-sub-button-icon,.bubble-climate-minus-button-icon,.bubble-climate-plus-button-icon{opacity:1 !important}
       .bubble-color-background{opacity:var(--glass-color-bg-opacity,1) !important}
       .bubble-name{color:var(--glass-card-name-color,var(--primary-text-color))}
-      .bubble-state:not(.state-without-name){opacity:var(--glass-card-state-opacity,.7) !important}`,   // buttons on a card (not a light slider's own): a lighter glass with a clear rim, full-strength icons
+      .bubble-state:not(.state-without-name){opacity:var(--glass-card-state-opacity,.7) !important}
+      ha-card[data-bubble-style-hide-mode="display"]{display:block !important}
+      ha-card[data-bubble-style-hide-mode]{opacity:.45;pointer-events:none}
+      ha-card[data-bubble-style-hide-mode] .card-content{visibility:hidden}
+      ha-card[data-bubble-style-hide-mode] .bubble-container{visibility:visible}
+      ha-card[data-bubble-style-hide-mode] .bubble-container>*{visibility:hidden}`,   // buttons on a card (not a light slider's own): a lighter glass with a clear rim, full-strength icons. data-bubble-style-hide-mode: Bubble Card hides a card until its style files load (late on a busy server): show an empty dim card in its place instead of a hole
   };
   // card rim (was a card-mod rule in the theme): only on button / panel-like cards, so invisible chip rows get none
   const CARD_RIM = ["yadash-inline-control", "hui-tile-card", "yadash-light-slider", "yadash-room-tile", "mushroom-template-card", "mushroom-light-card", "mushroom-entity-card", "mushroom-climate-card", "mushroom-vacuum-card",

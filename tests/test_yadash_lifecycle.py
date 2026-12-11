@@ -1,4 +1,6 @@
 """Set-up and unload details of the YADASH integration (plain functions, Home Assistant mocked)."""
+import asyncio
+import copy
 import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -14,7 +16,8 @@ def _filter(ev, running=True, platform_of=None, area="a1"):
     ent = None if platform_of is None else NS(platform=platform_of)
     Y.er.async_get = lambda hass: NS(async_get=lambda eid: ent)
     Y.dr.async_get = lambda hass: NS(async_get=lambda did: NS(area_id=area))
-    return Y._registry_filter(NS(is_running=running, data={}), ev)
+    state = Y.CoreState.running if running is True else running or Y.CoreState.not_running
+    return Y._registry_filter(NS(state=state, data={}), ev)
 
 
 def test_registry_filter_only_passes_changes_the_dashboard_uses():
@@ -29,7 +32,8 @@ def test_registry_filter_only_passes_changes_the_dashboard_uses():
 
 def test_registry_filter_ignores_the_start_up_flood_and_own_entities():
     ev = Y.er.EVENT_ENTITY_REGISTRY_UPDATED
-    assert not _filter(ev, running=False)({"action": "create", "entity_id": "sensor.x"})
+    for state in (False, Y.CoreState.starting, Y.CoreState.stopping):   # starting: the first generation runs after the start
+        assert not _filter(ev, running=state)({"action": "create", "entity_id": "sensor.x"})
     assert not _filter(ev, platform_of="yadash")({"action": "create", "entity_id": "sensor.yadash_alerts"})
     assert _filter(ev, platform_of="hue")({"action": "create", "entity_id": "light.x"})
     assert not _filter(ev)({"action": "remove", "entity_id": "sensor.yadash_energy_today"})   # own sensor, already gone from the registry
@@ -46,24 +50,122 @@ def test_four_registries_are_watched():
     assert len(Y._WATCH) == 4
 
 
-def _first(result):
-    import asyncio
-    mgr = MagicMock(); mgr.result = result
-    async def regen(): pass
+def _first(result, stopping=False, monkeypatch=None):
+    mgr = MagicMock(); mgr.result = result; mgr.platforms = False
+    calls = []
+    async def regen(): calls.append("build")
     mgr.async_regenerate = regen
     entry = NS(entry_id="e")
-    hass = NS(data={"yadash": {"e": mgr}})
-    calls = []
-    async def reload(h, e): calls.append("reload")
-    Y._reload = reload; Y._remove_stale_entities = lambda h, e: calls.append("stale")
+    async def forward(e, platforms): calls.append("platforms")
+    async def reload(e): calls.append("reload")
+    hass = NS(data={"yadash": {"e": mgr}}, is_stopping=stopping, config_entries=NS(async_forward_entry_setups=forward, async_reload=reload))
+    monkeypatch.setattr(Y, "_remove_stale_entities", lambda h, e: calls.append("stale"))
     asyncio.run(Y._make_first(entry, mgr)(hass))
     return calls
 
 
-def test_first_generation_after_the_start():
-    assert _first({"profile": {"general": {}}, "alerts": {"errors": 1}}) == ["reload"]   # the helper sensors need the result: reload
-    assert _first({"profile": {"general": {"use_existing_helpers": True}}, "alerts": {"errors": 1}}) == ["reload"]   # removed option: ignored
-    assert _first({"profile": {"general": {}}}) == ["stale"]
+def test_first_generation_after_the_start_builds_once(monkeypatch):
+    # the helper sensors need the result: their platform is set up after it, not a reload of the entry (that built everything again)
+    assert _first({"profile": {"general": {}}, "alerts": {"errors": 1}}, monkeypatch=monkeypatch) == ["build", "platforms", "stale"]
+    assert _first({"profile": {"general": {}}}, monkeypatch=monkeypatch) == ["build", "platforms", "stale"]
+    assert _first({}, stopping=True, monkeypatch=monkeypatch) == []
+
+
+def test_unload_before_the_first_generation_unloads_no_platform():
+    for platforms, expected in ((False, 0), (True, 1)):
+        unloaded = []
+        mgr = MagicMock(); mgr.platforms = platforms
+        async def unload(): pass
+        mgr.async_unload = lambda keep_panel=False: unload()
+        async def unload_platforms(e, p): unloaded.append(1); return True
+        hass = NS(data={"yadash": {"e": mgr}}, config_entries=NS(async_unload_platforms=unload_platforms), services=MagicMock())
+        assert asyncio.run(Y.async_unload_entry(hass, NS(entry_id="e"))) is True and len(unloaded) == expected
+
+
+def _manager(monkeypatch, states, stopping=False):
+    """A Manager whose build is a stand-in; returns (manager, what it did)."""
+    done = []
+    async def executor(f, *a): return f(*a)
+    async def nothing(*a, **k): return []
+    async def none(*a): return None
+    hass = NS(is_stopping=stopping, async_add_executor_job=executor, config=NS(components=set()), config_entries=NS(async_entries=lambda d: []),
+              async_create_task=lambda c: c.close(), data={})
+    mgr = Y.Manager.__new__(Y.Manager)
+    mgr.hass = hass; mgr.entry = NS(entry_id="e", options={}); mgr.result = {}; mgr.lock = asyncio.Lock(); mgr.inputs = None; mgr.force = False
+    mgr.templates = []; mgr._debounce = MagicMock()
+    def build(snap, P): done.append("build"); return {"config": {}, "room_sensors": {}, "alerts": None}
+    async def write(res, T=None): done.append("write")
+    mgr._async_write = write; mgr._check_cards = lambda: None
+    monkeypatch.setattr(Y, "snapshot_parts", lambda h: None)
+    monkeypatch.setattr(Y, "snapshot_from_parts", lambda p: {"states": copy.deepcopy(states), "devices": [], "entities": []})
+    monkeypatch.setattr(Y, "energy_prefs", none); monkeypatch.setattr(Y, "frontend_urls", nothing); monkeypatch.setattr(Y, "missing_cards", nothing)
+    monkeypatch.setattr(Y, "resolve", lambda snap, o, e: {"general": {}}); monkeypatch.setattr(Y, "generate", build)
+    monkeypatch.setattr(Y, "Template", MagicMock()); monkeypatch.setattr(Y, "async_dispatcher_send", lambda *a: done.append("signal"))
+    monkeypatch.setattr(Y, "ir", MagicMock())
+    monkeypatch.setitem(sys.modules, "custom_components.yadash", Y)
+    monkeypatch.setitem(sys.modules, "custom_components.yadash.cards_install", NS(REPOS={}))
+    return mgr, done
+
+
+def test_nothing_is_built_while_home_assistant_stops(monkeypatch):
+    mgr, done = _manager(monkeypatch, {}, stopping=True)
+    asyncio.run(mgr.async_regenerate())
+    asyncio.run(mgr._async_changed())
+    assert done == []
+
+
+def test_a_stop_during_the_build_writes_nothing(monkeypatch):
+    mgr, done = _manager(monkeypatch, {})
+    build = Y.generate
+    def stop_now(snap, P): mgr.hass.is_stopping = True; return build(snap, P)
+    monkeypatch.setattr(Y, "generate", stop_now)
+    asyncio.run(mgr.async_regenerate())
+    assert done == ["build"] and mgr.result == {} and mgr.inputs is None
+
+
+def test_registry_event_with_the_same_inputs_builds_nothing(monkeypatch):
+    states = {"light.a": {"state": "on", "attributes": {"friendly_name": "A", "brightness": 10}}}
+    mgr, done = _manager(monkeypatch, states)
+    asyncio.run(mgr.async_regenerate())
+    assert done == ["build", "signal", "write"]
+    done.clear(); states["light.a"].update(state="off", attributes={"friendly_name": "A", "brightness": 200})   # values only
+    asyncio.run(mgr._async_changed())
+    assert done == []
+    asyncio.run(mgr.async_regenerate())   # an options change, the service or the setup: always built
+    assert done == ["build", "signal", "write"]
+    done.clear(); mgr.async_schedule()   # YADASH asks itself (no event): the next debounced build runs
+    asyncio.run(mgr._async_changed())
+    assert done == ["build", "signal", "write"] and mgr.force is False
+    done.clear(); states["light.a"]["attributes"]["friendly_name"] = "B"
+    asyncio.run(mgr._async_changed())
+    assert done == ["build", "signal", "write"]
+
+
+def test_a_failed_write_is_tried_again_at_the_next_registry_event(monkeypatch):
+    mgr, done = _manager(monkeypatch, {})
+    async def fail(res, T=None): raise OSError("disk")
+    mgr._async_write = fail
+    asyncio.run(mgr.async_regenerate())
+    done.clear(); asyncio.run(mgr._async_changed())
+    assert done == ["build", "signal"]
+
+
+def test_inputs_key_ignores_values_and_sees_structure():
+    def key(state="1", opts=None, devices=("a", "b"), **attrs):
+        return Y.inputs_key({"states": {"sensor.x": {"state": state, "attributes": {"friendly_name": "X", "reading": 1, **attrs}}}, "devices": [{"id": i} for i in devices]}, opts or {})
+    assert key() == key(state="2", reading=5) == key(devices=("b", "a"))
+    for other in (key(state="unavailable"), key(friendly_name="Y"), key(source_list=[]), key(opts={"a": 1}), key(devices=("a",))):
+        assert other != key()
+
+
+def test_room_and_alert_templates_are_compiled_with_the_build(monkeypatch):
+    class T:
+        def __init__(self, v, hass): self.v = v
+        def ensure_valid(self):
+            if self.v == "{% bad": raise ValueError
+    monkeypatch.setattr(Y, "Template", T)
+    res = {"room_sensors": {"r": {"state": "{{ 1 }}", "color": "{% bad"}}, "alerts": {"errors": {"state": "{{ 2 }}", "rate_limit": {"state": 30}}, "warnings": None}}
+    assert [t.v for t in Y.compiled_templates(None, res)] == ["{{ 1 }}", "{{ 2 }}"]
 
 
 def test_hub_shutdown_drops_the_subscribers():

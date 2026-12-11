@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Up next: a song without a cover takes the cover of another song of the same album in the list. Before, each device looked those covers up one by one, and on a phone they stayed empty.
+- BUG: after a restart of Home Assistant, Home tiles (people, lock, car, the card behind the price graph) could be empty holes. Bubble Card hides a tile until its style file loads, and a busy server sends it late. A dim empty card now holds the place of each tile until it shows.
+- The pop-ups build their cards ahead while the device is idle, so the first open of a pop-up is as fast as a second one. Pop-ups with a camera stay out.
+- Lite mode: pop-ups are fully opaque (they were 85 % opaque).
+- BUG: with a dashboard open, Home Assistant responded slowly for some seconds after a restart. YADASH compiled the room templates on the main loop of Home Assistant. It now does this in the background.
+- After a restart, YADASH now makes the dashboard one time. Before, it made the dashboard two times when it had alert sensors.
+- BUG: YADASH could start to make the dashboard while Home Assistant stopped. It now does nothing then.
+- A change in the device or entity lists that has no effect on the dashboard no longer makes the dashboard again.
 - Lite mode: the blur is now off in all cards too (music library tiles, player card, remotes, curtain card, camera buttons, assistant, two-finger volume). Before, about 30 blur spots in the cards stayed on.
 - Backgrounds: the lists are in alphabetical order.
 - Backgrounds: new choice "YADASH", the background of the YADASH start screen. It is in the light-mode list and in the dark-mode list, each with its own colors.

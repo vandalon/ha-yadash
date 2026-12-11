@@ -366,7 +366,7 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
       else { const qu = await call("player_queues/get", { queue_id: qid }); ci = +(qu && qu.current_index) || 0; dsm(qu); items = (await call("player_queues/items", { queue_id: qid, limit: 150, offset: ci + 1 })) || []; }
       l.textContent = ""; if (!items.length) { l.innerHTML = '<div style="padding:14px 12px;opacity:.6">' + (stn ? "This station has no list of next songs" : "Nothing queued") + '</div>'; return; }
       const hap = () => { try { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); } catch (x) {} };
-      const rows = [], need = [];   // DOM order = queue order after the playing item; index in here = offset from the playing item - 1
+      const rows = [], need = [], have = [];   // DOM order = queue order after the playing item; index in here = offset from the playing item - 1
       const idx = row => rows.indexOf(row);
       const empty = () => { if (!rows.length) l.innerHTML = '<div class="nq" style="padding:14px 12px;opacity:.6">Nothing queued</div>'; };
       items.forEach(it => {
@@ -425,10 +425,12 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
         });
         rows.push(row); l.appendChild(row);
         if (!pic) need.push({ row, t, ar, al: (mi.album && mi.album.name) || "", am: ((mi.provider_mappings || []).find(m => m.provider_domain === "apple_music" && /^\d+$/.test(m.item_id)) || {}).item_id });
+        else if (mi.album && mi.album.name) have.push({ ar, al: mi.album.name, pic });
       });
       // rows still without a cover: iTunes catalogue (shared cache with the music browser: sf_art3), serial and throttled; a miss is cached too
       const C = (() => { try { return JSON.parse(localStorage.getItem("sf_art3") || "{}"); } catch (x) { return {}; } })(), nm = x => String(x || "").toLowerCase().replace(/æ/g, "ae").replace(/\(.*?\)|\[.*?\]|[^a-z0-9]/g, "");
       const show = (n, u) => { if (u && n.row.isConnected) n.row.firstChild.style.background = `url("${String(window.yadashArt(u, 100)).replace(/"/g, "%22")}") center/cover, ` + (n.row.firstChild.dataset.gr || ""); };
+      { const H = {}; have.forEach(x => { H[nm(x.ar) + "|" + nm(x.al)] = x.pic; }); need.forEach(n => { const u = n.al && H[nm(n.ar) + "|" + nm(n.al)]; if (u) { show(n, u); n.hit = 1; } }); need.splice(0, need.length, ...need.filter(n => !n.hit)); }   // a row of the same album as a row with a cover: that cover, no lookup (owner 2026-12-11: one album, only the first row had its cover on a phone)
       const ids = need.filter(n => /^\d+$/.test(n.am || "")).map(n => n.am);   // Apple Music track ids (the library track is merged with its Apple Music twin): exact artwork, one request
       if (ids.length) try { const j = await (await fetch("https://itunes.apple.com/lookup?country=" + (window.__amcCC || "us") + "&entity=song&id=" + [...new Set(ids)].join(","))).json(), A = {}; (j.results || []).forEach(x => { if (x.trackId && x.artworkUrl100) A[x.trackId] = x.artworkUrl100.replace("100x100bb", "200x200bb"); }); need.forEach(n => { if (A[n.am]) { show(n, A[n.am]); n.hit = 1; } }); } catch (x) {}
       need.splice(0, need.length, ...need.filter(n => !n.hit));

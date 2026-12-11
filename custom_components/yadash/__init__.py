@@ -9,6 +9,7 @@ overwritten. Use the edit mode (and its Settings) for your own overrides.
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib
 import sys
 import asyncio
@@ -22,7 +23,7 @@ from typing import Any
 from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import Event, HomeAssistant, ServiceCall, SupportsResponse, callback
+from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.start import async_at_started
 from homeassistant.exceptions import HomeAssistantError
@@ -33,6 +34,7 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.template import Template
 
 from .bundle import async_load_cards
 from . import native
@@ -142,6 +144,31 @@ async def async_build_snapshot(hass: HomeAssistant) -> dict[str, Any]:
     return _publish(await hass.async_add_executor_job(snapshot_from_parts, snapshot_parts(hass)))
 
 
+_KEY_ATTRS = ("friendly_name", "device_class", "unit_of_measurement", "state_class", "supported_features", "supported_color_modes", "icon", "entity_id", "restored")
+
+
+def inputs_key(snap: dict[str, Any], *rest: Any) -> str:
+    """A hash of what a build is made of, without the state values: which entities have a state, which attributes they have and the ones
+    that say what they are. Only for the builds after registry events: the same hash needs no new dashboard."""
+    st = {e: [sorted(s["attributes"]), [s["attributes"].get(k) for k in _KEY_ATTRS], s["state"] == "unavailable"] for e, s in snap["states"].items()}
+    data = {**snap, "states": st, "devices": sorted(snap["devices"], key=lambda d: d["id"])}
+    return hashlib.sha1(json.dumps([data, rest], sort_keys=True, default=str).encode()).hexdigest()
+
+
+def compiled_templates(hass: HomeAssistant, res: dict[str, Any]) -> list[Any]:
+    """The room and alert templates of a result, compiled here (in an executor job). Without this Home Assistant compiles each one on the
+    event loop at its first render: most of the cost of a start. The manager keeps them, so the code stays in the cache of Home Assistant."""
+    out: list[Any] = []
+    for spec in (*(res.get("room_sensors") or {}).values(), *(res.get("alerts") or {}).values()):
+        for v in (spec or {}).values():
+            if not isinstance(v, str): continue
+            t = Template(v, hass)
+            try: t.ensure_valid()
+            except Exception: continue  # noqa: BLE001 - the same error shows at the render
+            out.append(t)
+    return out
+
+
 async def energy_prefs(hass: HomeAssistant) -> dict | None:
     try:
         # importlib: energy must not be in after_dependencies, that would delay the whole setup at boot
@@ -209,7 +236,11 @@ class Manager:
         self.hub = RoomHub(hass, self)   # room tile data for the browsers (ws yadash/rooms), nothing while no dashboard is open
         self._panel: dict[str, Any] | None = None
         self.native_failed = False   # the real dashboard could not be made: the own panel for the rest of this run
-        self._debounce = Debouncer(hass, _LOGGER, cooldown=15, immediate=False, function=self.async_regenerate)
+        self._debounce = Debouncer(hass, _LOGGER, cooldown=15, immediate=False, function=self._async_changed)
+        self.inputs: str | None = None   # inputs_key of the dashboard as written
+        self.force = False   # the next debounced build runs also with the same inputs
+        self.templates: list[Any] = []   # compiled_templates of the result
+        self.platforms = False   # the sensor platform is set up (after a start: only once the first dashboard is made)
 
     @property
     def options(self) -> dict[str, Any]:
@@ -218,7 +249,7 @@ class Manager:
     def _profile(self, snap, energy):
         return resolve(snap, self.options, energy)
 
-    async def async_generate(self, T: Laps | None = None) -> dict[str, Any]:
+    async def async_generate(self, T: Laps | None = None, if_changed: bool = False) -> dict[str, Any] | None:
         T = T or Laps("build", False)   # debug timing (engine/timing.py)
         self.gen_opts = copy.deepcopy(dict(self.options))   # what this generation is made of (setup checks it: an edit saved during a reload)
         parts = snapshot_parts(self.hass); T("snapshot refs (loop)")
@@ -233,19 +264,23 @@ class Manager:
         hue = any(w in u for u in await frontend_urls(self.hass) for w in HUE_ICONS_URL); T("frontend urls")
         trail = "ble_map" in self.hass.config.components or bool(self.hass.config_entries.async_entries("ble_map"))   # else: core map card
         ts: list[float] = []
-        def run():   # resolving the options (discovery over every entity) and the generator: both off the event loop (plain dicts only)
+        Template("{{ 0 }}", self.hass).ensure_valid()   # the template environment exists before the executor job compiles
+        def run():   # resolving the options (discovery over every entity), the generator and the templates: all off the event loop
             ts.append(time.perf_counter())
+            key = inputs_key(snap, self.gen_opts, energy, hue, trail)
+            if if_changed and key == self.inputs: return None
             P = self._profile(snap, energy); ts.append(time.perf_counter())
             P["general"]["hue_icons"] = hue; P["general"]["trail_map"] = trail
-            out = generate(snap, P); out["profile"] = P
+            out = generate(snap, P); out["profile"] = P; out["inputs"] = key
+            ts.append(time.perf_counter())
+            out["templates"] = compiled_templates(self.hass, out)
             ts.append(time.perf_counter())
             return out
         t0 = time.perf_counter()
-        res = await self.hass.async_add_executor_job(run); P = res["profile"]
+        res = await self.hass.async_add_executor_job(run)
         T("resolve+build (executor)")
-        if T.on and len(ts) == 3:
-            T.note("executor: wait %.0f, resolve %.0f, build %.0f, back %.0f" % ((ts[0] - t0) * 1000, (ts[1] - ts[0]) * 1000, (ts[2] - ts[1]) * 1000, (time.perf_counter() - ts[2]) * 1000))
-        res["profile"] = P
+        if T.on and len(ts) == 4:
+            T.note("executor: wait %.0f, resolve %.0f, build %.0f, templates %.0f, back %.0f" % ((ts[0] - t0) * 1000, (ts[1] - ts[0]) * 1000, (ts[2] - ts[1]) * 1000, (ts[3] - ts[2]) * 1000, (time.perf_counter() - ts[3]) * 1000))
         return res
 
     async def async_register_saved(self) -> None:
@@ -263,21 +298,30 @@ class Manager:
         async with self.lock:
             await self._async_register(general_options(self.options))
 
-    async def async_regenerate(self, *_: Any) -> None:
+    async def _async_changed(self) -> None:
+        """The debounced build (registry events): nothing is built when what a build reads is as it was."""
+        force, self.force = self.force, False
+        await self.async_regenerate(if_changed=not force)
+
+    async def async_regenerate(self, *_: Any, if_changed: bool = False) -> None:
         T = Laps("build")   # debug timing: one log line per build when custom_components.yadash is at debug
         async with self.lock:
             T("lock wait")
+            if self.hass.is_stopping: return   # a late timer or call while Home Assistant stops: no work
             try:
-                res = await self.async_generate(T)
+                res = await self.async_generate(T, if_changed)
             except Exception as e:  # noqa: BLE001 - the dashboard as it was stays (nothing written)
                 _LOGGER.exception("YADASH: generating the dashboard failed")
                 self.last = {"ok": False, "reason": (str(e) or type(e).__name__)[:300]}
                 return
+            if res is None or self.hass.is_stopping: return   # the same inputs as the written dashboard, or Home Assistant stops
+            self.templates = res.pop("templates"); key = res.pop("inputs"); self.inputs = None
             self.result = res; self.last = {"ok": True, "rooms": len(res.get("room_sensors") or {})}
             async_dispatcher_send(self.hass, SIGNAL_GENERATED.format(self.entry.entry_id)); T("dispatch")
             try:
                 await self._async_write(res, T)
                 ir.async_delete_issue(self.hass, DOMAIN, "dashboard_not_saved")
+                self.inputs = key
             except Exception:  # noqa: BLE001 - Home Assistant's dashboard storage changed: the dashboard as it was stays, and the user is told
                 _LOGGER.exception("YADASH: saving the dashboard failed")
                 ir.async_create_issue(self.hass, DOMAIN, "dashboard_not_saved", is_fixable=False, severity=ir.IssueSeverity.ERROR, translation_key="dashboard_not_saved")
@@ -423,6 +467,7 @@ class Manager:
 
     @callback
     def async_schedule(self, _event: Event | None = None) -> None:
+        if _event is None: self.force = True   # called by YADASH itself: build also when the inputs look the same
         self.hass.async_create_task(self._debounce.async_call())   # always: a burst of changes is debounced into one write
 
     async def async_unload(self, keep_panel: bool = False) -> None:
@@ -491,12 +536,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     mgr = Manager(hass, entry)
     if old: mgr.url = old.url
     hass.data[DOMAIN][entry.entry_id] = mgr
-    running = hass.is_running
+    running = hass.state is CoreState.running
     if running: await mgr.async_regenerate()
     else: await mgr.async_register_saved()   # the saved dashboard is in the sidebar now, its content is made after the start
     await _async_install_switch(hass, mgr)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    if running: _remove_stale_entities(hass, entry)   # needs the states of the sensors, which exist only after the start
+    if running:
+        await _async_platforms(hass, entry, mgr)
+        _remove_stale_entities(hass, entry)   # needs the states of the sensors, which exist only after the start
     else: entry.async_on_unload(async_at_started(hass, _make_first(entry, mgr)))   # states of other integrations are incomplete now: the stored dashboard stays until Home Assistant has started
     entry.async_on_unload(_listen_registries(hass, mgr))
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
@@ -514,14 +560,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+async def _async_platforms(hass: HomeAssistant, entry: ConfigEntry, mgr: Manager) -> None:
+    mgr.platforms = True   # from here on an unload must unload them
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+
 def _make_first(entry: ConfigEntry, mgr: Manager):
-    """The first generation after the start (setup skipped it). The helper sensors need a result: the entry reloads when there are any."""
+    """The first generation after the start (setup skipped it). The helper sensors need a result, so their platform is set up after it
+    (not a reload of the entry: that built everything a second time)."""
     async def _first(hass: HomeAssistant) -> None:
-        if hass.data.get(DOMAIN, {}).get(entry.entry_id) is not mgr: return   # unloaded or replaced meanwhile
+        def current() -> bool:
+            return hass.data.get(DOMAIN, {}).get(entry.entry_id) is mgr and not hass.is_stopping
+        if not current(): return   # unloaded or replaced meanwhile
         await mgr.async_regenerate()
-        G = (mgr.result.get("profile") or {}).get("general") or {}
-        if mgr.result.get("alerts"): await _reload(hass, entry)
-        else: _remove_stale_entities(hass, entry)
+        if not current(): return
+        await _async_platforms(hass, entry, mgr)
+        _remove_stale_entities(hass, entry)
     return _first
 
 
@@ -547,7 +601,7 @@ def _registry_filter(hass: HomeAssistant, ev: str):
     watch = _WATCH[ev]
     @callback
     def _f(data: Any) -> bool:
-        if not hass.is_running: return False   # the start-up flood: the first generation runs after the start
+        if hass.state is not CoreState.running: return False   # the start-up flood (the first generation runs after the start) and the stop
         action = data.get("action")
         if action in ("create", "remove"):
             if ev == er.EVENT_ENTITY_REGISTRY_UPDATED:
@@ -645,7 +699,9 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    cur: Manager | None = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    ok = True   # unloaded before the first generation after a start: there is no platform to unload (Home Assistant would refuse)
+    if cur is None or cur.platforms: ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     reloading = entry.entry_id in hass.data.get(RELOADING, ())
     mgr: Manager | None = (hass.data.get(DOMAIN, {}).get if reloading else hass.data.get(DOMAIN, {}).pop)(entry.entry_id, None)   # a reload: setup replaces it
     if mgr: await mgr.async_unload(keep_panel=reloading)   # no gap in the sidebar: a browser would jump to Home
