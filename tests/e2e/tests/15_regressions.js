@@ -170,6 +170,32 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
         c.remove(); return n; }, cov);
       t.ok(fl === 1, "curtains: a touch hold flashes the curtain area once (visible past the finger)", String(fl));
     }
+    // 13. Car pop-up choice tile (Bubble Card select with our styles): a tap on the tile opens the list and a tap on a choice sets it (2026-12-11: our own layer over the tile took the tap).
+    //     The demo has no car, so the tile is built here with the style rules read from the generator.
+    { const src = require("fs").readFileSync(require("path").join(__dirname, "../../../custom_components/yadash/engine/generator.py"), "utf8");
+      const m = src.match(/\.bubble-buttons-container \{ position: absolute[\s\S]*?::after \{[^}]*\}/);
+      if (t.ok(!!m, "choice tile: the style rules are in the generator")) {
+        const css = m[0].replace(/\\n/g, "\n");
+        const made = await p.evaluate(async (css) => { const h = document.querySelector("home-assistant").hass;
+          const ent = Object.keys(h.states).find((e) => /^(select|input_select)\./.test(e) && (h.states[e].attributes.options || []).length > 1); if (!ent) return "no select entity";
+          const el = (await window.loadCardHelpers()).createCardElement({ type: "custom:bubble-card", card_type: "select", entity: ent, name: "Charge mode", icon: "mdi:lightning-bolt", show_state: true, scrolling_effect: false, styles: css });
+          el.hass = h; const box = document.createElement("div"); box.id = "ydsel"; box.style.cssText = "position:fixed;left:10px;top:200px;width:180px;z-index:99999"; box.append(el); document.body.append(box);
+          window.__ydSel = []; h.callService = async (...a) => { window.__ydSel.push(a.slice(0, 3)); };   // no real service call
+          await new Promise((r) => setTimeout(r, 2500)); return ""; }, css);
+        if (t.ok(!made, "choice tile: a test tile on the page", made)) {
+          const st = () => p.evaluate(() => { const el = document.querySelector("#ydsel").firstChild, sel = (el.shadowRoot || el).querySelector("ha-select"), dd = sel && sel.shadowRoot && sel.shadowRoot.querySelector("ha-dropdown");
+            const cs = getComputedStyle((el.shadowRoot || el).querySelector(".bubble-dropdown-arrow")); return { open: !!(dd && dd.open), arrow: cs.display, calls: window.__ydSel }; });
+          const bb = await (await p.$("#ydsel")).boundingBox();
+          t.ok((await st()).arrow === "none", "choice tile: our styles are in use (no big pull-down button)");
+          await p.mouse.click(bb.x + 120, bb.y + 25); await L.sleep(1200);
+          const o = await st(); t.ok(o.open, "choice tile: a tap on the tile opens the list", JSON.stringify(o));
+          const ib = await (await p.evaluateHandle(() => { const el = document.querySelector("#ydsel").firstChild; return [...(el.shadowRoot || el).querySelectorAll("ha-dropdown-item")][1]; })).boundingBox();
+          if (ib) { await p.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2); await L.sleep(800); }
+          const c = await st(); t.ok(c.calls.length === 1 && c.calls[0][1] === "select_option", "choice tile: a tap on a choice sets it", JSON.stringify(c));
+        }
+        await p.evaluate(() => { const b = document.querySelector("#ydsel"); if (b) b.remove(); });
+      }
+      await p.reload(); await L.sleep(4000); }   // the page gets its real callService back
   } finally {
     await ws(p, { type: "yadash/edit/restore", options: orig }).catch(() => {});
     await s.ctx.close().catch(() => {});

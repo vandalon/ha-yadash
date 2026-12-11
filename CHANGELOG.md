@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- BUG: car pop-up choice tiles (Charge mode, Target in): a tap on the tile did not open the list. A layer of our own over the tile took the tap. A new browser test taps the tile and a choice.
 - BUG: car pop-up choice tiles (Charge mode, Target in) showed three lines, a big pull-down button and a grey icon again. The small arrow after the state broke their whole style. The arrow is now written as a plain character, and a test checks the card styles for this mistake.
 - Player cards: with the glass theme every player without a cover or app look (TV, Apple TV, a Sonos on its TV input or line-in) has the same see-through background. No more blue, orange or dark grey backgrounds.
 - Up next on a Sonos speaker: the "Keep the music going" button shows only when it can do something, that is, when the speaker plays Apple Music by itself.
