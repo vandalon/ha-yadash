@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Curtain card: the hint "Press and hold to move" shows just above the finger, not under it.
+- Car pop-up with SEM: a "Charge now" button in place of "Plugged in". It sets the charge mode to now and switches the charger on. The mode before comes back when charging is done (less than 100 W for 5 minutes), Pause charging is pressed, the car is unplugged, or you tap the button again. It keeps working after a restart of Home Assistant.
 - Glass theme: the top bar is transparent also when your profile uses another theme than the dashboard. Before, the bar kept the color of the profile theme.
 - Edit mode: the settings of a card that you added have the switch "Automatic height". On, the card is as tall as its content on every screen. Off, it has the fixed height that you drag.
 - Lite mode: a pop-up opens and closes at once, without the slide and the fade.

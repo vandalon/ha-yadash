@@ -92,7 +92,7 @@ def snapshot_parts(hass: HomeAssistant) -> dict[str, Any]:
         "areas": list(areas.async_list_areas()), "floors": list(floors.async_list_floors()),
         "ma_entries": [x.entry_id for x in hass.config_entries.async_entries("music_assistant")],   # one entry: the favourites need no mass_entry set by hand
         "ev_entries": {x.entry_id: {"title": x.title, **{k: v for k, v in {**x.data, **x.options}.items() if k in ("charger_entity", "ev_soc_sensor")},   # which car / charger a charging integration drives (these keys only)
-                                    "ev_chargers": [{k: c.get(k) for k in ("id", "name", "vehicle_soc_entity")} for c in {**x.data, **x.options}.get("ev_chargers") or []]}
+                                    "ev_chargers": [{k: c.get(k) for k in ("id", "name", "vehicle_soc_entity", "ev_start_stop_entity")} for c in {**x.data, **x.options}.get("ev_chargers") or []]}
                        for d in ("ev_smart_charging", "solar_energy_management") for x in hass.config_entries.async_entries(d)},
         "price_entries": {d: [x.entry_id for x in hass.config_entries.async_entries(d)] for d in PRICE_ACTIONS if hass.config_entries.async_entries(d)},   # integrations with a market price action (tomorrow's gas price)
         "ma_apple": apple.get("v"),   # Apple Music in Music Assistant: True / False, None = unknown (see async_ma_apple)
@@ -557,6 +557,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 if not out.get("ok", True): raise HomeAssistantError("YADASH: the dashboard could not be created: " + out.get("reason", "") + ". The dashboard stays as it was; the details are in the log.")
             return {**out, "message": "Dashboard created: %s rooms" % out.get("rooms", 0)} if out else {}
         hass.services.async_register(DOMAIN, "regenerate", _regen, supports_response=SupportsResponse.OPTIONAL)
+    from .charge_now import async_setup as _charge_now
+    await _charge_now(hass, DOMAIN)   # the Charge now button of a SEM car (once per run; it keeps watching stored charges after a restart)
     return True
 
 

@@ -701,6 +701,17 @@
     "regenerate": {
       "name": "Rebuild the dashboard",
       "description": "Builds the dashboard again from your rooms, devices and settings."
+    },
+    "charge_now": {
+      "name": "Charge now",
+      "description": "Sets the SEM charge mode to now and switches the charger on. The mode before comes back when charging is done, Pause charging is pressed, the car is unplugged, or this is called again.",
+      "fields": {
+        "mode": {"name": "Charge mode", "description": "The SEM charge mode of the charger."},
+        "switch": {"name": "Charger switch", "description": "The switch that SEM uses to start and stop the charger."},
+        "pause": {"name": "Pause button", "description": "The Pause charging button of SEM."},
+        "connected": {"name": "Car connected", "description": "The sensor that is on while the car is plugged in."},
+        "power": {"name": "Charging power", "description": "The power of the charger. Below 100 W for 5 minutes counts as done."}
+      }
     }
   }
 }

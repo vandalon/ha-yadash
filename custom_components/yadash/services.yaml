@@ -1,1 +1,23 @@
 regenerate:
+charge_now:
+  fields:
+    mode:
+      required: true
+      selector:
+        entity:
+          domain: select
+    switch:
+      selector:
+        entity: {}
+    pause:
+      selector:
+        entity:
+          domain: button
+    connected:
+      selector:
+        entity:
+          domain: binary_sensor
+    power:
+      selector:
+        entity:
+          domain: sensor

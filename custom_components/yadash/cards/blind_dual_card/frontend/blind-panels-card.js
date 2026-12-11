@@ -135,7 +135,7 @@ const hassTrack = (el, h, cfg) => {
       });
       d.addEventListener("pointermove", ev => {
         const g = this._g; if (!g || ev.pointerId !== g.id || Math.hypot(ev.clientX - g.x, ev.clientY - g.y) <= 8) return;
-        clearTimeout(this._gt); this._g = null; this._hint(pane());   // moved before the hold: a scroll; tell how to move the blind
+        clearTimeout(this._gt); this._g = null; this._hint(pane(), ev.clientX, ev.clientY);   // moved before the hold: a scroll; tell how to move the blind (above the finger)
       });
       ["pointerup", "pointercancel"].forEach(t => d.addEventListener(t, () => { clearTimeout(this._gt); this._g = null; }));
       d.addEventListener("pointermove", ev => {
@@ -159,15 +159,17 @@ const hassTrack = (el, h, cfg) => {
       };
       d.addEventListener("pointerup", end); d.addEventListener("pointercancel", end);
     }
-    _hint(el) {   // short pill over the pane, in a fixed layer on the page so nothing laid over the card can cover it; at most every 4 s
+    _hint(el, fx, fy) {   // short pill just above the finger (fx, fy), never under it (owner 2026-12-11); no point: over the pane. In a fixed layer on the page so nothing laid over the card can cover it; at most every 4 s
       const text = this._c.drag_hint === undefined ? "Press and hold to move" : this._c.drag_hint;
       if (!text || Date.now() - (this._hintT || 0) < 4000) return;
       this._hintT = Date.now();
       let h = document.getElementById("bpc-drag-hint");
       if (!h) { h = document.createElement("div"); h.id = "bpc-drag-hint"; h.setAttribute("aria-live", "polite"); document.body.appendChild(h); }
-      const r = el.getBoundingClientRect();
+      const r = el.getBoundingClientRect(), fin = typeof fx === "number" && typeof fy === "number";
       h.textContent = text;
-      h.style.cssText = "position:fixed;z-index:2147483000;pointer-events:none;left:" + (r.left + r.width / 2) + "px;top:" + (r.top + r.height / 2) + "px;" +
+      const HH = 32, x = fin ? Math.max(90, Math.min(innerWidth - 90, fx)) : r.left + r.width / 2;   // HH: the pill's height; x kept on screen for a pill of about 180 px
+      const y = !fin ? r.top + r.height / 2 : fy - 56 - HH / 2 > 8 ? fy - 56 - HH / 2 : fy + 72 + HH / 2;   // centre 56 px above the finger (the fingertip covers about 40 px); no room above: well below it, clear of the hand
+      h.style.cssText = "position:fixed;z-index:2147483000;pointer-events:none;left:" + x + "px;top:" + y + "px;" +
         "transform:translate(-50%,-50%) translateY(6px);opacity:0;transition:opacity .2s,transform .2s;padding:6px 12px;border-radius:14px;background:rgba(0,0,0,.8);" +
         "-webkit-backdrop-filter:var(--yadash-lite-blur,blur(8px));backdrop-filter:var(--yadash-lite-blur,blur(8px));color:#fff;font:13px/1.3 var(--ha-font-family-body, sans-serif);white-space:nowrap";
       requestAnimationFrame(() => { h.style.opacity = "1"; h.style.transform = "translate(-50%,-50%)"; });

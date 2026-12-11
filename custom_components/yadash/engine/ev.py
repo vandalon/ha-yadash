@@ -141,6 +141,7 @@ def charge_setups(snap: dict[str, Any]) -> list[dict[str, Any]]:
         c = chargers.get(cid) or {}
         sw = next((v for k, v in c.items() if "connect" in k and isinstance(v, str) and v.split(".")[0] in ("input_boolean", "switch") and v in snap["states"]), None)   # the helper SEM reads as "car connected": a toggle next to the sensor
         if sw: ents["connected_switch"] = sw
+        if c.get("ev_start_stop_entity") in snap["states"]: ents["start_stop"] = c["ev_start_stop_entity"]   # the charger switch SEM drives: Charge now switches it on
         out.append({"id": "sem:" + cid, "system": "sem", "label": f"SEM ({c.get('name') or cid})", "battery": c.get("vehicle_soc_entity"), "entities": ents})
     return out
 
