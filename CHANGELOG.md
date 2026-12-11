@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- BUG: car pop-up choice tiles (Charge mode, Target in) showed three lines, a big pull-down button and a grey icon again. The small arrow after the state broke their whole style. The arrow is now written as a plain character, and a test checks the card styles for this mistake.
 - Player cards: with the glass theme every player without a cover or app look (TV, Apple TV, a Sonos on its TV input or line-in) has the same see-through background. No more blue, orange or dark grey backgrounds.
 - Up next on a Sonos speaker: the "Keep the music going" button shows only when it can do something, that is, when the speaker plays Apple Music by itself.
 - Music card: an artist that you open shows "Top songs" first, above the albums (Apple Music artists, 10 songs). A tap opens the list: play all, or start at any song; the songs after it follow.
