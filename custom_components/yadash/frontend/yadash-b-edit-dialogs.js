@@ -475,6 +475,13 @@ window.__yadashDialogs = function (X) {
     else if (hasYaml) showYaml();
     else slot.append(el("div", { class: "hd-error" }, "This card has no visual editor, so it cannot be set up here."));
     body.append(slot, err);
+    // Automatic height (owner 2026-12-11: a camera card with a fixed height lost its bottom row on a wider tablet, and only Delete on the resize handle gave the automatic height back, with the width reset too).
+    // On = no fixed height (the card is as tall as its content, on every screen width). A drag on the resize handle sets a fixed height and turns this off. One-line tiles and buttons have no height to set.
+    const canH = !/^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-chips-card|custom:bubble-card|custom:yadash-entity|custom:yadash-room-tile)$/.test(type || "");
+    let autoH = typeof ((cfg.grid_options || {}).rows) !== "number";
+    const sized = (c) => { if (!canH) return c; const g = { ...(c.grid_options || {}) }; if (autoH) delete g.rows; else if (typeof g.rows !== "number") g.rows = 4; const o = { ...c }; if (Object.keys(g).length) o.grid_options = g; else delete o.grid_options; return o; };
+    if (canH) { const ah = el("input", { type: "checkbox" }); ah.checked = autoH; ah.addEventListener("change", () => { autoH = ah.checked; });
+      body.append(el("div", { style: "margin:8px 0" }, [el("label", { style: "display:flex;gap:8px;align-items:center" }, [ah, "Automatic height"]), el("div", { class: "hd-sub", style: "margin:2px 0 0 26px" }, "The card is as tall as its content on every screen. Off: a fixed height, which you set by dragging the corner of the card.")])); }
     body.append(preview); showPreview();
     const put = (list, quick, draft) => { const undo = quick && !replaces ? quick() : null; if (draft) requestAnimationFrame(() => addMark("first paint after Add")); if (draft) addMark(undo ? "card shown (placeholder)" : "no placeholder (no grid found)"); if (draft && !undo && S.edit) { const tn = el("div", { class: "hd-toast" }, index == null && !replaces ? "Card added. It shows when you press Done." : "Card saved. It shows when you press Done."); document.body.append(tn); setTimeout(() => tn.remove(), 3500); } const call = replaces ? { type: "yadash/edit/popup/set", hash: area, added: list, hidden: replaces } : area.startsWith("#") ? { type: "yadash/edit/popup/set", hash: area, added: list } : cardsCall(area, list); if (draft) call.__draft = true; return save(call, panel, null, !!(undo && S.ph) || !!call.__draft).then((ok) => { if (!ok && undo) undo(); }); };   // quick: the optimistic placeholder change (undone when the save fails); replaces: the card takes the place of a generated one (both drafted like an add)
     const buttons = [];
@@ -484,8 +491,8 @@ window.__yadashDialogs = function (X) {
     buttons.push(swap, el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"));   // the YAML switch stays in view in the footer, however long the editor is
     if (hasUi || hasYaml) buttons.push(saveBtn = el("button", { class: "hd-btn primary", onclick: () => {
       if (!valid) return;
-      const l = cards.slice(); if (index == null) l.push(cfg); else l[index] = cfg;
-      addMark("Add click", true); const added = cfg;   // an add and a changed card are drafted: no real card until Done, nothing to look for (phPend walks the whole page every 250 ms)
+      const out = sized(cfg), l = cards.slice(); if (index == null) l.push(out); else l[index] = out;
+      addMark("Add click", true); const added = out;   // an add and a changed card are drafted: no real card until Done, nothing to look for (phPend walks the whole page every 250 ms)
       put(l, index == null ? () => phAdded(area, added) : null, true);
     } }, index == null && !replaces ? "Add" : "Save"));
     const panel = modal((index == null && !replaces ? "New card in " : "Card in ") + roomName, cardName(cfg), body, buttons.filter(Boolean));

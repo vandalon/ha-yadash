@@ -224,10 +224,15 @@
   const sidebar = () => { if (sbQueued) return; sbQueued = true; requestAnimationFrame(() => {
     sbQueued = false;
     const main = document.querySelector("home-assistant")?.shadowRoot?.querySelector("home-assistant-main"), sb = main?.shadowRoot?.querySelector("ha-sidebar");
-    if (!sb) return;
+    if (!main) return;
     const lov = main.shadowRoot.querySelector("partial-panel-resolver > ha-panel-lovelace");
     const vc = lov?.shadowRoot?.querySelector("hui-root")?.shadowRoot?.querySelector("hui-view-container");
     const here = lov?.panel?.url_path === decodeURIComponent(location.pathname.split("/")[1] || "");   // the panel may still be swapping
+    { // the top bar sits outside hui-view-container, so it has the profile theme too: on a glass view it takes the view's bar colours (owner 2026-12-11: the bar stayed opaque with a default profile theme)
+      const hd = lov?.shadowRoot?.querySelector("hui-root")?.shadowRoot?.querySelector(".header"), gl = !!(here && vc && (vc.getAttribute("style") || "").includes("--glass-tab-fade"));
+      if (hd && gl) { const cs = getComputedStyle(vc); for (const k of ["--app-header-background-color", "--app-header-text-color"]) { const v = cs.getPropertyValue(k).trim(); if (v && hd.style.getPropertyValue(k) !== v) hd.style.setProperty(k, v); } hd.__glassHd = true; }
+      else if (hd && hd.__glassHd) { hd.style.removeProperty("--app-header-background-color"); hd.style.removeProperty("--app-header-text-color"); hd.__glassHd = false; } }
+    if (!sb) return;
     const on = !!(here && vc && (vc.getAttribute("style") || "").includes("--glass-tab-fade") && !sb.hasAttribute("narrow"));
     if (on) { const cs = getComputedStyle(vc); for (const [k, v] of Object.entries(SB)) sb.style.setProperty(k, v ? cs.getPropertyValue(v).trim() : "transparent"); sb.__glassSb = true; }
     else if (sb.__glassSb) { for (const k of Object.keys(SB)) sb.style.removeProperty(k); sb.__glassSb = false; }

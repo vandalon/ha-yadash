@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Glass theme: the top bar is transparent also when your profile uses another theme than the dashboard. Before, the bar kept the color of the profile theme.
+- Edit mode: the settings of a card that you added have the switch "Automatic height". On, the card is as tall as its content on every screen. Off, it has the fixed height that you drag.
 - Lite mode: a pop-up opens and closes at once, without the slide and the fade.
 - Glass theme: the top bar is fully transparent (it had a dark or light layer). The docked sidebar follows.
 - The pop-ups no longer build their cards ahead (added in 0.4.6 rc8): with all pop-ups built, each open became slower, not faster.
