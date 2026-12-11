@@ -308,6 +308,7 @@
     body:has(> #yadash-switch-cover) .hd-cog,body:has(> #yadash-switch-cover) .hd-cog-zone{display:none !important}   /* the startup screen (yadash-switch.js) is up: no gear over it */
     html:not([data-yadash-edit]) body.hd-remote .hd-cog,html:not([data-yadash-edit]) body.hd-remote .hd-cog-zone{display:none !important}   /* a remote on screen (the remote cards set hd-remote while visible): no gear over its buttons, so the remote needs no room under it (the build number next to it goes too); edit mode has its own bar */
     .hd-busy{position:fixed;inset:0;z-index:2147483048;background:rgba(17,18,22,.94);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-size:15px;touch-action:none;-webkit-user-select:none;user-select:none}
+    .hd-busy[data-kind="save"]{z-index:2147483051;background:rgba(17,18,22,.55);font-size:18px;font-weight:500}   /* Done: lighter, the dashboard stays visible behind it; over the edit bar and the hints, so nothing can be tapped while it saves */
     @media (prefers-reduced-motion:reduce){.hd-busy .hd-spin{animation:none;border-style:dotted}}
     .hd-saving{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 80px);z-index:2147483049;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:18px;background:rgba(30,32,38,.95);color:#fff;font-size:14px;pointer-events:none}
     .hd-saving .hd-spin{width:14px;height:14px;border-width:2px}
@@ -1040,7 +1041,8 @@
   async function doneEdit() {   // Done: the draft goes out as one batch, then edit mode ends with ONE Undo
     if (S.flushing) return;
     S.doneT = []; S.doneT.t0 = performance.now(); doneMark("click");
-    const wait = el("div", { class: "hd-toast" }, "Saving…"); document.body.append(wait);
+    busyOn("save", "Saving…", 30000);   // the whole view dims with a spinner until the new page is there (owner 2026-12-11: the small message was easy to miss)
+    const wait = { remove: () => busyOff("save") };
     try {
       const first = new Promise((ok, no) => { const f = flushDraft(S.ph ? null : ok); (f || Promise.resolve(null)).then(ok, no); });   // with placeholders: wait for the new page, leaving now would draw the old sizes first; else the batch reply is enough (the page shows the draft)
       const res = await first; wait.remove(); setEdit(false); doneMark("edit mode left");

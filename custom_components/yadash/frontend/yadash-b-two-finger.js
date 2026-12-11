@@ -50,6 +50,11 @@ export function start(api) {
         const l = areaLight(decodeURIComponent(location.hash.slice(1)).replace(/^room-/, "").replace(/-/g, "_"));
         if (l) return l;
       }
+      if (!inside.length && location.hash && !/^#room-/.test(location.hash)) {   // another pop-up (a remote, a player) without a light card: the lights of its player's room, else this device's room (owner 2026-12-11: brightness did nothing with a remote open)
+        const h = hass(), p = shownEntity("media_player."), e = p && h.entities?.[p], rid = e && (e.area_id || h.devices?.[e.device_id]?.area_id);
+        const L = DIAL().location, nm = L && h.states[L.entity] && h.states[L.entity].state, rid2 = nm && (L.areas || {})[nm];
+        const l = (rid && areaLight(rid)) || (rid2 && areaLight(rid2)); if (l) return l;
+      }
       if (!found.length && !location.hash) {   // Home without a light card on screen: this device's room (device location), its biggest light group
         const L = DIAL().location, st = hass() && hass().states, nm = L && st && st[L.entity] && st[L.entity].state, rid = nm && (L.areas || {})[nm];
         const l = rid && areaLight(rid); if (l) return l;

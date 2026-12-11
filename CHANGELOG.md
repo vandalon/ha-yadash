@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Edit mode: when you press Done, the whole view dims with a spinner and a large "Saving…" until the new page is there. Before, only a small message showed at the bottom.
+- Two-finger brightness works while a remote or a player pop-up is open: it sets the lights of the room of that TV or player, else the lights of the room this device is in. Before, it did nothing there.
 - Curtain card: the hint "Press and hold to move" shows just above the finger, not under it.
 - Car pop-up with SEM: a "Charge now" button in place of "Plugged in". It sets the charge mode to now and switches the charger on. The mode before comes back when charging is done (less than 100 W for 5 minutes), Pause charging is pressed, the car is unplugged, or you tap the button again. It keeps working after a restart of Home Assistant.
 - Glass theme: the top bar is transparent also when your profile uses another theme than the dashboard. Before, the bar kept the color of the profile theme.
