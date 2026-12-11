@@ -20,20 +20,5 @@ const apply = () => { const on = liteOn(); document.documentElement.classList.to
   if (on) { base(); if (!mo) { mo = new MutationObserver(base); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] }); } } else if (mo) { mo.disconnect(); mo = null; }
   if (on && !style) { style = document.createElement("style"); style.id = "yadash-lite-style"; style.textContent = CSS; document.head.append(style); }
   if (!on && style) { style.remove(); style = null; } };
-// On every device (not only in Lite mode, owner 2026-12-11): the cards of each closed pop-up are built ahead, one pop-up per idle moment, so the first open is as fast as a second one (owner 2026-12-11: a first open took 0.2-0.7 s on an old tablet).
-// Not a pop-up with a camera (no stream may start unseen), not in edit mode, not while a pop-up is open or the tab is hidden.
-let preT = 0, preOn = false;
-const deep = (root, sel, out = []) => { for (const e of root.querySelectorAll("*")) { if (e.matches(sel)) out.push(e); if (e.shadowRoot) deep(e.shadowRoot, sel, out); } return out; };
-const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 400));
-const prebuild = () => { clearTimeout(preT); if (!preOn) return;
-  preT = setTimeout(() => idle(() => { try {
-    if (!preOn) return;
-    if (document.hidden || document.documentElement.hasAttribute("data-yadash-edit") || (location.hash || "").length > 1) return prebuild();
-    const next = deep(document, "popup-card").find((p) => p._c && !p._builtP && !p._editor && typeof p._build === "function" && !(typeof p._cam === "function" && p._cam()));
-    if (!next) return; next._build(); prebuild();
-  } catch (e) { /* building ahead is a bonus only */ } }), 1200); };
-const preStart = () => { clearTimeout(preT); preT = setTimeout(prebuild, 5000); };   // again after a navigation: a new view has new pop-ups
-export function start() { apply(); window.addEventListener("yadash-lite-changed", apply); window.addEventListener("storage", apply);
-  preOn = true; preStart(); window.addEventListener("location-changed", preStart); }
-export function stop() { window.removeEventListener("yadash-lite-changed", apply); window.removeEventListener("storage", apply);
-  preOn = false; clearTimeout(preT); window.removeEventListener("location-changed", preStart); }
+export function start() { apply(); window.addEventListener("yadash-lite-changed", apply); window.addEventListener("storage", apply); }
+export function stop() { window.removeEventListener("yadash-lite-changed", apply); window.removeEventListener("storage", apply); }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The pop-ups no longer build their cards ahead (added in 0.4.6 rc8): with all pop-ups built, each open became slower, not faster.
 - Up next: a song without a cover takes the cover of another song of the same album in the list. Before, each device looked those covers up one by one, and on a phone they stayed empty.
 - BUG: after a restart of Home Assistant, Home tiles (people, lock, car, the card behind the price graph) could be empty holes. Bubble Card hides a tile until its style file loads, and a busy server sends it late. A dim empty card now holds the place of each tile until it shows.
 - The pop-ups build their cards ahead while the device is idle, so the first open of a pop-up is as fast as a second one. Pop-ups with a camera stay out.
