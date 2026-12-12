@@ -584,7 +584,7 @@ class AdvancedMediaCard extends HTMLElement {
     }
     if (this._ro) this._ro.observe(this._root);
     if (this._xbRo) this._xbRo.observe(this._root);
-    if (!this._io && window.IntersectionObserver && this._root) this._io = new IntersectionObserver(es => { const v = es[es.length - 1].isIntersecting; if (v === this._vis) return; this._vis = v; if (v) this._prog(); else { clearInterval(this._tm); this._tm = null; } });   // the 1 s progress tick only while the card is on screen (not in a closed pop-up)
+    if (!this._io && window.IntersectionObserver && this._root) this._io = new IntersectionObserver(es => { const v = es[es.length - 1].isIntersecting; if (v === this._vis) return; this._vis = v; if (v) { this._prog(); if (this._playing) this._hintOnce(); } else { clearInterval(this._tm); this._tm = null; } });   // the 1 s progress tick only while the card is on screen (not in a closed pop-up)
     if (this._io) this._io.observe(this._root);
     this._ms = this._ms || (() => { const P = window.__sfPop && window.__sfPop(this); if (this._root) this._root.classList.toggle("mini", !!(P && window.__sfSearch && window.__sfSearch.has(P))); });   // the full search (sonos-favorites) is open in this pop-up: one compact row, title + controls
     window.addEventListener("sonos-search", this._ms); setTimeout(this._ms, 0);
@@ -653,6 +653,9 @@ class AdvancedMediaCard extends HTMLElement {
       .c{position:relative;height:141px;box-sizing:border-box;border-radius:var(--ha-card-border-radius,12px);overflow:hidden;isolation:isolate;--cbgv:var(--bg,var(--cbg,var(--ha-card-background,var(--card-background-color))));color:var(--fg,var(--primary-text-color));
         touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;cursor:pointer}
       .c{box-shadow:var(--ha-card-box-shadow,none);container-type:inline-size}
+      .hint{position:absolute;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px 16px;box-sizing:border-box;text-align:center;color:#fff;background:rgba(0,0,0,.82);cursor:default}   /* 18 % brightness, as in the approved mockup */
+      .hint b{font-size:15px;font-weight:500;line-height:1.3}.hint small{font-size:11px;opacity:.6}
+      .hint .ok{all:unset;margin-top:7px;padding:6px 24px;border-radius:16px;background:rgba(255,255,255,.2);color:#fff;font-size:14px;font-weight:500;cursor:pointer}.hint .ok:hover{background:rgba(255,255,255,.3)}.hint .ok:focus-visible{outline:2px solid #fff}
       @container (max-width:340px){button.xb{display:none !important}}@container (max-width:240px){.ctl,.range{display:none !important}.t,.sr,.s{max-width:100% !important}}   /* narrow: no extra buttons; half width (phone): no controls, the tap opens the player */
       .range:focus-visible,.src:focus-visible,.sr:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:6px}
       .c::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--cbgv);opacity:var(--glass-media-opacity,1);z-index:-1;pointer-events:none}   /* the background on its own layer: see-through with a glass theme (glass-media-opacity), text and art stay solid */
@@ -1133,6 +1136,18 @@ class AdvancedMediaCard extends HTMLElement {
     const eat = ev => { ev.stopImmediatePropagation(); ev.preventDefault(); off(); }, off = () => { clearTimeout(t); window.removeEventListener("click", eat, true); }, t = setTimeout(off, 450);
     window.addEventListener("click", eat, true);
   }
+  _hintOnce() {   // once per browser: the first playing player card on screen is dimmed with a hint that an empty spot opens the remote or the music library; OK closes it for good (owner's approved mockup, 2026-12-10)
+    if (window.__amcHint || this._vis !== true || !this._root || this._root.classList.contains("mini") || this._root.clientHeight < 100) return;
+    try { if (localStorage.getItem("yadash_player_hint")) return; } catch (e) { return; }
+    window.__amcHint = true;   // one card per page; closed without OK (pop-up closed, reload): it comes back next time
+    const h = document.createElement("div"); h.className = "hint"; h.setAttribute("role", "status");
+    h.innerHTML = '<b>Press any empty spot for remote or music library</b><small>Shown only once</small><button class="ok" type="button">OK</button>';
+    ["pointerdown", "pointerup", "pointermove", "click", "dblclick", "contextmenu", "touchstart", "touchend", "wheel"].forEach(t => h.addEventListener(t, e => e.stopPropagation()));   // a tap on the hint never reaches the card (no remote, no seek, no hold)
+    const up = [this, this.parentNode].filter(n => n && n.style), z0 = up.map(n => [n.style.position, n.style.zIndex]);   // the chips (volume, sources, close) sit over the card from a sibling card: lift this card above them while the hint shows
+    up.forEach(n => { if (getComputedStyle(n).position === "static") n.style.position = "relative"; n.style.zIndex = "60"; });
+    h.querySelector(".ok").addEventListener("click", () => { h.remove(); up.forEach((n, i) => { n.style.position = z0[i][0]; n.style.zIndex = z0[i][1]; }); try { localStorage.setItem("yadash_player_hint", "1"); } catch (e) { /* no storage */ } });
+    this._root.appendChild(h);
+  }
   _act(key) {
     const c = this._config, a = c[key] || { action: "none" };
     if (a.action === "navigate" && a.navigation_path) {
@@ -1222,6 +1237,7 @@ class AdvancedMediaCard extends HTMLElement {
     if (k === this._k) return; this._k = k; this._root.classList.remove("busy", "wait");
     if (a.media_title !== this._pt) { this._pt = a.media_title; this._skips = 0; this._pf(a); if (this._carry) { this._nx = this._carry.length ? this._carry : null; this._carry = null; this._root.classList.toggle("n", !!this._nx); } }   // until the fresh prefetch arrives, the tracks after the confirmed one
     const sub2 = ap && !c.keep_name ? "" : sub; this._t.textContent = title; this._s.textContent = sub2; this._s.classList.toggle("hide", !sub2);
+    this._playing = play; if (play) this._hintOnce();
     this._pp.setAttribute("d", play ? ICON.pause : ICON.play); this._ppb.setAttribute("aria-label", play ? "Pause" : "Play"); this._root.setAttribute("aria-label", title || "Media player");
     this._root.classList.toggle("app", !!ap); if (ap) this._root.style.setProperty("--lw", (ap.w || 120) + "px"); this._root.classList.toggle("idle", !live); this._root.classList.toggle("noctl", c.idle_controls === false);   // nothing playing (idle / off / standby / unavailable): the buttons stay, the bottom left would be empty otherwise; idle_controls: false = hidden
     if (ap) {   // app look: its own background + logo / name, no artwork

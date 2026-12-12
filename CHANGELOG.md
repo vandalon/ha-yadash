@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Player card: one time per browser, the first playing player card on screen is dimmed with the hint "Press any empty spot for remote or music library" ("Shown only once"). OK closes it for good.
+- Music search and artist pages: album, EP and single tiles show the edition and the year after the album name ("Blue Lines – 2012 Mix/Master (1991)").
+- Music search and artist pages: album, EP and single names use one line. A name that does not fit slides slowly to its end and back.
+- Music search and artist pages: another edition of an album with the same name (2012 Mix/Master, The Remixes) is no longer merged into one tile, so a tap plays exactly the album you chose (it played the Apple Music 2012 mix of Blue Lines).
+- Music search with a service chosen (Local, Spotify, ...): an album that is on several services opens and plays the version of that service. It opened the Apple Music version, and the filter then hid every song ("No results").
+- Person pop-up on a phone in portrait: no close button. It stuck out over the rounded top corner. Swipe down, a tap outside or Back closes the pop-up. Landscape and the window on a tablet or computer keep it.
+
 ## 0.4.7
 
 - EV charge cost: a charger with a Powercalc estimate next to its own meters now uses its own energy and power meters. Before, the cost counted the small Powercalc estimate and showed 0.

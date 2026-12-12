@@ -32,7 +32,7 @@ async function session(browser, vpName, opts = {}) {
   const page = await ctx.newPage();
   const log = { console: [], pageerrors: [], failed: [] };
   // Bubble Card asks for its optional /local/bubble/bubble-modules.yaml; a 404 there is Bubble Card's, not a YADASH error.
-  const BUBBLE_OPT = /bubble-modules\.yaml/;
+  const BUBBLE_OPT = /bubble-modules\.yaml|\/local\/[^/?]+_banner\.png/;   // optional files that may be missing by design: Bubble Card modules, a radio station's banner (/local/<Station>_banner.png, probed while a station plays)
   page.on("console", (m) => { if (["error", "warning"].includes(m.type()) && !BUBBLE_OPT.test((m.location() || {}).url || "")) log.console.push({ type: m.type(), text: m.text().slice(0, 300) }); });
   page.on("pageerror", (e) => log.pageerrors.push(String(e).slice(0, 300)));
   page.on("response", (r) => { if (r.status() >= 400 && !BUBBLE_OPT.test(r.url())) log.failed.push(r.status() + " " + r.url().replace(H, "")); });

@@ -522,7 +522,13 @@ class SonosFavorites extends HTMLElement {
     })();
     return true;
   }
+  _svVer(it) {   // a service is chosen (Local, Spotify, ...) and this merged tile's own version is not from it: that service's version (open and play exactly what the filter shows)
+    const sv = this._sv && this._sv !== "all" ? this._sv : "", hit = v => (v.doms || []).includes(sv) || (v.maps || []).some(m => m.p === sv);
+    const own = (it.vers || []).find(v => v.id === it.id && v.prov === it.prov) || it, v = sv && it.ma && !hit(own) ? (it.vers || []).find(hit) : null;
+    return v ? { ...it, id: v.id, prov: v.prov, media_content_id: v.media_content_id, maps: v.maps, doms: v.doms } : it;
+  }
   async _play(it, ctx) {
+    if (!ctx || !ctx.src) it = this._svVer(it);
     if (it.kind === "top" || (ctx && ctx.src && ctx.src.kind === "top")) return this._playList((ctx && ctx.src && ctx.src.uris) || it.uris || [], it.kind === "track" ? it.media_content_id : null);   // an artist's top songs: no list of its own in MA, so the songs go in the queue
     const k = it.kind === "station" ? "radio" : it.kind || it.media_content_type;   // albums / playlists / stations go in the play history (Recent)
     if (it.ma && it.media_content_id && ["album", "playlist", "radio"].includes(k)) sfPlayed([{ title: it.title, media_content_id: it.media_content_id, media_content_type: it.media_content_type, thumbnail: /^https:/.test(it.thumbnail || "") ? it.thumbnail : undefined, kind: k, sub: it.sub, t: Date.now() }]);
@@ -658,6 +664,9 @@ class SonosFavorites extends HTMLElement {
       .g.l .t{display:grid;grid-template-columns:48px 1fr 34px;grid-template-rows:auto auto;column-gap:10px;align-items:center;min-height:0;flex:none;padding:4px 8px 4px 4px;border-radius:10px;overflow:visible}
       .g.l .t img,.g.l .t .ph,.g.l .t .ph.pa{grid-row:1/3;grid-column:1;width:48px;height:48px;aspect-ratio:auto;border-radius:6px;margin:0;--mdc-icon-size:26px;font-size:16px}
       .g.l .t span{grid-column:2;grid-row:1;padding:0;-webkit-line-clamp:1;align-self:end;font-size:14px;line-height:1.3}.g.l .t small{grid-column:2;grid-row:2;padding:0;align-self:start;line-height:1.3}
+      .g .t span.mq{display:block;-webkit-line-clamp:none;white-space:nowrap;overflow:hidden;min-height:0;text-overflow:clip}.g .t span.mq>i{display:inline-block;font-style:normal}
+      .g .t span.mq.run>i{animation:sfmq var(--t,8s) ease-in-out 1.5s infinite}@keyframes sfmq{0%,12%{transform:translateX(0)}44%,56%{transform:translateX(var(--d))}88%,100%{transform:translateX(0)}}
+      @media (prefers-reduced-motion:reduce){.g .t span.mq{text-overflow:ellipsis}.g .t span.mq.run>i{animation:none;display:inline}}   /* album names: one line, a long one slides to its end and back */
       .g.l .t .p{position:static;grid-column:3;grid-row:1/3;width:30px;height:30px;--mdc-icon-size:18px}
       .g.l.s .t{grid-template-columns:1fr 34px;min-height:48px;padding:6px 8px 6px 12px}.g.l.s .t img,.g.l.s .t .ph{display:none}
       .g.l.s .t span,.g.l.s .t small{grid-column:1}.g.l.s .t .p{grid-column:2}
@@ -746,14 +755,14 @@ class SonosFavorites extends HTMLElement {
       l = [...(l || [])].sort((x, y) => rank(x) - rank(y) || when(x).localeCompare(when(y)));
     }
     const out = (l || []).filter(i => i.uri).map(i => ({ kind, id: i.item_id, prov: i.provider, at: at(i), title: i.name, sub: kind === "artist" ? "Artist" : (i.artists || []).map(a => a.name).join(", ") || (i.owner || ""),
-      media_content_id: i.uri, media_content_type: kind, thumbnail: art(i), yr: i.year || "", alb: kind === "track" ? (i.album && i.album.name) || "" : "", ma: true, doms: [...new Set((i.provider_mappings || []).map(m => m.provider_domain))], maps: (i.provider_mappings || []).map(m => ({ p: m.provider_instance, i: m.item_id, d: m.provider_domain, l: m.in_library, u: m.url })) }));
+      media_content_id: i.uri, media_content_type: kind, thumbnail: art(i), yr: i.year || "", ver: kind === "album" ? i.version || "" : "", alb: kind === "track" ? (i.album && i.album.name) || "" : "", ma: true, doms: [...new Set((i.provider_mappings || []).map(m => m.provider_domain))], maps: (i.provider_mappings || []).map(m => ({ p: m.provider_instance, i: m.item_id, d: m.provider_domain, l: m.in_library, u: m.url })) }));
     if (kind === "playlist") { const fo = (SonosFavorites._fo && SonosFavorites._fo.ids) || new Set(); for (let n = out.length - 1; n >= 0; n--) if (out[n].maps.length && out[n].maps.every(m => m.d === "apple_music" && fo.has(m.p) && (m.l || /^p\./.test(m.i || "")))) out.splice(n, 1); }   // only another person's own library playlists stay out of search; catalogue playlists (not in any library) are shown
     if (kind === "playlist") out.forEach(t => { if (/^ra\./.test(t.id || "")) t.kind = "station"; });   // Apple Music radio stations are typed playlist but hold one or two items: play on press
     out.forEach(t => { t.vers = [{ ...t }]; });   // every version of an item that gets merged below (the chip lists them)
     if (!["album", "artist", "track"].includes(kind)) return out;
     const sc = sfScore;   // preferred version: Apple Music catalog original > other cloud service > local > Apple Music upload
     const by = new Map();   // same album / artist / song from several services or editions: one tile, services + artwork merged (the badge and the service filter use them)
-    out.forEach((t, n) => { const nz = x => String(x || "").toLowerCase().replace(/æ/g, "ae").replace(/[^a-z0-9]+/g, " ").trim(), k0 = nz(t.title) + "|" + nz(t.sub) + (kind === "track" ? "|" + nz(t.alb) : "");
+    out.forEach((t, n) => { const nz = x => String(x || "").toLowerCase().replace(/æ/g, "ae").replace(/[^a-z0-9]+/g, " ").trim(), k0 = nz(t.title) + "|" + nz(t.sub) + (kind === "track" ? "|" + nz(t.alb) : "") + (kind === "album" ? "|" + nz(t.ver) : "");   // another edition (2012 Mix/Master, The Remixes) is its own tile: a tap plays exactly that one
       const cid = x => (x.maps.find(m => m.d === "apple_music" && /^\d+$/.test(m.i)) || {}).i;   // two different Apple Music artists with the same name (different catalogue ids) are not merged: opening one would show both discographies
       let k = k0, o = by.get(k); if (kind === "artist" && o && cid(t) && cid(o) && cid(t) !== cid(o)) { k = k0 + "|" + cid(t); o = by.get(k); }
       if (!o) by.set(k, t); else { const w = sc(t) > sc(o) ? t : o, l = w === t ? o : t, vv = [...o.vers, ...t.vers]; w.vers = vv; w.doms = [...new Set([...o.doms, ...t.doms])]; w.maps = [...o.maps, ...t.maps]; w.thumbnail = w.thumbnail || l.thumbnail; by.set(k, w); } });   // never an upload over the original Apple Music release
@@ -765,7 +774,7 @@ class SonosFavorites extends HTMLElement {
   async _artistAlbums(a) {   // raw MA artist -> every album from all its non-local service mappings (+ the library entry), deduped by name+year
     const qs = [{ item_id: a.item_id, provider_instance_id_or_domain: a.provider }, ...(a.provider_mappings || []).filter(m => !/^filesystem/.test(m.provider_domain)).map(m => ({ item_id: m.item_id, provider_instance_id_or_domain: m.provider_instance }))];
     const all = await Promise.all(qs.map(q => this._ma("music/artists/artist_albums", q).catch(() => [])));
-    const seen = new Set(); return [].concat(...all.map(x => x || [])).filter(x => { const k = (x.name || "").toLowerCase() + "|" + (x.year || ""); if (seen.has(k)) return false; seen.add(k); return true; });
+    const seen = new Set(); return [].concat(...all.map(x => x || [])).filter(x => { const k = (x.name || "").toLowerCase() + "|" + (x.year || "") + "|" + (x.version || "").toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
   }
   async _playList(uris, start) {   // a list of song uris (an artist's top songs) in the queue of the MA player, from start (or the first)
     if (!uris.length) return;
@@ -785,7 +794,7 @@ class SonosFavorites extends HTMLElement {
           am ? this._ma("music/artists/top_tracks", { item_id: am.i, provider_instance_id_or_domain: am.p }).catch(() => []) : []]);
         r = al; it._top = (tt || []).filter(x => x && x.uri);
       } else if (it.kind === "top") r = it.tracks || [];
-      else r = (await this._ma(cmd, { item_id: it.id, provider_instance_id_or_domain: it.prov })) || [];
+      else { const v = this._svVer(it); r = (await this._ma(cmd, { item_id: v.id, provider_instance_id_or_domain: v.prov })) || []; }   // a service is chosen: the songs of that service's version (it opened the Apple Music one and the Local filter then hid every song)
       if (n !== this._sn) return;
       const k = it.kind === "artist" ? "album" : "track", nav = this._nav[this._nav.length - 1];
       nav.items = this._mk(r, k); nav.kind = k; if (it.kind !== "artist") { nav.src = it; if (it.kind !== "top") this._amLink(it).catch(() => {}); }
@@ -851,8 +860,8 @@ class SonosFavorites extends HTMLElement {
       if (!this._st || this._st === "all" || this._st === "album") {
         const ql = q.toLowerCase(), top = (r.artists || []).filter(x => { const nm = (x.name || "").toLowerCase(); return nm && (nm.includes(ql) || ql.includes(nm)); }).slice(0, 2);
         const extra = [].concat(...await Promise.all(top.map(x => this._artistAlbums(x).catch(() => []))));
-        const have = new Set((r.albums || []).map(x => (x.name || "").toLowerCase() + "|" + (x.year || "")));
-        r.albums = [...(r.albums || []), ...extra.filter(x => { const k = (x.name || "").toLowerCase() + "|" + (x.year || ""); if (have.has(k)) return false; have.add(k); return true; })];
+        const have = new Set((r.albums || []).map(x => (x.name || "").toLowerCase() + "|" + (x.year || "") + "|" + (x.version || "").toLowerCase()));
+        r.albums = [...(r.albums || []), ...extra.filter(x => { const k = (x.name || "").toLowerCase() + "|" + (x.year || "") + "|" + (x.version || "").toLowerCase(); if (have.has(k)) return false; have.add(k); return true; })];
       }
       if (this._st === "album") r.artists = [];
       if (dn !== this._dn) return;
@@ -949,6 +958,12 @@ class SonosFavorites extends HTMLElement {
     window.dispatchEvent(new CustomEvent("sonos-search"));
   }
   _keep() { if (!this._sl) SonosFavorites._mem = { _s: this._s, _q: this._q, _st: this._st, _sr: this._sr, _nav: this._nav, _se: this._se, _fresh: this._fresh }; }   // search state survives closing / reopening the pop-up
+  _mq(g) {   // album, EP and single names: one line; a name that does not fit slides to its end and back (after the tiles have a size)
+    requestAnimationFrame(() => g.querySelectorAll("span.mq:not([data-m])").forEach(s => {
+      if (!s.clientWidth) return; s.dataset.m = "1"; const cs = getComputedStyle(s), room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), over = s.firstElementChild.offsetWidth - room;
+      if (over > 1) { s.style.setProperty("--d", -Math.ceil(over) + "px"); s.style.setProperty("--t", Math.max(5, over / 25 / 0.32).toFixed(1) + "s"); s.classList.add("run"); }   // 25 px a second each way; 32 % of a cycle per way, the rest waits at the ends
+    }));
+  }
   _sRes() {
     this._keep();
     const g = this._root.querySelector("#res"); if (!g) return;
@@ -1001,7 +1016,7 @@ class SonosFavorites extends HTMLElement {
     const SP = { track: 1, station: 1, playall: 1 };   // play on a single press
     const ICON = { top: "mdi:playlist-star", playall: "mdi:play-circle-outline", artist: "mdi:account-music", album: "mdi:album", playlist: "mdi:playlist-music", station: "mdi:radio-tower" };
     const SI = d => /^filesystem/.test(d) ? "mdi:harddisk" : d === "apple_music" ? "mdi:apple" : "mdi:music-box-multiple", SRC = it => (it.vers || []).length > 1 ? `<i class="sv" title="Versions">${[...new Set([...it.doms].sort((a, b) => /^filesystem/.test(b) - /^filesystem/.test(a)).map(SI))].map(c => `<ha-icon icon="${c}"></ha-icon>`).join("")}<b>${it.vers.length}</b></i>` : "";   // merged from several versions / sources: chip with their icons + count, tap = list them
-    let th; const tile = (it, i) => (GN(it) && (i === 0 || GN(list[i - 1]) !== GN(it)) ? `<div class="h">${GN(it)}</div>` : "") + `<div class="t ${it.kind === "artist" ? "a" : ""}${SP[it.kind] ? " sp" : ""}${it.kind === "playall" ? " pl" : ""}${PM(it) ? " pm" : ""}" data-i="${i}">${num && it.kind === "track" ? `<i class="no">${i}</i><i class="eq"><b></b><b></b><b></b></i>` : ""}${(th = window.__sfca(it)) && (th = window.yadashArt(th, 300)) && !(window.__sfbad && window.__sfbad.has(th)) ? `<img src="${sfQ(th)}" alt="" style="${window.__sfbg(it.title)}" decoding="async" onerror="__sfie(this)">` : window.__sfph(it.kind, it.title, ICON[it.kind])}${it.kind === "album" && BD[it.at] ? `<i class="bd">${BD[it.at]}</i>` : ""}${SRC(it)}${sfTag(it, this._c)}${it.ma && ["album", "artist", "playlist"].includes(it.kind) ? `<b class="rf" title="Refresh artwork"><ha-icon icon="mdi:refresh"></ha-icon></b>` : ""}${it.radio ? `<b class="fv${it.lib ? " on" : ""}" title="${it.lib ? "Remove from Radio" : "Add to Radio"}"><ha-icon icon="mdi:heart${it.lib ? "" : "-outline"}"></ha-icon></b>` : ""}${PM(it) ? `<b class="po" title="Play options"><ha-icon icon="mdi:dots-vertical"></ha-icon></b>` : ""}<span>${esc(it.title)}</span><small>${esc(it.sub)}</small><b class="p" data-p="${i}"><ha-icon icon="mdi:play"></ha-icon></b></div>`;
+    let th; const tile = (it, i) => (GN(it) && (i === 0 || GN(list[i - 1]) !== GN(it)) ? `<div class="h">${GN(it)}</div>` : "") + `<div class="t ${it.kind === "artist" ? "a" : ""}${SP[it.kind] ? " sp" : ""}${it.kind === "playall" ? " pl" : ""}${PM(it) ? " pm" : ""}" data-i="${i}">${num && it.kind === "track" ? `<i class="no">${i}</i><i class="eq"><b></b><b></b><b></b></i>` : ""}${(th = window.__sfca(it)) && (th = window.yadashArt(th, 300)) && !(window.__sfbad && window.__sfbad.has(th)) ? `<img src="${sfQ(th)}" alt="" style="${window.__sfbg(it.title)}" decoding="async" onerror="__sfie(this)">` : window.__sfph(it.kind, it.title, ICON[it.kind])}${it.kind === "album" && BD[it.at] ? `<i class="bd">${BD[it.at]}</i>` : ""}${SRC(it)}${sfTag(it, this._c)}${it.ma && ["album", "artist", "playlist"].includes(it.kind) ? `<b class="rf" title="Refresh artwork"><ha-icon icon="mdi:refresh"></ha-icon></b>` : ""}${it.radio ? `<b class="fv${it.lib ? " on" : ""}" title="${it.lib ? "Remove from Radio" : "Add to Radio"}"><ha-icon icon="mdi:heart${it.lib ? "" : "-outline"}"></ha-icon></b>` : ""}${PM(it) ? `<b class="po" title="Play options"><ha-icon icon="mdi:dots-vertical"></ha-icon></b>` : ""}${it.kind === "album" ? `<span class="mq"><i>${esc(it.title)}${it.ver ? " – " + esc(it.ver) : ""}${it.yr ? " (" + esc(String(it.yr)) + ")" : ""}</i></span>` : `<span>${esc(it.title)}</span>`}<small>${esc(it.sub)}</small><b class="p" data-p="${i}"><ha-icon icon="mdi:play"></ha-icon></b></div>`;
     const CH = 60; let shown = Math.min(CH, list.length);   // big lists render in chunks of 60 as you scroll
     const ry = this._ry || 0; this._ry = 0; if (ry) shown = Math.min(list.length, Math.max(shown, Math.ceil(ry / 40) + CH));   // restoring a scroll position (back from an artist / album): render the list far enough down first (a tile row is >= 40 px per tile)
     g.innerHTML = list.slice(0, shown).map(tile).join(""); g.scrollTop = ry;
@@ -1009,9 +1024,9 @@ class SonosFavorites extends HTMLElement {
     g.onscroll = () => {
       if (g._lc) g._lc();   // scrolling cancels a pending long press
       SonosFavorites._scr = Date.now();
-      if (shown < list.length && g.scrollTop + g.clientHeight > g.scrollHeight - 500) { const to = Math.min(list.length, shown + CH); g.insertAdjacentHTML("beforeend", list.slice(shown, to).map((it, o) => tile(it, shown + o)).join("")); shown = to; this._plk = null; this._mark(); this._fillArt(g, list, true); }
+      if (shown < list.length && g.scrollTop + g.clientHeight > g.scrollHeight - 500) { const to = Math.min(list.length, shown + CH); g.insertAdjacentHTML("beforeend", list.slice(shown, to).map((it, o) => tile(it, shown + o)).join("")); shown = to; this._plk = null; this._mark(); this._fillArt(g, list, true); this._mq(g); }
     };
-    this._fillArt(g, list);
+    this._fillArt(g, list); this._mq(g);
     let lt = null, lx = 0, ly = 0;   // long press on a merged item = list all its versions
     const lc = g._lc = () => { clearTimeout(lt); lt = null; };
     g.onpointerdown = ev => { const b = ev.target.closest && ev.target.closest(".t"), it = b && list[+b.dataset.i]; lc(); if (!it || !it.ma) return; const vs = ["album", "artist"].includes(it.kind) || (it.vers || []).length > 1; if (!vs && !["track", "station", "playlist"].includes(it.kind)) return; lx = ev.clientX; ly = ev.clientY;   // merged item / album / artist: its versions; a song, station or playlist: the play options
