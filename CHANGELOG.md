@@ -2,11 +2,21 @@
 
 ## Unreleased
 
+## 0.4.8
+
 - Player card: one time per browser, the first playing player card on screen is dimmed with the hint "Press any empty spot for remote or music library" ("Shown only once"). OK closes it for good.
 - Music search and artist pages: album, EP and single tiles show the edition and the year after the album name ("Blue Lines – 2012 Mix/Master (1991)").
 - Music search and artist pages: album, EP and single names use one line. A name that does not fit slides slowly to its end and back.
 - Music search and artist pages: another edition of an album with the same name (2012 Mix/Master, The Remixes) is no longer merged into one tile, so a tap plays exactly the album you chose (it played the Apple Music 2012 mix of Blue Lines).
 - Music search with a service chosen (Local, Spotify, ...): an album that is on several services opens and plays the version of that service. It opened the Apple Music version, and the filter then hid every song ("No results").
+- Music, Recent: the newest play is at the top again. Each time the list loaded, an old album from the Music Assistant log got the time "16 minutes ago" and moved above newer plays.
+- Music: the play history, list choice and search settings live on the server. A browser keeps only a read copy and sends only its own changes. An open tab with an old copy no longer brings back a cleared history.
+- Tiles that are on glow softly in their on color: switches, fans, unlocked locks, open shutters and fans that run (at 50% open or 50% speed the glow has the strength from Settings, at 100% twice that), cleaning vacuums and every binary sensor. With the glass theme the tile lights up from inside and keeps its glass edge. Other themes get a glow around the tile.
+- Settings > Colors: the on color of each type, with the default marked, and one Glow strength slider for all of them (25 is the default, 100 is four times as strong).
+- Fan sliders: glass with a soft band in the fan color up to the speed, also on a half-width tile. The glow grows with the speed. The icon circle uses the fan color (Cyan, or your choice in Settings > Colors). They were a solid blue block with a grey icon circle.
+- Light sliders: the fill is 80% opaque, so the glass shows through a little.
+- Room pop-ups: fans have their own part with the heading "Fans", after the lights. Before, a fan showed under Lights.
+- Player hint on a phone: a pull down on the dimmed player card shows the top bar again. Before, the hint caught every touch.
 - Person pop-up on a phone in portrait: no close button. It stuck out over the rounded top corner. Swipe down, a tap outside or Back closes the pop-up. Landscape and the window on a tablet or computer keep it.
 
 ## 0.4.7

@@ -48,27 +48,41 @@ window.__radioDB = window.__radioDB || RadioDB;   // shared with advanced-media-
 const haptic = () => { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); try { navigator.vibrate && navigator.vibrate(10); } catch (e) {} };
 
 // SFStore: per-user MA tab state (list filter, search filters, recent searches), the same on every player and device.
-// localStorage is the fast copy; it syncs to the HA user data (frontend/set_user_data, key sonos_favorites) so it follows the logged-in user.
+// The HA user data (frontend/get_user_data, key sonos_favorites) is the truth; localStorage and this.d are only a read cache. The cache is never written back:
+// a change is queued per key (a value, or a function of the old value) and applied to a fresh server copy, so a tab with an old cache cannot bring back cleared data.
 window.__sfStore = window.__sfStore || {
   d: (() => { try { return JSON.parse(localStorage.getItem("sf_user") || "{}") || {}; } catch (e) { return {}; } })(),
   get(k) { return this.d[k]; },
-  set(k, v) { this.d[k] = v; try { localStorage.setItem("sf_user", JSON.stringify(this.d)); } catch (e) { /* private mode */ } clearTimeout(this._t); this._t = setTimeout(() => this._push(), 800); },
-  _push() { if (this._c) this._c.sendMessagePromise({ type: "frontend/set_user_data", key: "sonos_favorites", value: this.d }).catch(() => {}); },
+  set(k, v) { this.d[k] = typeof v === "function" ? v(this.d[k]) : v; try { localStorage.setItem("sf_user", JSON.stringify(this.d)); } catch (e) { /* private mode */ } (this._q = this._q || []).push([k, v]); clearTimeout(this._t); this._t = setTimeout(() => this._push(), 800); },
+  async _push() {
+    const q = this._q || []; if (!this._c || !q.length) return; this._q = [];
+    try {
+      const r = await this._c.sendMessagePromise({ type: "frontend/get_user_data", key: "sonos_favorites" }), s = r && r.value && typeof r.value === "object" ? r.value : {};
+      q.forEach(([k, v]) => { s[k] = typeof v === "function" ? v(s[k]) : v; });
+      await this._c.sendMessagePromise({ type: "frontend/set_user_data", key: "sonos_favorites", value: s });
+      this.d = s; try { localStorage.setItem("sf_user", JSON.stringify(s)); } catch (e) {}
+    } catch (e) { this._q = q.concat(this._q || []); }   // offline: try again with the next change
+  },
   async sync(h) {
     if (this._c || !h || !h.connection) return; this._c = h.connection;
     try {
       const r = await this._c.sendMessagePromise({ type: "frontend/get_user_data", key: "sonos_favorites" }), v = r && r.value;
       if (v && typeof v === "object") { const ch = JSON.stringify(v) !== JSON.stringify(this.d); this.d = v; try { localStorage.setItem("sf_user", JSON.stringify(v)); } catch (e) {} if (ch) (SonosFavorites._all || new Set()).forEach(c => c._usync()); }
-      else if (Object.keys(this.d).length) this._push();
+      if (this._q && this._q.length) this._push();   // changes made before the connection
     } catch (e) { /* offline: keep local */ }
   }
 };
 // Play history (per user, store key "played", newest first, max 30): albums / playlists / stations played from this card, plus the container each Music Assistant queue was started from.
 // MA's own "Recently played" logs tracks and artists but hardly ever the station / playlist that played them, and keeps no radio plays: this is the real list.
-const sfPlayed = add => {
-  let h = window.__sfStore.get("played"); if (!Array.isArray(h)) h = []; let ch = false;
+const sfMerge = (h, add) => {   // the history h with the new plays added: {h, ch}; h is a copy
+  h = Array.isArray(h) ? h.map(x => ({ ...x })) : []; let ch = false;
   (add || []).forEach(x => { if (!x || !x.media_content_id || !x.t) return; const o = h.find(y => y.media_content_id === x.media_content_id); if (!o) { h.push(x); ch = true; } else if (x.t > o.t + 1000) { Object.assign(o, x); ch = true; } });
-  if (ch) { h.sort((a, b) => b.t - a.t); h = h.slice(0, 30); window.__sfStore.set("played", h); }
+  if (ch) { h.sort((a, b) => b.t - a.t); h = h.slice(0, 30); }
+  return { h, ch };
+};
+const sfPlayed = add => {   // only the new plays go to the server, merged into its own list there
+  const { h, ch } = sfMerge(window.__sfStore.get("played"), add);
+  if (ch) window.__sfStore.set("played", old => sfMerge(old, add).h);
   return h;
 };
 window.__sfPop = window.__sfPop || (el => { for (let n = el; n; n = n.parentNode || n.host) if (n.localName === "popup-card") return n; return null; });   // the pop-up an element lives in (shared by sonos-favorites, sonos-loading, tts-pill)
@@ -308,8 +322,12 @@ class SonosFavorites extends HTMLElement {
     const out = [];
     const fo = await this._foreign(), fl = await this._foreignLib(), mine = it => !fl.has(it.media_content_id) && ![...fo].some(id => String(it.media_content_id || "").startsWith(id + "://"));   // another person's Apple Music items (their station, recently played) stay off this user's lists
     const add = (arr, group) => arr.filter(mine).forEach(it => out.push({ ...it, group: pre + group, ma: true }));
-    // Recent = one list sorted by time: what plays now, this card's history and MA's log. MA's log has no times: an item it lists that the history does not know yet is dated by its place in the log (newest first, one second apart), once, and kept.
-    const now = Date.now(), seed = rp.map(({ can_play, ...x }, n) => ({ ...x, t: now - 1e6 - n * 1000 }));
+    // Recent = one list sorted by time: what plays now, this card's history and MA's log. MA's log (newest first) has no times: a log item keeps its time from the history; a new one, or one played again elsewhere (older than a log item below it), gets the time of the log item below it plus a second, so the log order holds and an old play is not moved up.
+    // Items with no known item below them get the time of the item above them minus a second; with nothing known at all, 16 minutes ago in log order.
+    const now = Date.now(), known = {}, ts = [], ph = window.__sfStore.get("played"); (Array.isArray(ph) ? ph : []).forEach(h => { if (h && h.media_content_id) known[h.media_content_id] = h.t; });
+    for (let n = rp.length - 1, last = 0; n >= 0; n--) { const kt = known[rp[n].media_content_id]; ts[n] = kt && kt > last ? kt : last ? Math.min(last + 1000, now - 1000) : 0; if (ts[n]) last = ts[n]; }
+    ts.forEach((t, n) => { if (!t) ts[n] = n && ts[n - 1] ? ts[n - 1] - 1000 : now - 1e6 - n * 1000; });
+    const seed = rp.map(({ can_play, ...x }, n) => ({ ...x, t: ts[n] }));
     const hist = sfPlayed([...qi.played, ...seed]).map(({ t, ...h }) => by[h.media_content_id] ? { ...by[h.media_content_id] } : { ...h, can_play: true });
     const rs = new Set(), rec = [], push = i => { if (!i) return; const k = String(i.title || "").toLowerCase() + "|" + String(i.sub || "").toLowerCase(), k2 = i.kind === "album" && i.title ? k : null; if (rs.has(i.media_content_id) || (k2 && rs.has(k2))) return; rs.add(i.media_content_id); if (k2) rs.add(k2); rec.push(i); };   // the same album under two addresses (library:// and apple_music://) is listed once
     hist.forEach(push); (top.recent || []).filter(i => !/playlist\/ra\./.test(i.media_content_id || "")).forEach(push); rp.forEach(push);   // Apple's own history covers every device: last, and without the stations Apple started itself

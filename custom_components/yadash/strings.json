@@ -410,7 +410,16 @@
           "dial_player": "Dial player on the main screen",
           "dial_turn": "Dial: degrees for full volume",
           "domain_tabs": "Domain tabs",
-          "tab_domains": "Tabs and their order"
+          "tab_domains": "Tabs and their order",
+          "color_switch": "Switches",
+          "color_fan": "Fans",
+          "color_lock": "Locks (unlocked)",
+          "color_cover": "Shutters (open)",
+          "color_vacuum": "Vacuums (cleaning)",
+          "color_motion": "Motion sensors",
+          "color_opening": "Doors and windows (open)",
+          "color_binary": "Other binary sensors",
+          "glow_strength": "Glow strength"
         },
         "data_description": {
           "url_path": "The last part of the address, for example home-dashboard. It needs a dash.",
@@ -436,7 +445,9 @@
           "dial_player": "Used when no player card is on screen. Empty: the main player of the main screen carousel. Each room has its own choice in its room settings.",
           "dial_turn": "How far you turn from silent to full volume. Default: 180 (half a turn).",
           "domain_tabs": "Extra tabs after Home, one per kind of device. Hidden devices show too, slightly dimmed.",
-          "tab_domains": "Which kinds get a tab, in this order. In edit mode you drag them."
+          "tab_domains": "Which kinds get a tab, in this order. In edit mode you drag them.",
+          "color_switch": "The color of the icon and the glow of a tile that is on. The default is the color of Home Assistant.",
+          "glow_strength": "How strong the glow of a tile that is on is, for all types. 25 is the default glow. 0 is no glow, and 100 is four times as strong."
         }
       },
       "behaviour": {

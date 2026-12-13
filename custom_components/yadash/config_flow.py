@@ -29,7 +29,7 @@ from .engine.climate import found as climate_found, resolve as climate_resolve, 
 from .engine.ev import charge_setups, detect_cars, detect_chargers, home_car_climates
 from .engine.discovery import HIDDEN_NOTE, area_warning, candidates, link_how, ma_in_use, ma_twin, sonos_link, speaker_link, default_hidden, device_groups, registry_map_cached, room_entities
 from .engine.options import INPUT_ICONS, input_source, default_players as _default_players, player_area, assist_available, assistant_card_available, default_tts_players, default_weather, effective_home, weather_entities
-from .engine.options import (BEHAVIOUR, GENERAL, group_keys, ROOM, apply_devices, apply_groups, device_ticked, floors_view, found_players, guess_type, home_carousel,
+from .engine.options import (BEHAVIOUR, UI_COLORS, GENERAL, group_keys, ROOM, apply_devices, apply_groups, device_ticked, floors_view, found_players, guess_type, home_carousel,
                              migrate_options, resolve, room_carousel)
 
 BACKGROUNDS = [("none", "None (theme default)")] + sorted(((k, v[0]) for k, v in PRESETS.items()), key=lambda b: b[1].lower())   # by name, A to Z (owner 2026-12-11)
@@ -313,7 +313,7 @@ def room_apply(snap, rid, r, u, o=None) -> dict:
     return r
 
 
-SECTIONS = [("header", "Room header"), ("tts", "Announce field"), ("scenes", "Scenes"), ("media", "Media player"), ("light", "Lights"), ("other", "Devices"),
+SECTIONS = [("header", "Room header"), ("tts", "Announce field"), ("scenes", "Scenes"), ("media", "Media player"), ("light", "Lights"), ("fans", "Fans"), ("other", "Devices"),
             ("cameras", "Cameras"), ("motion", "Motion"), ("curtains", "Shutters"), ("openings", "Doors and windows"), ("climate", "Climate"), ("sensors", "Sensors"), ("switches", "Switches")]
 
 
@@ -758,7 +758,7 @@ def home_apply(snap, h, u) -> dict:
 
 # ---- global settings: the edit-mode Settings dialog (ws.py); not tied to one room / section / pop-up ----
 
-SETTINGS = [("general", "General"), ("style", "Style"), ("behaviour", "Dashboard behaviour"), ("tabs", "Domain tabs")]
+SETTINGS = [("general", "General"), ("style", "Style"), ("colors", "Colors"), ("behaviour", "Dashboard behaviour"), ("tabs", "Domain tabs")]
 
 
 SAFETY_NETS = ("slider_guard", "lazy_load", "resume_blur", "warmup", "chip_placement")   # always on in edit mode; the switches are only in the integration settings (Configure)
@@ -787,6 +787,10 @@ def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-m
             vol.Optional("autohide_header", default=G["autohide_header"]): BOOL,
             vol.Optional("max_columns", default=G["max_columns"]): num(1, 4), vol.Optional("tile_columns", default=G["tile_columns"]): num(3, 12, 3),   # Home-level; the pop-up width is per room
         }
+    if sec == "colors":   # the "on" color per type: tile icon and glow (frontend: glass.js yadash-glow; engine: Bubble buttons); the default is marked
+        opts = lambda k: [(c, c.replace("-", " ").capitalize() + (" (default)" if c == GENERAL[k] else "")) for c in UI_COLORS]
+        return {vol.Optional(k, default=G.get(k) if G.get(k) in UI_COLORS else GENERAL[k]): choice(opts(k)) for k in ("color_switch", "color_fan", "color_lock", "color_cover", "color_vacuum", "color_motion", "color_opening", "color_binary")} | {
+            vol.Optional("glow_strength", default=int(G.get("glow_strength", 25))): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=100, step=5, mode=sel.NumberSelectorMode.SLIDER))}   # one strength for all glows
     if sec == "behaviour":   # frontend/yadash-behaviour.js; the dial's players per room are in the room settings
         f = {vol.Optional(k, default=bool(G[k])): BOOL for k in BEHAVIOUR if k != "haptics" and not (edit and k in SAFETY_NETS)}   # haptics is in General
         f.update({_opt("dial_player", G["dial_player"] or None): ent("media_player"), vol.Optional("dial_turn", default=G["dial_turn"]): num(45, 720, 15)})

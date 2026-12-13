@@ -58,6 +58,12 @@ glass:
       ha-card-border-color: "transparent"
       ha-card-border-width: "0px"
       ha-card-box-shadow: "0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 4px 14px rgba(0, 0, 0, 0.06)"
+      yadash-glow-base: "var(--ha-card-box-shadow),"   # an active motion sensor / switch tile (engine/bubble.py glow_css): keep the card shadow, light the glass from inside
+      yadash-glow-slider-base: "var(--yadash-slider-shadow),"   # a slider (a fan) keeps its own glass shadow
+      yadash-glow: "inset 0 0 48px 4px"
+      yadash-glow-pct: "6%"
+      yadash-glow-tint: "4%"
+      yadash-glow-border: "0%"
       bubble-main-background-color: "var(--ha-card-background)"   # Bubble Card (PLAN-bubble-card.md): the same glass surface as the other cards
       bubble-border-radius: "var(--ha-card-border-radius)"
       bubble-box-shadow: "var(--ha-card-box-shadow)"   # the shadow of the other cards; glass.js adds the light edge (rim) and gives the light sliders --yadash-slider-shadow
@@ -147,6 +153,12 @@ glass:
       ha-card-border-color: "transparent"
       ha-card-border-width: "0px"
       ha-card-box-shadow: "0 6px 18px rgba(0, 0, 0, 0.35)"
+      yadash-glow-base: "var(--ha-card-box-shadow),"   # an active motion sensor / switch tile (engine/bubble.py glow_css): keep the card shadow, light the glass from inside
+      yadash-glow-slider-base: "var(--yadash-slider-shadow),"   # a slider (a fan) keeps its own glass shadow
+      yadash-glow: "inset 0 0 48px 4px"
+      yadash-glow-pct: "6%"
+      yadash-glow-tint: "4%"
+      yadash-glow-border: "0%"
       bubble-main-background-color: "var(--ha-card-background)"   # Bubble Card (PLAN-bubble-card.md): the same glass surface as the other cards
       bubble-border-radius: "var(--ha-card-border-radius)"
       bubble-box-shadow: "var(--ha-card-box-shadow)"   # the shadow of the other cards; glass.js adds the light edge (rim) and gives the light sliders --yadash-slider-shadow

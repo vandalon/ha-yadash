@@ -31,6 +31,17 @@ def icon_css(c) -> str:
     return (".bubble-icon { color: %s !important; }\n.bubble-icon-container { background: color-mix(in srgb, %s 20%%, transparent) !important; }\n" % (x, x))
 
 
+# an active motion sensor or switch tile: a glow in its on colour. The glass theme (glass.yaml: yadash-glow*) lights the tile from inside and keeps
+# its rim and shadow; other themes get an outer glow and a tinted border. sel: the element with the card surface (ha-card; Bubble: its container)
+def glow_css(c="var(--amber-color, #ff9800)", sel="ha-card", k=1.0, base="--yadash-glow-base") -> str:   # k: the strength (Settings > Colors > Glow strength / 25); base: the variable with the card's own shadow (and a comma)
+    t = "color-mix(in srgb, %s calc(var(--yadash-glow-tint, 0%%) * %s), transparent)" % (c, k)
+    return ("%s { box-shadow: var(%s,) var(--yadash-glow, 0 0 14px 0) color-mix(in srgb, %s calc(var(--yadash-glow-pct, 45%%) * %s), transparent) !important; "
+            "background-image: linear-gradient(%s, %s) !important; border-color: color-mix(in srgb, %s calc(var(--yadash-glow-border, 55%%) * %s), var(--ha-card-border-color, var(--divider-color, transparent))) !important; }\n" % (sel, base, c, k, t, t, c, k))
+
+
+def glow_bubble(c, k=1.0, base="--yadash-glow-base") -> str: return "${state === 'on' ? '" + glow_css(c, ".bubble-button-card-container.bubble-button-card-container", k, base).strip() + "' : ''}\n"   # a Bubble button: only while on (a native tile: glass.js, yadash-glow)
+
+
 # ---------- lights: our slider look (on = white icon on a darker shade of the light color, off = the theme icon color on a faint circle) ----------
 # The shade is 55% light color, a little darker than Bubble's fill (itself a darker light color, so 65% disappeared into it). The shadow sets the circle off the fill.
 _LC = "'rgb(' + (hass.states[entity].attributes.rgb_color || [225, 225, 210]).join(',') + ')'"
@@ -67,17 +78,29 @@ def light_slider(e, name=None, tap=None, hold=None, color=None, power=True, slid
                            "visibility": [{"condition": "state", "entity": e, "state": "on"}]})
     if power: subs.append({"entity": e, "icon": "mdi:power", "show_state": False, "show_background": True, "state_background": False, "tap_action": {"action": "toggle"}})
     c = {"type": BUBBLE, "card_type": "button", "button_type": "slider", "entity": e, "state_content": ["state", "brightness"], "scrolling_effect": False, "tap_to_slide": True,
-         "tap_action": tap, "hold_action": hold or {"action": "more-info"}, "sub_button": subs, "styles": LIGHT_CSS + NARROW_SLIDER_CSS + ONE_LINE_CSS, "yadash_glide": True}
+         "tap_action": tap, "hold_action": hold or {"action": "more-info"}, "sub_button": subs, "styles": LIGHT_CSS + NARROW_SLIDER_CSS + ONE_LINE_CSS
+         + "${state === 'on' ? '.bubble-range-fill { opacity: 0.8 !important; }' : ''}\n", "yadash_glide": True}   # owner 2026-12-13: the fill 80% opaque, the glass shows through a little
     if name: c["name"] = name
     if icon: c["icon"] = icon
     if slider_type: c["light_slider_type"] = slider_type
     return c
 
 
-def fan_slider(e, name=None) -> dict:
+def _fan_css(c) -> str:   # the light slider look in a fixed color (a fan has no light color): the fill and the icon circle in c (Settings > Colors > Fans)
+    css = LIGHT_CSS.replace(_LC, "'" + c + "'")
+    off = "${state === 'on' ? '' : '.bubble-range-fill { background-color: rgb(214, 138, 69) !important; }'}\n"
+    assert off in css
+    # owner 2026-12-13: glass, not a solid block (it hid the speed glow): a soft band in c up to the speed, also on a narrow tile (there: no slide, the band only shows the speed)
+    return css.replace(off, ".bubble-range-fill { background-color: color-mix(in srgb, %s 30%%, transparent) !important; }\n" % c)
+
+
+FAN_NARROW_CSS = "${state === 'on' ? ':host([yadash-narrow]) .bubble-range-fill { transform: translateX(' + (hass.states[entity].attributes.percentage ?? 100) + '%) !important; }' : ''}\n"   # after NARROW_SLIDER_CSS: the speed, not full
+
+
+def fan_slider(e, name=None, color="var(--cyan-color)", glow=None) -> dict:   # glow: the strength (Settings > Colors); the speed scales it, 50% = that strength
     c = {"type": BUBBLE, "card_type": "button", "button_type": "slider", "entity": e, "state_content": ["state", "percentage"], "scrolling_effect": False, "tap_to_slide": False,
          "tap_action": {"action": "toggle"}, "button_action": {"tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}},
-         "sub_button": [{"entity": e, "icon": "mdi:power", "show_state": False, "show_background": True, "state_background": False, "tap_action": {"action": "toggle"}}], "styles": LIGHT_CSS + NARROW_SLIDER_CSS + ONE_LINE_CSS, "yadash_glide": True}
+         "sub_button": [{"entity": e, "icon": "mdi:power", "show_state": False, "show_background": True, "state_background": False, "tap_action": {"action": "toggle"}}], "styles": _fan_css(color) + NARROW_SLIDER_CSS + FAN_NARROW_CSS + ONE_LINE_CSS + (glow_bubble(color, "' + (((hass.states[entity].attributes.percentage ?? 50) / 50) * %s) + '" % glow, "--yadash-glow-slider-base") if glow is not None else ""), "yadash_glide": True}   # the glow base: a slider keeps its own glass shadow
     if name: c["name"] = name
     return c
 

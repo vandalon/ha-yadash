@@ -18,7 +18,7 @@ TEXTS = {   # every visible string of the generated dashboard (English defaults;
     "text_hidden": "Hidden", "text_shown": "Shown", "text_people": "People", "text_weather": "Weather",
     "text_cameras": "Cameras", "text_alerts": "Alerts",
     "text_motion": "Motion", "text_quiet": "No motion", "text_lights_off": "Lights off", "text_lights": "Lights", "text_lights_lower": "lights",
-    "text_lights_fan": "Lights and fan", "text_shutters": "Shutters", "text_devices": "Devices", "text_switches": "Switches",
+    "text_lights_fan": "Lights and fan", "text_fans": "Fans", "text_shutters": "Shutters", "text_devices": "Devices", "text_switches": "Switches",
     "text_doors_windows": "Doors and windows", "text_appliances": "Appliances", "text_running": "Running", "text_appliance_off": "Off", "text_sensors": "Sensors", "text_colour": "color", "text_blind": "Shutter",
     "text_outside_temperature": "Outside temperature", "text_outside_humidity": "Outside humidity",
     "text_idle": "Nothing playing", "text_say": "Say something…", "text_say_in": "Say something in the {room}…", "text_say_to": "Say something to {name}…",
@@ -35,6 +35,7 @@ COLOR_PRESETS = [
 
 GENERAL = {
     "title": "Home", "url_path": "home-dashboard", "icon": "yadash:logo", "show_in_sidebar": True, "require_admin": False, "admin_edit": True, "theme": "glass", "background": PRESETS["light_beam"][1], "background_dark": PRESETS["ocean_glow"][1], "max_columns": 2, "tile_columns": 6, "room_popup_width": "1.5 columns",
+    "color_switch": "amber", "color_fan": "cyan", "color_lock": "red", "color_cover": "purple", "color_vacuum": "teal", "color_motion": "amber", "color_opening": "amber", "color_binary": "amber", "glow_strength": 25,   # Settings > Colors: the "on" color per type (tile icon and glow), the defaults are Home Assistant's own; glow_strength: one slider for every glowing tile, 25 = the theme's own: the "on" color per type (tile icon and glow); auto = the theme's own
     "detect_appliances": True, "autohide_header": True, "autohide_users": [], "device_location": False, "location_entity": "sensor.this_device_area",
     "room_sensor": "sensor.yadash_room_{area}",
     "alert_sensors": ["sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings"],
@@ -43,6 +44,11 @@ GENERAL = {
     "side_channel": False, "side_port": 8124,   # LG pointer side channel (bundled webos_pointer); read at start
     "domain_tabs": False, "tab_domains": ["light", "switch", "fan", "cover", "climate", "media_player", "lock", "vacuum", "sensor", "binary_sensor", "camera", "input_boolean"],   # extra tabs per domain (engine/domain_tabs.py)
 }
+COLOR_TYPES = (("switch", "Switches"), ("fan", "Fans"), ("lock", "Locks (unlocked)"), ("cover", "Shutters (open)"), ("vacuum", "Vacuums (cleaning)"),
+               ("motion", "Motion sensors"), ("opening", "Doors and windows (open)"), ("binary", "Other binary sensors"))
+UI_COLORS = ("red", "pink", "purple", "deep-purple", "indigo", "blue", "light-blue", "cyan", "teal", "green", "light-green", "lime", "yellow", "amber", "orange", "deep-orange", "brown", "grey", "blue-grey")
+
+
 BEHAVIOUR = ("haptics", "slider_guard", "lazy_load", "resume_blur", "warmup", "esc_close", "chip_placement", "two_finger_volume")   # switches read by frontend/yadash-behaviour.js
 
 ROOM = {"include": None, "name": "", "icon": "", "hidden": None, "extra": [], "order": [], "temperature": None, "humidity": None,

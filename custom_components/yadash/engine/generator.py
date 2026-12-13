@@ -51,7 +51,7 @@ def own_chips_pass(node):
 from .climate import resolve as climate_resolve, default_card as climate_default_card, mhi_prefix
 from .ev import SEM_TAB, car_climates, car_setups, cars_of, charge_setups, detect_chargers, home_car_climates, sem_installed, sem_view, setup_for
 from .room_icons import guess as room_icon_guess
-from .options import BEHAVIOUR, INPUT_ICONS, MAX_COLOR_DOTS, is_white_preset, group_keys, input_source, room_carousel, tts_available, tts_players_of
+from .options import BEHAVIOUR, COLOR_TYPES, GENERAL as GENERAL_DEFAULTS, INPUT_ICONS, MAX_COLOR_DOTS, is_white_preset, group_keys, input_source, room_carousel, tts_available, tts_players_of
 from .textwidth import text_px
 from .timing import Laps
 
@@ -426,11 +426,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                          "{{ state_attr(entity,'icon') or ('mdi:power-plug' if state_attr(entity,'device_class') == 'outlet' and is_state(entity,'on') else 'mdi:power-plug-off' if state_attr(entity,'device_class') == 'outlet' else 'mdi:toggle-switch' if is_state(entity,'on') else 'mdi:toggle-switch-off') }}",
                          "{% set v = " + src[0] + " | float(none) %}{% set u = " + src[1] + " %}{% set w = (v * 1000 if u == 'kW' else v) if v is not none else none %}{{ state_translated(entity) }}"
                          "{% if w is not none %} · {{ (w/1000) | round(2) ~ ' kW' if w >= 1000 else (w | round(0) | int) ~ ' W' }}{% endif %}",
-                         "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", {"action": "more-info"}, {"action": "toggle"})
+                         "{{ '%s' if is_state(entity,'on') else 'disabled' }}" % oncol("switch"), {"action": "more-info"}, {"action": "toggle"}, extra_css=BB.glow_bubble(BB.color_expr(oncol("switch")), glow_k()))   # glows while on (Settings > Colors)
         SGH_ = int(G.get("sensor_graph_hours", 12) or 0)
         if len(src) > 2 and SGH_ and e not in ((R.get(next((r_ for r_ in rooms if e in (rooms[r_].get("switch") or [])), None)) or {}).get("switch_graph_off") or []):   # a faint graph of its power sensor behind the button (Settings: per switch)
             return {"type": "custom:yadash-graph-bg", "entity": e, "graph": src[2], "hours": SGH_, "card": card}
         return card
+    def oncol(t): return G.get("color_" + t) or GENERAL_DEFAULTS["color_" + t]   # Settings > Colors for a Bubble button
+    def glow_k(): return round(float(G.get("glow_strength", 25) or 0) / 25, 2)   # Settings > Colors > Glow strength: 25 (default) = the theme's own (glass: 6% glow), 100 = 4 times
     def _cap(n): return n[:1].upper() + n[1:]   # "Hal lamp" without the room: "Lamp", not "lamp"
     def strip_room(rid, n): return _cap(n.removeprefix(rname(rid) + " ").strip()) if G.get("strip_area_names", True) else n
 
@@ -1263,7 +1265,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             cards.append({"type": "tile", "entity": c, "state_content": ["state", "battery_level"], "tap_action": {"action": "more-info"}, "icon_tap_action": {"action": "more-info"},
                           "features": [{"type": "custom:yadash-vacuum-feature", **({"mode_entity": mode} if mode else {})}], "features_position": "inline", "grid_options": {"columns": 12}})
         for c in r["lock"]: cards.append({"type": "tile", "entity": c, "name": fname(c), "features": [{"type": "lock-commands"}], "features_position": "inline", "tap_action": {"action": "more-info"}, "grid_options": {"columns": 12}})   # a full-width tile: a half-width mushroom lock card cut the name to one letter
-        for c in r["fan"]: cards.append(dict(BB.fan_slider(c), grid_options={"columns": 6}))
+        for c in r["fan"]: cards.append(dict(BB.fan_slider(c, color=BB.color_expr(oncol("fan")), glow=glow_k()), grid_options={"columns": 6}))   # in the fan color (Settings > Colors)
         for c in r["humidifier"]: cards.append(dict(BB.climate(c), grid_options={"columns": 12}))
         for c in r["water_heater"] + r["valve"] + r["safety"]: cards.append({"type": "tile", "entity": c, "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 6}})
         if r["scene"]:   # the room's scenes and scripts: one row of chips, a tap runs it
@@ -1275,7 +1277,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             cards.append(dict(copy.deepcopy(c), _own=True, grid_options=c.get("grid_options", {"columns": 12 if c.get("type") == "custom:camera-snapshot-card" else 6}), **({"_xg": gk} if gk else {}), **({"_keep_grid": True} if c.get("grid_options") and c.get("type") != "heading" else {})))   # a size set in the editor (grid_options) is kept
         if not any("camera" in str(c.get("type", "")) for c in RO.get("extra_cards") or []):   # a camera card of your own replaces the auto-detected cameras (as camera_card did)
             for c in r["camera"]: cards.append({"type": "picture-entity", "entity": c, "camera_view": "live", "show_state": False, "show_name": False, "grid_options": {"columns": 12}, "_cam": True})
-        for m in ([x for x in RO["motion"] if x in st] if RO.get("motion") is not None else [x for x in r["motion"] if x not in (RO.get("popup_motion") or [])]): cards.append(dict(BB.button(m, state="state", color="blue"), grid_options={"columns": 6}))
+        for m in ([x for x in RO["motion"] if x in st] if RO.get("motion") is not None else [x for x in r["motion"] if x not in (RO.get("popup_motion") or [])]): cards.append(dict(BB.button(m, state="state", color="{{ '%s' if is_state(entity,'on') else 'blue' }}" % oncol("motion"), extra_css=BB.glow_bubble(BB.color_expr(oncol("motion")), glow_k())), grid_options={"columns": 6}))   # motion: amber with a glow while detected
         for m in (RO.get("popup_motion") or []) if RO.get("motion") is None else []: cards.append({"type": "tile", "entity": m, "name": {"type": "entity"}, "color": "blue", "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 6}, "_keep_grid": True})
         if master and Gs:
             ids = [l for l in st[master]["attributes"].get("entity_id") or [] if l in st] or [l for l in r["light"] + [g for g in Gs if g != master]]   # every light of the group (featured ones too)
@@ -1422,13 +1424,15 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if c.get("type") == "custom:blind-panels-card": return "curtains"
             if BB.is_bubble(c) and c.get("card_type") == "sub-buttons" and ("scene." in j or "script." in j): return "scenes"
             if "media_player." in j or "sonos" in j: return "media"
+            if BB.is_bubble(c) and c.get("button_type") == "slider" and str(c.get("entity", "")).startswith("fan."): return "fans"   # owner 2026-12-13: fans in a part of their own, not under Lights
             if BB.is_bubble(c) and c.get("button_type") == "slider": return "light"
-            if c.get("type") == "grid" and c.get("cards") and all(BB.is_bubble(x) and x.get("button_type") == "slider" for x in c["cards"]): return "light"
+            if c.get("type") == "grid" and c.get("cards") and all(BB.is_bubble(x) and x.get("button_type") == "slider" for x in c["cards"]): return "fans" if all(str(x.get("entity", "")).startswith("fan.") for x in c["cards"]) else "light"   # a half-width fan comes here in a grid of its own
             if "binary_sensor." in j and c.get("type") == "grid" and any(x.get("color") == "blue" or (BB.is_bubble(x) and str(x.get("entity", "")).startswith("binary_sensor.")) for x in c.get("cards", [])): return "motion"
             if "blind-dual-card" in j or "cover." in j: return "curtains"
             return "other"
-        ORDER = RO.get("section_order") or ["header", "tts", "scenes", "media", "light", "other", "cameras", "motion", "curtains", "openings", "climate", "sensors", "switches"]
+        ORDER = RO.get("section_order") or ["header", "tts", "scenes", "media", "light", "fans", "other", "cameras", "motion", "curtains", "openings", "climate", "sensors", "switches"]
         if "climate" not in ORDER: ORDER = list(ORDER); ORDER.insert(ORDER.index("sensors") if "sensors" in ORDER else len(ORDER), "climate")   # a stored order from before the Climate part: right above the sensors
+        if "fans" not in ORDER: ORDER = list(ORDER); ORDER.insert(ORDER.index("light") + 1 if "light" in ORDER else len(ORDER), "fans")   # a stored order from before the Fans part: right after the lights
         if "cameras" not in ORDER: ORDER.insert(ORDER.index("other") + 1 if "other" in ORDER else len(ORDER), "cameras")   # a stored order from before the Cameras part: right after the devices, where the cameras stood
         ORDER = [k for k in ORDER if k != "tts"]; ORDER.insert(ORDER.index("header") + 1 if "header" in ORDER else 0, "tts")   # the talk field is fixed: first (after the header), whatever a stored order says
         if APL and "appliances" not in ORDER:   # the appliance rows: above the sensors and switches (last when neither is in the order)
@@ -1458,7 +1462,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         seq = []   # (part, card) in the order shown: the edit mode drags the parts of the pop-up by these
         if not RO.get("printer_layout"):
             out = []; prev = None
-            HDR = {"light": G["text_lights"], "motion": G["text_motion"], "curtains": G["text_shutters"], "other": G["text_devices"], "cameras": G["text_cameras"]}
+            HDR = {"light": G["text_lights"], "fans": G["text_fans"], "motion": G["text_motion"], "curtains": G["text_shutters"], "other": G["text_devices"], "cameras": G["text_cameras"]}
             show = RO.get("headers")
             for o, c in sorted(tagged, key=lambda x: x[0]):
                 k = ORDER[o] if o < len(ORDER) else "other"
@@ -2319,6 +2323,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _T("xb_top")
     if bg_modes: conf["yadash_background"] = bg_modes   # read by frontend/yadash-b-mode-bg.js
     conf["yadash_behaviour"] = {k: bool(G.get(k, True)) for k in BEHAVIOUR}   # read by frontend/yadash-behaviour.js
+    conf["yadash_colors"] = {k: G["color_" + k] for k, _t in COLOR_TYPES if G.get("color_" + k) not in (None, "", GENERAL_DEFAULTS["color_" + k])} | {"_strength": glow_k()}   # Settings > Colors, read by glass.js (tile glow)
     if G.get("two_finger_volume"):   # the dial's players: Home = the chosen one, else the Home carousel's main; a room = its own choice, else its carousel's main (off = false)
         drooms = {}
         for rid in rooms:

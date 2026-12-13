@@ -43,7 +43,7 @@ def _load():
     sel = types.ModuleType("homeassistant.helpers.selector")
     sel.__dict__.update({n: type(n, (_Sel,), {}) for n in names})
     sel.__dict__.update({n + "Config": (lambda **kw: kw) for n in ["EntitySelector", "TextSelector", "AreaSelector", "NumberSelector", "SelectSelector", "ConfigEntrySelector", "FloorSelector", "ObjectSelector"]})
-    sel.NumberSelectorMode = types.SimpleNamespace(BOX="box"); sel.SelectSelectorMode = types.SimpleNamespace(DROPDOWN="dropdown", LIST="list")
+    sel.NumberSelectorMode = types.SimpleNamespace(BOX="box", SLIDER="slider"); sel.SelectSelectorMode = types.SimpleNamespace(DROPDOWN="dropdown", LIST="list")
     saved = {k: sys.modules.get(k) for k in ("homeassistant", "homeassistant.helpers", "homeassistant.helpers.selector", "homeassistant.config_entries", "homeassistant.core")}
     _mod("homeassistant"); _mod("homeassistant.helpers", selector=sel); sys.modules["homeassistant.helpers.selector"] = sel
     _mod("homeassistant.config_entries", ConfigEntry=object, ConfigFlow=_CF, ConfigFlowResult=dict, OptionsFlow=_FH)
@@ -152,7 +152,7 @@ def test_entrance_and_front_door_lock_are_not_in_the_ui():
 def test_global_settings_sections_round_trip():
     cf = _load()
     o = {"general": {"theme": "x", "title": "Mine"}, "access": {"kiosk_users": ["k"]}}
-    assert [k for k, _ in cf.SETTINGS] == ["general", "style", "behaviour", "tabs"]
+    assert [k for k, _ in cf.SETTINGS] == ["general", "style", "colors", "behaviour", "tabs"]
     for k, _ in cf.SETTINGS: assert cf.settings_fields(o, k, ("x",))
     o2 = cf.settings_apply(o, "general", {"currency": "$"})
     assert o2["general"]["currency"] == "$" and o2["general"]["theme"] == "x" and o2["access"] == {"kiosk_users": ["k"]}   # other keys untouched

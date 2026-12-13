@@ -1142,7 +1142,7 @@ class AdvancedMediaCard extends HTMLElement {
     window.__amcHint = true;   // one card per page; closed without OK (pop-up closed, reload): it comes back next time
     const h = document.createElement("div"); h.className = "hint"; h.setAttribute("role", "status");
     h.innerHTML = '<b>Press any empty spot for remote or music library</b><small>Shown only once</small><button class="ok" type="button">OK</button>';
-    ["pointerdown", "pointerup", "pointermove", "click", "dblclick", "contextmenu", "touchstart", "touchend", "wheel"].forEach(t => h.addEventListener(t, e => e.stopPropagation()));   // a tap on the hint never reaches the card (no remote, no seek, no hold)
+    ["pointerdown", "pointerup", "pointermove", "click", "dblclick", "contextmenu"].forEach(t => h.addEventListener(t, e => e.stopPropagation()));   // a tap on the hint never reaches the card (no remote, no seek, no hold); touch and wheel pass, so a pull down on it still shows the top bar (autohide-touch e2e)
     const up = [this, this.parentNode].filter(n => n && n.style), z0 = up.map(n => [n.style.position, n.style.zIndex]);   // the chips (volume, sources, close) sit over the card from a sibling card: lift this card above them while the hint shows
     up.forEach(n => { if (getComputedStyle(n).position === "static") n.style.position = "relative"; n.style.zIndex = "60"; });
     h.querySelector(".ok").addEventListener("click", () => { h.remove(); up.forEach((n, i) => { n.style.position = z0[i][0]; n.style.zIndex = z0[i][1]; }); try { localStorage.setItem("yadash_player_hint", "1"); } catch (e) { /* no storage */ } });

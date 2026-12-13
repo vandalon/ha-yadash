@@ -130,6 +130,8 @@
 }   /* the rim stays the normal glass rim (owner: no coloured border) */
       :host([glass-tint]){--glass-rim-tint:color-mix(in srgb,var(--glass-tint) 25%,transparent)}   /* the rim reflects the tint (RIM_CSS; glass-tint-rim-*: light mode only) */
       :host([glass-tint]) ha-tile-icon{--tile-icon-opacity:var(--glass-tint-icon)}
+      :host([yadash-glow]) ha-card{--yd-c:var(--yd-glow-col,var(--tile-color,#ff9800));box-shadow:var(--yadash-glow-base,) var(--yadash-glow,0 0 14px 0) color-mix(in srgb,var(--yd-c) calc(var(--yadash-glow-pct,45%) * var(--yd-k,1)),transparent) !important;background-image:linear-gradient(color-mix(in srgb,var(--yd-c) calc(var(--yadash-glow-tint,0%) * var(--yd-k,1)),transparent),color-mix(in srgb,var(--yd-c) calc(var(--yadash-glow-tint,0%) * var(--yd-k,1)),transparent)) !important;border-color:color-mix(in srgb,var(--yd-c) calc(var(--yadash-glow-border,55%) * var(--yd-k,1)),var(--ha-card-border-color,var(--divider-color,transparent))) !important}   /* a tile that is on glows (any theme; set by tintTile: --yd-k = strength 0..1, a shutter by its position; --yd-glow-col = Settings > Colors). glass.yaml yadash-glow*: lit from inside. Bubble buttons: engine/bubble.py glow_css */
+      :host([yadash-glow][style*="--yd-glow-col"]) ha-card{--tile-color:var(--yd-glow-col) !important}   /* the chosen colour also for the icon */
       hui-card-features[slot=features-inline]{max-width:max(0px,calc((var(--column-size,12) - var(--glass-track-hide-columns,0)) * 9999px));clip-path:inset(0 0 0 max(0px,calc((var(--glass-track-hide-columns,0) + 1 - var(--column-size,12)) * 9999px)))}
       hui-card-features{--glass-track-fill:var(--glass-track-tile-fill);--feature-button-spacing:var(--glass-track-gap);--feature-border-radius:var(--glass-track-radius);--glass-track-tile-num-flex:0 0 var(--glass-track-num);--glass-track-tile-w:var(--glass-track-fit);--glass-track-tile-ms:var(--glass-track-push);--glass-track-tile-flex:0 0 var(--glass-track-slot);--glass-track-tile-slot:var(--glass-track-slot);--glass-track-tile-num:var(--glass-track-num);--glass-track-tile-num-button:var(--glass-track-num-button);--glass-track-tile-h:var(--glass-track-height)}`,
     "mushroom-template-card": CARD, "mushroom-entity-card": CARD, "mushroom-person-card": CARD, "mushroom-chip": CARD, "yadash-chip": CARD + `ha-card{-webkit-backdrop-filter:var(--yadash-lite-blur,var(--glass-chip-blur,none));backdrop-filter:var(--yadash-lite-blur,var(--glass-chip-blur,none))}`,   // blur only where a chips card sets it (the media player)
@@ -277,6 +279,25 @@
   const tintTile = el => {
     const c = el._config, h = el.hass, so = c && h && typeof c.entity === "string" && h.states[c.entity], card = el.shadowRoot && el.shadowRoot.querySelector("ha-card");
     let col = "";
+    // the glow of a tile that is on (Settings > Colors: the dashboard config's yadash_colors per type, a Home Assistant colour name)
+    const dom = so ? c.entity.split(".")[0] : "", dc = so && so.attributes.device_class;
+    const typ = !so ? "" : dom === "switch" || dom === "input_boolean" ? "switch" : ["fan", "lock", "cover", "vacuum"].includes(dom) ? dom
+      : dom !== "binary_sensor" ? "" : ["motion", "occupancy", "presence"].includes(dc) ? "motion" : ["door", "window", "garage_door", "opening"].includes(dc) ? "opening" : "binary";
+    let k = 0;
+    if (typ && !["unavailable", "unknown"].includes(so.state)) {
+      if (typ === "lock") k = so.state === "locked" ? 0 : 1;   // unlocked, open, jammed
+      else if (typ === "cover") { const p = so.attributes.current_position; k = typeof p === "number" ? Math.max(0, Math.min(100, p)) / 50 : ["open", "opening"].includes(so.state) ? 1 : 0; }   // a variable state: 50% open = the strength set in Settings > Colors, 100% = twice that
+      else if (typ === "fan") { const p = so.attributes.percentage; k = so.state !== "on" ? 0 : typeof p === "number" ? Math.max(0, Math.min(100, p)) / 50 : 1; }   // the same for a fan's speed
+      else if (typ === "vacuum") k = ["cleaning", "returning"].includes(so.state) ? 1 : 0;
+      else k = so.state === "on" ? 1 : 0;
+    }
+    let gc = ""; if (k) { try { const yc = (window.__yadash && window.__yadash.config && window.__yadash.config().yadash_colors) || {}; if (yc[typ]) gc = "var(--" + yc[typ] + "-color)"; if (typeof yc._strength === "number") k = Math.round(k * yc._strength * 100) / 100; } catch (e) { /* no YADASH dashboard */ } }   // _strength: Glow strength / 50
+    const gk = k ? typ + "|" + k + "|" + gc : "";
+    if (el.__yadashGlow !== gk) {
+      el.__yadashGlow = gk; el.toggleAttribute("yadash-glow", !!k);
+      if (k) el.style.setProperty("--yd-k", String(k)); else el.style.removeProperty("--yd-k");
+      if (gc) el.style.setProperty("--yd-glow-col", gc); else el.style.removeProperty("--yd-glow-col");
+    }
     if (so && card && TINT_DOMAINS.has(c.entity.split(".")[0]) && getComputedStyle(card).getPropertyValue("--glass-tint-fill").trim()) {
       if (c.entity.startsWith("climate.")) {
         let a = so.attributes.hvac_action;
@@ -286,6 +307,7 @@
       else if (card.classList.contains("active")) col = card.style.getPropertyValue("--tile-color") || "var(--state-icon-color)";
     }
     if (col.includes("--tile-color")) col = card.style.getPropertyValue("--tile-color") || "var(--state-icon-color)";   // its own colour, read before the tint replaces it
+    if (col && gc) col = gc;   // the colour chosen in Settings > Colors
     if (el.__glassTintCol === col) return; el.__glassTintCol = col;   // no change: no style work (tiles update on every state change)
     el.toggleAttribute("glass-tint", !!col); if (col) el.style.setProperty("--glass-tint", col); else el.style.removeProperty("--glass-tint");
   };
