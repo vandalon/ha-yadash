@@ -88,8 +88,13 @@ class IntercomUploadView(HomeAssistantView):
     async def post(self, request: web.Request) -> web.Response:
         hass: HomeAssistant = request.app[KEY_HASS]
         players = [p.strip() for p in request.query.get("players", "").split(",") if p.strip()]
-        if not players or any(not p.startswith("media_player.") or p not in hass.states.async_entity_ids("media_player") for p in players):
-            return self.json_message("players: unknown media_player", 400)
+        if not players:
+            return self.json_message("No players set for the intercom", 400)
+        known = set(hass.states.async_entity_ids("media_player"))
+        unknown = [p for p in players if p not in known]
+        if unknown:  # owner 2026-12-14: say which (a renamed player broke it with only "unknown media_player", and nothing in the log)
+            _LOGGER.warning("intercom: these players do not exist: %s (choose them again in the talk players list)", ", ".join(unknown))
+            return self.json_message("Unknown player: " + ", ".join(p.removeprefix("media_player.") for p in unknown), 400)
         ctype = (request.content_type or "").split(";")[0].strip().lower()
         ext = TYPES.get(ctype)
         if not ext:
@@ -136,7 +141,8 @@ class IntercomUploadView(HomeAssistantView):
         except TimeoutError:
             pass  # still playing; the clip stays available
         except Exception as err:  # noqa: BLE001 - report to the card
-            return self.json_message(f"play failed: {err}", 500)
+            _LOGGER.warning("intercom: play on %s failed: %s", ", ".join(players), err)
+            return self.json_message(f"Play failed: {err}", 500)
         return self.json({"ok": True})
 
 

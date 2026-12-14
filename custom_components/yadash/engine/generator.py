@@ -488,10 +488,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def room_alert_tpl(rid):
         off = H.get("offline_devices_entity")
         quiet = [e for e in MP_ALL.get(rid, []) + AREA_MP.get(rid, []) if e not in rooms.get(rid, {}).get("media_player", [])] + [e for e in AREA_MP.get(rid, []) if e not in LOUD]   # players not shown in the room (excluded, hidden), or quiet: no alert
-        return ("{% set al = namespace(a=0,n=0) %}{% for e in area_entities('" + rid + "') | reject('in', " + lst(sorted(set(X_ENT.get(rid, [])) | IGN_E)) + ") %}{% set dc = state_attr(e,'device_class') %}"
+        return ("{% set al = namespace(a=0,n=0,d=[]) %}{% for e in area_entities('" + rid + "') | reject('in', " + lst(sorted(set(X_ENT.get(rid, [])) | IGN_E)) + ") %}{% set dc = state_attr(e,'device_class') %}"
                 "{% if e.startswith('binary_sensor.') and dc in ['smoke','moisture','gas','carbon_monoxide'] and is_state(e,'on') %}{% set al.a = al.a + 1 %}{% set al.n = al.n + 1 %}"
                 "{% elif e.startswith('media_player.') and is_state(e,'unavailable') and e not in " + lst(quiet) + " %}{% set al.a = al.a + 1 %}{% set al.n = al.n + 1 %}"
-                "{% elif dc == 'battery' and ((e.startswith('sensor.') and states(e)|float(100) < 20) or (e.startswith('binary_sensor.') and is_state(e,'on'))) %}{% set al.n = al.n + 1 %}{% endif %}{% endfor %}"
+                "{% elif dc == 'battery' and ((e.startswith('sensor.') and states(e)|float(100) < 20) or (e.startswith('binary_sensor.') and is_state(e,'on'))) and (device_id(e) or e) not in al.d %}{% set al.d = al.d + [device_id(e) or e] %}{% set al.n = al.n + 1 %}{% endif %}{% endfor %}"   # battery: once per device
                 + ("{% set offd = (state_attr('" + off + "','devices') or []) | map(attribute='d') | list %}{% for d in area_devices('" + rid + "') | reject('in', " + lst(sorted(IGN_D) + X_DEV.get(rid, []) + [d for d in {EDEV.get(e) for e in AREA_MP.get(rid, []) if e not in LOUD} - {None} if d not in LOUD_DEV]) + ") %}"
                    "{% if d in offd %}{% set al.a = al.a + 1 %}{% set al.n = al.n + 1 %}{% endif %}{% endfor %}" if off else ""))
 
@@ -1812,14 +1812,15 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         classes = AL["safety_classes"] if AL.get("safety_classes") is not None else ["smoke", "moisture", "gas", "carbon_monoxide"]   # [] = none on purpose
         PICKS["home"]["safety_classes"] = ["smoke", "moisture", "gas", "carbon_monoxide"]   # the automatic classes (also when none is stored on purpose)
         thr = AL.get("battery_threshold", 20)
-        def dyn(dom, cl):   # the entities of this domain and class, listed at generation time (not hidden, disabled or excluded): the alert sensors then
+        disabled = {e["entity_id"] for e in snap.get("entities", []) if e.get("disabled_by")}
+        def dyn(dom, cl):   # the entities of this domain and class, listed at generation time (not disabled or excluded): the alert sensors then
             # listen to these entities only, not to a whole domain (a domain-wide template re-renders on every sensor change); a new entity comes with the
-            # regeneration that follows its registry change
-            return lst(sorted(e for e, v in st.items() if e.startswith(dom + ".") and v["attributes"].get("device_class") in cl and e not in skip and e not in IGN_E and e not in hidden))
+            # regeneration that follows its registry change. owner 2026-12-14: hidden entities still alert (a hidden battery is still low)
+            return lst(sorted(e for e, v in st.items() if e.startswith(dom + ".") and v["attributes"].get("device_class") in cl and e not in skip and e not in IGN_E and e not in disabled))
         LD, LB, LBB = dyn("binary_sensor", classes), dyn("sensor", ["battery"]), dyn("binary_sensor", ["battery"])
         off = H.get("offline_devices_entity")
         # Built-in detection (offline_devices_entity unset): same semantics as packages/offline_devices.yaml, per DEVICE: one connectivity binary_sensor decides,
-        # else all relevant entities unavailable; only after 10 minutes; hidden entities, disabled devices, label offline_ignore and mobile_app / private_ble_device ignored.
+        # else all relevant entities unavailable; only after 10 minutes; disabled devices, label offline_ignore and mobile_app / private_ble_device ignored (owner 2026-12-14: hidden entities count).
         # Candidates come from the unavailable states plus the connectivity sensors that are not on (one filtered pass), the rest is per device.
         BUILTIN_OFF = ("{% set ig = namespace(e=label_entities('offline_ignore') + integration_entities('mobile_app') + integration_entities('private_ble_device') + " + lst(NO_ALERT) + ", d=label_devices('offline_ignore') + " + lst(NO_ALERT_DEV) + ") %}"
                        "{% set lim = now() - timedelta(minutes=10) %}"
@@ -1827,7 +1828,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                        " + (states.binary_sensor | selectattr('attributes.device_class','eq','connectivity') | rejectattr('state','eq','on') | map(attribute='entity_id') | map('device_id') | reject('none') | list) %}"
                        "{% set od = namespace(n=[]) %}"
                        "{% for d in cand | unique | reject('in', ig.d) %}{% if not device_attr(d,'disabled_by') %}"
-                       "{% set ents = device_entities(d) | reject('in', ig.e) | reject('is_hidden_entity') | list %}"
+                       "{% set ents = device_entities(d) | reject('in', ig.e) | list %}"
                        "{% set conn = ents | select('match','^binary_sensor[.]') | select('is_state_attr','device_class','connectivity') | list %}"
                        "{% set rel = ents | select('match','^(light|switch|sensor|binary_sensor|cover|climate|lock|fan|media_player|vacuum|camera|humidifier|water_heater|siren|alarm_control_panel|device_tracker|remote|valve|lawn_mower)[.]') | reject('is_state_attr','restored',true) | list %}"
                        "{% set rel = (rel | reject('match','^(media_player|remote)[.]') | list) + (rel | select('in', " + lst(LOUD_ALL) + ") | list) %}"
@@ -1840,8 +1841,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         OFF = ("{% set od = namespace(n=(state_attr('" + off + "','devices') or []) | rejectattr('d', 'in', " + lst(NO_ALERT_DEV) + ") | list) %}" if off else BUILTIN_OFF)
         off_part = "{% for n in od.n %}{% set it.l = it.l + [{'k':'offline','n':n.n,'d':n.d,'a':n.a}] %}{% endfor %}"
         dan_part = "{% for e in " + LD + " %}{% if is_state(e,'on') %}{% set it.l = it.l + [{'k':'danger','n':state_attr(e,'friendly_name'),'e':e,'d':device_id(e) or '','a':area_name(e) or ''}] %}{% endif %}{% endfor %}"
-        bat_part = ("{% for e in " + LB + " %}{% if states(e)|float(100) < " + str(thr) + " %}{% set it.l = it.l + [{'k':'battery','n':state_attr(e,'friendly_name'),'e':e,'d':device_id(e) or '','a':area_name(e) or '','v':states(e)|float(0)}] %}{% endif %}{% endfor %}"
-                    "{% for e in " + LBB + " %}{% if is_state(e,'on') %}{% set it.l = it.l + [{'k':'battery','n':state_attr(e,'friendly_name'),'e':e,'d':device_id(e) or '','a':area_name(e) or '','v':-1}] %}{% endif %}{% endfor %}")
+        # owner 2026-12-14: one item per device (some devices have several battery entities): the lowest level, else the binary sensor; an entity without a device is its own item
+        bat_part = ("{% set bt = namespace(l=[], b=[], s=[]) %}"
+                    "{% for e in " + LB + " %}{% if states(e)|float(100) < " + str(thr) + " %}{% set bt.l = bt.l + [{'k':'battery','n':state_attr(e,'friendly_name'),'e':e,'d':device_id(e) or '','a':area_name(e) or '','v':states(e)|float(0)}] %}{% endif %}{% endfor %}"
+                    "{% for e in " + LBB + " %}{% if is_state(e,'on') %}{% set bt.b = bt.b + [{'k':'battery','n':state_attr(e,'friendly_name'),'e':e,'d':device_id(e) or '','a':area_name(e) or '','v':-1}] %}{% endif %}{% endfor %}"
+                    "{% for x in (bt.l | sort(attribute='v')) + bt.b %}{% if (x.d or x.e) not in bt.s %}{% set bt.s = bt.s + [x.d or x.e] %}{% set it.l = it.l + [x] %}{% endif %}{% endfor %}")
         WARN = lambda fin: "{% set it = namespace(l=[]) %}" + bat_part + fin
         # errors = offline devices + danger. The offline part scans every state (unavailable entities, then per device): its own template, rendered at
         # most every OFFLINE_RATE s (a device counts as offline after 10 minutes anyway); the danger part watches its listed entities and stays immediate.

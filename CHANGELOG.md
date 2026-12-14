@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The safety alerts, the low battery alert and the offline devices check now also count entities that are hidden in Home Assistant. Disabled entities stay out.
+- The low battery alert shows one item per device. If a device has several battery entities, it shows the lowest level.
+- If the intercom fails, the card now shows the reason, for example which player does not exist. The Home Assistant log also shows a warning.
+
 ## 0.4.8
 
 - Player card: one time per browser, the first playing player card on screen is dimmed with the hint "Press any empty spot for remote or music library" ("Shown only once"). OK closes it for good.

@@ -156,9 +156,9 @@ class TtsPill extends HTMLElement {
       const type = (blob.type || "audio/mp4").split(";")[0];
       try {
         const r = await this._hass.fetchWithAuth(`/api/tts_pill/intercom?${new URLSearchParams({ players: c.players.join(","), ...diag })}`, { method: "POST", headers: { "Content-Type": type }, body: blob });
-        if (!r.ok) throw new Error(await r.text());
+        if (!r.ok) { const t = await r.text(); let m = ""; try { m = JSON.parse(t).message || ""; } catch (_) {} const e = new Error(t); e.shown = m; throw e; }
         say("Played", 2000); buzz("success");
-      } catch (e) { console.warn("tts-pill intercom:", e); say("Intercom failed", 3000); buzz("failure"); }
+      } catch (e) { console.warn("tts-pill intercom:", e); say(e.shown ? "Intercom: " + e.shown : "Intercom failed", e.shown ? 6000 : 3000); buzz("failure"); }   // the server's reason (e.g. which player is unknown), else the generic text
       mic.classList.remove("busy");
     };
     const start = async () => {
