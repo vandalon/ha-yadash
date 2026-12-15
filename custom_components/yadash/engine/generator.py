@@ -549,17 +549,17 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                         "badge_icon": "{{ 'home' if " + n[3:-3] + " > 0 else '' }}", "badge_text": n, "badge_color": "blue", "tap_action": {"action": "navigate", "navigation_path": "#people"}, "hold_action": {"action": "none"}, "grid_options": {"columns": 2, "rows": 1}})   # badge: the number at home; none at 0 (the grey icon says it)
         return out
 
-    def geo_sensor(p):   # the Companion app geocoded location sensor on a device of one of the person's trackers (it has the city); iCloud and others have none
-        for t in (st.get(p, {}).get("attributes", {}).get("device_trackers") or []):
-            d = EDEV.get(t)
-            for e, dv in (EDEV.items() if d else ()):
-                if dv == d and e.startswith("sensor.") and e.endswith("_geocoded_location") and e in st: return e
+    def geo_sensor(p):   # the Companion app geocoded location sensor on the phone of one of the person's trackers (it has the city); iCloud and others have none
+        devs = {EDEV.get(t) for t in (st.get(p, {}).get("attributes", {}).get("device_trackers") or [])} - {None}
+        for e in snap.get("entities", []):   # by unique id too: an entity id the user renamed still counts
+            x = e.get("entity_id") or ""
+            if e.get("device_id") in devs and x.startswith("sensor.") and x in st and (x.endswith("_geocoded_location") or str(e.get("unique_id") or "").endswith("_geocoded_location")): return x
         return None
     BB.GEO.clear(); BB.GEO.update({p: geo_sensor(p) for p in PEOPLE})   # also for Bubble person buttons (bubble.from_person)
 
     def geo_mod(p):   # owner 2026-12-15: away (not in a zone) = " · <city>" after the state, else the distance from home (iCloud and other GPS trackers)
         g = BB.GEO.get(p)
-        t = ("{% if is_state('" + p + "','not_home') %}{% set c = " + ("state_attr('" + g + "','locality')" if g else "none") + " %}"
+        t = ("{% if is_state('" + p + "','not_home') %}{% set c = " + ("state_attr('" + g + "','locality') or state_attr('" + g + "','Locality')" if g else "none") + " %}"
              "{% if c %} · {{ c | replace('\"','') | replace('\\\\','') }}{% elif state_attr('" + p + "','latitude') is number %} · {{ distance('" + p + "') | round(0) | int }} km{% endif %}{% endif %}")
         return {"mushroom-state-info$": '.secondary::after { content: "' + t + '"; }'}   # card_mod: a path into the state info
 

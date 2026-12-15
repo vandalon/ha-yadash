@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The away text shows the city also from an iPhone. Before, it showed the distance because the iPhone sensor writes Locality with a capital L. The geocoded sensor is also found when its entity id was renamed.
 - A person who is away and not in a zone shows where they are after "Away" in the people pop-up and the person pop-up. With the Companion app geocoded location sensor, it shows the city. With iCloud, iCloud3 or another GPS tracker, it shows the distance from home.
 - The Sonos and LG TV services are now YADASH services: yadash.sonos_takeover, yadash.sonos_top_up and yadash.webos_move, webos_click, webos_scroll, webos_clear_channels, webos_scan_channels and webos_sort_channels. Home Assistant no longer logs "Failed to load services.yaml" for sonos_cards and webos_pointer, and the services show a description in Developer tools. If an automation or script calls sonos_cards.* or webos_pointer.*, change it to the new name.
 - The safety alerts, the low battery alert and the offline devices check now also count entities that are hidden in Home Assistant. Disabled entities stay out.

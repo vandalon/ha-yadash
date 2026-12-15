@@ -293,7 +293,7 @@ GEO: dict = {}   # person -> its Companion app geocoded location sensor or None;
 
 def geo_css(person: str, sensor: str | None) -> str:
     """Away (not in a zone): " · <city>" after the state, from the Companion app geocoded sensor, else the distance from home (iCloud and other GPS trackers)."""
-    return ("${(() => { const s = hass.states['%s']; if (!s || s.state !== 'not_home') return ''; const g = %s; let t = g && g.attributes.locality;"
+    return ("${(() => { const s = hass.states['%s']; if (!s || s.state !== 'not_home') return ''; const g = %s; let t = g && (g.attributes.locality || g.attributes.Locality);"
             " const a = s.attributes; if (!t && a.latitude != null && hass.config.latitude != null) { const r = x => x * Math.PI / 180, l1 = r(hass.config.latitude), l2 = r(a.latitude),"
             " q = Math.sin((l2 - l1) / 2) ** 2 + Math.cos(l1) * Math.cos(l2) * Math.sin(r(a.longitude - hass.config.longitude) / 2) ** 2; t = Math.round(12742 * Math.asin(Math.sqrt(q))) + ' km'; }"
             " return t ? '.bubble-state::after { content: \\\" · ' + String(t).replace(/[\\\"\\\\]/g, '') + '\\\"; }' : ''; })()}\n") % (person, "hass.states['%s']" % sensor if sensor else "null")
