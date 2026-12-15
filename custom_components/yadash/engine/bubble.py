@@ -303,6 +303,7 @@ def geo_css(person: str, geo: dict) -> str:
     sensor, act = geo.get("g"), geo.get("a")
     return ("${(() => { const s = hass.states['%s']; if (!s || s.state !== 'not_home') return ''; const g = %s, ac = %s; let t = g && (g.attributes.locality || g.attributes.Locality);"
             " if (g && ac && ['Stationary', 'still'].includes(ac.state) && !['unknown', 'unavailable', ''].includes(g.state)) t = g.state.replace(/\\n/g, ', ');"
+            " if (t) t = String(t).replace(/[\\u0000-\\u001f\\u2028\\u2029]+/g, ', ').trim();"   # a line break in the address made the CSS string invalid: the line stayed empty
             " const a = s.attributes; if (!t && a.latitude != null && hass.config.latitude != null) { const r = x => x * Math.PI / 180, l1 = r(hass.config.latitude), l2 = r(a.latitude),"
             " q = Math.sin((l2 - l1) / 2) ** 2 + Math.cos(l1) * Math.cos(l2) * Math.sin(r(a.longitude - hass.config.longitude) / 2) ** 2; t = Math.round(12742 * Math.asin(Math.sqrt(q))) + ' km'; }"
             " return t ? %s : ''; })()}\n") % (person, "hass.states['%s']" % sensor if sensor else "null", "hass.states['%s']" % act if act else "null",

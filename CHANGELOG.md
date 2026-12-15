@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An away person whose address has line breaks showed an empty line. The line breaks are now commas.
 - The place shows in place of "Away", because a place already means away. Without a location, the card still shows "Away".
 - While the phone's activity is stationary, the away text shows the full address. While the person moves, it shows the town. This uses the activity sensor of the HA app.
 - The away text shows the city also from an iPhone. Before, it showed the distance because the iPhone sensor writes Locality with a capital L. The geocoded sensor is also found when its entity id was renamed.

@@ -565,7 +565,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         t = ("{% if is_state('" + p + "','not_home') %}{% set c = " + ("state_attr('" + g + "','locality') or state_attr('" + g + "','Locality')" if g else "none") + " %}"
              + ("{% if states('" + a + "') in ['Stationary','still'] and states('" + g + "') not in ['unknown','unavailable',''] %}{% set c = states('" + g + "') | replace('\\n',', ') %}{% endif %}" if g and a else "")
              + "{% if not c and state_attr('" + p + "','latitude') is number %}{% set c = (distance('" + p + "') | round(0) | int) ~ ' km' %}{% endif %}"
-             + "{% if c %}" + BB.place_css(".secondary", "{{ c | replace('\"','') | replace('\\\\','') }}") + "{% endif %}{% endif %}")
+             + "{% if c %}" + BB.place_css(".secondary", "{{ c | regex_replace('[\\\\x00-\\\\x1f]+', ', ') | replace('\"','') | replace('\\\\','') | trim }}") + "{% endif %}{% endif %}")
         return {"mushroom-state-info$": t}   # card_mod: a path into the state info; the place replaces "Away"
 
     def people_popup():
