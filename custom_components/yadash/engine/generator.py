@@ -549,19 +549,24 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                         "badge_icon": "{{ 'home' if " + n[3:-3] + " > 0 else '' }}", "badge_text": n, "badge_color": "blue", "tap_action": {"action": "navigate", "navigation_path": "#people"}, "hold_action": {"action": "none"}, "grid_options": {"columns": 2, "rows": 1}})   # badge: the number at home; none at 0 (the grey icon says it)
         return out
 
-    def geo_sensor(p):   # the Companion app geocoded location sensor on the phone of one of the person's trackers (it has the city); iCloud and others have none
+    def geo_sensors(p):   # on the phones of all the person's trackers: the Companion app geocoded location sensor (address, city) and the activity sensor; iCloud and others have none
         devs = {EDEV.get(t) for t in (st.get(p, {}).get("attributes", {}).get("device_trackers") or [])} - {None}
+        out = {}
         for e in snap.get("entities", []):   # by unique id too: an entity id the user renamed still counts
-            x = e.get("entity_id") or ""
-            if e.get("device_id") in devs and x.startswith("sensor.") and x in st and (x.endswith("_geocoded_location") or str(e.get("unique_id") or "").endswith("_geocoded_location")): return x
-        return None
-    BB.GEO.clear(); BB.GEO.update({p: geo_sensor(p) for p in PEOPLE})   # also for Bubble person buttons (bubble.from_person)
+            x, u = e.get("entity_id") or "", str(e.get("unique_id") or "")
+            if e.get("device_id") not in devs or not x.startswith("sensor.") or x not in st: continue
+            for k, end in (("g", "_geocoded_location"), ("a", "_activity"), ("a", "_detected_activity")):   # activity: iOS _activity, Android _detected_activity
+                if (x.endswith(end) or u.endswith(end)) and k not in out: out[k] = x
+        return out
+    BB.GEO.clear(); BB.GEO.update({p: geo_sensors(p) for p in PEOPLE})   # also for Bubble person buttons (bubble.from_person)
 
-    def geo_mod(p):   # owner 2026-12-15: away (not in a zone) = " · <city>" after the state, else the distance from home (iCloud and other GPS trackers)
-        g = BB.GEO.get(p)
+    def geo_mod(p):   # owner 2026-12-15: away (not in a zone) = the full address in place of "Away" while the phone's activity is stationary, else the town; without them the distance from home (iCloud, iCloud3)
+        g, a = BB.GEO.get(p, {}).get("g"), BB.GEO.get(p, {}).get("a")
         t = ("{% if is_state('" + p + "','not_home') %}{% set c = " + ("state_attr('" + g + "','locality') or state_attr('" + g + "','Locality')" if g else "none") + " %}"
-             "{% if c %} · {{ c | replace('\"','') | replace('\\\\','') }}{% elif state_attr('" + p + "','latitude') is number %} · {{ distance('" + p + "') | round(0) | int }} km{% endif %}{% endif %}")
-        return {"mushroom-state-info$": '.secondary::after { content: "' + t + '"; }'}   # card_mod: a path into the state info
+             + ("{% if states('" + a + "') in ['Stationary','still'] and states('" + g + "') not in ['unknown','unavailable',''] %}{% set c = states('" + g + "') | replace('\\n',', ') %}{% endif %}" if g and a else "")
+             + "{% if not c and state_attr('" + p + "','latitude') is number %}{% set c = (distance('" + p + "') | round(0) | int) ~ ' km' %}{% endif %}"
+             + "{% if c %}" + BB.place_css(".secondary", "{{ c | replace('\"','') | replace('\\\\','') }}") + "{% endif %}{% endif %}")
+        return {"mushroom-state-info$": t}   # card_mod: a path into the state info; the place replaces "Away"
 
     def people_popup():
         return {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#people", "name": G["text_people"], "icon": "mdi:account-multiple", "full_width_on_mobile": True,

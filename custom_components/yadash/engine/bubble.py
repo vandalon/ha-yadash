@@ -288,15 +288,25 @@ def _hide_infos(m: dict, c: dict) -> None:
     if m.get("secondary_info") == "none": c["show_state"] = False; c.pop("state_content", None)
     if m.get("icon_type") == "none": c["show_icon"] = False
 
-GEO: dict = {}   # person -> its Companion app geocoded location sensor or None; set by the generator per run (persons without one are not in it)
+GEO: dict = {}   # person -> {"g": Companion app geocoded location sensor, "a": its activity sensor} (either can be missing); set by the generator per run
 
 
-def geo_css(person: str, sensor: str | None) -> str:
-    """Away (not in a zone): " · <city>" after the state, from the Companion app geocoded sensor, else the distance from home (iCloud and other GPS trackers)."""
-    return ("${(() => { const s = hass.states['%s']; if (!s || s.state !== 'not_home') return ''; const g = %s; let t = g && (g.attributes.locality || g.attributes.Locality);"
+def place_css(sel: str, text: str) -> str:
+    """The place in place of the state text (owner 2026-12-15: away is clear from the place): the state text stays hidden in the same grid cell, so the
+    line keeps its font and height; a long address ends in an ellipsis."""
+    return (sel + " { visibility: hidden !important; display: grid !important; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-auto-rows: 0; }"
+            " " + sel + "::after { visibility: visible; grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; content: \"" + text + "\"; }")
+
+
+def geo_css(person: str, geo: dict) -> str:
+    """Away (not in a zone): the full address in place of "Away" while the phone's activity is stationary, else the town, from the Companion app sensors; else the distance from home (iCloud, iCloud3)."""
+    sensor, act = geo.get("g"), geo.get("a")
+    return ("${(() => { const s = hass.states['%s']; if (!s || s.state !== 'not_home') return ''; const g = %s, ac = %s; let t = g && (g.attributes.locality || g.attributes.Locality);"
+            " if (g && ac && ['Stationary', 'still'].includes(ac.state) && !['unknown', 'unavailable', ''].includes(g.state)) t = g.state.replace(/\\n/g, ', ');"
             " const a = s.attributes; if (!t && a.latitude != null && hass.config.latitude != null) { const r = x => x * Math.PI / 180, l1 = r(hass.config.latitude), l2 = r(a.latitude),"
             " q = Math.sin((l2 - l1) / 2) ** 2 + Math.cos(l1) * Math.cos(l2) * Math.sin(r(a.longitude - hass.config.longitude) / 2) ** 2; t = Math.round(12742 * Math.asin(Math.sqrt(q))) + ' km'; }"
-            " return t ? '.bubble-state::after { content: \\\" · ' + String(t).replace(/[\\\"\\\\]/g, '') + '\\\"; }' : ''; })()}\n") % (person, "hass.states['%s']" % sensor if sensor else "null")
+            " return t ? %s : ''; })()}\n") % (person, "hass.states['%s']" % sensor if sensor else "null", "hass.states['%s']" % act if act else "null",
+             json.dumps(place_css(".bubble-state", "@@")).replace("@@", '" + String(t).replace(/[\\\\"\\\\\\\\]/g, "") + "'))
 
 
 def from_person(p: dict) -> dict:
