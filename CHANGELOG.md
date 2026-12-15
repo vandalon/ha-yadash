@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Sonos and LG TV services are now YADASH services: yadash.sonos_takeover, yadash.sonos_top_up and yadash.webos_move, webos_click, webos_scroll, webos_clear_channels, webos_scan_channels and webos_sort_channels. Home Assistant no longer logs "Failed to load services.yaml" for sonos_cards and webos_pointer, and the services show a description in Developer tools. If an automation or script calls sonos_cards.* or webos_pointer.*, change it to the new name.
 - The safety alerts, the low battery alert and the offline devices check now also count entities that are hidden in Home Assistant. Disabled entities stay out.
 - The low battery alert shows one item per device. If a device has several battery entities, it shows the lowest level.
 - If the intercom fails, the card now shows the reason, for example which player does not exist. The Home Assistant log also shows a warning.

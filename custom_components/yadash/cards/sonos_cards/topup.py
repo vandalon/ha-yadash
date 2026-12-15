@@ -1,6 +1,6 @@
 """Keep the music going: add songs similar to the playing one to the Sonos's own queue (like Music Assistant's "don't stop the music").
 
-Switch: YADASH option media.keep_playing (Home > Media players, default off). Service sonos_cards.top_up {entity_id: <Sonos player>, seed?,
+Switch: YADASH option media.keep_playing (Home > Media players, default off). Service yadash.sonos_top_up {entity_id: <Sonos player>, seed?,
 count?} -> {"added": n}. Without a seed it only adds when the Sonos plays natively (Apple Music on the Sonos itself) and its queue is nearly
 done; with a seed (a single song just started from the favourites card) it adds right away. A listener in the integration calls it when the
 song of a natively playing Sonos changes. Nothing to set up: Music Assistant is reached through Home Assistant's own integration.

@@ -16,7 +16,7 @@
    native: the Sonos-integration entity (default: the first of entity / skip / ps / ctl that is a Sonos; false = off): while it plays something Music Assistant did not start (no MA stream: e.g. an Apple Music share link,
            a Sonos favourite; not the TV input) the card uses it for everything - title / artist / art, progress + seek, buttons, Up next (sonos.get_queue / play_queue / remove_from_queue; no reorder there);
            Next on the last song of the Sonos queue = Music Assistant radio from that song (similar songs, like MA's own "keep playing").
-           While Music Assistant plays on Sonos speakers only, the Up next sheet offers "Play on Sonos" (the built-in sonos_cards.takeover service moves the same song, position and rest of the queue);
+           While Music Assistant plays on Sonos speakers only, the Up next sheet offers "Play on Sonos" (the built-in yadash.sonos_takeover service moves the same song, position and rest of the queue);
            auto_native: off | ask (default: a centred "Play on Sonos again?" dialog when the last non-Sonos speaker leaves the group) | auto (move at once). Visual editor: all options.
    show_fav: star next to the song title (default true): filled = the song is a Music Assistant favourite, tap to change. Songs played by Music Assistant and Apple Music
            songs on the Sonos itself; none for radio, TV, AirPlay or the Sonos's local files.
@@ -958,7 +958,7 @@ class AdvancedMediaCard extends HTMLElement {
   }   // MA player -> its Sonos twin
   _natOk() {   // Music Assistant plays (not radio) on Sonos speakers only: it can move to the Sonos itself
     if (this._nat || this._config.native === false || !this._hass) return false;
-    const sv = this._hass.services; if (sv && !(sv.sonos_cards && sv.sonos_cards.takeover)) return false;   // the integration's service is not there (not restarted yet): no offer
+    const sv = this._hass.services; if (sv && !(sv.yadash && sv.yadash.sonos_takeover)) return false;   // the integration's service is not there (not restarted yet): no offer
     const h = this._hass, ma = this._maE(), m = ma && h.states[ma], a = (m && m.attributes) || {};
     if (!m || !(m.state === "playing" || m.state === "paused") || (a.mass_player_type && a.mass_player_type !== "player") || /^library:\/\/radio|\/radio\//.test(a.media_content_id || "")) return false;
     return (a.group_members && a.group_members.length ? a.group_members : [ma]).every(x => this._twinOf(x));
@@ -1032,10 +1032,10 @@ class AdvancedMediaCard extends HTMLElement {
     }
     return ids.filter(Boolean).length;
   }
-  async _toNative() {   // the sonos_cards.takeover service; resolves to the number of songs moved (0 = not possible)
+  async _toNative() {   // the yadash.sonos_takeover service; resolves to the number of songs moved (0 = not possible)
     const ma = this._maE(), k = ma, W = window.__amcNat = window.__amcNat || new Map(), o = W.get(k);   // per player: several cards / one tap = one move
     if (o && Date.now() - o.t < 20000) return o.p;
-    const e = { t: Date.now() }; e.p = this._hass.connection.sendMessagePromise({ type: "call_service", domain: "sonos_cards", service: "takeover", service_data: { entity_id: ma }, return_response: true }).then(r => +(((r && r.response) || {}).moved) || 0).catch(x => { if (W.get(k) === e) W.delete(k); throw x; });   // an error rejects (the caller says "Move failed") and can be tried again at once
+    const e = { t: Date.now() }; e.p = this._hass.connection.sendMessagePromise({ type: "call_service", domain: "yadash", service: "sonos_takeover", service_data: { entity_id: ma }, return_response: true }).then(r => +(((r && r.response) || {}).moved) || 0).catch(x => { if (W.get(k) === e) W.delete(k); throw x; });   // an error rejects (the caller says "Move failed") and can be tried again at once
     W.set(k, e); return e.p;
   }
   _natWatch(h) {   // auto_native (off | ask | auto, default ask): the last non-Sonos speaker left a Music Assistant group that keeps playing

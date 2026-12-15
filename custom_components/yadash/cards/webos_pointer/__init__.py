@@ -311,7 +311,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
                 data[key]["channels"] = sort_by_number(data[key]["channels"])
         save()
 
-    hass.services.async_register(DOMAIN, "sort_channels", sort_channels, schema=CLICK)
+    hass.services.async_register("yadash", "webos_sort_channels", sort_channels, schema=CLICK)
     websocket_api.async_register_command(hass, ws_sort)
 
     async def clear_channels(call: ServiceCall) -> None:
@@ -322,7 +322,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
                 data[key]["channels"] = []
         save()
 
-    hass.services.async_register(DOMAIN, "clear_channels", clear_channels, schema=CLICK)
+    hass.services.async_register("yadash", "webos_clear_channels", clear_channels, schema=CLICK)
     # --- scan: zap through all channels once to learn them (or import the TV's own list when it has one) ---
     scans: dict[str, dict] = {}
 
@@ -479,16 +479,16 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
             scans[entity_id] = {"running": True, "found": 0, "stop": False, "error": ""}
             hass.async_create_background_task(run_scan(entity_id), "webos_pointer channel scan")
 
-    hass.services.async_register(DOMAIN, "scan_channels", scan_service, schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}))
+    hass.services.async_register("yadash", "webos_scan_channels", scan_service, schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}))
     websocket_api.async_register_command(hass, ws_scan)
     websocket_api.async_register_command(hass, ws_channels)
     websocket_api.async_register_command(hass, ws_set_channels)
     websocket_api.async_register_command(hass, ws_move)
     websocket_api.async_register_command(hass, ws_side)
     websocket_api.async_register_command(hass, ws_click)
-    hass.services.async_register(DOMAIN, "move", move, schema=XY)
-    hass.services.async_register(DOMAIN, "click", click, schema=CLICK)
-    hass.services.async_register(DOMAIN, "scroll", scroll, schema=XY)
+    hass.services.async_register("yadash", "webos_move", move, schema=XY)
+    hass.services.async_register("yadash", "webos_click", click, schema=CLICK)
+    hass.services.async_register("yadash", "webos_scroll", scroll, schema=XY)
     js = Path(__file__).parent / "frontend" / "webos-touchpad.js"
     await async_serve(hass, [(JS_URL, js)])
     if conf.get(CONF_SIDE, True):

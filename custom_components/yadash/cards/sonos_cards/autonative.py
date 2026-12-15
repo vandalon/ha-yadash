@@ -2,7 +2,7 @@
 
 One value per Music Assistant player, stored on this server (not in a card), so it works with no screen open:
   ask (the default): the card asks "Play on Sonos again?" on the screen someone looks at;
-  auto: this server moves the music to the Sonos itself (sonos_cards.takeover), 3 s after the change;
+  auto: this server moves the music to the Sonos itself (yadash.sonos_takeover), 3 s after the change;
   off: nothing.
 The card editor and the player dialog of YADASH edit mode read and set it with the websocket command sonos_cards/auto_native
 ({entity_id} -> {available, mode, admin}; {entity_id, mode} sets it, administrators only). mode None = never set: the card then

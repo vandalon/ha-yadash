@@ -21,3 +21,50 @@ charge_now:
       selector:
         entity:
           domain: sensor
+sonos_takeover:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          integration: music_assistant
+sonos_top_up:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          integration: sonos
+    seed:
+      selector:
+        text:
+    count:
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 25
+webos_move:
+  fields:
+    entity_id: {required: false, selector: {entity: {domain: media_player, integration: webostv}}}
+    dx: {required: true, selector: {number: {min: -200, max: 200}}}
+    dy: {required: true, selector: {number: {min: -200, max: 200}}}
+webos_click:
+  fields:
+    entity_id: {required: false, selector: {entity: {domain: media_player, integration: webostv}}}
+webos_scroll:
+  fields:
+    entity_id: {required: false, selector: {entity: {domain: media_player, integration: webostv}}}
+    dx: {required: true, selector: {number: {min: -200, max: 200}}}
+    dy: {required: true, selector: {number: {min: -200, max: 200}}}
+webos_clear_channels:
+  fields:
+    entity_id: {required: false, selector: {entity: {domain: media_player, integration: webostv}}}
+webos_scan_channels:
+  fields:
+    entity_id: {required: true, selector: {entity: {domain: media_player, integration: webostv}}}
+webos_sort_channels:
+  fields:
+    entity_id: {required: false, selector: {entity: {domain: media_player, integration: webostv}}}

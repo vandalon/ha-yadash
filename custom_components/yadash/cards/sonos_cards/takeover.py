@@ -1,6 +1,6 @@
 """Play on Sonos: move what Music Assistant plays on Sonos speakers to the Sonos itself.
 
-Service sonos_cards.takeover {entity_id: <Music Assistant player>} -> {"moved": n}. The same song at the same spot, then the rest of the
+Service yadash.sonos_takeover {entity_id: <Music Assistant player>} -> {"moved": n}. The same song at the same spot, then the rest of the
 Music Assistant queue, as Apple Music songs on the Sonos queue (so skipping and scrubbing are native and fast). Songs without an Apple Music
 version are skipped; when the current one has none, nothing changes. Everything is derived from the Music Assistant player and its Sonos
 twin: no helper, script or rest_command to set up.

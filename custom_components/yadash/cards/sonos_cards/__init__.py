@@ -67,13 +67,14 @@ def async_setup_backend(hass: HomeAssistant) -> None:
     try:   # a failure in these extras must never stop the integration or the card scripts from loading
         async def _takeover(call: ServiceCall) -> dict:   # Play on Sonos: the card calls it, the answer is how many songs moved
             return {"moved": await async_takeover(hass, call.data["entity_id"])}
-        hass.services.async_register(DOMAIN, "takeover", _takeover, schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}),
+        hass.services.async_register("yadash", "sonos_takeover", _takeover,   # under yadash: HA reads the descriptions from custom_components/<domain>/services.yaml
+                                     schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}),
                                      supports_response=SupportsResponse.ONLY)
 
         async def _top_up(call: ServiceCall) -> dict:   # keep the music going: similar songs onto the Sonos queue (only with the YADASH switch on)
             d = call.data
             return {"added": await async_top_up(hass, d["entity_id"], d.get("seed", ""), d["count"])}
-        hass.services.async_register(DOMAIN, "top_up", _top_up, supports_response=SupportsResponse.ONLY, schema=vol.Schema({
+        hass.services.async_register("yadash", "sonos_top_up", _top_up, supports_response=SupportsResponse.ONLY, schema=vol.Schema({
             vol.Required("entity_id"): cv.entity_id, vol.Optional("seed", default=""): cv.string, vol.Optional("count", default=10): vol.All(vol.Coerce(int), vol.Range(min=1, max=25))}))
         async_setup_listener(hass)
         websocket_api.async_register_command(hass, ws_keep_playing)

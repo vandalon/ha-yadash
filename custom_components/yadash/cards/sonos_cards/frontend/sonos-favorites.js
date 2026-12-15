@@ -3,7 +3,7 @@
    sonos_favorites (default true, mass mode): the Sonos's own favourites merged into Playlists / Radio (house-wide, no per-user filter; a Sonos favourite replaces the same MA item: same name and, when both have Apple art, the same image);
    sonos_entity: the Sonos-integration player (default: entity without mass, else the media_player.ma_ twin's Sonos entity); apple_music_direct (default true): Apple Music catalogue albums / songs / playlists
    The playing song is always marked: equaliser + accent colour on the playing song of an opened album / playlist (native Sonos or MA, by id, else title + artist);
-   start natively on that Sonos via a share link (catalogue id or the music.apple.com link of the own account's MA mapping, e.g. library playlists / personal mixes; fast start + seek; a song in an opened album / playlist queues the whole list and starts at that song; only while the MA group holds Sonos players only; a single song gets similar songs after it via the built-in sonos_cards.top_up service (when "Keep the music going" is on in YADASH), else MA plays it), uploads / library + personal playlists / radio / another person's account / failures go through Music Assistant; visual editor)
+   start natively on that Sonos via a share link (catalogue id or the music.apple.com link of the own account's MA mapping, e.g. library playlists / personal mixes; fast start + seek; a song in an opened album / playlist queues the whole list and starts at that song; only while the MA group holds Sonos players only; a single song gets similar songs after it via the built-in yadash.sonos_top_up service (when "Keep the music going" is on in YADASH), else MA plays it), uploads / library + personal playlists / radio / another person's account / failures go through Music Assistant; visual editor)
    Shows the Sonos favorites (playlists, radio, tracks) as tiles; tap = play on that player.
    "Library" opens the player's normal more-info (with the full media browser).
    Auto-loaded by custom_components/sonos_cards (no dashboard resource).
@@ -144,8 +144,8 @@ class SonosFavorites extends HTMLElement {
   static getConfigElement() { return document.createElement("sonos-favorites-editor"); }
   static getStubConfig(h) { return { entity: Object.keys((h && h.states) || {}).find(e => e.startsWith("media_player.")) || "" }; }
   _usync() { const f = this._fget(); if (f && f !== this._f && (!this._groups || this._groups.includes(f) || f === "all")) { this._f = f; if (this._root) this._render(); } if (this._sv !== undefined) { this._sv = undefined; } }
-  _topUp() {   // the built-in sonos_cards.top_up service (it does nothing unless "Keep the music going" is on in YADASH): adds songs similar to `seed` to the Sonos queue; returns {added}
-    const sv = this._h && this._h.services; return !sv || !!(sv.sonos_cards && sv.sonos_cards.top_up);
+  _topUp() {   // the built-in yadash.sonos_top_up service (it does nothing unless "Keep the music going" is on in YADASH): adds songs similar to `seed` to the Sonos queue; returns {added}
+    const sv = this._h && this._h.services; return !sv || !!(sv.yadash && sv.yadash.sonos_top_up);
   }
   _fget() { return window.__sfStore.get("list") || null; }   // remembered list (Recent / Top picks / ...), per user: same on every player
   getCardSize() { return 4; }
@@ -536,7 +536,7 @@ class SonosFavorites extends HTMLElement {
       let last = first[first.length - 1], n = 0;
       for (const i of first.slice(1)) await add(i).catch(() => {});
       for (let k = 0; k < 5 && n < 10; k++) for (const i of await next()) { await add(i).catch(() => {}); last = i; n++; }
-      if (!n && this._topUp()) try { await h.connection.sendMessagePromise({ type: "call_service", domain: "sonos_cards", service: "top_up", service_data: { entity_id: co, seed: last }, return_response: true }); } catch (e) { /* the keep-playing automation adds similar songs near the end */ }
+      if (!n && this._topUp()) try { await h.connection.sendMessagePromise({ type: "call_service", domain: "yadash", service: "sonos_top_up", service_data: { entity_id: co, seed: last }, return_response: true }); } catch (e) { /* the keep-playing automation adds similar songs near the end */ }
     })();
     return true;
   }
@@ -564,7 +564,7 @@ class SonosFavorites extends HTMLElement {
       else if (link) try {
         await this._h.callService("media_player", "play_media", { entity_id: S, media_content_id: link, media_content_type: "music" }, undefined, false);   // no Home Assistant error toast: ours below says what happens
         const sid = (/\/song\/x\/(\d+)$/.exec(link) || [])[1]; if (!sid) return;   // a single song: similar songs follow it, like Music Assistant's "don't stop the music"
-        let added = 0; if (this._topUp()) try { const r = await this._h.connection.sendMessagePromise({ type: "call_service", domain: "sonos_cards", service: "top_up", service_data: { entity_id: S, seed: sid }, return_response: true }); added = +(((r && r.response) || {}).added) || 0; } catch (e) { /* service missing / failed */ }
+        let added = 0; if (this._topUp()) try { const r = await this._h.connection.sendMessagePromise({ type: "call_service", domain: "yadash", service: "sonos_top_up", service_data: { entity_id: S, seed: sid }, return_response: true }); added = +(((r && r.response) || {}).added) || 0; } catch (e) { /* service missing / failed */ }
         if (added) return;   // nothing similar (or "Keep the music going" is off): Music Assistant plays the song, it fills the queue itself
       } catch (e) { this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "Apple Music could not start on the speaker (link Apple Music in the Sonos app). Playing through Music Assistant." }, bubbles: true, composed: true })); /* the Sonos refused it: Music Assistant plays it */ }
       if (ok && !link && !(ctx && ctx.src && it.kind === "track") && this._c.apple_music_direct !== false) try { if (await this._native(S, it)) return; } catch (e) {
