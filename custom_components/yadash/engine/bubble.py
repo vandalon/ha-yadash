@@ -288,9 +288,21 @@ def _hide_infos(m: dict, c: dict) -> None:
     if m.get("secondary_info") == "none": c["show_state"] = False; c.pop("state_content", None)
     if m.get("icon_type") == "none": c["show_icon"] = False
 
+GEO: dict = {}   # person -> its Companion app geocoded location sensor or None; set by the generator per run (persons without one are not in it)
+
+
+def geo_css(person: str, sensor: str | None) -> str:
+    """Away (not in a zone): " · <city>" after the state, from the Companion app geocoded sensor, else the distance from home (iCloud and other GPS trackers)."""
+    return ("${(() => { const s = hass.states['%s']; if (!s || s.state !== 'not_home') return ''; const g = %s; let t = g && g.attributes.locality;"
+            " const a = s.attributes; if (!t && a.latitude != null && hass.config.latitude != null) { const r = x => x * Math.PI / 180, l1 = r(hass.config.latitude), l2 = r(a.latitude),"
+            " q = Math.sin((l2 - l1) / 2) ** 2 + Math.cos(l1) * Math.cos(l2) * Math.sin(r(a.longitude - hass.config.longitude) / 2) ** 2; t = Math.round(12742 * Math.asin(Math.sqrt(q))) + ' km'; }"
+            " return t ? '.bubble-state::after { content: \\\" · ' + String(t).replace(/[\\\"\\\\]/g, '') + '\\\"; }' : ''; })()}\n") % (person, "hass.states['%s']" % sensor if sensor else "null")
+
+
 def from_person(p: dict) -> dict:
     """A Mushroom person card -> a Bubble button with the person's picture and state."""
     c = button(p.get("entity"), None, None, "state", None, p.get("tap_action"), p.get("hold_action"), p.get("double_tap_action"), picture=True)
+    if p.get("entity") in GEO: c["styles"] += geo_css(p["entity"], GEO[p["entity"]])   # owner 2026-12-15: where an away person is
     _hide_infos(p, c)
     for k, v in p.items():
         if k in ("grid_options", "visibility") or k.startswith("_") or k.startswith("yadash"): c[k] = copy.deepcopy(v)

@@ -549,16 +549,30 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                         "badge_icon": "{{ 'home' if " + n[3:-3] + " > 0 else '' }}", "badge_text": n, "badge_color": "blue", "tap_action": {"action": "navigate", "navigation_path": "#people"}, "hold_action": {"action": "none"}, "grid_options": {"columns": 2, "rows": 1}})   # badge: the number at home; none at 0 (the grey icon says it)
         return out
 
+    def geo_sensor(p):   # the Companion app geocoded location sensor on a device of one of the person's trackers (it has the city); iCloud and others have none
+        for t in (st.get(p, {}).get("attributes", {}).get("device_trackers") or []):
+            d = EDEV.get(t)
+            for e, dv in (EDEV.items() if d else ()):
+                if dv == d and e.startswith("sensor.") and e.endswith("_geocoded_location") and e in st: return e
+        return None
+    BB.GEO.clear(); BB.GEO.update({p: geo_sensor(p) for p in PEOPLE})   # also for Bubble person buttons (bubble.from_person)
+
+    def geo_mod(p):   # owner 2026-12-15: away (not in a zone) = " · <city>" after the state, else the distance from home (iCloud and other GPS trackers)
+        g = BB.GEO.get(p)
+        t = ("{% if is_state('" + p + "','not_home') %}{% set c = " + ("state_attr('" + g + "','locality')" if g else "none") + " %}"
+             "{% if c %} · {{ c | replace('\"','') | replace('\\\\','') }}{% elif state_attr('" + p + "','latitude') is number %} · {{ distance('" + p + "') | round(0) | int }} km{% endif %}{% endif %}")
+        return {"mushroom-state-info$": '.secondary::after { content: "' + t + '"; }'}   # card_mod: a path into the state info
+
     def people_popup():
         return {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#people", "name": G["text_people"], "icon": "mdi:account-multiple", "full_width_on_mobile": True,
-                "cards": [{"type": "custom:mushroom-person-card", "entity": p, "layout": "horizontal", "primary_info": "name", "secondary_info": "state", "icon_type": "entity-picture", "fill_container": True, "tap_action": {"action": "navigate", "navigation_path": "#person-" + p.split(".")[1]}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12}} for p in PEOPLE], "grid_options": {"columns": 12}}
+                "cards": [{"type": "custom:mushroom-person-card", "entity": p, "layout": "horizontal", "primary_info": "name", "secondary_info": "state", "icon_type": "entity-picture", "fill_container": True, "tap_action": {"action": "navigate", "navigation_path": "#person-" + p.split(".")[1]}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12}, "card_mod": {"style": geo_mod(p)}} for p in PEOPLE], "grid_options": {"columns": 12}}
 
     def person_popups():   # where they are now + location trail (trail-map-card)
         out = []
         for p in PEOPLE:
             n = p.split(".")[1]
             out.append({"type": "custom:popup-card", "card_type": "pop-up", "hash": "#person-" + n, "name": n.capitalize(), "icon": "mdi:account", "full_width_on_mobile": True,
-                        "cards": [{"type": "custom:mushroom-person-card", "entity": p, "layout": "horizontal", "primary_info": "name", "secondary_info": "state", "icon_type": "entity-picture", "fill_container": True, "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12}, "card_mod": {"style": PERSON_PIC_LAND}},
+                        "cards": [{"type": "custom:mushroom-person-card", "entity": p, "layout": "horizontal", "primary_info": "name", "secondary_info": "state", "icon_type": "entity-picture", "fill_container": True, "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12}, "card_mod": {"style": {".": PERSON_PIC_LAND, **geo_mod(p)}}},
                                   ({"type": "custom:trail-map-card", "entities": [{"entity": p}], "hours_to_show": 6, "hours_options": [1, 3, 6, 12, 24, 36], "hours_position": "top-right", "default_zoom": 14, "theme_mode": "auto", "aspect_ratio": "1", "grid_options": {"columns": 12}, "card_mod": {"style": PERSON_MAP_LAND}}
                                    if G.get("trail_map", True) else {"type": "map", "entities": [{"entity": p}], "hours_to_show": 6, "default_zoom": 14, "theme_mode": "auto", "aspect_ratio": "1", "grid_options": {"columns": 12}})], "grid_options": {"columns": 12}})
         return out
