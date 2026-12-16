@@ -328,7 +328,8 @@ window.__yadashDialogs = function (X) {
     const cards = list || await roomCardsOf(area);
     return editCard(area, roomName, cards, index, cards[index]);
   }
-  const roomCardsOf = (area) => area === "home" ? info(true).then((i) => (i && i.home_cards) || []) : roomGetLite(area).then((r) => r.cards || []);   // "home": the Home column
+  const roomCardsOf = (area) => { const q = dr().slice().reverse().find((o) => (area === "home" ? o.type === "yadash/edit/home_cards/set" : o.type === "yadash/edit/room_cards/set" && o.area_id === area) && Array.isArray(o.cards)); return q ? Promise.resolve(q.cards.slice()) : roomCardsSaved(area); };   // a card list in the draft (an Add not yet saved by Done) wins: a second Add or Add group built on the saved list dropped the first card (owner 2026-12-16)
+  const roomCardsSaved = (area) => area === "home" ?info(true).then((i) => (i && i.home_cards) || []) : roomGetLite(area).then((r) => r.cards || []);   // "home": the Home column
   const cardsCall = (area, cards) => area === "home" ? { type: "yadash/edit/home_cards/set", cards } : { type: "yadash/edit/room_cards/set", area_id: area, cards };
 
   function headingDialog(area, key, cur) {   // a tap on a heading of a room pop-up: its name in this room (empty = the standard name)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- In a room pop-up, the heading of a group of your own was a small cell next to the cards of the part above it. Now it is a full-width heading.
+- In edit mode, a second Add card or an Add group before Done could remove a card that you had just added.
+- In a room pop-up in edit mode, a click on the x of a card could open the card settings and not hide the card. The edit layer of a card behind the pop-up took the click.
+- In a room pop-up in edit mode, the x and a drag did nothing on the Appliances part. Now the x hides it and a drag moves it.
 - In Safari and on the iPhone, the place of an away person showed an empty line. Safari did not draw the place text. The place now lies over the hidden "Away" text, and Safari shows it.
 - A group of your own in a room pop-up now collapses, like the groups on the Home screen. Tap its heading to fold or open it.
 - An away person whose address has line breaks showed an empty line. The line breaks are now commas.

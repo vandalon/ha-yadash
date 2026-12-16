@@ -142,6 +142,19 @@ def test_room_popup_group_folds():   # a group of your own in a room pop-up coll
     assert ("head", "f-room-living-grp-mine") in found and ("card", "f-room-living-grp-mine") in found
 
 
+def test_room_popup_group_heading_is_full_width():   # a heading of your own was a tile cell: an empty group stood next to the motion tiles (owner 2026-12-16, garage "Wash")
+    out = gen({"rooms": {"living": {"extra_cards": [{"type": "heading", "heading": "Wash"}]}}})
+    hs = []
+    def walk(o, in_grid=False):
+        if isinstance(o, dict):
+            if o.get("type") == "heading" and o.get("heading") == "Wash": hs.append((in_grid, (o.get("grid_options") or {}).get("columns", 12)))
+            for k, v in o.items(): walk(v, in_grid or o.get("type") == "grid")
+        elif isinstance(o, list):
+            for v in o: walk(v, in_grid)
+    walk(popups(out)["#room-living"])
+    assert hs and all(not g and c in (12, "full") for g, c in hs)
+
+
 def test_media_players():
     o = {"media": {"players": [{"entity": "media_player.living_speaker", "type": "music", "room": "living", "hash": "music-living"}]}}
     out = gen(o)

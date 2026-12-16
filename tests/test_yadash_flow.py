@@ -75,6 +75,12 @@ def _values(form):
     return out
 
 
+def test_appliances_part_can_be_hidden_and_moved():   # the x and a drag in a room pop-up check the key against this list (owner 2026-12-16: the x did nothing on Appliances)
+    cf = _load()
+    keys = [x["key"] for x in cf.section_order_view({})]
+    assert "appliances" in keys and keys.index("appliances") < keys.index("sensors")
+
+
 def test_wizard_buttons_say_next():
     cf = _load()
     from test_yadash import snap

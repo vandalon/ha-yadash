@@ -788,6 +788,14 @@
     { const t = byPosition(ev); if (t) return { target: t, card: true }; }
     return { card };
   }
+  function xAt(ev) {   // the shown hide x (of an item or a group frame) under the pointer, by position
+    const c = (ev.changedTouches && ev.changedTouches[0]) || ev; if (c.clientX === undefined) return null;
+    for (const i of S.items || []) for (const f of [i.outline, i.group]) {
+      const b = f && f.style.display !== "none" && [...f.children].find((e) => e.classList.contains("hd-x")); if (!b) continue;
+      const r = b.getBoundingClientRect(); if (r.width > 0 && c.clientX >= r.left && c.clientX <= r.right && c.clientY >= r.top && c.clientY <= r.bottom) return b;
+    }
+    return null;
+  }
   function byPosition(ev) {   // cards are inert while editing (pointer-events: none): the item under the finger is found by position
     const c = (ev.touches && ev.touches[0]) || (ev.changedTouches && ev.changedTouches[0]) || ev;
     return c.clientX === undefined ? null : targetAt(c.clientX, c.clientY);
@@ -934,6 +942,8 @@
         else { endGesture(); if (!g.via && Math.hypot(x - g.x0, y - g.y0) < 12) { const nav = navOf(g.t); if (nav) location.hash = nav; else openAt(g.t, x, y); } }
         ev.stopImmediatePropagation(); return;
       }
+      const xb = !G && (openRoom() || openPop()) && xAt(ev);   // an x in an open pop-up: Home Assistant's edit overlay of a card on the page behind can sit on top of it and take the click (the card's settings opened in place of the hide)
+      if (xb) { ev.stopImmediatePropagation(); if (ev.cancelable) ev.preventDefault(); if (type === "click") xb.click(); return; }
       const hit = fromEvent(ev);
       if (hit.ui || !hit.card) return;
       ev.stopImmediatePropagation();

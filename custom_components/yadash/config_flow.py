@@ -314,7 +314,7 @@ def room_apply(snap, rid, r, u, o=None) -> dict:
 
 
 SECTIONS = [("header", "Room header"), ("tts", "Announce field"), ("scenes", "Scenes"), ("media", "Media player"), ("light", "Lights"), ("fans", "Fans"), ("other", "Devices"),
-            ("cameras", "Cameras"), ("motion", "Motion"), ("curtains", "Shutters"), ("openings", "Doors and windows"), ("climate", "Climate"), ("sensors", "Sensors"), ("switches", "Switches")]
+            ("cameras", "Cameras"), ("motion", "Motion"), ("curtains", "Shutters"), ("openings", "Doors and windows"), ("climate", "Climate"), ("appliances", "Appliances"), ("sensors", "Sensors"), ("switches", "Switches")]   # appliances: where the generator puts them (above the sensors), so the x and a drag in edit mode accept the part
 
 
 def room_details_fields(r) -> dict:
