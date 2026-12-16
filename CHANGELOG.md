@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In Safari and on the iPhone, the place of an away person showed an empty line. Safari did not draw the place text. The place now lies over the hidden "Away" text, and Safari shows it.
+- A group of your own in a room pop-up now collapses, like the groups on the Home screen. Tap its heading to fold or open it.
 - An away person whose address has line breaks showed an empty line. The line breaks are now commas.
 - The place shows in place of "Away", because a place already means away. Without a location, the card still shows "Away".
 - While the phone's activity is stationary, the away text shows the full address. While the person moves, it shows the town. This uses the activity sensor of the HA app.

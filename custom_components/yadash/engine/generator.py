@@ -755,6 +755,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def room_cond(title, rid, card):
         return foldwrap(fkey(title), card)
 
+    def fold_heading(h, k, n):   # a heading card of a group of your own (Home, room pop-up) folds its group (key k): tap = fold, chevron, count n while collapsed
+        h["yadash_fold_head"] = k
+        h["tap_action"] = {"action": "fire-dom-event", "yadash_fold": k}
+        h["styles"] = {".": "ha-card { cursor: pointer; }\n.container .content ha-icon-next { display: none !important; }\n.container .content { flex: 1 1 auto !important; }\n"
+                              ".container .content::after { content: ''; flex: none; width: 22px; height: 22px; margin-left: auto; opacity: .6; background: center / 22px no-repeat url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23999' d='M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z'/%3E%3C/svg%3E\"); transition: transform .2s; transform: rotate(var(--yadash-rot-" + k + ", 0deg)); }\n"
+                              + (FOLD_COUNT.replace("span::after", ".container .content h2::after").replace("KEY", k).replace("NUM", str(n)) if n else "")}
+
 
     # ---------- media players (music / HomePod / TV / Apple TV), carousel ----------
     MUSIC = [p for p in M["players"] if p["type"] == "music"]
@@ -1492,6 +1499,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     hd_ = {"type": "heading", "heading": t, "heading_style": "subtitle"}; out.append(hd_); seq.append((k, hd_))
                 if c.get("type") == "heading" and (RO.get("heading_names") or {}).get(k): c = dict(c, heading=RO["heading_names"][k])   # a group or section heading with a name of your own (the key stays: order and hiding keep working)
                 prev = k; out.append(c); seq.append((k, c))
+            for g_ in {k for k, _ in seq if str(k).startswith("grp:")}:   # a group of your own folds like a Home group: its heading taps it, its cards hide (yadash-fold.js)
+                fk_ = fkey("room " + rid + " " + g_); gc_ = [c for k, c in seq if k == g_]
+                hd_ = next((x for c in gc_ for x in [c] + (c.get("cards") or [] if c.get("type") == "grid" else []) if x.get("type") == "heading"), None)   # the heading: on its own, or the first cell of the group's tile grid
+                if not hd_ or hd_.get("tap_action") or hd_.get("styles") or hd_.get("card_mod"): continue   # a heading with its own tap action or styles keeps them
+                fc_ = [x for c in gc_ for x in ([y for y in c["cards"] if y is not hd_] if c.get("type") == "grid" and any(y is hd_ for y in c.get("cards") or []) else [c]) if x is not hd_]   # the cards that hide (in the heading's grid: its other cells)
+                fold_heading(hd_, fk_, sum(len(c.get("cards") or []) if c.get("type") == "grid" else 1 for c in fc_))
+                for c in fc_: c["yadash_fold"] = fk_
             def leaves(c):   # the single-entity cards of the Devices section, also inside its grids and stacks
                 if c.get("card_type") == "pop-up": return []
                 if c.get("cards"): return [e for x in c["cards"] for e in leaves(x)]
@@ -2216,11 +2230,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     if gk: gend(gk)
     for gk_, (h, n) in _xheads.items():   # the heading of a group of your own collapses it like a floor heading: tap = fold, chevron, count while collapsed (a heading with its own tap action or styles keeps them)
         if h.get("tap_action") or h.get("styles") or h.get("card_mod"): continue
-        k = fkey("home " + gk_); h["yadash_fold_head"] = k
-        h["tap_action"] = {"action": "fire-dom-event", "yadash_fold": k}
-        h["styles"] = {".": "ha-card { cursor: pointer; }\n.container .content ha-icon-next { display: none !important; }\n.container .content { flex: 1 1 auto !important; }\n"
-                              ".container .content::after { content: ''; flex: none; width: 22px; height: 22px; margin-left: auto; opacity: .6; background: center / 22px no-repeat url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23999' d='M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z'/%3E%3C/svg%3E\"); transition: transform .2s; transform: rotate(var(--yadash-rot-" + k + ", 0deg)); }\n"
-                              + (FOLD_COUNT.replace("span::after", ".container .content h2::after").replace("KEY", k).replace("NUM", str(n)) if n else "")}
+        fold_heading(h, fkey("home " + gk_), n)
     top += _xc
     VIS_END = len(top)
     _body = lambda c: (c.get("card", c) if c.get("type") == "conditional" else c)

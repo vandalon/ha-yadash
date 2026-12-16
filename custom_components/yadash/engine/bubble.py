@@ -292,10 +292,10 @@ GEO: dict = {}   # person -> {"g": Companion app geocoded location sensor, "a": 
 
 
 def place_css(sel: str, text: str) -> str:
-    """The place in place of the state text (owner 2026-12-15: away is clear from the place): the state text stays hidden in the same grid cell, so the
-    line keeps its font and height; a long address ends in an ellipsis."""
-    return (sel + " { visibility: hidden !important; display: grid !important; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-auto-rows: 0; }"
-            " " + sel + "::after { visibility: visible; grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; content: \"" + text + "\"; }")
+    """The place in place of the state text (owner 2026-12-15: away is clear from the place): the state text stays hidden and keeps the line's font and
+    height, the place lies over it (absolute); a long address ends in an ellipsis. (A grid with both in one cell: Safari 27 did not draw the place.)"""
+    return (sel + " { visibility: hidden !important; display: block !important; position: relative !important; }"
+            " " + sel + "::after { visibility: visible; position: absolute; left: 0; right: 0; top: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; content: \"" + text + "\"; }")
 
 
 def geo_css(person: str, geo: dict) -> str:

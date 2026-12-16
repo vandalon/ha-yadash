@@ -128,6 +128,20 @@ def test_hidden_group_and_collapse_key():
     assert "#room-living" not in j and '"yadash_fold": "f-first"' in j   # hidden group: no tiles, no heading; the others collapse on a heading tap
 
 
+def test_room_popup_group_folds():   # a group of your own in a room pop-up collapses like a Home group (owner 2026-12-15)
+    out = gen({"rooms": {"living": {"extra_cards": [{"type": "heading", "heading": "Mine"}, {"type": "tile", "entity": "switch.living_plug"}]}}})
+    found = []
+    def walk(o):
+        if isinstance(o, dict):
+            if o.get("type") == "heading" and o.get("heading") == "Mine": found.append(("head", o.get("tap_action", {}).get("yadash_fold")))
+            elif o.get("yadash_fold") and o.get("type") != "heading": found.append(("card", o["yadash_fold"]))
+            for v in o.values(): walk(v)
+        elif isinstance(o, list):
+            for v in o: walk(v)
+    walk(popups(out)["#room-living"])
+    assert ("head", "f-room-living-grp-mine") in found and ("card", "f-room-living-grp-mine") in found
+
+
 def test_media_players():
     o = {"media": {"players": [{"entity": "media_player.living_speaker", "type": "music", "room": "living", "hash": "music-living"}]}}
     out = gen(o)
