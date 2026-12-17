@@ -368,7 +368,7 @@ window.__yadashDialogs = function (X) {
       for (const r of rs) item(r.name + " (" + r.grp + ")", { type: "yadash/edit/room_hide", area_id: r.area_id }, r.grp, r.name);
     })();
     const rg = area === "home" ? el("div", { style: "margin-top:12px" }, [el("button", { class: "hd-btn", title: "Add, change or reset the room groups", onclick: () => run(() => formDialog("floors")) }, [el("ha-icon", { icon: "mdi:floor-plan" }), "Room groups…"])]) : null;   // what the removed Rooms button opened
-    const panel = modal(area === "home" ? "Sections" : "Add a section", "A heading that starts a new section. Add cards under it with Add card. Hold the heading to move the section.", el("div", {}, [name, hid, rg]),
+    const panel = modal(area === "home" ? "Sections" : "Add a section", area === "home" ? "A heading that starts a new section. Add cards under it with Add card. Hold the heading to move the section." : "A heading that starts a new section. Add a card with Add card, then drag it into the section. Hold the heading to move the section.", el("div", {}, [name, hid, rg]),
       [el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, area === "home" ? "Close" : "Cancel"), el("button", { class: "hd-btn primary", onclick: ok }, "Add section")]);
     setTimeout(() => name.focus(), 50);
   }
@@ -492,7 +492,8 @@ window.__yadashDialogs = function (X) {
     buttons.push(swap, el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"));   // the YAML switch stays in view in the footer, however long the editor is
     if (hasUi || hasYaml) buttons.push(saveBtn = el("button", { class: "hd-btn primary", onclick: () => {
       if (!valid) return;
-      const out = sized(cfg), l = cards.slice(); if (index == null) l.push(out); else l[index] = out;
+      const out = sized(cfg), l = cards.slice(); const g0 = index == null && area !== "home" && !area.startsWith("#") ? l.findIndex((c) => c && c.type === "heading") : -1;   // a room pop-up: a new card goes before the first group of your own, not into the last group (owner 2026-12-16); drag it into a group
+      if (index == null) { if (g0 >= 0) l.splice(g0, 0, out); else l.push(out); } else l[index] = out;
       addMark("Add click", true); const added = out;   // an add and a changed card are drafted: no real card until Done, nothing to look for (phPend walks the whole page every 250 ms)
       put(l, index == null ? () => phAdded(area, added) : null, true);
     } }, index == null && !replaces ? "Add" : "Save"));

@@ -790,6 +790,7 @@
   }
   function xAt(ev) {   // the shown hide x (of an item or a group frame) under the pointer, by position
     const c = (ev.changedTouches && ev.changedTouches[0]) || ev; if (c.clientX === undefined) return null;
+    if (ev.composedPath().some((n) => n instanceof Element && ((n.classList && ["hd-modal", "hd-bar", "hd-toast", "hd-dbg", "hd-layer"].some((k) => n.classList.contains(k))) || /dialog|popover|menu-surface|^ha-md-menu|^ha-menu|^mwc-menu|^ha-select$|^ha-picker/.test(n.localName)))) return null;   // a button of a dialog, the bar or a toast over an x: that button, not the x (Add in the card dialog hid a card, 2026-12-17)
     for (const i of S.items || []) for (const f of [i.outline, i.group]) {
       const b = f && f.style.display !== "none" && [...f.children].find((e) => e.classList.contains("hd-x")); if (!b) continue;
       const r = b.getBoundingClientRect(); if (r.width > 0 && c.clientX >= r.left && c.clientX <= r.right && c.clientY >= r.top && c.clientY <= r.bottom) return b;

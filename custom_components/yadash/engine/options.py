@@ -533,7 +533,7 @@ def hidden_items(snap, o, part_names: dict | None = None, hid=(), total_rooms=()
             out.append({"kind": "card", "name": (states.get(e) or {}).get("attributes", {}).get("friendly_name") or e, "entity_id": e, "room": rname(a),
                         "call": {"type": "yadash/edit/card/set", "area_id": a, "entity_id": e, "shown": True}})
         for k in _list_or_none(r.get("hidden_parts")) or []:
-            out.append({"kind": "part", "name": (r.get("heading_names") or {}).get(k) or (part_names or {}).get(k, k), "room": rname(a), "call": {"type": "yadash/edit/part_hide", "area_id": a, "key": k, "hidden": False}})
+            out.append({"kind": "part", "name": (r.get("heading_names") or {}).get(k) or (part_names or {}).get(k) or (k[4:] if k.startswith("grp:") else k), "room": rname(a), "call": {"type": "yadash/edit/part_hide", "area_id": a, "key": k, "hidden": False}})
         if a in total_rooms and not r.get("power_total"):   # the room's Total power graph: off by default, listed where it can show (2+ power sensors)
             out.append({"kind": "card", "name": "Total power graph", "room": rname(a), "call": {"type": "yadash/edit/power_total", "area_id": a, "shown": True}})
     seen = set()

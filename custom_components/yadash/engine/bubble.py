@@ -299,10 +299,12 @@ def place_css(sel: str, text: str) -> str:
 
 
 def geo_css(person: str, geo: dict) -> str:
-    """Away (not in a zone): the full address in place of "Away" while the phone's activity is stationary, else the town, from the Companion app sensors; else the distance from home (iCloud, iCloud3)."""
+    """Away (not in a zone): the full address in place of "Away" while the phone's activity is stationary, else the town, from the Companion app sensors; else a town or address attribute of any of the person's trackers (iCloud3, Life360...); else the distance from home."""
     sensor, act = geo.get("g"), geo.get("a")
     return ("${(() => { const s = hass.states['%s']; if (!s || s.state !== 'not_home') return ''; const g = %s, ac = %s; let t = g && (g.attributes.locality || g.attributes.Locality);"
             " if (g && ac && ['Stationary', 'still'].includes(ac.state) && !['unknown', 'unavailable', ''].includes(g.state)) t = g.state.replace(/\\n/g, ', ');"
+            " if (!t) { const T = /^(locality|city|town)$/i, A = /geocod|address|^place$/i, pc = /^[0-9]{4,5} ?([A-Z]{2} )?/; for (const d of s.attributes.device_trackers || []) { const at = (hass.states[d] || {}).attributes || {}, ks = Object.keys(at).filter(k => typeof at[k] === 'string' && at[k].trim());"
+            " const k1 = ks.find(k => T.test(k)); if (k1) { t = at[k1].trim(); break; } const k2 = ks.find(k => A.test(k) && at[k].includes(',')); if (k2) { const q = at[k2].split(',').map(x => x.trim()).filter(Boolean); t = (q.length > 2 ? q[q.length - 2] : q[q.length - 1]).replace(pc, ''); break; } } }"   # any tracker (iCloud3 geocoded_location, Life360 / Traccar address...): a town attribute, else the town of an address 'Street, [Postcode] Town[, Country]' (owner 2026-12-16)
             " if (t) t = String(t).replace(/[\\u0000-\\u001f\\u2028\\u2029]+/g, ', ').trim();"   # a line break in the address made the CSS string invalid: the line stayed empty
             " const a = s.attributes; if (!t && a.latitude != null && hass.config.latitude != null) { const r = x => x * Math.PI / 180, l1 = r(hass.config.latitude), l2 = r(a.latitude),"
             " q = Math.sin((l2 - l1) / 2) ** 2 + Math.cos(l1) * Math.cos(l2) * Math.sin(r(a.longitude - hass.config.longitude) / 2) ** 2; t = Math.round(12742 * Math.asin(Math.sqrt(q))) + ' km'; }"

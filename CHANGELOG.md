@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- In edit mode with a room pop-up open, a tap on a dialog button (for example Add) could hide the card whose x was under that button. Now the tap goes to the button.
+- In a room pop-up with 5 or more scenes, the top row of scenes covered the talk field. Now the scene row keeps the height of its two rows.
+- An away person tracked by iCloud3 showed only the distance. Now, when the Companion app gives no town, YADASH looks at the attributes of all trackers of the person: a town attribute (locality, city, town), else the town in an address attribute (for example geocoded_location of iCloud3, or address of Life360).
+- In a room pop-up, a folded group of your own still showed its cards. Now the fold hides them.
+- In a room pop-up, Add card put the new card into the last group of your own. Now the new card goes outside the groups. Drag it into a group.
+- In a room pop-up, the x on a group of your own did not remove the group: it came back. Now the group and its cards are hidden, and Hidden items shows the group name.
 - In a room pop-up, the heading of a group of your own was a small cell next to the cards of the part above it. Now it is a full-width heading.
 - In edit mode, a second Add card or an Add group before Done could remove a card that you had just added.
 - In a room pop-up in edit mode, a click on the x of a card could open the card settings and not hide the card. The edit layer of a card behind the pop-up took the click.

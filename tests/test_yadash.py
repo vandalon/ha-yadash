@@ -142,6 +142,26 @@ def test_room_popup_group_folds():   # a group of your own in a room pop-up coll
     assert ("head", "f-room-living-grp-mine") in found and ("card", "f-room-living-grp-mine") in found
 
 
+def test_away_place_reads_any_tracker_town():   # an iCloud3 tracker has geocoded_location 'Street, Town' but no Companion app sensor: only the distance showed; any tracker's town / address attribute counts (owner 2026-12-16, Aaron)
+    BB = sys.modules["hd_engine.bubble"]
+    js = BB.geo_css("person.x", {})
+    assert "geocod|address" in js and "locality|city|town" in js and js.index("geocod|address") < js.index("' km'")   # every tracker's attributes, before the distance
+    assert "geocod|address" in json.dumps(gen({}))   # the person cards of a generated dashboard use it
+
+
+def test_room_popup_group_fold_hides_every_card():   # a full-width group heading: its cards came in a tile grid that was put out card by card, and the fold mark on the grid was lost (owner 2026-12-16, garage "Wash")
+    out = gen({"rooms": {"living": {"extra_cards": [{"type": "heading", "heading": "Wash"}, {"type": "custom:ha-appliance-card", "state_entity": "switch.a"}, {"type": "custom:ha-appliance-card", "state_entity": "switch.b"}]}}})
+    marks = []
+    def walk(o):
+        if isinstance(o, dict):
+            if o.get("type") == "custom:ha-appliance-card": marks.append(o.get("yadash_fold"))
+            for v in o.values(): walk(v)
+        elif isinstance(o, list):
+            for v in o: walk(v)
+    walk(popups(out)["#room-living"])
+    assert marks == ["f-room-living-grp-wash"] * 2
+
+
 def test_room_popup_group_heading_is_full_width():   # a heading of your own was a tile cell: an empty group stood next to the motion tiles (owner 2026-12-16, garage "Wash")
     out = gen({"rooms": {"living": {"extra_cards": [{"type": "heading", "heading": "Wash"}]}}})
     hs = []
@@ -153,6 +173,12 @@ def test_room_popup_group_heading_is_full_width():   # a heading of your own was
             for v in o: walk(v, in_grid)
     walk(popups(out)["#room-living"])
     assert hs and all(not g and c in (12, "full") for g, c in hs)
+
+
+def test_room_popup_hidden_own_group_is_gone():   # the x on a group of your own stored grp:<name> in hidden_parts, but its cards (all your own) stayed (owner 2026-12-16)
+    out = gen({"rooms": {"living": {"extra_cards": [{"type": "heading", "heading": "Wash"}, {"type": "tile", "entity": "switch.living_plug", "name": "Mine"}], "hidden_parts": ["grp:Wash"]}}})
+    s = json.dumps(popups(out)["#room-living"])
+    assert '"Wash"' not in s and '"Mine"' not in s
 
 
 def test_media_players():
@@ -702,6 +728,22 @@ def test_units_and_currency_from_ha():
     s["states"]["sensor.outside_t"] = S("75", unit_of_measurement="°F")
     j = json.dumps(gen({"home": {"outdoor_temperature": "sensor.outside_t"}}, s=s)["config"])
     assert "°C" not in j and "(v - 32) * 5 / 9" in j   # thresholds converted, unit from the sensor
+
+
+def test_room_scene_row_of_two_rows_keeps_its_height():   # 6 scenes = 2 rows; without rows: 2 the top row covered the talk field (owner 2026-12-17, Aaron)
+    s = snap()
+    for k in range(6):
+        e = f"scene.living_s{k}"; s["states"][e] = S("x", friendly_name=f"Scene {k}")
+        s["entities"].append({"entity_id": e, "area_id": "living", "device_id": None, "hidden_by": None, "disabled_by": None, "entity_category": None, "platform": "x"})
+    found = []
+    def walk(n):
+        if isinstance(n, dict):
+            if n.get("card_type") == "sub-buttons" and "scene.living_s0" in json.dumps(n): found.append(n); return
+            for v in n.values(): walk(v)
+        elif isinstance(n, list):
+            for x in n: walk(x)
+    walk(gen(s=s)["config"])
+    assert found and all((c.get("grid_options") or {}).get("rows") == 2 for c in found)
 
 
 def test_more_room_categories():

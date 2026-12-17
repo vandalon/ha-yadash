@@ -560,24 +560,16 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return out
     BB.GEO.clear(); BB.GEO.update({p: geo_sensors(p) for p in PEOPLE})   # also for Bubble person buttons (bubble.from_person)
 
-    def geo_mod(p):   # owner 2026-12-15: away (not in a zone) = the full address in place of "Away" while the phone's activity is stationary, else the town; without them the distance from home (iCloud, iCloud3)
-        g, a = BB.GEO.get(p, {}).get("g"), BB.GEO.get(p, {}).get("a")
-        t = ("{% if is_state('" + p + "','not_home') %}{% set c = " + ("state_attr('" + g + "','locality') or state_attr('" + g + "','Locality')" if g else "none") + " %}"
-             + ("{% if states('" + a + "') in ['Stationary','still'] and states('" + g + "') not in ['unknown','unavailable',''] %}{% set c = states('" + g + "') | replace('\\n',', ') %}{% endif %}" if g and a else "")
-             + "{% if not c and state_attr('" + p + "','latitude') is number %}{% set c = (distance('" + p + "') | round(0) | int) ~ ' km' %}{% endif %}"
-             + "{% if c %}" + BB.place_css(".secondary", "{{ c | regex_replace('[\\\\x00-\\\\x1f]+', ', ') | replace('\"','') | replace('\\\\','') | trim }}") + "{% endif %}{% endif %}")
-        return {"mushroom-state-info$": t}   # card_mod: a path into the state info; the place replaces "Away"
-
     def people_popup():
         return {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#people", "name": G["text_people"], "icon": "mdi:account-multiple", "full_width_on_mobile": True,
-                "cards": [{"type": "custom:mushroom-person-card", "entity": p, "layout": "horizontal", "primary_info": "name", "secondary_info": "state", "icon_type": "entity-picture", "fill_container": True, "tap_action": {"action": "navigate", "navigation_path": "#person-" + p.split(".")[1]}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12}, "card_mod": {"style": geo_mod(p)}} for p in PEOPLE], "grid_options": {"columns": 12}}
+                "cards": [{"type": "custom:mushroom-person-card", "entity": p, "layout": "horizontal", "primary_info": "name", "secondary_info": "state", "icon_type": "entity-picture", "fill_container": True, "tap_action": {"action": "navigate", "navigation_path": "#person-" + p.split(".")[1]}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12}} for p in PEOPLE], "grid_options": {"columns": 12}}
 
     def person_popups():   # where they are now + location trail (trail-map-card)
         out = []
         for p in PEOPLE:
             n = p.split(".")[1]
             out.append({"type": "custom:popup-card", "card_type": "pop-up", "hash": "#person-" + n, "name": n.capitalize(), "icon": "mdi:account", "full_width_on_mobile": True,
-                        "cards": [{"type": "custom:mushroom-person-card", "entity": p, "layout": "horizontal", "primary_info": "name", "secondary_info": "state", "icon_type": "entity-picture", "fill_container": True, "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12}, "card_mod": {"style": {".": PERSON_PIC_LAND, **geo_mod(p)}}},
+                        "cards": [{"type": "custom:mushroom-person-card", "entity": p, "layout": "horizontal", "primary_info": "name", "secondary_info": "state", "icon_type": "entity-picture", "fill_container": True, "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 12}, "card_mod": {"style": {".": PERSON_PIC_LAND}}},
                                   ({"type": "custom:trail-map-card", "entities": [{"entity": p}], "hours_to_show": 6, "hours_options": [1, 3, 6, 12, 24, 36], "hours_position": "top-right", "default_zoom": 14, "theme_mode": "auto", "aspect_ratio": "1", "grid_options": {"columns": 12}, "card_mod": {"style": PERSON_MAP_LAND}}
                                    if G.get("trail_map", True) else {"type": "map", "entities": [{"entity": p}], "hours_to_show": 6, "default_zoom": 14, "theme_mode": "auto", "aspect_ratio": "1", "grid_options": {"columns": 12}})], "grid_options": {"columns": 12}})
         return out
@@ -1350,7 +1342,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if c.get("type") == "custom:media-carousel":   # in a room: the slides' cards fill the carousel, no own grid options
                 for s_ in c.get("slides", []):
                     for x in s_.get("cards", []): x.pop("grid_options", None)
-            elif c.get("type") not in ("custom:blind-panels-card",) and c is not None and not c.get("_keep_grid"): c.pop("grid_options", None)
+            elif c.get("type") not in ("custom:blind-panels-card",) and c is not None and not c.get("_keep_grid") and not (c.get("card_type") == "sub-buttons" and (c.get("grid_options") or {}).get("rows", 1) > 1): c.pop("grid_options", None)   # a chips row of 2 rows (scenes) keeps its rows: else Bubble makes it 1 row high and the top row covers the talk field above (owner 2026-12-17)
             if own_cell(c): c["_own_cols"] = _ocols(c)   # a card of your own with a size set in the editor (columns of 12): it spans that many cells of the tile grid (below)
             if c.pop("_keep_grid", None) and c.get("type") == "tile": c["_keep"] = True
             return c
@@ -1484,7 +1476,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         HP = {k for k in (RO.get("hidden_parts") or []) if k not in ("header", "tts")}   # parts switched off with the x in edit mode
         for c in out:
             cur = cat_(c, cur)
-            if cur not in HP or c.get("_own"): tagged.append((ORDER.index(cur) if cur in ORDER else len(ORDER), c))
+            if cur not in HP or (c.get("_own") and not str(cur).startswith("grp:")): tagged.append((ORDER.index(cur) if cur in ORDER else len(ORDER), c))
         seq = []   # (part, card) in the order shown: the edit mode drags the parts of the pop-up by these
         if not RO.get("printer_layout"):
             out = []; prev = None
@@ -1505,7 +1497,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if not hd_ or hd_.get("tap_action") or hd_.get("styles") or hd_.get("card_mod"): continue   # a heading with its own tap action or styles keeps them
                 fc_ = [x for c in gc_ for x in ([y for y in c["cards"] if y is not hd_] if c.get("type") == "grid" and any(y is hd_ for y in c.get("cards") or []) else [c]) if x is not hd_]   # the cards that hide (in the heading's grid: its other cells)
                 fold_heading(hd_, fk_, sum(len(c.get("cards") or []) if c.get("type") == "grid" else 1 for c in fc_))
-                for c in fc_: c["yadash_fold"] = fk_
+                for c in fc_:
+                    c["yadash_fold"] = fk_
+                    if c.get("type") == "grid":   # a tile grid is put out as its cards one by one (below): each card folds (the mark on the grid was lost, owner 2026-12-16)
+                        for x in c.get("cards") or []: x["yadash_fold"] = fk_
             def leaves(c):   # the single-entity cards of the Devices section, also inside its grids and stacks
                 if c.get("card_type") == "pop-up": return []
                 if c.get("cards"): return [e for x in c["cards"] for e in leaves(x)]

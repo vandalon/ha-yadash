@@ -227,6 +227,29 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
         const nc = await p.evaluate(() => window.__ydNum); t.ok(nc.length === 1 && nc[0][1] === "set_value" && nc[0][2].value === 4.9, "Min. charge: a tap on a choice sets the number", JSON.stringify(nc));
         await p.evaluate(() => document.querySelector("#ydnum").remove()); }
       await p.reload(); await L.sleep(4000); }   // the page gets its real callService back
+      // 15. Room pop-up, 2026-12-16: a real click on an x hides (Home Assistant's edit overlay of a card behind the pop-up took it and the card settings opened);
+      //     Add card puts the new card outside the groups of your own (it went into the last group)
+      { await use((o) => { const r = o.rooms.living_room = { ...(o.rooms.living_room || {}) }; r.extra_cards = [{ type: "heading", heading: "Wash", heading_style: "title" }]; });
+        await edit("#room-living-room");
+        const xc = await p.evaluate(() => { const S = window.__yadashEditApi.state; const i = S.items.find((x) => x.t.kind === "card" && x.outline.querySelector(".hd-x")); if (!i) return null; const b = i.outline.querySelector(".hd-x"); b.scrollIntoView({ block: "center" }); return i.t.key; });
+        if (t.ok(!!xc, "pop-up x: a card in the Living Room pop-up has an x")) {
+          await L.sleep(600);
+          const c = await p.evaluate((k) => { const i = window.__yadashEditApi.state.items.find((x) => x.t.key === k); const r = i.outline.querySelector(".hd-x").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, xc);
+          await p.evaluate(() => { window.__tl15 = []; new MutationObserver(() => { const x = window.__deep(".hd-toast").map((e) => e.textContent).join("|"); if (x) window.__tl15.push(x); }).observe(document.body, { subtree: true, childList: true, characterData: true }); });   // the toast goes away when the pop-up updates after the save
+          await p.mouse.click(c[0], c[1]); await L.sleep(2500);
+          const r = await p.evaluate(() => ({ modal: window.__deep(".hd-modal").some((e) => e.offsetWidth > 0), toast: [...new Set(window.__tl15)].join("|") }));
+          t.ok(!r.modal && /Hidden/.test(r.toast), "pop-up x: a real click hides the card (no settings dialog)", JSON.stringify(r));
+          if (r.modal) { await p.keyboard.press("Escape"); await L.sleep(500); }   // Escape also closes the pop-up: only to close a wrong dialog
+          if (!(await p.evaluate(() => location.hash === "#room-living-room"))) await edit("#room-living-room");
+        }
+        const bc = async (re, sel) => { const c = await p.evaluate(([re, sel]) => { const e = window.__deep(sel).find((x) => x.offsetWidth > 0 && new RegExp(re).test(x.textContent + " " + (x.dataset.type || ""))); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [re, sel]); if (c) await p.mouse.click(c[0], c[1]); return !!c; };
+        if (t.ok(await bc("^Add card", ".hd-bar .hd-btn"), "add card: the bar has Add card")) {
+          await L.sleep(2500); const st = [await bc("markdown", ".hd-btn[data-type]")]; await L.sleep(4000); st.push(await bc("^\\s*Add\\s*$", ".hd-modal .hd-btn")); await L.sleep(3000);
+          st.push(await p.evaluate(() => location.hash + " " + window.__deep(".hd-modal").filter((e) => e.offsetWidth > 0).map((e) => e.textContent.replace(/\s+/g, " ").slice(0, 160)).join("|") + " " + window.__deep(".hd-bar .hd-btn").map((e) => e.textContent.trim()).join("/")));
+          st.push(await L.barBtn(p, "Done")); await L.sleep(9000);
+          const l = ((await ws(p, { type: "yadash/edit/room/get", area_id: "living_room" })).cards || []).map((x) => x.type === "heading" ? "H:" + x.heading : x.type);
+          t.ok(l.join() === "markdown,H:Wash", "add card: a new card goes before the group of your own, not into it", l.join() + " steps " + JSON.stringify(st));
+        } }
   } finally {
     await ws(p, { type: "yadash/edit/restore", options: orig }).catch(() => {});
     await s.ctx.close().catch(() => {});
