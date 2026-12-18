@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- With the glass theme, the top bar gets a dark tint and a light blur after you scroll down. At the top of the page, the bar stays see-through. On a computer, the docked sidebar takes the same tint.
 - A room tile shows an orange dot with a battery icon when a device in the room has a low battery. Before, the room tile counted low batteries but did not show them. A red alert on the same tile shows instead of the orange dot.
 - The alerts pop-up on the Home screen lists integrations that failed to start or keep retrying, in a new Integrations group. The alert tile shows their number as a fourth item. A tap on a row opens the page of the integration.
 - The dashboard does less work at each update of the house. These cards now update only after a change of one of their own entities: the light sliders, the vacuum buttons, the graph legends, the top power list, the EV controls and the conditional chips. The doors tile reads the member list of the door groups, not each member. If the town lookup is off, a GPS update starts no work.

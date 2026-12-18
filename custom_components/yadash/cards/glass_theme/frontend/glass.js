@@ -50,7 +50,9 @@
     ha-control-button${LIT}+ha-control-button:not([disabled]):active{margin-inline-start:calc(-1 * ${T("radius")});flex-basis:calc(${T("slot")} + ${T("radius")});--glass-tuck-s:${T("radius")};--glass-btn-radius:0 ${T("radius")} ${T("radius")} 0}
     ha-control-button:not([disabled]):active:has(+ha-control-button${LIT}){margin-inline-end:calc(-1 * ${T("radius")}) !important;flex-basis:calc(${T("slot")} + ${T("radius")});--glass-tuck-e:${T("radius")};--glass-btn-radius:${T("radius")} 0 0 ${T("radius")}}`;
   const CSS = {
-    "hui-root": `.header:has(~ hui-view-container[style*="--glass-tab-fade"]) ha-tab-group::part(scroll-button){background:none}`,   // tab bar arrows: HA fades from the top bar colour of the user's own theme, a dark block over a glass view (its theme sits on hui-view-container)
+    "hui-root": `.header:has(~ hui-view-container[style*="--glass-tab-fade"]) ha-tab-group::part(scroll-button){background:none}`
+      + `.header:has(~ hui-view-container[style*="--glass-tab-fade"]){transition:background-color .2s,backdrop-filter .2s,-webkit-backdrop-filter .2s}`
+      + `:host([scrolled]) .header:has(~ hui-view-container[style*="--glass-tab-fade"]){background-color:var(--glass-bar-scrolled,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}`,   // scrolled: a tint under the see-through bar, so the icons stay readable over the cards (owner 2026-12-18)   // tab bar arrows: HA fades from the top bar colour of the user's own theme, a dark block over a glass view (its theme sits on hui-view-container)
     "ha-control-button": `:host{--control-button-background-color:${BF};--control-button-background-opacity:${BO}}
       .button:not(:focus-visible){box-shadow:${BR}} .button:not(:disabled){color:${BT('var(--control-button-icon-color)')}} .button{isolation:isolate} .button::before{background-image:${SH};z-index:-1} ${GLASSY('.button')}
       ${hover(`.button:not(:disabled):hover::before{opacity:calc(var(--control-button-background-opacity) + .08)} .button:not(:disabled):hover{${HOVER}}`)}   /* a clear track button has no fill to raise: the tint shows the hover */
@@ -232,11 +234,12 @@
     const here = lov?.panel?.url_path === decodeURIComponent(location.pathname.split("/")[1] || "");   // the panel may still be swapping
     { // the top bar sits outside hui-view-container, so it has the profile theme too: on a glass view it takes the view's bar colours (owner 2026-12-11: the bar stayed opaque with a default profile theme)
       const hd = lov?.shadowRoot?.querySelector("hui-root")?.shadowRoot?.querySelector(".header"), gl = !!(here && vc && (vc.getAttribute("style") || "").includes("--glass-tab-fade"));
-      if (hd && gl) { const cs = getComputedStyle(vc); for (const k of ["--app-header-background-color", "--app-header-text-color"]) { const v = cs.getPropertyValue(k).trim(); if (v && hd.style.getPropertyValue(k) !== v) hd.style.setProperty(k, v); } hd.__glassHd = true; }
-      else if (hd && hd.__glassHd) { hd.style.removeProperty("--app-header-background-color"); hd.style.removeProperty("--app-header-text-color"); hd.__glassHd = false; } }
+      if (hd && gl) { const cs = getComputedStyle(vc); for (const k of ["--app-header-background-color", "--app-header-text-color", "--glass-bar-scrolled"]) { const v = cs.getPropertyValue(k).trim(); if (v && hd.style.getPropertyValue(k) !== v) hd.style.setProperty(k, v); } hd.__glassHd = true; }
+      else if (hd && hd.__glassHd) { hd.style.removeProperty("--app-header-background-color"); hd.style.removeProperty("--app-header-text-color"); hd.style.removeProperty("--glass-bar-scrolled"); hd.__glassHd = false; } }
     if (!sb) return;
     const on = !!(here && vc && (vc.getAttribute("style") || "").includes("--glass-tab-fade") && !sb.hasAttribute("narrow"));
-    if (on) { const cs = getComputedStyle(vc); for (const [k, v] of Object.entries(SB)) sb.style.setProperty(k, v ? cs.getPropertyValue(v).trim() : "transparent"); sb.__glassSb = true; }
+    if (on) { const cs = getComputedStyle(vc), sc = lov.shadowRoot.querySelector("hui-root").hasAttribute("scrolled");   // scrolled: the sidebar takes the bar's tint too
+      for (const [k, v] of Object.entries(SB)) sb.style.setProperty(k, v ? cs.getPropertyValue(sc && k === "--sidebar-background-color" ? "--glass-bar-scrolled" : v).trim() : "transparent"); sb.__glassSb = true; }
     else if (sb.__glassSb) { for (const k of Object.keys(SB)) sb.style.removeProperty(k); sb.__glassSb = false; }
   }); };
   customElements.whenDefined("hui-root").then(() => {
@@ -245,6 +248,7 @@
     sidebar();
   });
   window.addEventListener("location-changed", sidebar); window.addEventListener("popstate", sidebar);
+  let scTop = true; window.addEventListener("scroll", () => { const t = scrollY <= 0; if (t !== scTop) { scTop = t; sidebar(); } }, { passive: true });   // the sidebar follows the bar tint: only when the page leaves or reaches the top, not at each scroll step
   // the track: which button is the state (glass-lit) and which is a running action (glass-run, the domain colour). HA's tile features do not
   // say it, so after each update the feature's own state decides. Only attributes: the look comes from the track tokens (no glass theme: none).
   const PAUSE = "M14,19H18V5H14M6,19H10V5H6V19Z", DOCK = "M15 13L11 17V14H2V";   // mdi:pause, mdi:home-import-outline (start of the path)
