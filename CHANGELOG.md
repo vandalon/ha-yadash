@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The room tiles made Home Assistant busy. The alert badge of each room read every entity in the room. A busy power, energy or CPU sensor then updated the room tile hundreds of times a minute. Now each room reads only its alarm sensors, battery sensors and media players.
+- The offline-devices check of the alerts read every state of the house, and it ran again on each change. Now the new sensor YADASH offline devices does this check every 5 minutes, and the alerts read that sensor.
+- The car tile on the Home screen has a ring around the icon. The ring fills to the battery level, in the color of the icon. With two or more cars, it shows the car with the lowest battery.
+- New setting in the People pop-up: Look up the town online. Off by default. When it is on and a tracker of an away person gives no town, YADASH sends the position to OpenStreetMap and shows the town, not the distance. YADASH asks again only after a move of more than 500 m, and at most once per 5 minutes per person.
 - In edit mode with a room pop-up open, a tap on a dialog button (for example Add) could hide the card whose x was under that button. Now the tap goes to the button.
 - In a room pop-up with 5 or more scenes, the top row of scenes covered the talk field. Now the scene row keeps the height of its two rows.
 - An away person tracked by iCloud3 showed only the distance. Now, when the Companion app gives no town, YADASH looks at the attributes of all trackers of the person: a town attribute (locality, city, town), else the town in an address attribute (for example geocoded_location of iCloud3, or address of Life360).

@@ -672,7 +672,7 @@ def _remove_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
 def _helpers(res: dict[str, Any]) -> str:
     """What the sensor / switch platforms create from a result (their templates follow SIGNAL_GENERATED without a reload)."""
     G = res.get("profile", {}).get("general", {})
-    return json.dumps([G.get("room_sensor"), G.get("alert_sensors"), G.get("fold_entity"), bool(res.get("alerts")),
+    return json.dumps([G.get("room_sensor"), G.get("alert_sensors"), G.get("fold_entity"), bool(res.get("alerts")), res.get("offline_scan") is not None,
                        res.get("folds")], sort_keys=True, default=str)
 
 

@@ -146,6 +146,7 @@ def test_away_place_reads_any_tracker_town():   # an iCloud3 tracker has geocode
     BB = sys.modules["hd_engine.bubble"]
     js = BB.geo_css("person.x", {})
     assert "geocod|address" in js and "locality|city|town" in js and js.index("geocod|address") < js.index("' km'")   # every tracker's attributes, before the distance
+    assert js.index("geocod|address") < js.index("sensor.yadash_places") < js.index("' km'") and "places || {})['person.x']" in js   # then the town YADASH looked up online (People pop-up setting)
     assert "geocod|address" in json.dumps(gen({}))   # the person cards of a generated dashboard use it
 
 
@@ -593,6 +594,24 @@ def test_two_cars_one_tile_and_a_car_switch_in_the_pop_up():
     assert "custom:yadash-ev-cars-card" not in json.dumps(gen({}, one)["config"]) and '"#ev-model-y"' in json.dumps(gen({}, one)["config"])   # one car: as before
 
 
+def test_car_tile_battery_ring():   # a ring around the car icon on the Home tile, filled to the battery level, in the icon colour (owner 2026-12-18)
+    def ring(o, sn):
+        t = [x for x in _walk(gen(o, sn)["config"]) if x.get("type") == "custom:bubble-card" and x.get("icon") == "mdi:car-electric" and x.get("card_type") != "pop-up"]
+        assert len(t) == 1
+        return t[0]["styles"] if ".bubble-icon::before" in t[0]["styles"] else None
+    s = _with_car(snap())
+    r = ring({}, s)
+    assert r and "conic-gradient(" in r and "states('sensor.car_battery')" in r and "binary_sensor.car_charging" in r   # one found car: its own battery, the colour of the icon
+    s.setdefault("devices", []).append({"id": "d_b", "area_id": None, "name": "Car B"})
+    s["states"]["sensor.b_bat"] = S("15", device_class="battery", unit_of_measurement="%"); s["states"]["sensor.b_rng"] = S("100", device_class="distance", unit_of_measurement="km"); s["states"]["device_tracker.b"] = S("home")
+    for e in ("sensor.b_bat", "sensor.b_rng", "device_tracker.b"): s["entities"].append({"entity_id": e, "area_id": None, "device_id": "d_b", "hidden_by": None, "disabled_by": None, "entity_category": None, "platform": "x"})
+    r = ring({}, s)
+    assert r and "| min" in r.split(".bubble-icon::before")[1] and "sensor.b_bat" in r.split(".bubble-icon::before")[1]   # two cars: the ring shows the lowest battery
+    one = snap(); one["states"]["sensor.my_bat"] = S("60", device_class="battery", unit_of_measurement="%"); one["states"]["device_tracker.my_car"] = S("home")
+    assert "states('sensor.my_bat')" in (ring({"home": {"car": {"entity": "device_tracker.my_car", "battery": "sensor.my_bat"}}}, one) or "")   # the personal car tile
+    assert ring({"home": {"car": {"entity": "device_tracker.my_car"}}}, one) is None   # no battery sensor: no ring
+
+
 def test_room_parts_user_group():
     """A heading added to a room pop-up starts a part of its own (grp:<text>): heading + its cards move as one; no heading = the parts as before."""
     h = {"type": "heading", "heading": "Mine", "heading_style": "subtitle", "grid_options": {"columns": 12}}
@@ -714,13 +733,15 @@ def test_no_areas_gives_a_hint_not_an_empty_rooms_column():
 
 
 def test_room_alert_exclusions():
-    al = lambda o: (gen(o)["room_sensors"]["living"]["alert"], json.dumps(gen(o)["alerts"]))
+    al = lambda o: (gen(o)["room_sensors"]["living"]["alert"], json.dumps(gen(o)["offline_scan"]["loud"]))   # the players that count as offline (built-in scan)
     a, h = al({})
     assert "'media_player.living_speaker'" in a.split("is_state(e,'unavailable') and e not in")[1].split("%}")[0]   # an unavailable speaker is no alert by default
-    assert "media_player|remote" in h   # nor offline in the Home alerts
+    assert "media_player.living_speaker" not in h   # nor offline in the Home alerts
     a, h = al({"rooms": {"living": {"alert_exclude": ["binary_sensor.living_motion"]}}})
     assert "'media_player.living_speaker'" not in a.split("is_state(e,'unavailable') and e not in")[1].split("%}")[0]
-    assert "reject('in', ['binary_sensor.living_motion'])" in a and "media_player.living_speaker" in h
+    assert "binary_sensor.living_motion" not in a and "media_player.living_speaker" in h
+    a, h = al({"rooms": {"living": {"alert_exclude": ["media_player.living_speaker"]}}})
+    assert "media_player.living_speaker" not in a.split("{% for e in ")[1].split(" %}")[0]   # an excluded entity is left out of the room's fixed alert list
 
 
 def test_units_and_currency_from_ha():

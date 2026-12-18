@@ -39,6 +39,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     W = next((x.entity_id for x in hass.states.async_all("weather")), None)   # the outdoor temperature, when there is a weather entity
     done = {x.entity_id for x in hass.states.async_all("climate") if needs_estimate(x.attributes)}
     ents += [ClimateActionSensor(hass, mgr, e, W) for e in sorted(done)]   # heat or cool in auto mode, for climates that do not say it
+    if hass.states.async_entity_ids("person"): ents.append(PlaceSensor(hass, mgr))   # the town of an away person, looked up online when the People pop-up setting is on
+    if mgr.result.get("offline_scan") is not None: ents.append(OfflineDevicesSensor(hass, mgr))   # built-in offline detection, every 5 minutes (no offline_devices_entity)
     add(ents)
 
     @callback
@@ -403,3 +405,147 @@ def _history(hass, start, ents) -> dict[str, list]:
                 continue
         out[k] = pts
     return out
+
+
+PLACES = "sensor.yadash_places"
+NOMINATIM = "https://nominatim.openstreetmap.org/reverse"
+
+
+class PlaceSensor(SensorEntity):
+    """The town of each away person (not in a zone) from the latitude and longitude of the person, looked up online (OpenStreetMap Nominatim)
+    only when the People pop-up setting place_lookup is on (default off: the coordinates leave the house), and only when no tracker of the
+    person has a town or address of its own. Attributes: person entity id -> town. A new lookup only after a move of more than 500 m and
+    at most one per 5 minutes per person; the answers are kept per 0.001 degree (about 100 m); at most one request per second (Nominatim policy)."""
+    _attr_should_poll = False
+    _attr_icon = "mdi:map-marker-radius"
+    _unrecorded_attributes = frozenset({"places"})
+
+    def __init__(self, hass: HomeAssistant, mgr) -> None:
+        self.hass = hass; self._mgr = mgr
+        self._attr_unique_id = f"{mgr.entry.entry_id}_places"
+        self.entity_id = PLACES
+        self._attr_name = "YADASH places"
+        self._places: dict[str, str] = {}; self._last: dict[str, tuple] = {}; self._cache: dict[tuple, str] = {}; self._next = 0.0
+        self._busy: set[str] = set()
+
+    @property
+    def native_value(self): return len(self._places)
+
+    @property
+    def extra_state_attributes(self): return {"places": dict(self._places)}
+
+    def _on(self) -> bool:
+        H = (self._mgr.result or {}).get("profile", {}).get("home") or {}
+        return bool(H.get("place_lookup"))
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.helpers.event import async_track_state_change_event
+        self.async_on_remove(async_track_state_change_event(self.hass, self.hass.states.async_entity_ids("person"), self._changed))
+        for p in self.hass.states.async_entity_ids("person"): self.hass.async_create_task(self._check(p))
+
+    @callback
+    def _changed(self, ev) -> None:
+        self.hass.async_create_task(self._check(ev.data["entity_id"]))
+
+    def _own_town(self, st) -> bool:   # a tracker of the person has a town or an address: the card uses that, no lookup
+        import re
+        for d in st.attributes.get("device_trackers") or []:
+            t = self.hass.states.get(d)
+            for k, v in ((t.attributes.items()) if t else ()):
+                if isinstance(v, str) and v.strip() and (k.lower() in ("locality", "city", "town") or ("," in v and (re.search("geocod|address", k.lower()) or k.lower() == "place"))): return True
+        return False
+
+    async def _check(self, p: str) -> None:
+        import math
+        st = self.hass.states.get(p)
+        away = st is not None and st.state == "not_home"
+        lat, lon = (st.attributes.get("latitude"), st.attributes.get("longitude")) if st else (None, None)
+        if not (self._on() and away and isinstance(lat, (int, float)) and isinstance(lon, (int, float))) or self._own_town(st):
+            if self._places.pop(p, None) is not None: self.async_write_ha_state()
+            return
+        k = (round(lat, 3), round(lon, 3))
+        if k in self._cache: return self._set(p, self._cache[k])
+        last = self._last.get(p)
+        if last:
+            if time.monotonic() - last[2] < 300: return   # at most one lookup per 5 minutes per person (also after a failed one)
+            d = math.hypot((lat - last[0]) * 111.0, (lon - last[1]) * 111.0 * math.cos(math.radians(lat)))   # km
+            if p in self._places and d < 0.5: return
+        if p in self._busy: return
+        self._busy.add(p)
+        try:
+            wait = self._next - time.monotonic()
+            if wait > 0:
+                import asyncio
+                await asyncio.sleep(wait)
+            self._next = time.monotonic() + 1.1
+            town = await self._lookup(lat, lon)
+            self._last[p] = (lat, lon, time.monotonic())
+            if town: self._cache[k] = town; self._set(p, town)
+        finally:
+            self._busy.discard(p)
+
+    def _set(self, p: str, town: str) -> None:
+        if self._places.get(p) != town: self._places[p] = town; self.async_write_ha_state()
+
+    async def _lookup(self, lat: float, lon: float) -> str | None:
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+        try:
+            r = await async_get_clientsession(self.hass).get(NOMINATIM, params={"format": "jsonv2", "lat": f"{lat:.4f}", "lon": f"{lon:.4f}", "zoom": 12, "addressdetails": 1, "accept-language": self.hass.config.language or "en"},
+                                                             headers={"User-Agent": "YADASH (Home Assistant integration; https://github.com/vandalon/ha-yadash)"}, timeout=10)
+            if r.status != 200: _LOGGER.debug("place lookup: HTTP %s", r.status); return None
+            a = (await r.json()).get("address") or {}
+            return next((a[x] for x in ("city", "town", "village", "municipality", "suburb") if a.get(x)), None)
+        except Exception as e:   # offline, slow, refused: the card shows the distance
+            _LOGGER.debug("place lookup failed: %s", e); return None
+
+
+class OfflineDevicesSensor(SensorEntity):
+    """Built-in offline detection (no offline_devices_entity set): the devices that went offline, found in Python every 5 minutes
+    (engine/offline.py) instead of a live template that read every state of the house. State: the count; attribute devices:
+    [{"n": name, "d": device id, "a": area name}], read by the errors alert sensor. The ignore lists come from the generator."""
+    _attr_should_poll = False
+    _attr_icon = "mdi:lan-disconnect"
+    _unrecorded_attributes = frozenset({"devices"})
+
+    def __init__(self, hass: HomeAssistant, mgr) -> None:
+        from .engine.generator import OFFLINE_SENSOR
+        self.hass = hass; self._mgr = mgr
+        self._attr_unique_id = f"{mgr.entry.entry_id}_offline_devices"
+        self.entity_id = OFFLINE_SENSOR
+        self._attr_name = "YADASH offline devices"
+        self._devices: list[dict[str, str]] = []
+
+    @property
+    def native_value(self): return len(self._devices)
+
+    @property
+    def extra_state_attributes(self): return {"devices": list(self._devices)}
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.helpers.event import async_track_time_interval
+        from .engine.offline import SCAN_EVERY
+        self.async_on_remove(async_track_time_interval(self.hass, self._scan, SCAN_EVERY))
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_GENERATED.format(self._mgr.entry.entry_id), self._scan))   # new ignore lists
+        self._scan()
+
+    @callback
+    def _scan(self, _now=None) -> None:
+        from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, label_registry as lr
+        from .engine.offline import scan
+        cfg = (self._mgr.result or {}).get("offline_scan")
+        if cfg is None: return
+        ereg, dreg, areg = er.async_get(self.hass), dr.async_get(self.hass), ar.async_get(self.hass)
+        lab = {x.label_id for x in lr.async_get(self.hass).async_list_labels() if "offline_ignore" in (x.label_id, x.name)}   # label_entities('offline_ignore'): id or name
+        ign_e = set(cfg.get("ignore_entities") or []); ent_dev: dict[str, str] = {}; dev_ents: dict[str, list[str]] = {}
+        for e in ereg.entities.values():
+            if e.labels & lab or e.platform in ("mobile_app", "private_ble_device"): ign_e.add(e.entity_id)
+            if e.device_id:
+                ent_dev[e.entity_id] = e.device_id
+                if not e.disabled_by: dev_ents.setdefault(e.device_id, []).append(e.entity_id)
+        ign_d = set(cfg.get("ignore_devices") or []) | {d.id for d in dreg.devices.values() if d.labels & lab}
+        devices = {d.id: {"name": d.name_by_user or d.name, "disabled": bool(d.disabled_by), "area": (a.name if (a := areg.async_get_area(d.area_id or "")) else "")}
+                   for d in dreg.devices.values()}
+        states = {s.entity_id: (s.state, s.attributes, s.last_changed) for s in self.hass.states.async_all()}
+        found = scan(states, ent_dev, dev_ents, devices, ign_e, ign_d, set(cfg.get("loud") or []), dt_util.utcnow())
+        if found != self._devices:
+            self._devices = found; self.async_write_ha_state()

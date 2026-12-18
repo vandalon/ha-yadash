@@ -245,6 +245,15 @@ ICON_ONLY_CSS = (".bubble-name-container { display: none !important; }\n"   # a 
                  ".bubble-button-card-container, .bubble-container { justify-content: center !important; }\n.bubble-icon-container { margin: 0 auto !important; }\n")
 
 
+def ring_css(bat: str, color: str) -> str:
+    """A ring around the icon, filled clockwise from the top to a level (a Jinja number 0..100, e.g. the car battery), in the icon colour; the rest a faint grey."""
+    pct = "{% set b = " + bat + " %}{{ ([[b | float(0), 0] | max, 100] | min) | round(0) }}"
+    return (".bubble-icon { position: relative; overflow: visible !important; }\n"
+            ".bubble-icon::before { content: ''; position: absolute; inset: -9px; border-radius: 50%; pointer-events: none;"
+            " background: conic-gradient(" + (color or "var(--primary-color)") + " " + pct + "%, rgba(127, 127, 127, 0.3) 0);"
+            " -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); }\n")
+
+
 PREFIX_CSS = (".bubble-container { container: yd-tile / inline-size; }\n"
               ".bubble-state::before { content: %s; }\n"
               "@container yd-tile (max-width: 150px) { .bubble-state::before { content: none; } }\n")   # a word before the state, left out when the tile is narrow (by its real width)
@@ -267,6 +276,7 @@ def from_template(t: dict) -> dict:
         x = color_expr(t.get("icon_color"))
         if x: css = FILLED_CSS % {"c": x} + css   # the whole tile in a tint of the icon colour (the glass kept), no circle behind the icon
         if x and (t.get("badge_icon") or t.get("badge_text")): css += BADGE_CORNER_CSS   # a filled tile: the badge on the tile's corner, wherever the icon sits
+    if t.get("yadash_ring"): css += ring_css(t["yadash_ring"], color_expr(t.get("icon_color")))   # the car tile: a battery ring around the icon
     if t.get("yadash_one_line"): css += ".bubble-name, .bubble-state { -webkit-line-clamp: 1 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; display: block !important; }\n.bubble-container { container: yd-one / inline-size; }\n@container yd-one (max-width: 150px) { .bubble-name { font-size: 13px !important; } .bubble-state { font-size: 11px !important; } }\n"   # one line each, cut with … when too long; a smaller font on a narrow tile (three in a row)
     if t.get("yadash_state_prefix"): css += PREFIX_CSS % json.dumps(t["yadash_state_prefix"])
     old = json.dumps([t.get("card_mod"), t.get("styles")])
@@ -299,16 +309,17 @@ def place_css(sel: str, text: str) -> str:
 
 
 def geo_css(person: str, geo: dict) -> str:
-    """Away (not in a zone): the full address in place of "Away" while the phone's activity is stationary, else the town, from the Companion app sensors; else a town or address attribute of any of the person's trackers (iCloud3, Life360...); else the distance from home."""
+    """Away (not in a zone): the full address in place of "Away" while the phone's activity is stationary, else the town, from the Companion app sensors; else a town or address attribute of any of the person's trackers (iCloud3, Life360...); else the town YADASH looked up online (sensor.yadash_places); else the distance from home."""
     sensor, act = geo.get("g"), geo.get("a")
     return ("${(() => { const s = hass.states['%s']; if (!s || s.state !== 'not_home') return ''; const g = %s, ac = %s; let t = g && (g.attributes.locality || g.attributes.Locality);"
             " if (g && ac && ['Stationary', 'still'].includes(ac.state) && !['unknown', 'unavailable', ''].includes(g.state)) t = g.state.replace(/\\n/g, ', ');"
             " if (!t) { const T = /^(locality|city|town)$/i, A = /geocod|address|^place$/i, pc = /^[0-9]{4,5} ?([A-Z]{2} )?/; for (const d of s.attributes.device_trackers || []) { const at = (hass.states[d] || {}).attributes || {}, ks = Object.keys(at).filter(k => typeof at[k] === 'string' && at[k].trim());"
             " const k1 = ks.find(k => T.test(k)); if (k1) { t = at[k1].trim(); break; } const k2 = ks.find(k => A.test(k) && at[k].includes(',')); if (k2) { const q = at[k2].split(',').map(x => x.trim()).filter(Boolean); t = (q.length > 2 ? q[q.length - 2] : q[q.length - 1]).replace(pc, ''); break; } } }"   # any tracker (iCloud3 geocoded_location, Life360 / Traccar address...): a town attribute, else the town of an address 'Street, [Postcode] Town[, Country]' (owner 2026-12-16)
+            " if (!t) { const pl = hass.states['sensor.yadash_places']; t = pl && (pl.attributes.places || {})['%s']; }"   # looked up online by YADASH (People pop-up setting, sensor.py PlaceSensor)
             " if (t) t = String(t).replace(/[\\u0000-\\u001f\\u2028\\u2029]+/g, ', ').trim();"   # a line break in the address made the CSS string invalid: the line stayed empty
             " const a = s.attributes; if (!t && a.latitude != null && hass.config.latitude != null) { const r = x => x * Math.PI / 180, l1 = r(hass.config.latitude), l2 = r(a.latitude),"
             " q = Math.sin((l2 - l1) / 2) ** 2 + Math.cos(l1) * Math.cos(l2) * Math.sin(r(a.longitude - hass.config.longitude) / 2) ** 2; t = Math.round(12742 * Math.asin(Math.sqrt(q))) + ' km'; }"
-            " return t ? %s : ''; })()}\n") % (person, "hass.states['%s']" % sensor if sensor else "null", "hass.states['%s']" % act if act else "null",
+            " return t ? %s : ''; })()}\n") % (person, "hass.states['%s']" % sensor if sensor else "null", "hass.states['%s']" % act if act else "null", person,
              json.dumps(place_css(".bubble-state", "@@")).replace("@@", '" + String(t).replace(/[\\\\"\\\\\\\\]/g, "") + "'))
 
 

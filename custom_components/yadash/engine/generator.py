@@ -155,6 +155,7 @@ NO_WATER_CSS = (".circle-container.water { visibility: hidden !important; }\n"  
                 ".row:has(> .circle-container.water.bottom):not(:has(> .circle-container.battery)) { display: none !important; }\n"   # water was the only bottom circle (with gas): no empty bottom row
                 ".card-content:not(:has(.circle-container.battery)) .lines.high { bottom: 0 !important; height: 146px !important; }\n")   # HA raises the lines for gas + water; with that bottom row hidden they go back down
 AC_CONTROLS_CSS = ":host(:not([data-full-row])) hui-card-features { display: none; }\n"
+OFFLINE_SENSOR = "sensor.yadash_offline_devices"   # the built-in offline scan (sensor.py OfflineDevicesSensor), attribute devices
 OFFLINE_RATE = 30   # s: the offline-devices part of the errors alert sensor renders at most this often
 FOLD_CSS = ":host { display: var(--yadash-fold-%s, block) !important; }\n"   # (the browser also hides the card's grid cell, yadash-fold.js)
 # a group heading that collapses: a chevron at the end of its line (up = open, down = collapsed), and while collapsed the number of cards in it
@@ -488,7 +489,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def room_alert_tpl(rid):
         off = H.get("offline_devices_entity")
         quiet = [e for e in MP_ALL.get(rid, []) + AREA_MP.get(rid, []) if e not in rooms.get(rid, {}).get("media_player", [])] + [e for e in AREA_MP.get(rid, []) if e not in LOUD]   # players not shown in the room (excluded, hidden), or quiet: no alert
-        return ("{% set al = namespace(a=0,n=0,d=[]) %}{% for e in area_entities('" + rid + "') | reject('in', " + lst(sorted(set(X_ENT.get(rid, [])) | IGN_E)) + ") %}{% set dc = state_attr(e,'device_class') %}"
+        # the alert entities of the area, listed at generation time (a new one comes with the regeneration after its registry change): the room sensor
+        # then listens to these only, not to the 150-500 entities of the area (power, energy, CPU sensors re-rendered it hundreds of times a minute)
+        skip_e = set(X_ENT.get(rid, [])) | IGN_E
+        AE = sorted(e for e in area_entities_cached(snap).get(rid, []) if e not in skip_e and (e.startswith("media_player.")
+                    or (e.startswith("binary_sensor.") and (st.get(e) or {}).get("attributes", {}).get("device_class") in ("smoke", "moisture", "gas", "carbon_monoxide", "battery"))
+                    or (e.startswith("sensor.") and (st.get(e) or {}).get("attributes", {}).get("device_class") == "battery")))
+        return ("{% set al = namespace(a=0,n=0,d=[]) %}{% for e in " + lst(AE) + " %}{% set dc = state_attr(e,'device_class') %}"
                 "{% if e.startswith('binary_sensor.') and dc in ['smoke','moisture','gas','carbon_monoxide'] and is_state(e,'on') %}{% set al.a = al.a + 1 %}{% set al.n = al.n + 1 %}"
                 "{% elif e.startswith('media_player.') and is_state(e,'unavailable') and e not in " + lst(quiet) + " %}{% set al.a = al.a + 1 %}{% set al.n = al.n + 1 %}"
                 "{% elif dc == 'battery' and ((e.startswith('sensor.') and states(e)|float(100) < 20) or (e.startswith('binary_sensor.') and is_state(e,'on'))) and (device_id(e) or e) not in al.d %}{% set al.d = al.d + [device_id(e) or e] %}{% set al.n = al.n + 1 %}{% endif %}{% endfor %}"   # battery: once per device
@@ -632,6 +639,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     WALERTS = weather_alerts(snap)
     def car_badge(ch, plug): return "{{ 'mdi:lightning-bolt' if " + ch + " else 'mdi:power-plug' if " + plug + " else '' }}"   # a bolt while charging, a plug when plugged in, else none
     def car_badge_color(ch): return "{{ 'green' if " + ch + " else 'blue' }}"
+    def car_ring(bat): return {"yadash_ring": bat}   # a ring around the car icon, filled to the battery level, in the icon colour (bubble.ring_css)
 
     def status_cards():   # weather icon, front door lock, car (each optional)
         base = {"type": "custom:mushroom-template-card", "layout": "vertical", "fill_container": True, "grid_options": {"columns": 2, "rows": 1}}
@@ -660,7 +668,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             out["car"] = dict(base, entity=CAR["entity"], icon="mdi:car-electric",
                               icon_color="{% set b = " + BAT + " %}{{ 'green' if " + CH + " else 'red' if b < 20 else 'orange' if b < 40 else 'blue' }}",
                               badge_icon=car_badge(CH, "is_state('" + CAR["plug"] + "','on')" if CAR.get("plug") else "false"), badge_color=car_badge_color(CH),
-                              tap_action={"action": "navigate", "navigation_path": "#cars"} if CAR.get("cards") else {"action": "more-info"})
+                              tap_action={"action": "navigate", "navigation_path": "#cars"} if CAR.get("cards") else {"action": "more-info"}, **(car_ring(BAT) if CAR.get("battery") else {}))
         return out
 
     def cars_popup():
@@ -1774,6 +1782,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     PICKS: dict[str, Any] = {"rooms": {}, "home": {}}   # what the generator picks when nothing is chosen: the forms show these (the same code decides)
     AL = H.get("alerts") or {}
     ALERT_TPL: dict[str, Any] | None = None
+    OFFLINE_SCAN: dict[str, Any] | None = None   # the ignore lists of the built-in offline scan (sensor.py OfflineDevicesSensor); None = not used
     OPENINGS: list[str] = []   # the doors and windows of the #openings pop-up and the doors tile (detected, or the stored list; hidden ones left out)
     OPEN_KIND: dict[str, str] = {}   # each one's level now: red / orange when open, inside (never an alert)
     _dev_ents: dict[str, list[str]] = {}
@@ -1801,7 +1810,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return next((x for x in _dev_ents.get(d) or [] if x != e and "tilt" in x.split(".", 1)[1] and x.split(".")[0] in ("binary_sensor", "sensor") and x in st), None) if d else None
 
     def safety_cards():
-        nonlocal ALERT_TPL, OPENINGS, OPEN_KIND
+        nonlocal ALERT_TPL, OPENINGS, OPEN_KIND, OFFLINE_SCAN
         base = {"type": "custom:mushroom-template-card", "layout": "horizontal", "fill_container": True, "grid_options": {"columns": 4, "rows": 1}}
         skip = set(AL.get("exclude") or []) | {e for v in X_ENT.values() for e in v}
         hidden = {e["entity_id"] for e in snap.get("entities", []) if e.get("hidden_by") or e.get("disabled_by")}
@@ -1847,26 +1856,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             return lst(sorted(e for e, v in st.items() if e.startswith(dom + ".") and v["attributes"].get("device_class") in cl and e not in skip and e not in IGN_E and e not in disabled))
         LD, LB, LBB = dyn("binary_sensor", classes), dyn("sensor", ["battery"]), dyn("binary_sensor", ["battery"])
         off = H.get("offline_devices_entity")
-        # Built-in detection (offline_devices_entity unset): same semantics as packages/offline_devices.yaml, per DEVICE: one connectivity binary_sensor decides,
-        # else all relevant entities unavailable; only after 10 minutes; disabled devices, label offline_ignore and mobile_app / private_ble_device ignored (owner 2026-12-14: hidden entities count).
-        # Candidates come from the unavailable states plus the connectivity sensors that are not on (one filtered pass), the rest is per device.
-        BUILTIN_OFF = ("{% set ig = namespace(e=label_entities('offline_ignore') + integration_entities('mobile_app') + integration_entities('private_ble_device') + " + lst(NO_ALERT) + ", d=label_devices('offline_ignore') + " + lst(NO_ALERT_DEV) + ") %}"
-                       "{% set lim = now() - timedelta(minutes=10) %}"
-                       "{% set cand = (states | selectattr('state','eq','unavailable') | map(attribute='entity_id') | map('device_id') | reject('none') | list)"
-                       " + (states.binary_sensor | selectattr('attributes.device_class','eq','connectivity') | rejectattr('state','eq','on') | map(attribute='entity_id') | map('device_id') | reject('none') | list) %}"
-                       "{% set od = namespace(n=[]) %}"
-                       "{% for d in cand | unique | reject('in', ig.d) %}{% if not device_attr(d,'disabled_by') %}"
-                       "{% set ents = device_entities(d) | reject('in', ig.e) | list %}"
-                       "{% set conn = ents | select('match','^binary_sensor[.]') | select('is_state_attr','device_class','connectivity') | list %}"
-                       "{% set rel = ents | select('match','^(light|switch|sensor|binary_sensor|cover|climate|lock|fan|media_player|vacuum|camera|humidifier|water_heater|siren|alarm_control_panel|device_tracker|remote|valve|lawn_mower)[.]') | reject('is_state_attr','restored',true) | list %}"
-                       "{% set rel = (rel | reject('match','^(media_player|remote)[.]') | list) + (rel | select('in', " + lst(LOUD_ALL) + ") | list) %}"
-                       "{% set un = rel | select('is_state','unavailable') | list %}"
-                       "{% set lc = namespace(r=true) %}{% for e in un %}{% if states[e].last_changed >= lim %}{% set lc.r = false %}{% endif %}{% endfor %}"
-                       "{% if conn | count == 1 %}{% set off = states[conn[0]].state in ['off','unavailable'] and states[conn[0]].last_changed < lim %}"
-                       "{% else %}{% set off = rel | count > 0 and un | count == rel | count and lc.r %}{% endif %}"
-                       "{% if off %}{% set od.n = od.n + [{'n': device_attr(d,'name_by_user') or device_attr(d,'name'), 'd': d, 'a': area_name(d) or ''}] %}{% endif %}"
-                       "{% endif %}{% endfor %}")
-        OFF = ("{% set od = namespace(n=(state_attr('" + off + "','devices') or []) | rejectattr('d', 'in', " + lst(NO_ALERT_DEV) + ") | list) %}" if off else BUILTIN_OFF)
+        # Built-in detection (offline_devices_entity unset): YADASH's own sensor (sensor.py OfflineDevicesSensor, engine/offline.py) scans the devices in
+        # Python every 5 minutes, with the same rules as the live template it replaces (that one read every state and re-rendered on every change).
+        OFFLINE_SCAN = None if off else {"ignore_entities": NO_ALERT, "ignore_devices": NO_ALERT_DEV, "loud": LOUD_ALL}
+        OFF = "{% set od = namespace(n=(state_attr('" + (off or OFFLINE_SENSOR) + "','devices') or []) | rejectattr('d', 'in', " + lst(NO_ALERT_DEV) + ") | list) %}"
         off_part = "{% for n in od.n %}{% set it.l = it.l + [{'k':'offline','n':n.n,'d':n.d,'a':n.a}] %}{% endfor %}"
         dan_part = "{% for e in " + LD + " %}{% if is_state(e,'on') %}{% set it.l = it.l + [{'k':'danger','n':state_attr(e,'friendly_name'),'e':e,'d':device_id(e) or '','a':area_name(e) or ''}] %}{% endif %}{% endfor %}"
         # owner 2026-12-14: one item per device (some devices have several battery entities): the lowest level, else the binary sensor; an entity without a device is its own item
@@ -1875,7 +1868,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     "{% for e in " + LBB + " %}{% if is_state(e,'on') %}{% set bt.b = bt.b + [{'k':'battery','n':state_attr(e,'friendly_name'),'e':e,'d':device_id(e) or '','a':area_name(e) or '','v':-1}] %}{% endif %}{% endfor %}"
                     "{% for x in (bt.l | sort(attribute='v')) + bt.b %}{% if (x.d or x.e) not in bt.s %}{% set bt.s = bt.s + [x.d or x.e] %}{% set it.l = it.l + [x] %}{% endif %}{% endfor %}")
         WARN = lambda fin: "{% set it = namespace(l=[]) %}" + bat_part + fin
-        # errors = offline devices + danger. The offline part scans every state (unavailable entities, then per device): its own template, rendered at
+        # errors = offline devices + danger. The offline part reads the devices attribute of one offline sensor: its own template, rendered at
         # most every OFFLINE_RATE s (a device counts as offline after 10 minutes anyway); the danger part watches its listed entities and stays immediate.
         # The sensor joins the two lists (offline first, as before) and its state is their count.
         ALERT_TPL = {"errors": {"items_offline": OFF + "{% set it = namespace(l=[]) %}" + off_part + "{{ it.l }}", "items_danger": "{% set it = namespace(l=[]) %}" + dan_part + "{{ it.l }}",
@@ -2085,7 +2078,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             tiles.append({"type": "custom:mushroom-template-card", "layout": "vertical", "fill_container": True, "grid_options": {"columns": 2, "rows": 1}, "entity": b, "icon": "mdi:car-electric",   # the look of the personal car tile: icon + battery badge
                           "icon_color": "{% set b = " + BAT + " %}{{ 'green' if " + CH + " else 'red' if b < 20 else 'orange' if b < 40 else 'blue' }}",
                           "badge_icon": car_badge(CH, "is_state('" + c["plug"] + "','on')" if c.get("plug") else "false"), "badge_color": car_badge_color(CH),
-                          "tap_action": {"action": "navigate", "navigation_path": h}})
+                          "tap_action": {"action": "navigate", "navigation_path": h}, **car_ring(BAT)})
             tl = []
             for k, nm in (("charge_switch", "Charging"), ("charge_button", "Start charging")):
                 if c.get(k):
@@ -2129,7 +2122,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             BAT = "(" + BAT + ") | min if (" + BAT + ") else 0"
             col = "{% set b = " + BAT + " %}{{ 'green' if " + CH + " else 'red' if b < 20 else 'orange' if b < 40 else 'blue' }}"
             PLS = [("is_state('" + c["plug"] + "','on')") for c in cars if c.get("plug")]
-            tiles = [dict(tiles[0], icon_color=col, badge_color=car_badge_color(CH), tap_action={"action": "navigate", "navigation_path": "#ev-cars"},
+            tiles = [dict(tiles[0], icon_color=col, badge_color=car_badge_color(CH), **car_ring(BAT), tap_action={"action": "navigate", "navigation_path": "#ev-cars"},
                           badge_icon=car_badge(CH, "(" + " or ".join(PLS) + ")" if PLS else "false"))]
             for p_ in pops: RAW_POPS.setdefault(p_["hash"], {"name": p_["name"], "cards": list(p_["cards"])})   # edit mode: each car in the Cars pop-up is edited as its own pop-up
             sw = {"type": "custom:yadash-ev-cars-card", "cars": [{"name": p["name"], "hash": p["hash"], "cards": pop_cards(p["hash"], p["cards"]) if p["hash"] in POPS else p["cards"]} for p in pops], "grid_options": {"columns": 12}}   # a pop-up of one car edited earlier keeps those settings
@@ -2378,7 +2371,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _T("end"); _T.note("rooms %d" % len(rooms)); _T.log()
     BB.convert(RAW_POPS); BB.convert(MEDIA_POPS)   # the pop-up card lists of edit mode: Bubble too (the dashboard itself was converted before styles_pass)
     for _x in (conf, RAW_POPS, MEDIA_POPS): own_chips_pass(_x)   # the music card chips too: no Mushroom card is left
-    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST}
+    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "offline_scan": OFFLINE_SCAN, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST}
 
 
 def _no_hue(x):

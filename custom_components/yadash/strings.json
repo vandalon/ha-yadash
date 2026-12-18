@@ -123,6 +123,7 @@
           "snapshot_camera": "Camera on the main screen tile",
           "vacuum": "Robot vacuum",
           "person_popups": "Pop-up per person",
+          "place_lookup": "Look up the town online",
           "outdoor_temperature": "Outside temperature",
           "outdoor_humidity": "Outside humidity",
           "climate_main": "Main thermostat",
@@ -161,6 +162,7 @@
           "ev_names": "Settings per car"
         },
         "data_description": {
+          "place_lookup": "Sends the position of an away person to OpenStreetMap to find the town. Off: the distance shows.",
           "climate_main": "The thermostat on the main screen. Empty: the first thermostat found.",
           "climate_acs": "Climate devices with their own tile on the main screen. Air conditioners are added automatically. Empty: none.",
           "climate_details": "A name instead of the device's own, and what its pop-up shows (the thermostat card, or only the cards you add).",

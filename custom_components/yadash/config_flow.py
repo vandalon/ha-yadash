@@ -709,6 +709,7 @@ def home_fields(snap, h, details: bool) -> dict:
         t = effective_home(snap, h).get("tts") or {}   # nothing stored: the detected speakers (the same default the dashboard uses)
         f.update({
             vol.Optional("person_popups", default=h.get("person_popups", True)): BOOL,
+            vol.Optional("place_lookup", default=h.get("place_lookup", False)): BOOL,   # the town of an away person looked up online (sensor.py PlaceSensor): off by default
             vol.Optional("snapshot_interval", default=h.get("snapshot_interval", 30)): num(5, 600),
             vol.Optional("snapshot_fit", default=h.get("snapshot_fit", "cover")): choice([("cover", "Fill the tile (crop the edges)"), ("contain", "Show the whole picture")]),
             _opt("outdoor_temperature", h.get("outdoor_temperature")): ent("sensor", device_class="temperature"),
@@ -749,7 +750,7 @@ def home_apply(snap, h, u) -> dict:
         if part:
             h[sec] = _store(h.get(sec) or {}, part)
             if not h[sec]: h.pop(sec)
-    h2 = _store(h, u, {"person_popups": True, "snapshot_interval": 30, "snapshot_fit": "cover"})
+    h2 = _store(h, u, {"person_popups": True, "place_lookup": False, "snapshot_interval": 30, "snapshot_fit": "cover"})
     if has_vac: h2["vacuum"] = _store(h2.get("vacuum") or {}, {"entity": vac})
     if has_al: h2["alerts"] = _store(h2.get("alerts") or {}, {"enabled": al}, {"enabled": True})
     if has_as: h2["assistant"] = _store(h2.get("assistant") or {}, {"enabled": asi}, {"enabled": assistant_card_available(snap)})   # the default is on when HA has Assist: an explicit off is stored
@@ -1013,14 +1014,14 @@ def climate_apply(snap, h, u) -> dict:
 
 
 HOME_SECTIONS = {
-    "people": ("People", ("people", "person_popups")), "weather": ("Weather", ("weather",)),
+    "people": ("People", ("people", "person_popups", "place_lookup")), "weather": ("Weather", ("weather",)),
     "cameras": ("Cameras", ("cameras", "snapshot_camera", "snapshot_interval", "snapshot_fit")), "vacuum": ("Robot vacuum", ("vacuum",)), "ev": ("Electric cars", EV_KEYS), "locks": ("Locks", LOCK_KEYS), "alarm": ("Alarm", ALARM_KEYS), "alerts": ("Alerts", ALERT_KEYS), "doors": ("Doors and windows", DOOR_KEYS), "assist": ("Voice assistant", ("assist_pipeline",)),
     "talk": ("Announce field", ("tts_players", "tts_hint", "tts_engine", "tts_language", "tts_voice", "tts_script", "tts_intercom", "tts_intercom_max", "tts_intercom_auto_send", "tts_intercom_wait")), "climate": ("Climate", CLIMATE_KEYS),
     "outside": ("Outside", ("outdoor_temperature", "outdoor_humidity")), "power": ("Energy", None),
     "media": ("Media players", ()),   # the media carousel of the main screen (and the players that take its place): hidden with its x, the players stay in the room pop-ups
 }
 SECTION_STORED = {   # what Reset to defaults removes per section (home.<key> or home.<key>.<sub>)
-    "people": ("people", "person_popups"), "weather": ("weather",), "cameras": ("cameras_popup.cameras", "snapshot_camera", "snapshot_interval", "snapshot_fit"),
+    "people": ("people", "person_popups", "place_lookup"), "weather": ("weather",), "cameras": ("cameras_popup.cameras", "snapshot_camera", "snapshot_interval", "snapshot_fit"),
     "vacuum": ("vacuum.entity",), "ev": ("ev",), "locks": ("locks", "lock"), "alarm": ("alarm",), "doors": ("alerts.doors_tile",) + tuple("alerts." + k for k in DOOR_KEYS), "alerts": ("alerts.enabled", "alerts.exclude", "alerts.ignore_devices", "alerts.ignore_patterns", "alerts.battery_threshold", "alerts.safety_classes"), "assist": ("assistant.enabled", "assistant.pipeline"), "talk": ("tts.players", "tts.hint", "tts.engine", "tts.language", "tts.voice", "tts.script", "tts.intercom", "tts.intercom_max", "tts.intercom_auto_send", "tts.intercom_wait"),
     "climate": ("climate.main", "climate.main_name", "climate.main_card", "climate.acs"), "outside": ("outdoor_temperature", "outdoor_humidity"), "power": ("power",), "media": ()}
 
