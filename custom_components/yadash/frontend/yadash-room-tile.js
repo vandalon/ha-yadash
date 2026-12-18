@@ -65,6 +65,8 @@
     ha-icon { position: relative; }
     .badge { position: absolute; right: -3px; top: -3px; width: 16px; height: 16px; border-radius: 50%; display: none; align-items: center; justify-content: center; color: #fff; --mdc-icon-size: 12px; background: var(--bd, #2196f3); }
     .al { position: absolute; left: 2.5px; top: 3px; width: 16px; height: 16px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; color: #fff; z-index: 2; display: var(--room-alert, none); background: #e03a3a; }
+    .al ha-icon { display: none; --mdc-icon-size: 12px; }
+    .al.bat { background: var(--orange-color, #ff9800); } .al.bat b { display: none; } .al.bat ha-icon { display: flex; align-items: center; justify-content: center; height: 16px; }   /* a low battery, no red alert: orange dot with a battery icon */
     .l { display: flex; align-items: center; gap: 3px; min-width: 0; }
     .l > div { min-width: 0; }
     .pw { display: none; flex: none; margin-left: auto; align-items: center; font-size: 12px; line-height: 16px; white-space: nowrap; color: var(--secondary-text-color); }
@@ -97,9 +99,9 @@
       this._c = c; this._key = null;   // drawn again: a new name, subtitle, pet or badge_first shows even when the values did not change
       if (!this._root) {
         this._root = this.attachShadow({ mode: "open" });
-        this._root.innerHTML = `<style>${CSS}</style><ha-card><div class="ic"><ha-icon></ha-icon><span class="badge"><ha-icon></ha-icon></span><span class="al">!</span></div><div class="tx"><div class="l l1"><div class="p"></div><span class="pw"><ha-icon icon="mdi:flash"></ha-icon><span></span></span></div><div class="l l2"><div class="s"></div><span class="pw"><ha-icon icon="mdi:flash"></ha-icon><span></span></span></div></div></ha-card>`;
+        this._root.innerHTML = `<style>${CSS}</style><ha-card><div class="ic"><ha-icon></ha-icon><span class="badge"><ha-icon></ha-icon></span><span class="al"><b>!</b><ha-icon icon="mdi:battery-alert-variant-outline"></ha-icon></span></div><div class="tx"><div class="l l1"><div class="p"></div><span class="pw"><ha-icon icon="mdi:flash"></ha-icon><span></span></span></div><div class="l l2"><div class="s"></div><span class="pw"><ha-icon icon="mdi:flash"></ha-icon><span></span></span></div></div></ha-card>`;
         const q = (s) => this._root.querySelector(s);
-        this._e = { card: q("ha-card"), ic: q(".ic"), icon: q(".ic > ha-icon"), badge: q(".badge"), bicon: q(".badge ha-icon"), p: q(".p"), s: q(".s"), l1: q(".l1"), w1: q(".l1 .pw"), w2: q(".l2 .pw") };
+        this._e = { card: q("ha-card"), ic: q(".ic"), icon: q(".ic > ha-icon"), badge: q(".badge"), bicon: q(".badge ha-icon"), al: q(".al"), p: q(".p"), s: q(".s"), l1: q(".l1"), w1: q(".l1 .pw"), w2: q(".l2 .pw") };
         if (window.ResizeObserver) new ResizeObserver(() => this._place()).observe(this._e.card);
         this._wire();
       }
@@ -137,7 +139,8 @@
       e.ic.style.setProperty("--ic", colour(v.color));
       const bg = typeof v.bg === "string" ? v.bg : ""; this.style.setProperty("--glass-rim-tint", /^rgba?\(/.test(bg) ? bg : "");   // the glass rim reflects the light colour (glass.js RIM_CSS)
       if (bg) this.style.setProperty("--room-bg", /^rgba?\(/.test(bg) ? "color-mix(in oklab, " + bg + " var(--yadash-soft-mix, 100%), white)" : bg);   // a tint from the lights: pastel in light mode (glass.yaml) else this.style.removeProperty("--room-bg");
-      const al = String(v.alert == null ? "0" : v.alert); this.style.setProperty("--room-alert", al === "0" || al === "" ? "none" : "block");
+      const al = String(v.alert == null ? "0" : v.alert), red = !(al === "0" || al === ""), low = !red && (parseInt(v.battery, 10) || 0) > 0;   // red wins over a low battery
+      this.style.setProperty("--room-alert", red || low ? "block" : "none"); e.al.classList.toggle("bat", low);
       const motion = truthy(v.motion), pet = truthy(v.pet);
       let bi = "", bc = "var(--info-color, #2196f3)";
       if (c.pet && c.badge_first === "pet") { bi = pet ? "mdi:paw" : motion ? "mdi:motion-sensor" : ""; bc = pet ? "var(--orange-color, #ff9800)" : bc; }

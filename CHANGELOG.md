@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A room tile shows an orange dot with a battery icon when a device in the room has a low battery. Before, the room tile counted low batteries but did not show them. A red alert on the same tile shows instead of the orange dot.
+- The alerts pop-up on the Home screen lists integrations that failed to start or keep retrying, in a new Integrations group. The alert tile shows their number as a fourth item. A tap on a row opens the page of the integration.
+- The alert badge of a room tile does less work. It reads only the alarm sensors and the media players of the room. It does not read the battery sensors any more, because the badge never showed them.
+- The domain tabs in the top bar (Lights, Switches, Sensors and the others) show only for administrators. A new administrator sees them after the next rebuild of the dashboard.
 - The room tiles made Home Assistant busy. The alert badge of each room read every entity in the room. A busy power, energy or CPU sensor then updated the room tile hundreds of times a minute. Now each room reads only its alarm sensors, battery sensors and media players.
 - The offline-devices check of the alerts read every state of the house, and it ran again on each change. Now the new sensor YADASH offline devices does this check every 5 minutes, and the alerts read that sensor.
 - The car tile on the Home screen has a ring around the icon. The ring fills to the battery level, in the color of the icon. With two or more cars, it shows the car with the lowest battery.

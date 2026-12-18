@@ -43,7 +43,7 @@ def test_excluded_players_start_hidden_and_get_no_talk_field_or_alert():
     out = T.generator.generate(s, P)
     assert all(c["players"] == [PL] for c in T._walk(out) if c.get("type") == "custom:tts-pill")
     alert = out["room_sensors"]["living"]["alert"]
-    assert "media_player.tablet" in alert and "e not in" in alert   # the unavailable browser never raises the room alert
+    assert "media_player.tablet" not in alert   # the unavailable browser never raises the room alert: not in the list of players checked
 
 
 def test_linked_pair_shows_the_music_assistant_player():

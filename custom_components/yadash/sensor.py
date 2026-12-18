@@ -40,6 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     done = {x.entity_id for x in hass.states.async_all("climate") if needs_estimate(x.attributes)}
     ents += [ClimateActionSensor(hass, mgr, e, W) for e in sorted(done)]   # heat or cool in auto mode, for climates that do not say it
     if hass.states.async_entity_ids("person"): ents.append(PlaceSensor(hass, mgr))   # the town of an away person, looked up online when the People pop-up setting is on
+    if mgr.result.get("alerts"): ents.append(FailedIntegrationsSensor(hass, mgr))   # failed integrations in the errors alerts (Home alerts pop-up)
     if mgr.result.get("offline_scan") is not None: ents.append(OfflineDevicesSensor(hass, mgr))   # built-in offline detection, every 5 minutes (no offline_devices_entity)
     add(ents)
 
@@ -549,3 +550,42 @@ class OfflineDevicesSensor(SensorEntity):
         found = scan(states, ent_dev, dev_ents, devices, ign_e, ign_d, set(cfg.get("loud") or []), dt_util.utcnow())
         if found != self._devices:
             self._devices = found; self.async_write_ha_state()
+
+
+class FailedIntegrationsSensor(SensorEntity):
+    """The integrations that failed to start or keep retrying (config entry state setup_error, setup_retry, migration_error, failed_unload).
+    State: the count; attribute items: [{"k": "integration", "n": title, "m": reason, "i": domain, "s": "failed" | "retry"}], read by the errors
+    alert sensor. Updated when a config entry changes (no polling, no template). Disabled and ignored entries are never loaded: not listed."""
+    _attr_should_poll = False
+    _attr_icon = "mdi:puzzle-remove"
+    _unrecorded_attributes = frozenset({"items"})
+
+    def __init__(self, hass: HomeAssistant, mgr) -> None:
+        from .engine.generator import FAILED_INT_SENSOR
+        self.hass = hass; self._mgr = mgr
+        self._attr_unique_id = f"{mgr.entry.entry_id}_failed_integrations"
+        self.entity_id = FAILED_INT_SENSOR
+        self._attr_name = "YADASH failed integrations"
+        self._items: list[dict[str, str]] = []
+
+    @property
+    def native_value(self): return len(self._items)
+
+    @property
+    def extra_state_attributes(self): return {"items": list(self._items)}
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._scan))
+        self._scan()
+
+    @callback
+    def _scan(self, *_args) -> None:
+        from homeassistant.config_entries import ConfigEntryState as S
+        bad = {S.SETUP_ERROR: "failed", S.MIGRATION_ERROR: "failed", S.FAILED_UNLOAD: "failed", S.SETUP_RETRY: "retry"}
+        found = [{"k": "integration", "n": x.title or x.domain, "m": x.reason or ("Retrying setup" if bad[x.state] == "retry" else "Setup failed"), "i": x.domain, "s": bad[x.state]}
+                 for x in self.hass.config_entries.async_entries() if x.state in bad and not x.disabled_by]
+        found.sort(key=lambda d: (d["s"] != "failed", d["n"].lower()))
+        if found != self._items:
+            self._items = found
+            if self.hass is not None and self.entity_id: self.async_write_ha_state()

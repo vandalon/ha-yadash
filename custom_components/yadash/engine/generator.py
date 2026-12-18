@@ -155,6 +155,7 @@ NO_WATER_CSS = (".circle-container.water { visibility: hidden !important; }\n"  
                 ".row:has(> .circle-container.water.bottom):not(:has(> .circle-container.battery)) { display: none !important; }\n"   # water was the only bottom circle (with gas): no empty bottom row
                 ".card-content:not(:has(.circle-container.battery)) .lines.high { bottom: 0 !important; height: 146px !important; }\n")   # HA raises the lines for gas + water; with that bottom row hidden they go back down
 AC_CONTROLS_CSS = ":host(:not([data-full-row])) hui-card-features { display: none; }\n"
+FAILED_INT_SENSOR = "sensor.yadash_failed_integrations"   # integrations that failed to start or keep retrying (sensor.py FailedIntegrationsSensor), attribute items
 OFFLINE_SENSOR = "sensor.yadash_offline_devices"   # the built-in offline scan (sensor.py OfflineDevicesSensor), attribute devices
 OFFLINE_RATE = 30   # s: the offline-devices part of the errors alert sensor renders at most this often
 FOLD_CSS = ":host { display: var(--yadash-fold-%s, block) !important; }\n"   # (the browser also hides the card's grid cell, yadash-fold.js)
@@ -492,15 +493,28 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         # the alert entities of the area, listed at generation time (a new one comes with the regeneration after its registry change): the room sensor
         # then listens to these only, not to the 150-500 entities of the area (power, energy, CPU sensors re-rendered it hundreds of times a minute)
         skip_e = set(X_ENT.get(rid, [])) | IGN_E
-        AE = sorted(e for e in area_entities_cached(snap).get(rid, []) if e not in skip_e and (e.startswith("media_player.")
-                    or (e.startswith("binary_sensor.") and (st.get(e) or {}).get("attributes", {}).get("device_class") in ("smoke", "moisture", "gas", "carbon_monoxide", "battery"))
-                    or (e.startswith("sensor.") and (st.get(e) or {}).get("attributes", {}).get("device_class") == "battery")))
-        return ("{% set al = namespace(a=0,n=0,d=[]) %}{% for e in " + lst(AE) + " %}{% set dc = state_attr(e,'device_class') %}"
-                "{% if e.startswith('binary_sensor.') and dc in ['smoke','moisture','gas','carbon_monoxide'] and is_state(e,'on') %}{% set al.a = al.a + 1 %}{% set al.n = al.n + 1 %}"
-                "{% elif e.startswith('media_player.') and is_state(e,'unavailable') and e not in " + lst(quiet) + " %}{% set al.a = al.a + 1 %}{% set al.n = al.n + 1 %}"
-                "{% elif dc == 'battery' and ((e.startswith('sensor.') and states(e)|float(100) < 20) or (e.startswith('binary_sensor.') and is_state(e,'on'))) and (device_id(e) or e) not in al.d %}{% set al.d = al.d + [device_id(e) or e] %}{% set al.n = al.n + 1 %}{% endif %}{% endfor %}"   # battery: once per device
+        AE = [e for e in sorted(area_entities_cached(snap).get(rid, [])) if e not in skip_e]
+        ALM = [e for e in AE if e.startswith("binary_sensor.") and (st.get(e) or {}).get("attributes", {}).get("device_class") in ("smoke", "moisture", "gas", "carbon_monoxide")]   # alarms: on = alert
+        MPA = [e for e in AE if e.startswith("media_player.") and e not in quiet]   # players: unavailable = alert
+        # one list per check, sorted out here: the template reads no device class and tests no domain per entity at each render (and Spook-type checks see no 'on' test on a number sensor)
+        cnt = [x for x in ((lst(ALM) + " | select('is_state','on') | list | count") if ALM else "", (lst(MPA) + " | select('is_state','unavailable') | list | count") if MPA else "") if x]
+        return ("{% set al = namespace(a=" + (" + ".join("(" + x + ")" for x in cnt) or "0") + ") %}"
                 + ("{% set offd = (state_attr('" + off + "','devices') or []) | map(attribute='d') | list %}{% for d in area_devices('" + rid + "') | reject('in', " + lst(sorted(IGN_D) + X_DEV.get(rid, []) + [d for d in {EDEV.get(e) for e in AREA_MP.get(rid, []) if e not in LOUD} - {None} if d not in LOUD_DEV]) + ") %}"
-                   "{% if d in offd %}{% set al.a = al.a + 1 %}{% set al.n = al.n + 1 %}{% endif %}{% endfor %}" if off else ""))
+                   "{% if d in offd %}{% set al.a = al.a + 1 %}{% endif %}{% endfor %}" if off else ""))
+
+    def room_battery_tpl(rid):
+        """The number of devices in the room with a low battery (orange dot on the room tile). One fixed list per check, grouped by device
+        at generation time: a device with several battery entities counts once. Same threshold and ignore lists as the Home alerts."""
+        thr = (H.get("alerts") or {}).get("battery_threshold", 20)
+        skip_e = set(X_ENT.get(rid, [])) | IGN_E
+        grp: dict[str, list[list[str]]] = {}
+        for e in sorted(area_entities_cached(snap).get(rid, [])):
+            dc = (st.get(e) or {}).get("attributes", {}).get("device_class")
+            if e in skip_e or dc != "battery" or EDEV.get(e) in IGN_D or not e.startswith(("sensor.", "binary_sensor.")): continue
+            grp.setdefault(EDEV.get(e) or e, [[], []])[0 if e.startswith("sensor.") else 1].append(e)
+        if not grp: return None
+        return ("{% set b = namespace(n=0) %}{% for s, bb in " + json.dumps(list(grp.values())) + " %}{% set lo = namespace(x=bb | select('is_state','on') | list | count > 0) %}"
+                "{% for e in s %}{% if states(e)|float(100) < " + str(thr) + " %}{% set lo.x = true %}{% endif %}{% endfor %}{% if lo.x %}{% set b.n = b.n + 1 %}{% endif %}{% endfor %}{{ b.n }}")
 
     ROOM_SENS: dict[str, dict[str, str]] = {}
 
@@ -520,6 +534,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         ROOM_SENS[rid] = {"name": "Room " + rid, "icon": icon(rid), "state": tpl, "color": color_tpl(L, "hex"), "bg": color_tpl(L, "bg"),
                           "motion": "{% set M = " + lst(Mo) + " %}{{ (M | select('is_state','on') | list | count) > 0 }}",
                           "playing": "{% set P = " + lst(Pl) + " %}" + MEDIA_KIND, "alert": room_alert_tpl(rid) + "{{ al.a }}"}
+        if (bt_ := room_battery_tpl(rid)): ROOM_SENS[rid]["battery"] = bt_
         if name_icons(rid): ROOM_SENS[rid].update(appliance_attrs(rid))
         PW_ = [e for e in r["sensor"] if e in st and st[e]["attributes"].get("device_class") == "power"]   # the room's power sensors as shown in its pop-up (hidden ones are out)
         PW_ = room_power(rid, PW_)   # hidden ones count too
@@ -1871,8 +1886,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         # errors = offline devices + danger. The offline part reads the devices attribute of one offline sensor: its own template, rendered at
         # most every OFFLINE_RATE s (a device counts as offline after 10 minutes anyway); the danger part watches its listed entities and stays immediate.
         # The sensor joins the two lists (offline first, as before) and its state is their count.
-        ALERT_TPL = {"errors": {"items_offline": OFF + "{% set it = namespace(l=[]) %}" + off_part + "{{ it.l }}", "items_danger": "{% set it = namespace(l=[]) %}" + dan_part + "{{ it.l }}",
-                                "merge": {"items": ["items_offline", "items_danger"]}, "rate_limit": {"items_offline": OFFLINE_RATE}, "state_from": "items"},
+        ALERT_TPL = {"errors": {"items_integrations": "{{ state_attr('" + FAILED_INT_SENSOR + "','items') or [] }}",   # failed integrations first (a Python sensor: changes only when an integration does)
+                                "items_offline": OFF + "{% set it = namespace(l=[]) %}" + off_part + "{{ it.l }}", "items_danger": "{% set it = namespace(l=[]) %}" + dan_part + "{{ it.l }}",
+                                "merge": {"items": ["items_integrations", "items_offline", "items_danger"]}, "rate_limit": {"items_offline": OFFLINE_RATE}, "state_from": "items"},
                      "warnings": {"items": WARN("{{ it.l }}"), "state_from": "items"}}   # the state is the count of items (one render, not two)
         SE, SW = G["alert_sensors"]
         alerts = dict(base, primary="", secondary="", tap_action={"action": "navigate", "navigation_path": "#alerts"})

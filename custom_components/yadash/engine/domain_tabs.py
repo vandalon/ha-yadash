@@ -148,5 +148,6 @@ def domain_views(snap: dict[str, Any], P: dict[str, Any]) -> list[dict]:
         if G.get("theme") and G["theme"] != "none": view["theme"] = G["theme"]
         from .assets import styles_pass
         styles_pass(view)   # card_mod -> styles, as on the home page (the group headings)
+        if snap.get("admins"): view["visible"] = [{"user": u} for u in snap["admins"]]   # the tab shows for administrators only (owner 2026-12-18)
         views.append(view)
     return views

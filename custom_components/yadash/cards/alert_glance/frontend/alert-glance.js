@@ -1,5 +1,5 @@
-/* alert-glance: three icons with counts for the Alerts tile (offline devices, safety sensors, low batteries); grey when 0.
-   config: { type: custom:alert-glance, errors: sensor with attribute items (k = offline|danger|battery), warnings?: sensor (state = count)  -- or --  template: Jinja template that renders JSON {"offline": n, "danger": n, "low": n},
+/* alert-glance: four icons with counts for the Alerts tile (failed integrations, offline devices, safety sensors, low batteries); grey when 0.
+   config: { type: custom:alert-glance, errors: sensor with attribute items (k = integration|offline|danger|battery), warnings?: sensor (state = count)  -- or --  template: Jinja template that renders JSON {"offline": n, "danger": n, "low": n},
              style?: css for the card element (e.g. position:absolute over a tile) }
    Auto-loaded by custom_components/alert_glance (no dashboard resource). */
 class AlertGlance extends HTMLElement {
@@ -21,7 +21,7 @@ class AlertGlance extends HTMLElement {
   _fromEntities() {   // entity mode: plain states, nothing to evaluate per client
     const s = this._hass.states, c = this._c, e = s[c.errors], w = c.warnings && s[c.warnings];
     const it = (e && e.attributes.items) || [], cnt = k => it.filter(x => x.k === k).length;
-    this._n = { offline: cnt("offline"), danger: cnt("danger"), low: w ? parseInt(w.state) || 0 : cnt("battery") }; this._draw();
+    this._n = { integration: cnt("integration"), offline: cnt("offline"), danger: cnt("danger"), low: w ? parseInt(w.state) || 0 : cnt("battery") }; this._draw();
   }
   connectedCallback() { if (this._c && this._c.errors) { if (this._hass) this._fromEntities(); } else this._sub(); }
   disconnectedCallback() { if (this._unsub) { this._unsub.then(u => u()).catch(() => {}); this._unsub = null; } }
@@ -35,7 +35,7 @@ class AlertGlance extends HTMLElement {
     const el = this.shadowRoot && this.shadowRoot.querySelector(".i"); if (!el) return;
     const n = this._n || {}, key = JSON.stringify(n); if (key === this._key) return; this._key = key;
     const it = (ic, v, col, name) => `<div class="it" style="color:${v ? col : "rgba(127,127,127,.45)"}"><ha-icon icon="${ic}"></ha-icon>${this._c.wide ? `<span><b>${v || 0}</b><small>${name}</small></span>` : v || 0}</div>`;
-    el.innerHTML = it("mdi:lan-disconnect", n.offline, "#f87171", "Offline") + it("mdi:smoke-detector-variant-alert", n.danger, "#f87171", "Sensors") + it("mdi:battery-alert-variant-outline", n.low, "#fbbf24", "Low battery");
+    el.innerHTML = it("mdi:puzzle-remove", n.integration, "#f87171", "Integrations") + it("mdi:lan-disconnect", n.offline, "#f87171", "Offline") + it("mdi:smoke-detector-variant-alert", n.danger, "#f87171", "Sensors") + it("mdi:battery-alert-variant-outline", n.low, "#fbbf24", "Low battery");
   }
   getCardSize() { return 1; }
   getGridOptions() { return { columns: 6, rows: 1 }; }
@@ -43,7 +43,7 @@ class AlertGlance extends HTMLElement {
 if (!customElements.get("alert-glance")) customElements.define("alert-glance", AlertGlance);
 
 /* alert-list: custom:alert-list  (the list in the Alerts pop-up). config: { template: Jinja template that renders a JSON list of
-   {k: "offline"|"danger"|"battery", n: name, a?: area, v?: battery % (-1 = low)}. Grouped rows with a coloured icon, area and a status badge. */
+   {k: "integration"|"offline"|"danger"|"battery", n: name, a?: area, m?: message (integration), i?: domain (integration), s?: "failed"|"retry", v?: battery % (-1 = low)}. Grouped rows with a coloured icon, area and a status badge. */
 const alKey = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return "al_cache:" + h; };   // last result per template (also filled by www/warmup.js)
 const alGet = t => { try { const o = JSON.parse(localStorage.getItem(alKey(t))); return o && Date.now() - o.t < 36e5 ? o.n : null; } catch (x) { return null; } };
 class AlertList extends HTMLElement {
@@ -90,21 +90,22 @@ class AlertList extends HTMLElement {
     const gone = this._gone || (this._gone = new Set()); for (const id of [...gone]) if (!(this._n || []).some(x => (x.e || x.d) === id)) gone.delete(id);   // the list caught up: forget it (so Un-ignore shows it again)
     const n = (this._n || []).filter(x => !gone.has(x.e || x.d)), key = JSON.stringify(n); if (key === this._key) return; this._key = key;   // gone: ignored here just now (the new list follows after the dashboard is made again)
     const esc = t => String(t == null ? "" : t).replace(/[&<>]/g, x => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[x]));
-    const G = [["offline", "Offline", "mdi:lan-disconnect", "#f87171"], ["danger", "Alarms", "mdi:smoke-detector-variant-alert", "#f87171"], ["battery", "Low battery", "mdi:battery-alert-variant-outline", "#fbbf24"]];
+    const G = [["integration", "Integrations", "mdi:puzzle-remove", "#f87171"], ["offline", "Offline", "mdi:lan-disconnect", "#f87171"], ["danger", "Alarms", "mdi:smoke-detector-variant-alert", "#f87171"], ["battery", "Low battery", "mdi:battery-alert-variant-outline", "#fbbf24"]];
     let html = "";
     for (const [k, t, ic, col] of G) {
       const rows = n.filter(x => x.k === k); if (!rows.length) continue;
       if (k === "battery") rows.sort((a, b) => (a.v < 0 ? 0 : a.v) - (b.v < 0 ? 0 : b.v));
       html += `<div class="g"><h5><span>${t}</span><span>${rows.length}</span></h5>` + rows.map(r => {
         const pct = k === "battery" && r.v >= 0, c = pct && r.v < 10 ? "#fb923c" : col;
-        const right = k === "offline" ? "Offline" : k === "danger" ? "Active" : pct ? `${Math.round(r.v)}%<div class="bar"><i style="width:${Math.max(4, r.v)}%"></i></div>` : "Low";
-        return `<div class="r" style="--c:${c}" data-d="${esc(r.d)}" data-e="${esc(r.e)}"><div class="ic"><ha-icon icon="${ic}"></ha-icon></div><div class="t"><b>${esc(r.n)}</b>${r.a ? `<small>${esc(r.a)}</small>` : ""}</div><div class="v">${right}</div>${this._c.ignore && (r.e || r.d) ? `<button class="ig" type="button" title="Ignore" aria-label="Ignore"><ha-icon icon="mdi:eye-off"></ha-icon><span class="tip">Tap again to ignore</span></button>` : ""}</div>`;
+        const right = k === "integration" ? (r.s === "retry" ? "Retrying" : "Failed") : k === "offline" ? "Offline" : k === "danger" ? "Active" : pct ? `${Math.round(r.v)}%<div class="bar"><i style="width:${Math.max(4, r.v)}%"></i></div>` : "Low";
+        return `<div class="r" style="--c:${c}" data-d="${esc(r.d)}" data-e="${esc(r.e)}" data-i="${esc(r.i)}"><div class="ic"><ha-icon icon="${ic}"></ha-icon></div><div class="t"><b>${esc(r.n)}</b>${r.a || r.m ? `<small>${esc(r.a || r.m)}</small>` : ""}</div><div class="v">${right}</div>${this._c.ignore && (r.e || r.d) ? `<button class="ig" type="button" title="Ignore" aria-label="Ignore"><ha-icon icon="mdi:eye-off"></ha-icon><span class="tip">Tap again to ignore</span></button>` : ""}</div>`;
       }).join("") + `</div>`;
     }
     el.onclick = ev => {   // row -> its device page (entity more-info if it has no device)
       const r = ev.target.closest && ev.target.closest(".r"); if (!r) return;
       const b = ev.target.closest(".ig"); if (b) { ev.stopPropagation(); this._ignore(r, b); return; }   // Ignore: tap twice, then never alert for it again
-      if (r.dataset.d) { sessionStorage.setItem("alertBack", location.pathname); history.pushState(null, "", "/config/devices/device/" + r.dataset.d); window.dispatchEvent(new CustomEvent("location-changed")); }
+      if (r.dataset.i) { sessionStorage.setItem("alertBack", location.pathname); history.pushState(null, "", "/config/integrations/integration/" + r.dataset.i); window.dispatchEvent(new CustomEvent("location-changed")); }   // a failed integration: its integration page
+      else if (r.dataset.d) { sessionStorage.setItem("alertBack", location.pathname); history.pushState(null, "", "/config/devices/device/" + r.dataset.d); window.dispatchEvent(new CustomEvent("location-changed")); }
       else if (r.dataset.e) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: r.dataset.e }, bubbles: true, composed: true }));
     };
     if (this._c.quiet) { this.style.display = html ? "" : "none"; this._empty = !html; this._cell(); if (!html) { el.innerHTML = ""; return; } }   // quiet (a room pop-up): nothing at all while all is fine, also no empty grid cell (its gap)

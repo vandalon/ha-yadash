@@ -735,13 +735,13 @@ def test_no_areas_gives_a_hint_not_an_empty_rooms_column():
 def test_room_alert_exclusions():
     al = lambda o: (gen(o)["room_sensors"]["living"]["alert"], json.dumps(gen(o)["offline_scan"]["loud"]))   # the players that count as offline (built-in scan)
     a, h = al({})
-    assert "'media_player.living_speaker'" in a.split("is_state(e,'unavailable') and e not in")[1].split("%}")[0]   # an unavailable speaker is no alert by default
+    assert "media_player.living_speaker" not in a   # an unavailable speaker is no alert by default: not in the list of players checked
     assert "media_player.living_speaker" not in h   # nor offline in the Home alerts
     a, h = al({"rooms": {"living": {"alert_exclude": ["binary_sensor.living_motion"]}}})
-    assert "'media_player.living_speaker'" not in a.split("is_state(e,'unavailable') and e not in")[1].split("%}")[0]
+    assert "'media_player.living_speaker'] | select('is_state','unavailable')" in a
     assert "binary_sensor.living_motion" not in a and "media_player.living_speaker" in h
     a, h = al({"rooms": {"living": {"alert_exclude": ["media_player.living_speaker"]}}})
-    assert "media_player.living_speaker" not in a.split("{% for e in ")[1].split(" %}")[0]   # an excluded entity is left out of the room's fixed alert list
+    assert "media_player.living_speaker" not in a   # an excluded entity is left out of the room's fixed alert lists
 
 
 def test_units_and_currency_from_ha():

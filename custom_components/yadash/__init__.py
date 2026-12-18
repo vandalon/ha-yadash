@@ -139,9 +139,17 @@ def build_snapshot(hass: HomeAssistant) -> dict[str, Any]:
     return _publish(snapshot_from_parts(snapshot_parts(hass)))
 
 
+async def async_admins(hass: HomeAssistant) -> list[str]:
+    """The ids of the active administrators (people, not system users): the domain tabs show for these only."""
+    auth = getattr(hass, "auth", None)   # none in the tests' fake hass: then the tabs show for everyone
+    return sorted(u.id for u in await auth.async_get_users() if u.is_admin and u.is_active and not u.system_generated) if auth else []
+
+
 async def async_build_snapshot(hass: HomeAssistant) -> dict[str, Any]:
     """The snapshot with the copying done in an executor job (only the references are taken on the event loop)."""
-    return _publish(await hass.async_add_executor_job(snapshot_from_parts, snapshot_parts(hass)))
+    snap = await hass.async_add_executor_job(snapshot_from_parts, snapshot_parts(hass))
+    snap["admins"] = await async_admins(hass)
+    return _publish(snap)
 
 
 _KEY_ATTRS = ("friendly_name", "device_class", "unit_of_measurement", "state_class", "supported_features", "supported_color_modes", "icon", "entity_id", "restored")
@@ -261,7 +269,8 @@ class Manager:
         T = T or Laps("build", False)   # debug timing (engine/timing.py)
         self.gen_opts = copy.deepcopy(dict(self.options))   # what this generation is made of (setup checks it: an edit saved during a reload)
         parts = snapshot_parts(self.hass); T("snapshot refs (loop)")
-        snap = _publish(await self.hass.async_add_executor_job(snapshot_from_parts, parts)); T("snapshot copy (executor)")
+        snap = await self.hass.async_add_executor_job(snapshot_from_parts, parts); snap["admins"] = await async_admins(self.hass)
+        snap = _publish(snap); T("snapshot copy (executor)")
         T.note("states %d, entities %d, devices %d, areas %d" % (len(snap.get("states") or ()), len(snap.get("entities") or ()), len(snap.get("devices") or ()), len(snap.get("areas") or ())))
         energy = await energy_prefs(self.hass); T("energy prefs")
         try:
