@@ -49,8 +49,11 @@
     }
     _render() {
       if (!this._hass || !this._config || !this._context) return;
+      const so = this.stateObj, mo = this._mode();
+      if (this._built && so === this._ls && mo === this._lm) return;   // the vacuum and its mode did not change: no work at every update of the house
       if (!this._built) this._build();
-      const so = this.stateObj, st = so ? so.state : "", r = this.shadowRoot;
+      this._ls = so; this._lm = mo;
+      const st = so ? so.state : "", r = this.shadowRoot;
       const go = r.querySelector(".go"), dock = r.querySelector(".dock"), cleaning = st === "cleaning";
       go.querySelector("ha-icon").icon = cleaning ? "mdi:pause" : "mdi:play"; go.label = cleaning ? "Pause" : "Start";
       go.toggleAttribute("glass-run", cleaning);

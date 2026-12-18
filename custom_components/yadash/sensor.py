@@ -162,7 +162,10 @@ class TemplateSensor(SensorEntity):
         """Write only a changed value; at most once per SENSOR_MIN_INTERVAL, except playing / alert changes (at once). A trailing write lands the last value."""
         cur = (self._attr_native_value if hasattr(self, "_attr_native_value") else None, tuple(sorted((k, str(v)) for k, v in self._attrs.items())))
         if cur == self._shown: return
-        fast = self._shown is None or any(dict(cur[1]).get(k) != dict(self._shown[1]).get(k) for k in SENSOR_FAST_ATTRS)
+        if self._shown is None: fast = True
+        else:
+            a, b = dict(cur[1]), dict(self._shown[1])   # once, not once per fast key
+            fast = any(a.get(k) != b.get(k) for k in SENSOR_FAST_ATTRS)
         wait = SENSOR_MIN_INTERVAL - (time.monotonic() - self._last)
         if not fast and wait > 0:
             if self._pending is None: self._pending = async_call_later(self.hass, wait, self._trail)
@@ -446,7 +449,9 @@ class PlaceSensor(SensorEntity):
 
     @callback
     def _changed(self, ev) -> None:
-        self.hass.async_create_task(self._check(ev.data["entity_id"]))
+        p = ev.data["entity_id"]
+        if not self._on() and p not in self._places: return   # lookup off (the default): no task at every GPS update of a person
+        self.hass.async_create_task(self._check(p))
 
     def _own_town(self, st) -> bool:   # a tracker of the person has a town or an address: the card uses that, no lookup
         import re
@@ -567,6 +572,7 @@ class FailedIntegrationsSensor(SensorEntity):
         self.entity_id = FAILED_INT_SENSOR
         self._attr_name = "YADASH failed integrations"
         self._items: list[dict[str, str]] = []
+        self._by: dict[str, dict[str, str]] = {}   # entry id -> item of the last scan
 
     @property
     def native_value(self): return len(self._items)
@@ -581,11 +587,9 @@ class FailedIntegrationsSensor(SensorEntity):
 
     @callback
     def _scan(self, *_args) -> None:
-        from homeassistant.config_entries import ConfigEntryState as S
-        bad = {S.SETUP_ERROR: "failed", S.MIGRATION_ERROR: "failed", S.FAILED_UNLOAD: "failed", S.SETUP_RETRY: "retry"}
-        found = [{"k": "integration", "n": x.title or x.domain, "m": x.reason or ("Retrying setup" if bad[x.state] == "retry" else "Setup failed"), "i": x.domain, "s": bad[x.state]}
-                 for x in self.hass.config_entries.async_entries() if x.state in bad and not x.disabled_by]
-        found.sort(key=lambda d: (d["s"] != "failed", d["n"].lower()))
+        from .engine.offline import failed_integrations
+        self._by = failed_integrations([(x.entry_id, x.title, x.domain, x.state.value, x.reason, x.disabled_by) for x in self.hass.config_entries.async_entries()], self._by)
+        found = sorted(self._by.values(), key=lambda d: (d["s"] != "failed", d["n"].lower()))
         if found != self._items:
             self._items = found
             if self.hass is not None and self.entity_id: self.async_write_ha_state()

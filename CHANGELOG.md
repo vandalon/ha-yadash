@@ -4,6 +4,8 @@
 
 - A room tile shows an orange dot with a battery icon when a device in the room has a low battery. Before, the room tile counted low batteries but did not show them. A red alert on the same tile shows instead of the orange dot.
 - The alerts pop-up on the Home screen lists integrations that failed to start or keep retrying, in a new Integrations group. The alert tile shows their number as a fourth item. A tap on a row opens the page of the integration.
+- The dashboard does less work at each update of the house. These cards now update only after a change of one of their own entities: the light sliders, the vacuum buttons, the graph legends, the top power list, the EV controls and the conditional chips. The doors tile reads the member list of the door groups, not each member. If the town lookup is off, a GPS update starts no work.
+- An integration that keeps retrying stays in the alerts during each retry. Before, the count went from 1 to 0 and back to 1 at each retry.
 - The alert badge of a room tile does less work. It reads only the alarm sensors and the media players of the room. It does not read the battery sensors any more, because the badge never showed them.
 - The domain tabs in the top bar (Lights, Switches, Sensors and the others) show only for administrators. A new administrator sees them after the next rebuild of the dashboard.
 - The room tiles made Home Assistant busy. The alert badge of each room read every entity in the room. A busy power, energy or CPU sensor then updated the room tile hundreds of times a minute. Now each room reads only its alarm sensors, battery sensors and media players.

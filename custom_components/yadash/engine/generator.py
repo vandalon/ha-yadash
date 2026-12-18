@@ -1852,8 +1852,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             fb = {e: ("orange" if CG else floor_kind(e)) for e in OPENINGS if e not in EX}   # the level when no group holds the sensor
             tilts = {e: t for e in OPENINGS if (t := tilt_of(e))}
             oc = ("{% set ex = " + json.dumps(EX) + " %}{% set fb = " + json.dumps(fb) + " %}{% set tl = " + json.dumps(tilts) + " %}"
-                  + "{% set og = " + ("expand('%s') | map(attribute='entity_id') | list" % OG if OG else "none") + " %}"
-                  + "{% set cg = " + ("expand('%s') | map(attribute='entity_id') | list" % CG if CG else "[]") + " %}"
+                  + "{% set og = " + ("(state_attr('%s', 'entity_id') or []) | list" % OG if OG else "none") + " %}"
+                  + "{% set cg = " + ("(state_attr('%s', 'entity_id') or []) | list" % CG if CG else "[]") + " %}"
                   + "{% set ns = namespace(r=0, o=0) %}{% for e in " + lst(OPENINGS) + " if is_state(e, 'on') %}"
                   + "{% set k = ex.get(e) or ('red' if e in cg else 'inside' if og is not none and e not in og else fb.get(e, 'orange')) %}"
                   + "{% if k == 'red' and tl.get(e) and states(tl[e]) in ['on', 'tilted'] %}{% set k = 'orange' %}{% endif %}"   # tilted: not fully open

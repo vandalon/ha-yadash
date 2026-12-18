@@ -314,6 +314,15 @@ const weatherSvg = t => `
   const isTpl = v => typeof v === "string" && v.includes("{");
 
   // ---- conditions (the subset Home Assistant cards use: state, numeric_state, user, screen, and, or, not; the old {entity, state} form)
+  const condIds = (cs) => {   // the entities that the conditions read; null when a screen condition is in them (that one does not follow the states)
+    const out = [];
+    const walk = c => { if (!c) return true; const k = c.condition || (c.entity ? "state" : "");
+      if (k === "screen") return false;
+      if (c.entity) out.push(c.entity);
+      for (const x of [c.above, c.below]) if (typeof x === "string" && x.includes(".")) out.push(x);
+      return (c.conditions || []).every(walk); };
+    return cs.every(walk) ? out : null;
+  };
   const met = (c, hass) => {
     if (!c) return true;
     const k = c.condition || (c.entity ? "state" : "");
@@ -456,9 +465,14 @@ const weatherSvg = t => `
   }
 
   class ConditionalChip extends HTMLElement {   // holds its chip in its light DOM, as Mushroom does
-    setConfig(c) { this._config = c; const inner = c.chip || {}; if (!this._el || this._el.__type !== inner.type) { if (this._el) this._el.remove(); this._el = makeChip(inner); if (this._el) { this._el.__type = inner.type; this.appendChild(this._el); } } else this._el.setConfig(inner); this._upd(); }
+    setConfig(c) { this._config = c; const inner = c.chip || {}; if (!this._el || this._el.__type !== inner.type) { if (this._el) this._el.remove(); this._el = makeChip(inner); if (this._el) { this._el.__type = inner.type; this.appendChild(this._el); } } else this._el.setConfig(inner); this._ids = undefined; this._lh = null; this._upd(); }
     set hass(h) { this._hass = h; if (this._el) this._el.hass = h; this._upd(); }
-    _upd() { if (!this._hass || !this._config) return; this.hidden = !(this._config.conditions || []).every(x => met(x, this._hass)); }
+    _upd() {
+      const h = this._hass; if (!h || !this._config) return;
+      if (this._ids === undefined) this._ids = condIds(this._config.conditions || []);
+      const p = this._lh; if (this._ids && p && p.user === h.user && this._ids.every(e => p.states[e] === h.states[e])) return;   // none of its entities changed: no check at every update of the house
+      this._lh = h; this.hidden = !(this._config.conditions || []).every(x => met(x, h));
+    }
   }
 
   const TYPES = { template: TemplateChip, entity: EntityChip, weather: WeatherChip, conditional: ConditionalChip };

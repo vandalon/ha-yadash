@@ -95,7 +95,8 @@ def test_groups_and_exceptions():
     lv = levels(T.popups(out)["#openings"])
     assert lv == {"Critical": ["binary_sensor.bed_window"], "Warning": ["binary_sensor.living_door"], "Ignored": ["binary_sensor.bed_door"]}   # a group is no door itself
     tpl = doors_tile(out)["icon"]
-    assert "expand('binary_sensor.outside')" in tpl and "expand('binary_sensor.critical')" in tpl   # the tile follows the groups live
+    assert "state_attr('binary_sensor.outside', 'entity_id')" in tpl and "state_attr('binary_sensor.critical', 'entity_id')" in tpl   # the tile follows the groups live
+    assert "expand(" not in tpl   # the member list of the group, not every member: a member change does not render the tile again
     out = T.gen({"home": {"alerts": {**al, "opening_kind": {"binary_sensor.bed_door": "red", "binary_sensor.bed_window": "inside"}}}}, s)
     lv = levels(T.popups(out)["#openings"])
     assert lv["Critical"] == ["binary_sensor.bed_door"] and lv["Ignored"] == ["binary_sensor.bed_window"]   # an exception wins over the groups

@@ -219,7 +219,7 @@
     setConfig(c) { if (!c || !c.entity) throw new Error("entity needed"); this._c = c; this._draw(); }
     getCardSize() { return 1; }
     getGridOptions() { return { columns: 6, rows: 1, min_columns: 3 }; }
-    set hass(h) { this._h = h; this._upd(); }
+    set hass(h) { const p = this._h; this._h = h; if (p && this.shadowRoot && this._c && p.states[this._c.entity] === h.states[this._c.entity] && p.locale === h.locale) return; this._upd(); }   // its entity did not change: no writes at every update of the house
     _call(svc, data) { const d = this._c.entity.split(".")[0]; this._h.callService(d, svc, { entity_id: this._c.entity, ...data }); }
     _draw() {
       const r = this.shadowRoot || this.attachShadow({ mode: "open" });

@@ -69,13 +69,14 @@
     setConfig(c) {
       if (!c || !Array.isArray(c.series) || !c.series.length) throw new Error("series is required");
       this._c = { ...c, series: c.series.map((s) => (typeof s === "string" ? { entity: s } : s)).filter((s) => s && s.entity) };
-      this._data = null; this._at = 0; this._leg = ""; this._uid = this._uid || Math.random().toString(36).slice(2, 8);
+      this._data = null; this._at = 0; this._leg = ""; this._lh = null; this._uid = this._uid || Math.random().toString(36).slice(2, 8);
       if (!this.shadowRoot) this.attachShadow({ mode: "open" });
       this._build();
     }
     set hass(h) {
       this._hass = h; if (!this._c) return;
-      this._legend();
+      const p = this._lh;   // the legend only when one of its entities changed, not at every update of the house
+      if (!p || p.locale !== h.locale || this._c.series.some((x) => p.states[x.entity] !== h.states[x.entity] || (x.minus && p.states[x.minus] !== h.states[x.minus]))) { this._lh = h; this._legend(); }
       if (this._w > 0 && Date.now() - this._at > TTL) this._load();
     }
     getCardSize() { return 3 + Math.ceil(((this._c && this._c.series.length) || 1) / 2); }
@@ -127,11 +128,12 @@
     }
     _legend() {
       const lg = this.shadowRoot && this.shadowRoot.querySelector(".lg"); if (!lg || !this._hass) return;
-      const tot = this._c.total ? this._c.series.reduce((t, s) => { const st = this._hass.states[s.entity], v = st ? parseFloat(st.state) : NaN; return Number.isFinite(v) ? (t || 0) + v * (this._isPower() ? this._scale(s.entity) : 1) : t; }, null) : null;
+      const pw = this._isPower();   // once, not 4 times per line
+      const tot = this._c.total ? this._c.series.reduce((t, s) => { const st = this._hass.states[s.entity], v = st ? parseFloat(st.state) : NaN; return Number.isFinite(v) ? (t || 0) + v * (pw ? this._scale(s.entity) : 1) : t; }, null) : null;
       const html = this._c.total ? `<span><i style="background:${this._color(0)}"></i><em>${esc(this._c.total)}${tot != null ? ` <b>${esc(this._fmt(tot))}</b>` : ""}</em></span>` : this._c.series.map((s, i) => {
         const st = this._hass.states[s.entity], v0 = st ? parseFloat(st.state) : NaN, ms = s.minus && this._hass.states[s.minus], mv = ms ? parseFloat(ms.state) : NaN;
-        const v = Number.isFinite(v0) && s.minus ? (v0 * (this._isPower() ? this._scale(s.entity) : 1) - (Number.isFinite(mv) ? mv * (this._isPower() ? this._scale(s.minus) : 1) : 0)) / (this._isPower() ? this._scale(s.entity) : 1) : v0;   // a net value: import minus export
-        const val = Number.isFinite(v) ? this._fmt(v * (this._isPower() ? this._scale(s.entity) : 1)) : st ? st.state : "";
+        const v = Number.isFinite(v0) && s.minus ? (v0 * (pw ? this._scale(s.entity) : 1) - (Number.isFinite(mv) ? mv * (pw ? this._scale(s.minus) : 1) : 0)) / (pw ? this._scale(s.entity) : 1) : v0;   // a net value: import minus export
+        const val = Number.isFinite(v) ? this._fmt(v * (pw ? this._scale(s.entity) : 1)) : st ? st.state : "";
         return `<span data-e="${esc(s.entity)}"><i style="background:${this._color(i)}"></i><em>${esc(this._name(i))}${val ? ` <b>${esc(val)}</b>` : ""}</em></span>`;
       }).join("");
       if (html !== this._leg) { this._leg = html; lg.innerHTML = html; }
@@ -276,7 +278,7 @@
   const EYE_OFF = "M11.83,9L15,12.16C15,12.11 15,12.05 15,12A3,3 0 0,0 12,9C11.94,9 11.89,9 11.83,9M7.53,9.8L9.08,11.35C9.03,11.56 9,11.77 9,12A3,3 0 0,0 12,15C12.22,15 12.44,14.97 12.65,14.92L14.2,16.47C13.53,16.8 12.79,17 12,17A5,5 0 0,1 7,12C7,11.21 7.2,10.47 7.53,9.8M2,4.27L4.28,6.55L4.73,7C3.08,8.3 1.78,10 1,12C2.73,16.39 7,19.5 12,19.5C13.55,19.5 15.03,19.2 16.38,18.66L16.81,19.08L19.73,22L21,20.73L3.27,3M12,7A5,5 0 0,1 17,12C17,12.64 16.87,13.26 16.64,13.82L19.57,16.75C21.07,15.5 22.27,13.86 23,12C21.27,7.61 17,4.5 12,4.5C10.6,4.5 9.26,4.75 8,5.2L10.17,7.35C10.74,7.13 11.35,7 12,7Z";   // mdi:eye-off
   class YadashTopPower extends HTMLElement {
     setConfig(c) { this._c = { count: 50, rows: 5, title: "Live top power users", ...c, sensors: (c && c.sensors) || [] }; this._k = ""; this._sh = ""; if (!this.shadowRoot) this.attachShadow({ mode: "open" }); this._draw(); }
-    set hass(h) { this._h = h; this._draw(); }
+    set hass(h) { const p = this._h; this._h = h; if (p && this._sh && p.user === h.user && this._c && this._c.sensors.every((x) => p.states[x.entity] === h.states[x.entity])) return; this._draw(); }   // no sensor changed: no filter and sort at every update of the house
     _w(e) { const s = this._h && this._h.states[e]; if (!s) return NaN; const v = parseFloat(s.state); return /^kW$/i.test(s.attributes.unit_of_measurement || "") ? v * 1000 : v; }
     _shell(c, adm) {   // the card once (style, title, the list box): a new reading updates the rows in it, it never rebuilds them (a rebuild stops a touch scroll and sends the list to the top)
       const key = [adm, c.title, c.rows].join("|"); if (this._sh === key) return; this._sh = key; this._rows = new Map();

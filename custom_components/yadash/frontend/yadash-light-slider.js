@@ -75,19 +75,21 @@
     _edit() { return document.documentElement.hasAttribute("data-yadash-edit"); }
     _render() {
       if (!this._hass || !this._config) return;
+      const st = this._st(), ed = this._edit();
+      if (this._built && st === this._ls && ed === this._le) return;   // this light did not change: no work at every update of the house (Home Assistant keeps the same state object)
       if (!this._built) this._build();
-      const st = this._st();
+      this._le = ed;
       this._icon.hass = this._hass; this._icon.stateObj = st; if (this._config.icon) this._icon.icon = this._config.icon;
       const on = !!st && st.state === "on", col = this._color(st);
       this._card.style.setProperty("--lc", col);
       this._card.style.setProperty("--ic", on ? col : "var(--state-icon-color, var(--secondary-text-color))");
-      this._card.classList.toggle("edit", this._edit());
+      this._card.classList.toggle("edit", ed);
       this._card.classList.toggle("off", !on);
       this._card.classList.toggle("nocol", !(st && (st.attributes.supported_color_modes || []).some((m) => COLOR.includes(m))));   // the palette only for a light with colour (live, not from when the dashboard was made)
       const nm = this._config.name && this.shadowRoot.querySelector(".nm");
       if (nm) nm.textContent = typeof this._config.name === "string" ? this._config.name : (st && st.attributes.friendly_name) || this._config.entity;
       if (this._pow) this._pow.classList.toggle("on", on);
-      if (!this._g && performance.now() > (this._holdUntil || 0)) this._show(this._pctOf(st));
+      if (!this._g && performance.now() > (this._holdUntil || 0)) { this._show(this._pctOf(st)); this._ls = st; } else this._ls = undefined;   // held or dragged: show the level at the next update
     }
     _show(p) {   // only the fill moves, once per frame (a style change on the whole card makes phones repaint the blurred pop-up behind it)
       this._p = p; if (this._raf) return;

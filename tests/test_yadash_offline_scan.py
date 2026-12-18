@@ -66,3 +66,14 @@ def test_no_template_loops_at_runtime():
         for part in ("config", "room_sensors", "alerts"):
             hits = LIVE_LOOP.findall(json.dumps(out[part]))
             assert not hits, (part, hits)
+
+
+def test_failed_integration_stays_listed_during_a_retry():   # 0.4.9 beta11 on the real HA: WLED retrying went 1 -> 0 -> 1 at every retry
+    E = [("a", "Tuya", "tuya", "setup_error", "Auth failed", None), ("b", "", "wled", "setup_retry", None, None),
+         ("c", "Off", "hue", "setup_error", None, "user"), ("d", "Ok", "mqtt", "loaded", None, None)]
+    first = OFF.failed_integrations(E, {})
+    assert first == {"a": {"k": "integration", "n": "Tuya", "m": "Auth failed", "i": "tuya", "s": "failed"},
+                     "b": {"k": "integration", "n": "wled", "m": "Retrying setup", "i": "wled", "s": "retry"}}   # disabled and loaded entries not listed
+    retry = [("b", "", "wled", "setup_in_progress", None, None), ("e", "New", "zha", "setup_in_progress", None, None)]
+    assert OFF.failed_integrations(retry, first) == {"b": first["b"]}   # stays during the retry; an entry that was never listed is not added
+    assert OFF.failed_integrations([("b", "", "wled", "loaded", None, None)], first) == {}   # the retry worked

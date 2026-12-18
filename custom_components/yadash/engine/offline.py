@@ -39,3 +39,20 @@ def scan(states: dict[str, tuple[str, dict, datetime]], ent_dev: dict[str, str],
             off = bool(rel) and len(un) == len(rel) and all(st(e)[2] < lim for e in un)
         if off: out.append({"n": dv.get("name"), "d": d, "a": dv.get("area") or ""})
     return out
+
+
+FAILED_STATES = {"setup_error": "failed", "migration_error": "failed", "failed_unload": "failed", "setup_retry": "retry"}
+
+
+def failed_integrations(entries, prev: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+    """entries: (entry id, title, domain, state value, reason, disabled) per config entry; prev: the result of the last scan.
+    Returns entry id -> {"k": "integration", "n", "m", "i", "s"}. Each retry passes through setup_in_progress: an entry that was listed
+    stays listed then, else the alert count goes 1 -> 0 -> 1 at every retry."""
+    out = {}
+    for eid, title, dom, st, reason, off in entries:
+        if off: continue
+        if st in FAILED_STATES:
+            s = FAILED_STATES[st]
+            out[eid] = {"k": "integration", "n": title or dom, "m": reason or ("Retrying setup" if s == "retry" else "Setup failed"), "i": dom, "s": s}
+        elif st == "setup_in_progress" and eid in prev: out[eid] = prev[eid]
+    return out
