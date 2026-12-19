@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- With the glass theme in dark mode, the icons and labels of the vacuum map card (button row, menus, zoom buttons, room icons) were almost black on the dark buttons. Now they have the normal text color.
+- In a pop-up, a drag on a map (the vacuum map card, the HA map card and other Leaflet maps) also pulled the pop-up down and closed it, or swapped it to the next pop-up. Now the drag only moves the map. A swipe outside the map still closes the pop-up.
 - New setting "Belongs to" in the edit dialog of a room and of a group of your own. If you set one or more persons, only those persons, the administrators and the users in the new General setting "Users who can see all rooms and groups" see the room or group on the main screen. A person who is not an administrator sees the own rooms first in the group. If the list is empty, everyone sees it. This hides tiles only. It does not block access.
 - The SEM tab in the top bar shows only for administrators.
 - In the room settings, the lists of the lower fields (Extra entities, Belongs to and others) stayed empty when you touched them first. This is fixed.

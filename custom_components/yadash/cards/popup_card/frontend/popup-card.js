@@ -79,8 +79,12 @@
   const LIFT = new Map();   // ancestor -> { v, pr: its own z-index before, n: open pop-ups that lifted it } (_lift / _drop)
   const openInst = () => { for (const i of all) if (i._open) return i; return null; };
   const fire = (t, hash) => window.dispatchEvent(new CustomEvent(t, { detail: { hash } }));
-  const skipEl = n => n && n.nodeType === 1 && (n.__ptzOn || /^(input|textarea|select)$/.test(n.localName) || /slider/.test(n.localName) || n.dataset?.noSwipe !== undefined
+  const ownEl = n => n && n.nodeType === 1 && (n.__ptzOn || /^(input|textarea|select)$/.test(n.localName) || /slider/.test(n.localName) || n.dataset?.noSwipe !== undefined
     || (typeof n.className === "string" && /(^|\s|-)(range|slider)(\s|-|$)/.test(n.className)));
+  // maps pan and pinch themselves (xiaomi-vacuum-map-card, ha-map / hui-map-card, map-card, Leaflet, MapLibre / Mapbox, OpenLayers, Google): a drag on one is no swipe
+  const mapEl = n => n && n.nodeType === 1 && (/(^|-)map(-|$)/.test(n.localName)
+    || (typeof n.className === "string" && /(^|\s)(leaflet-container|maplibregl-map|mapboxgl-map|ol-viewport|gm-style)(\s|$)/.test(n.className)));
+  const skipEl = n => ownEl(n) || mapEl(n);
   const scrolledDown = (path, stop) => { for (const n of path) { if (n === stop) break; if (n.nodeType === 1 && n.scrollTop > 0 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) return true; } return false; };
   const hScroll = (path, stop) => { for (const n of path) { if (n === stop) break; if (n.nodeType === 1 && n.scrollWidth > n.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowX)) return true; } return false; };
   const canScroll = (path, dy) => path.some(n => { if (!n || n.nodeType !== 1) return false; const cs = getComputedStyle(n); if (!/(auto|scroll)/.test(cs.overflowY) || n.scrollHeight <= n.clientHeight + 1) return false;
@@ -160,7 +164,7 @@
         e.preventDefault(); return;
       }
       const inner = path.slice(0, k);   // sideways too: an unhandled first move lets iOS start scrolling the page, after which nothing can stop it
-      if (Math.abs(dy) >= Math.abs(dx) ? !canScroll(inner, dy) : !inner.some(skipEl) && !canHScroll(inner, dx)) e.preventDefault();
+      if (Math.abs(dy) >= Math.abs(dx) ? !canScroll(inner, dy) : !inner.some(ownEl) && !canHScroll(inner, dx)) e.preventDefault();   // a map pans by script: the page still must not move
     }, { capture: true, passive: false }); }
 
   const CSS = `
