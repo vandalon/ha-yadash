@@ -2290,10 +2290,25 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _T("pop-up wrap")
     secs = [{"type": "grid", "cards": top}]
     grps = []   # the Home groups as units "group:<heading>": the room groups (heading + room tiles), then the Outside group (heading + outdoor cards); home.order places them
+    PU = {p: (v.get("attributes") or {}).get("user_id") for p, v in st.items() if p.startswith("person.")}   # person -> its Home Assistant user
+    SEE_ALL = set(snap.get("admins") or []) | set(G.get("see_all_users") or [])   # Belongs to: these users see every room and group
+    FOWN = {f["name"]: f.get("owners") or [] for f in P["floors"]}
+    def vis(users): return [{"condition": "user", "users": sorted(users)}]
     for title, ic, ids in floors:
         shown = [rid for rid in ids if has(rid)]
         if not shown: continue
-        grps.append(("group:" + title, [cat(title, "mdi:floor-plan", G["text_rooms"], len(shown)) if ONLY_REST else cat(title, ic, n=len(shown))] + [room_cond(title, rid, tile(rid, R[rid].get("tile_columns") or G["tile_columns"])) for rid in shown]))
+        front, cards, seen, public = [], [], set(), False
+        for rid in shown:
+            c = room_cond(title, rid, tile(rid, R[rid].get("tile_columns") or G["tile_columns"]))
+            ow = R[rid].get("owners") or FOWN.get(title) or []   # the room's own Belongs to, else its group's
+            if not ow: public = True; cards.append(c); continue
+            ou = {PU.get(x) for x in ow} - {None}; seen |= SEE_ALL | ou
+            first = ou - SEE_ALL   # an owner who sees only the own rooms gets them first in the group (a copy shown to that owner only)
+            if first: front.append(dict(copy.deepcopy(c), visibility=vis(first)))
+            if SEE_ALL | ou - first: cards.append(dict(c, visibility=vis(SEE_ALL | ou - first)))
+        head = cat(title, "mdi:floor-plan", G["text_rooms"], len(shown)) if ONLY_REST else cat(title, ic, n=len(shown))
+        if not public: head["visibility"] = vis(seen)   # a group with only private rooms: its heading shows for those who see a room of it
+        grps.append(("group:" + title, [head] + front + cards))
     OID = "group:" + CATN["outside"]
     if OUTS and OID in dict(grps): warnings.append(f"A room group has the same name as the Outside heading ({CATN['outside']}). Rename one of them to show the outdoor cards.")
     elif OUTS: grps.append((OID, OUTS))
@@ -2334,7 +2349,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if n.get("type") == "custom:yadash-entity" and n.get("entity") in st: return dict(entity_card(n["entity"], n.get("name")), **({"grid_options": n["grid_options"]} if n.get("grid_options") else {}), yadash_from=copy.deepcopy(n))   # yadash_from: edit mode finds the stored card by it
         return {k_: _by_entity(v_) for k_, v_ in n.items()}
     view = _by_entity(view)
-    conf = {"views": [view, *([dict(sem_view(G), **{k: view[k] for k in ("background", "theme") if k in view})] if sem_installed(snap) else []), *_dv], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}
+    conf = {"views": [view, *([dict(sem_view(G), **{k: view[k] for k in ("background", "theme") if k in view}, **({"visible": [{"user": u} for u in snap["admins"]]} if snap.get("admins") else {}))] if sem_installed(snap) else []), *_dv], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}
     def xb_top(x):   # a card with the volume chip top right: shuffle and crossfade sit left of that chip (every kind of player)
         if isinstance(x, list):
             for v in x: xb_top(v)

@@ -236,7 +236,7 @@ NO_DEFAULT = {   # nothing is used when empty: the field shows empty
     "extra", "featured_lights", "appliances", "cameras", "snapshot_camera", "vacuum", "climate_details", "outdoor_temperature", "outdoor_humidity", "tts_players", "tts_hint", "tts_engine", "tts_language", "tts_voice", "tts_script",
     "exclude", "outside_group", "critical_group", "opening_kind", "ignore_devices", "ignore_patterns", "alert_exclude", "assist_pipeline", "cost_entities", "cost_name", "price_title", "group_ignore", "music_assistant_entry",
     "select_entity", "hidden_players", "theme", "room_lights_script", "currency", "title", "url_path", "icon_", "headers", "idle_art", "input_icon", "input_source", "twin", "watermark",
-    "presets", "rooms", "floors", "room", "group_ignore", "ev_names", "card_control", "card_hide", "fav_sonos_entity", "card_extra", "fav_ma_entity", "location_areas"}
+    "presets", "rooms", "floors", "room", "owners", "see_all_users", "group_ignore", "ev_names", "card_control", "card_hide", "fav_sonos_entity", "card_extra", "fav_ma_entity", "location_areas"}
 
 
 _PICKS: tuple[Any, Any] = (None, None)   # (snapshot, picks), replaced as a whole: an executor job and the event loop both use it
@@ -280,6 +280,7 @@ def room_fields(snap, rid, r, o=None) -> dict:
         _opt("light_group", None if R["light_group"] == "" else R["light_group"] or A["light_group"] or None): ent("light"),
         _opt("featured_lights", R["featured_lights"]): ent("light", multiple=True),
         vol.Optional("dial", default=R["dial"] is not False): BOOL, _opt("dial_player", R["dial_player"] or A["dial_player"] or None): ent("media_player"),   # the two-finger volume dial in this room's pop-up
+        _opt("owners", R["owners"]): ent("person", multiple=True),   # Belongs to: empty = everyone; else these persons, the administrators and the users who see everything
     }
 
 
@@ -516,6 +517,7 @@ def floors_fields(snap, o, wizard: bool = False, floor: str | None = None) -> di
         fields[_opt(k + "extra", f.get("extra"))] = area_chips()
         fields[_opt(k + "rooms", f["areas"])] = area_chips()
         if f["rule"]: fields[vol.Optional(k + "hidden", default=bool(f.get("hidden")))] = BOOL   # the whole group off the dashboard
+        if f["rule"]: fields[_opt(k + "owners", f.get("owners"))] = ent("person", multiple=True)   # Belongs to (a group of your own; Other has no rule to keep it)
         return fields
     for i in range(len(view)):   # the groups already there: only their order here
         if len(view) > 1: fields[vol.Optional("group_%d_position" % (i + 1), default=i + 1)] = num(1, len(view))
@@ -541,6 +543,7 @@ def floors_apply(snap, o, u) -> tuple[dict, dict]:
                    "extra": list(get("extra", v.get("extra")) or []), "areas": list(get("rooms", v.get("areas")) or []),
                    "position": int(pos) if pos and int(pos) != i + 1 else None}
         if k + "hidden" in u: rows[i]["hidden"] = bool(u[k + "hidden"])
+        if k + "owners" in u: rows[i]["owners"] = list(u[k + "owners"] or [])
     o2, err = apply_groups(snap, o, rows, reset=bool(u.get("reset")))
     if err: return o, {"base": err}
     return o2, {}
@@ -765,7 +768,7 @@ SETTINGS = [("general", "General"), ("style", "Style"), ("colors", "Colors"), ("
 SAFETY_NETS = ("slider_guard", "lazy_load", "resume_blur", "warmup", "chip_placement")   # always on in edit mode; the switches are only in the integration settings (Configure)
 
 
-def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-mode Settings dialog (without the safety nets)
+def settings_fields(o, sec, themes=(), edit=False, users=()) -> dict:   # edit: the edit-mode Settings dialog (without the safety nets)
     g = (o or {}).get("general") or {}; G = {**GENERAL, **g}
     if sec == "general":
         return {
@@ -774,6 +777,7 @@ def settings_fields(o, sec, themes=(), edit=False) -> dict:   # edit: the edit-m
             _opt("room_lights_script", G["room_lights_script"]): ent("script"), vol.Optional("strip_area_names", default=G["strip_area_names"]): BOOL, vol.Optional("detect_appliances", default=G.get("detect_appliances", True)): BOOL, vol.Optional("home_items_in_rooms", default=bool(G["home_items_in_rooms"])): BOOL,
             vol.Optional("sensor_graph_hours", default=G["sensor_graph_hours"]): num(0, 168),
             _opt("currency", G["currency"]): TEXT,
+            _opt("see_all_users", G["see_all_users"]): choice(list(users) or [(u, u) for u in G["see_all_users"]], multiple=True, custom=True),   # users (not administrators) who see every room and group; users = (id, name)
             vol.Optional("haptics", default=bool(G["haptics"])): BOOL,   # one switch, shown here (it is still a behaviour key read by frontend/yadash-behaviour.js, stored in general.haptics)
         }
     if sec == "style":
@@ -825,7 +829,7 @@ def settings_apply(o, sec, u, themes=()) -> dict:
 
 ROOM_KEEP = ("pet", "badge_first", "blinds", "always", "simple_covers", "camera_card", "popup_padding", "light_subgroups", "tile_motion", "popup_motion", "motion_group")
 GENERAL_KEEP = ("title", "url_path", "icon", "first_header_margin", "device_location", "location_entity", "room_sensor",
-                "alert_sensors", "autohide_users", "color_presets")
+                "alert_sensors", "autohide_users", "see_all_users", "color_presets")
 VACUUM_PERSONAL = ("map_card", "mode_select", "map_select", "maps")
 RESET_LIST = ["Rooms: devices, names, tile and layout settings, extra rooms", "Room groups (back to the floors of Home Assistant)", "Media players and carousels",
               "Main screen sections (shown or hidden, sensors, alerts, voice assistant, energy)", "Style, general settings and presets"]

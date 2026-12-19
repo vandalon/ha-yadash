@@ -100,7 +100,7 @@ def test_ws_room_card_and_added_cards():
     asyncio.run(ws.ws_player_set(hass, c, {"id": 15, "entity_id": "media_player.living_speaker", "remove": True}))
     assert [p.get("hidden") for p in entry.options["media"]["players"]] == [True]   # removed = hidden: it keeps its settings and is not found again as new
     asyncio.run(ws.ws_form_get(hass, c, {"id": 17, "form": "floors", "floor": "First"}))
-    assert {f["name"] for f in c.results[-1]["schema"]} == {"group_2_name", "group_2_icon", "group_2_floors", "group_2_extra", "group_2_rooms", "group_2_hidden"} and c.results[-1]["data"]["group_2_rooms"] == ["bedroom"]
+    assert {f["name"] for f in c.results[-1]["schema"]} == {"group_2_name", "group_2_icon", "group_2_floors", "group_2_extra", "group_2_rooms", "group_2_hidden", "group_2_owners"} and c.results[-1]["data"]["group_2_rooms"] == ["bedroom"]
     asyncio.run(ws.ws_form_set(hass, c, {"id": 18, "form": "floors", "floor": "First", "data": {**c.results[-1]["data"], "group_2_name": "Up", "group_2_rooms": []}}))
     assert entry.options["rooms"]["bedroom"] == {"include": False} and [g["name"] for g in entry.options["floors"]][:2] == ["Ground", "Up"]
     asyncio.run(ws.ws_form_get(hass, c, {"id": 19, "form": "floors"}))

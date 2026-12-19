@@ -832,3 +832,17 @@ def test_single_group_heading_says_rooms():   # a one-floor house (no floors in 
     for a in s2["areas"]: a["floor_id"] = None
     own = generator.generate(s2, options.resolve(s2, {"floors": [{"name": "Other", "icon": "mdi:star", "areas": ["living", "bedroom"]}]}))
     assert [h[:2] for h in heads(own)] == [("Other", None)]   # an own group named Other is not renamed
+
+
+def test_belongs_to_shows_a_room_for_its_owner_admins_and_see_all_users():
+    s = snap(); s["states"]["person.alex"]["attributes"]["user_id"] = "u_alex"; s["admins"] = ["u_admin"]
+    def tiles(o):
+        hv = gen(o, s)["config"]["views"][0]
+        return [(x["cards"][0]["room"], x.get("visibility")) for x in _walk(hv) if x.get("type") == "vertical-stack" and (x.get("cards") or [{}])[0].get("type") == "custom:yadash-room-tile"]
+    assert all(v is None for _, v in tiles({}))   # nobody set: everyone sees every room
+    t = tiles({"rooms": {"living": {"owners": ["person.alex"]}}, "general": {"see_all_users": ["u_tablet"]}})
+    U = lambda v: v[0]["users"]
+    assert [U(v) for r, v in t if r == "living"] == [["u_alex"], ["u_admin", "u_tablet"]]   # Alex gets the room first (a copy), the others in its normal place
+    assert dict(t)["bedroom"] is None   # a shared room
+    t = tiles({"floors": [{"name": "Ground", "icon": "mdi:home", "floors": ["ground"], "owners": ["person.alex"]}, {"name": "First", "floors": ["first"]}]})
+    assert [U(v) for r, v in t if r == "living"] == [["u_alex"], ["u_admin"]]   # the group's Belongs to counts for its rooms

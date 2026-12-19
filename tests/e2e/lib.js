@@ -25,7 +25,7 @@ async function ha() {
 }
 async function session(browser, vpName, opts = {}) {
   const ctx = await browser.newContext({ viewport: VIEWPORTS[vpName], deviceScaleFactor: 1, locale: opts.locale || "en-US", ...(opts.touch ? { hasTouch: true, isMobile: true } : {}) });
-  const tok = await token();
+  const tok = await token(opts.user, opts.pass);   // another demo user (README: the test users)
   await ctx.addInitScript((t) => { localStorage.setItem("hassTokens", JSON.stringify(t)); }, tok);
   if (opts.lang) await ctx.addInitScript((l) => { localStorage.setItem("selectedLanguage", JSON.stringify(l)); }, opts.lang);
   await ctx.addInitScript(DEEP);

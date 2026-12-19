@@ -36,7 +36,7 @@ COLOR_PRESETS = [
 GENERAL = {
     "title": "Home", "url_path": "home-dashboard", "icon": "yadash:logo", "show_in_sidebar": True, "require_admin": False, "admin_edit": True, "theme": "glass", "background": PRESETS["light_beam"][1], "background_dark": PRESETS["ocean_glow"][1], "max_columns": 2, "tile_columns": 6, "room_popup_width": "1.5 columns",
     "color_switch": "amber", "color_fan": "cyan", "color_lock": "red", "color_cover": "purple", "color_vacuum": "teal", "color_motion": "amber", "color_opening": "amber", "color_binary": "amber", "glow_strength": 25,   # Settings > Colors: the "on" color per type (tile icon and glow), the defaults are Home Assistant's own; glow_strength: one slider for every glowing tile, 25 = the theme's own: the "on" color per type (tile icon and glow); auto = the theme's own
-    "detect_appliances": True, "autohide_header": True, "autohide_users": [], "device_location": False, "location_entity": "sensor.this_device_area",
+    "detect_appliances": True, "autohide_header": True, "autohide_users": [], "see_all_users": [], "device_location": False, "location_entity": "sensor.this_device_area",
     "room_sensor": "sensor.yadash_room_{area}",
     "alert_sensors": ["sensor.yadash_alerts_errors", "sensor.yadash_alerts_warnings"],
     "room_lights_script": "", "strip_area_names": True, "home_items_in_rooms": False, "sensor_graph_hours": 12, "currency": "", "tts_presets": [], "color_presets": COLOR_PRESETS, **TEXTS,
@@ -55,7 +55,7 @@ ROOM = {"include": None, "name": "", "icon": "", "hidden": None, "extra": [], "o
         "appliances": None, "motion": None, "tile_motion": [], "popup_motion": [], "pet": [], "light_group": None, "featured_lights": [], "light_subgroups": [],
         "hidden_devices": [], "hidden_parts": [], "heading_names": None, "color_popup": True, "motion_group": None, "section_order": None, "headers": None, "blinds": None,
         "camera_card": None, "extra_cards": [], "popup_padding": None, "popup_width": None, "popup_columns": None, "sizes": None, "actions": None, "own_place": None, "graphs": True, "graph_sensors": [], "switch_graph_off": [], "power_total": False, "always": False,
-        "show_hidden": [], "tile_doors": None, "tile_windows": None, "tile_lights": None, "tile_players": None, "badge_first": "motion", "tile_alert": True, "alert_players": False, "alert_exclude": None, "tile_columns": None,
+        "show_hidden": [], "tile_doors": None, "tile_windows": None, "tile_lights": None, "tile_players": None, "badge_first": "motion", "tile_alert": True, "alert_players": False, "alert_exclude": None, "tile_columns": None, "owners": [],
         "show_tts": True, "tts_hint": "", "tts_players": [], "dial": True, "dial_player": None}
 
 
@@ -277,7 +277,7 @@ def _members(snap, groups: list[dict]) -> tuple[list[list[str]], list[str]]:
 def expand_groups(snap, groups: list[dict]) -> list[dict]:
     """Room group rules -> [{name, icon, areas}]; rooms in no group go to Other (a group named Other, else one at the end)."""
     mem, rest = _members(snap, groups)
-    out = [{"name": g["name"], "icon": g.get("icon"), "areas": m, **({"hidden": True} if g.get("hidden") else {})} for g, m in zip(groups, mem)]
+    out = [{"name": g["name"], "icon": g.get("icon"), "areas": m, **({"hidden": True} if g.get("hidden") else {}), **({"owners": list(g["owners"])} if g.get("owners") else {})} for g, m in zip(groups, mem)]
     if rest:
         other = next((g for g in out if g["name"] == "Other"), None)
         if other is None: other = {"name": "Other", "icon": "mdi:dots-grid", "areas": [], "rest": True}; out.append(other)   # rest: the catch-all group (no rules)
@@ -465,7 +465,7 @@ def floors_view(snap, o) -> list[dict]:
     for g in exp:
         r = next((x for x in rules if x["name"] == g["name"]), None)
         out.append({"name": g["name"], "icon": g.get("icon"), "floors": list((r or {}).get("floors") or []), "extra": list((r or {}).get("areas") or []),
-                    "hidden": bool((r or {}).get("hidden")), "all": g["areas"], "areas": [a for a in g["areas"] if (rooms.get(a) or {}).get("include") is not False], "rule": r is not None})
+                    "hidden": bool((r or {}).get("hidden")), "owners": list((r or {}).get("owners") or []), "all": g["areas"], "areas": [a for a in g["areas"] if (rooms.get(a) or {}).get("include") is not False], "rule": r is not None})
     return out
 
 
@@ -662,6 +662,8 @@ def apply_groups(snap, o, rows: dict[int, dict] | None, reset: bool = False) -> 
         ex = [a for a in (base or {}).get("exclude") or [] if a not in picked and a in (r.get("floors") and [x["area_id"] for x in snap.get("areas", []) if x.get("floor_id") in r["floors"]] or [])]   # a room moved to Other stays there, unless it is picked again
         if ex: g["exclude"] = ex
         if r["hidden"] if "hidden" in r else (base or {}).get("hidden"): g["hidden"] = True   # the whole group left off the dashboard
+        ow = r["owners"] if "owners" in r else (base or {}).get("owners")
+        if ow: g["owners"] = list(ow)   # Belongs to: the persons who see the group (with the administrators and the users who see everything)
         g["areas"] = list(r.get("extra") or [])
         picks[id(g)] = list(r.get("areas") or [])
         if v is None: fresh.add(id(g))

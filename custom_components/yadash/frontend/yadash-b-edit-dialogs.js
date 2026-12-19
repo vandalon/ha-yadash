@@ -253,7 +253,7 @@ window.__yadashDialogs = function (X) {
          if (appCall) return save(call, panel, appCall);
          save(call, panel);
        } }, "Save")]);
-    for (const ev of ["pointerdown", "focusin"]) fRoom.addEventListener(ev, () => lazyOptions(area, d, "room", fRoom, null), { once: true });   // the main form's long lists (entities from other areas, ~260 KB) only once it is touched: the dialog opens from the small reply
+    for (const f_ of [fRoom, fRest]) for (const ev of ["pointerdown", "focusin"]) f_.addEventListener(ev, () => lazyOptions(area, d, "room", fRoom, null), { once: true });   // fRest: its pickers (Extra entities, Belongs to ...) are fRoom's too; the main form's long lists (entities from other areas, ~260 KB) only once it is touched: the dialog opens from the small reply
   }
 
   const DOMAIN_KIND = { light: "Light", switch: "Switch", fan: "Fan", cover: "Cover", climate: "Climate", media_player: "Media player", vacuum: "Vacuum", lock: "Lock", camera: "Camera", sensor: "Sensor", binary_sensor: "Sensor", scene: "Scene", script: "Script", button: "Button", humidifier: "Humidifier", valve: "Valve", select: "Selector", number: "Number", input_boolean: "Switch" };

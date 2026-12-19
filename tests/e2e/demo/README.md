@@ -6,6 +6,8 @@ The demo is a Home Assistant container at http://localhost:8124 (user `demo`). `
 
 The release demo is a second Home Assistant container, `yadash-demo-release`, at http://localhost:8140 (user `demo`, password `demo-demo-1234`). It runs a YADASH release tag, and the main demo runs the working tree. Use it to see a bug that users see on the release. Its configuration is in `~/yadash-demo/release/config`. It uses port 8140 because the parallel test workers use 8125 and up.
 
+The main demo has three test users who are not administrators, for the "Belongs to" setting: `eliot` and `maria` (each with a person) and `kiosk` (no person). Their password is `user-demo-1234`.
+
 To make a new copy of the main demo and install a tag, run this from this folder:
 
 ```bash

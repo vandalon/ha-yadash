@@ -263,10 +263,12 @@
           "featured_lights": "Extra lights",
           "dial": "Two-finger volume control",
           "dial_player": "Volume control entity",
-          "reset": "Reset this room"
+          "reset": "Reset this room",
+          "owners": "Belongs to"
         },
         "data_description": {
-          "reset": "Forget all changes for this room."
+          "reset": "Forget all changes for this room.",
+          "owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups."
         }
       },
       "player": {
@@ -421,7 +423,8 @@
           "color_motion": "Motion sensors",
           "color_opening": "Doors and windows (open)",
           "color_binary": "Other binary sensors",
-          "glow_strength": "Glow strength"
+          "glow_strength": "Glow strength",
+          "see_all_users": "Users who can see all rooms and groups"
         },
         "data_description": {
           "url_path": "The last part of the address, for example home-dashboard. It needs a dash.",
@@ -449,7 +452,8 @@
           "domain_tabs": "Extra tabs after Home, one per kind of device. Hidden devices show too, slightly dimmed.",
           "tab_domains": "Which kinds get a tab, in this order. In edit mode you drag them.",
           "color_switch": "The color of the icon and the glow of a tile that is on. The default is the color of Home Assistant.",
-          "glow_strength": "How strong the glow of a tile that is on is, for all types. 25 is the default glow. 0 is no glow, and 100 is four times as strong."
+          "glow_strength": "How strong the glow of a tile that is on is, for all types. 25 is the default glow. 0 is no glow, and 100 is four times as strong.",
+          "see_all_users": "Administrators always see everything. Add other users here, for example a wall tablet."
         }
       },
       "behaviour": {
@@ -559,11 +563,31 @@
           "group_10_hidden": "Group 10: hide the whole group",
           "group_10_position": "Group 10: position",
           "reset": "Reset room groups",
-          "review_devices": "Then choose the devices per room"
+          "review_devices": "Then choose the devices per room",
+          "group_1_owners": "Group 1: belongs to",
+          "group_2_owners": "Group 2: belongs to",
+          "group_3_owners": "Group 3: belongs to",
+          "group_4_owners": "Group 4: belongs to",
+          "group_5_owners": "Group 5: belongs to",
+          "group_6_owners": "Group 6: belongs to",
+          "group_7_owners": "Group 7: belongs to",
+          "group_8_owners": "Group 8: belongs to",
+          "group_9_owners": "Group 9: belongs to",
+          "group_10_owners": "Group 10: belongs to"
         },
         "data_description": {
           "reset": "Back to automatic: one group per floor, as in Home Assistant. [Edit floors in Home Assistant](/config/areas/dashboard). Hidden rooms stay hidden.",
-          "review_devices": "Turn off to keep what is found automatically (recommended for a first try)."
+          "review_devices": "Turn off to keep what is found automatically (recommended for a first try).",
+          "group_1_owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups.",
+          "group_2_owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups.",
+          "group_3_owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups.",
+          "group_4_owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups.",
+          "group_5_owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups.",
+          "group_6_owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups.",
+          "group_7_owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups.",
+          "group_8_owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups.",
+          "group_9_owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups.",
+          "group_10_owners": "Empty: everyone. Else: these persons, the administrators and the users who see all rooms and groups."
         }
       },
       "power": {

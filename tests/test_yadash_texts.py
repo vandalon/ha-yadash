@@ -63,7 +63,7 @@ def test_no_decided_against_terms_in_python_and_js_texts():
 
 def test_labels_titles_and_help_limits():
     """Style guide section 8: label 34 characters, screen title 28; help 110 (known long ones are a ratchet that only goes down)."""
-    OWNER_FIXED = {"Show on the main screen while playing"}   # a label the owner chose in words
+    OWNER_FIXED = {"Show on the main screen while playing", "Users who can see all rooms and groups"}   # a label the owner chose in words
     lab = [(p, t) for p, t in _walk(STR) if "/data/" in p and len(t) > 34 and t not in OWNER_FIXED]
     assert not lab, lab
     tit = [(p, t) for p, t in _walk(STR) if p.endswith("/title") and len(t) > 28]

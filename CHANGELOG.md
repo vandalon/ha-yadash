@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- New setting "Belongs to" in the edit dialog of a room and of a group of your own. If you set one or more persons, only those persons, the administrators and the users in the new General setting "Users who can see all rooms and groups" see the room or group on the main screen. A person who is not an administrator sees the own rooms first in the group. If the list is empty, everyone sees it. This hides tiles only. It does not block access.
+- The SEM tab in the top bar shows only for administrators.
+- In the room settings, the lists of the lower fields (Extra entities, Belongs to and others) stayed empty when you touched them first. This is fixed.
 - With the glass theme, the top bar gets a dark tint and a light blur after you scroll down. At the top of the page, the bar stays see-through. On a computer, the docked sidebar takes the same tint.
 - A room tile shows an orange dot with a battery icon when a device in the room has a low battery. Before, the room tile counted low batteries but did not show them. A red alert on the same tile shows instead of the orange dot.
 - The alerts pop-up on the Home screen lists integrations that failed to start or keep retrying, in a new Integrations group. The alert tile shows their number as a fourth item. A tap on a row opens the page of the integration.
