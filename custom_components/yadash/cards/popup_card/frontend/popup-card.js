@@ -81,9 +81,10 @@
   const fire = (t, hash) => window.dispatchEvent(new CustomEvent(t, { detail: { hash } }));
   const ownEl = n => n && n.nodeType === 1 && (n.__ptzOn || /^(input|textarea|select)$/.test(n.localName) || /slider/.test(n.localName) || n.dataset?.noSwipe !== undefined
     || (typeof n.className === "string" && /(^|\s|-)(range|slider)(\s|-|$)/.test(n.className)));
-  // maps pan and pinch themselves (xiaomi-vacuum-map-card, ha-map / hui-map-card, map-card, Leaflet, MapLibre / Mapbox, OpenLayers, Google): a drag on one is no swipe
-  const mapEl = n => n && n.nodeType === 1 && (/(^|-)map(-|$)/.test(n.localName)
-    || (typeof n.className === "string" && /(^|\s)(leaflet-container|maplibregl-map|mapboxgl-map|ol-viewport|gm-style)(\s|$)/.test(n.className)));
+  // maps pan and pinch themselves (xiaomi-vacuum-map-card, ha-map / hui-map-card, map-card, Leaflet, MapLibre / Mapbox, OpenLayers, Google): a drag on one is no swipe.
+  // Only the map view counts, not the card around it: a pull on its buttons still closes the pop-up
+  const mapEl = n => n && n.nodeType === 1 && (n.localName === "pinch-zoom" || (/(^|-)map(-|$)/.test(n.localName) && !/-card$/.test(n.localName))
+    || (typeof n.className === "string" && /(^|\s)(map-wrapper|leaflet-container|maplibregl-map|mapboxgl-map|ol-viewport|gm-style)(\s|$)/.test(n.className)));
   const skipEl = n => ownEl(n) || mapEl(n);
   const scrolledDown = (path, stop) => { for (const n of path) { if (n === stop) break; if (n.nodeType === 1 && n.scrollTop > 0 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) return true; } return false; };
   const hScroll = (path, stop) => { for (const n of path) { if (n === stop) break; if (n.nodeType === 1 && n.scrollWidth > n.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowX)) return true; } return false; };
