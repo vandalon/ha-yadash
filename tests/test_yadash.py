@@ -751,7 +751,7 @@ def test_units_and_currency_from_ha():
     assert "°C" not in j and "(v - 32) * 5 / 9" in j   # thresholds converted, unit from the sensor
 
 
-def test_room_scene_row_of_two_rows_keeps_its_height():   # 6 scenes = 2 rows; without rows: 2 the top row covered the talk field (owner 2026-12-17, Aaron)
+def test_room_scene_row_wraps_and_has_no_fixed_rows():   # 6 scenes: one row that wraps in the browser and is part of the card's height (owner 2026-12-21). Before: 2 fixed rows, and without rows: 2 the top row covered the talk field (owner 2026-12-17, Aaron)
     s = snap()
     for k in range(6):
         e = f"scene.living_s{k}"; s["states"][e] = S("x", friendly_name=f"Scene {k}")
@@ -764,7 +764,9 @@ def test_room_scene_row_of_two_rows_keeps_its_height():   # 6 scenes = 2 rows; w
         elif isinstance(n, list):
             for x in n: walk(x)
     walk(gen(s=s)["config"])
-    assert found and all((c.get("grid_options") or {}).get("rows") == 2 for c in found)
+    assert found and all("rows" not in (c.get("grid_options") or {}) for c in found)
+    assert all(len(c["sub_button"]["bottom"]) == 1 and len(c["sub_button"]["bottom"][0]["group"]) == 6 for c in found)
+    assert all("flex-wrap: wrap" in c.get("styles", "") and "position: relative" in c.get("styles", "") for c in found)   # in the flow: the card grows, nothing overlaps
 
 
 def test_more_room_categories():

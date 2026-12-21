@@ -381,12 +381,24 @@ def chip_sub(chip):
     return s, chip.get("icon_color")
 
 
-def chips_row(chips, rows=None, align="end", sizes=None) -> dict:
+WRAP_CSS = (   # a chips row that wraps in the browser: the row is part of the card's height (Bubble puts it absolute, over a fixed height), so the card grows with each new line
+    ".bubble-sub-button-bottom-container { position: relative !important; inset: auto !important; padding: 10px 0 !important; margin-bottom: 0 !important; box-sizing: border-box; }\n"
+    ".bubble-sub-button-group { flex-wrap: wrap !important; row-gap: 8px; }\n"
+    ".bubble-sub-button { flex-shrink: 0 !important; max-width: 100%; }\n"
+    ".bubble-sub-buttons-container, .card-content, ha-card { height: auto !important; min-height: 0 !important; }\n")
+
+
+def chips_row(chips, rows=None, align="end", sizes=None, wrap=False) -> dict:
     """A row of chips as a Bubble sub-buttons card. Bubble does not wrap: YADASH splits more than 4 chips in two rows of near-equal size,
-    and the card asks for that many grid rows (else the second row overlaps the card above)."""
+    and the card asks for that many grid rows (else the second row overlaps the card above).
+    wrap: one row that wraps where the screen ends (as many lines as the width needs); the card has no fixed rows and takes its own height."""
     subs = [x for x in (chip_sub(c) for c in chips) if x]
     group = [s for s, _c in subs]
     css = "".join(".bubble-sub-button-%d .bubble-sub-button-icon { color: %s !important; }\n" % (i + 1, color_expr(c)) for i, (_s, c) in enumerate(subs) if c and "{" not in str(c))
+    if wrap:
+        c = {"type": BUBBLE, "card_type": "sub-buttons", "hide_main_background": True,
+             "sub_button": {"bottom_layout": "rows", "bottom": [{"group": group, "justify_content": align}]}, "grid_options": {}, "styles": WRAP_CSS + css}
+        return c
     if sizes:   # rows of these sizes (e.g. the white presets on one row, the colour dots on the next)
         parts, i = [], 0
         for n_ in sizes:

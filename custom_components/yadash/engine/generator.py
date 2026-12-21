@@ -1314,7 +1314,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for c in r["humidifier"]: cards.append(dict(BB.climate(c), grid_options={"columns": 12}))
         for c in r["water_heater"] + r["valve"] + r["safety"]: cards.append({"type": "tile", "entity": c, "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 6}})
         if r["scene"]:   # the room's scenes and scripts: one row of chips, a tap runs it
-            row = BB.chips_row([{"type": "entity", "entity": s, "content_info": "name", "name": scene_name(rid, fname(s)), "tap_action": {"action": "perform-action", "perform_action": s.split(".")[0] + ".turn_on", "target": {"entity_id": s}}, "hold_action": {"action": "more-info"}} for s in r["scene"]], align="start")
+            row = BB.chips_row([{"type": "entity", "entity": s, "content_info": "name", "name": scene_name(rid, fname(s)), "tap_action": {"action": "perform-action", "perform_action": s.split(".")[0] + ".turn_on", "target": {"entity_id": s}}, "hold_action": {"action": "more-info"}} for s in r["scene"]], align="start", wrap=True)   # one row that wraps: a wide screen shows one line, a phone as many as it needs
             cards.append(dict(row, grid_options={"columns": 12, **row["grid_options"]}))
         gks = iter(k for k, _ in group_keys(RO.get("extra_cards"))); gk = None
         for c in RO.get("extra_cards") or []:

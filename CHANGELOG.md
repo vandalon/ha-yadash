@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In a room, the scene and script buttons are now one row that wraps where the screen ends. A wide screen shows them on one line, and a phone shows as many lines as it needs. Before, more than 4 buttons always made two lines.
 - In a room, a scene or script button no longer shows the room name. "Slaapkamer Relax" shows as "Relax". The setting "Strip area names" switches this on and off, as for the other names.
 - In a pop-up, a pull down on the vacuum map card did not close the pop-up, also when you pulled on its buttons below the map (since 0.4.9 beta15). Now only the map itself keeps the drag. A pull on the rest of the card closes the pop-up again.
 - With the glass theme in dark mode, the icons and labels of the vacuum map card (button row, menus, zoom buttons, room icons) were almost black on the dark buttons. Now they have the normal text color.
