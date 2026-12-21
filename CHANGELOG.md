@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Marketplace now installs YADASH from the file `yadash.zip` of a release. This gives a download count per version on GitHub. You see no difference at install or update. The Marketplace no longer offers the `main` branch as a version.
 - In a room, the scene and script buttons are now one row that wraps where the screen ends. A wide screen shows them on one line, and a phone shows as many lines as it needs. Before, more than 4 buttons always made two lines.
 - In a room, a scene or script button no longer shows the room name. "Slaapkamer Relax" shows as "Relax". The setting "Strip area names" switches this on and off, as for the other names.
 - In a pop-up, a pull down on the vacuum map card did not close the pop-up, also when you pulled on its buttons below the map (since 0.4.9 beta15). Now only the map itself keeps the drag. A pull on the rest of the card closes the pop-up again.
