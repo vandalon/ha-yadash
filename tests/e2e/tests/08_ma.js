@@ -1,14 +1,18 @@
 // Music Assistant group: MA players exist, their pop-ups browse the MA library, play starts, volume works, the carousel pairs player and TV.
-// Needs the demo with Music Assistant (up.sh without --no-ma).
+// Needs the demo started with NO_MA=0.
 const L = require("../lib");
 const api = async (path, opts = {}) => { const tk = await L.apiToken(); const r = await fetch(L.H + path, { ...opts, headers: { Authorization: "Bearer " + tk, "content-type": "application/json" } }); return { s: r.status, j: await r.json().catch(() => null) }; };
 const PLAYERS = ["media_player.living_room_soundbar_2", "media_player.kitchen_speaker_2", "media_player.bedroom_speaker_2"];
 module.exports = { name: "ma", viewports: ["desktop", "phone"], async run(t, b, vp) {
-  const st = (await api("/api/states")).j || [];
+  if ((process.env.NO_MA ?? "1") === "1") {
+    t.skip("Music Assistant checks require NO_MA=0");
+    return;
+  }
+  const states = await api("/api/states");
+  if (!t.ok(states.s === 200 && Array.isArray(states.j), "Home Assistant returned states", states.s)) return;
+  const st = states.j;
   const ma = st.filter((x) => x.entity_id.startsWith("media_player.") && x.attributes.mass_player_type);
-  if (!t.ok(ma.length >= 3, "Music Assistant players exist as media players", ma.map((x) => x.entity_id).join(","))) return;
-  if (!PLAYERS.some((p) => ma.some((x) => x.entity_id === p))) { t.ok(true, "the Music Assistant test container is off (NO_MA=1, the default since 2026-12-09): the checks on its players are skipped"); return; }   // its players are only there with up.sh NO_MA=0
-  t.ok(PLAYERS.every((p) => ma.some((x) => x.entity_id === p)), "the soundbar, kitchen and bedroom speakers are Music Assistant players");
+  if (!t.ok(PLAYERS.every((p) => ma.some((x) => x.entity_id === p)), "the soundbar, kitchen and bedroom speakers are Music Assistant players", ma.map((x) => x.entity_id).join(","))) return;
   if (vp === "desktop") {   // service-level checks once
     const ce = ((await api("/api/config/config_entries/entry")).j || []).find((e) => e.domain === "music_assistant");
     const found = await api("/api/services/music_assistant/search?return_response", { method: "POST", body: JSON.stringify({ config_entry_id: ce.entry_id, name: "Tone", limit: 3 }) });

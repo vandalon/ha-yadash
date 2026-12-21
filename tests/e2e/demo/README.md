@@ -2,7 +2,9 @@
 
 The demo is a Home Assistant container at http://localhost:8124 (user `demo`). `up.sh` builds or starts it. `update.sh` installs YADASH from a branch or a checkout. `reset.sh` returns it to the clean test state.
 
-For beta checks on a fresh worker, set `YADASH_INSTANCE` to an unused worker number and `YADASH_BETA_FIXTURES=1` before the first `up.sh`. This adds the Office light group, domain tabs, a main music player, cars and energy prices. Use the same worker number for the browser checks. The snapshot predates the extra cars and energy data.
+For beta checks on a fresh worker, set `YADASH_INSTANCE` to an unused worker number and `YADASH_BETA_FIXTURES=1` before the first `up.sh`. This adds the Office light group, domain tabs, a main music player, cars and energy prices. Keep both variables set for the browser checks. The snapshot predates the extra cars and energy data.
+
+The demo loads the Apple TV and LG webOS touchpads with simulated sources. It does not pair with a TV. A reading lamp gives Slaapkamer Achter a room pop-up. Beta checks fail if either remote lacks a source tile or the room pop-up is missing. Use a fresh worker for older demos because `update.sh` preserves their configuration and demo devices.
 
 ## Release demo
 

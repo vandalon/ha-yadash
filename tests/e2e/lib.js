@@ -67,6 +67,7 @@ function makeT(name, dir) {
   const checks = []; const t = {
     name, dir, checks,
     ok: (c, msg, info = "") => { checks.push({ ok: !!c, msg, info: String(info).slice(0, 400) }); return !!c; },
+    skip: (msg) => { checks.push({ ok: false, skip: true, msg }); },
     shot: (s, n) => s.page.screenshot({ path: path.join(dir, n + ".png") }).catch(() => {}),
   };
   return t;

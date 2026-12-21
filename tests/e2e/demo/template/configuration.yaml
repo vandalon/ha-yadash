@@ -1,5 +1,12 @@
 default_config:
 demo:
+yadash_demo_extras:
+homeassistant:
+  customize:
+    media_player.living_room_apple_tv:
+      source_list: [TV, Photos, Music]
+    media_player.bedroom_tv:
+      source_list: [HDMI 1, HDMI 2, Live TV]
 logger:
   default: warning
   logs:

@@ -9,9 +9,12 @@ that scripts/demo_extras.py makes, so you can open and close them; one window ha
 from __future__ import annotations
 
 import time
+from importlib import import_module
+from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 
 DOMAIN = "yadash_demo_extras"
@@ -50,6 +53,7 @@ DEVICES.update({k: (v[0], v[1]) for k, v in OPENINGS.items()})
 # light key: (name, area)
 LIGHTS = {"tuin": ("Tuinverlichting", "Tuin"), "hal": ("Hal lamp", "Hal"), "hobby": ("Hobbylamp", "Hobbykamer"),
           "kinder": ("Nachtlampje", "Kinderkamer"), "speel": ("Speelkamer lamp", "Speelkamer"),
+          "achter": ("Leeslamp", "Slaapkamer Achter"),
           "kelder": ("Kelderlamp", "Kelder"), "zolder": ("Zolderlamp", "Zolder")}
 
 
@@ -60,6 +64,26 @@ def device(key: str) -> DeviceInfo:
     name, area = DEVICES[key]
     return DeviceInfo(identifiers={(DOMAIN, key)}, name=name, manufacturer="YADASH demo", model="Demo",
                       **({"suggested_area": area} if area else {}))
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Expose the real touchpad frontends for the demo TVs without connecting to hardware."""
+    registry = er.async_get(hass)
+    cards = Path(hass.config.path("custom_components/yadash/cards"))
+    if not await hass.async_add_executor_job(cards.is_dir):  # older demos used standalone cards
+        return True
+    frontend = await hass.async_add_executor_job(import_module, "custom_components.yadash.frontend_serve")
+    for platform, card, script in (("apple_tv", "apple_tv_remote", "atv-touchpad.js"),
+                                   ("webostv", "webos_pointer", "webos-touchpad.js")):
+        if hass.config_entries.async_entries(platform):
+            continue
+        # The generator discovers remote support in the registry. The normal bundle
+        # loader requires a paired TV, so serve just its JS here, without the backend.
+        remote = registry.async_get_or_create("remote", platform, f"yadash_demo_{platform}",
+                                              suggested_object_id=f"demo_{platform}")
+        hass.states.async_set(remote.entity_id, "on", {"friendly_name": f"Demo {platform} remote"})
+        await frontend.async_serve(hass, [(f"/{card}/{script}", cards / card / "frontend" / script)])
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

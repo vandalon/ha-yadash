@@ -14,7 +14,7 @@ module.exports = { name: "popup-map-swipe", viewports: ["phone", "desktop"], asy
     if (!m) { m = document.createElement("div"); m.id = "t-maps";
       m.innerHTML = `<xiaomi-vacuum-map-card style="display:block"><div class="map-wrapper"><pinch-zoom style="display:block;height:140px;background:#456"></pinch-zoom></div><div class="controls-wrapper" style="height:60px;background:#345"></div></xiaomi-vacuum-map-card><div><div class="leaflet-container" style="height:140px;background:#564"></div></div>`;
       body.prepend(m); body.scrollTop = 0; }
-    return { hash: location.hash, sheet: o._panel.classList.contains("sheet"), movable: o._c.movable === true, pn: !!(o._c.prev || o._c.next),
+    return { hash: location.hash, panel: c(o._panel), sheet: o._panel.classList.contains("sheet"), movable: o._c.movable === true, pn: !!(o._c.prev || o._c.next),
       vac: c(m.querySelector("pinch-zoom")), ctl: c(m.querySelector(".controls-wrapper")), leaf: c(m.querySelector(".leaflet-container")), head: c(o._top), tf: o._panel.style.transform || "none" };
   });
   try {
@@ -40,7 +40,18 @@ module.exports = { name: "popup-map-swipe", viewports: ["phone", "desktop"], asy
       t.ok(!!sw && sw.hash !== st.hash, "a swipe sideways outside the map still swaps the pop-up", JSON.stringify(sw));
       if (sw) a = sw;
     }
-    if (a.movable && !a.sheet) { t.ok(true, "movable window: the top bar moves it, so no swipe-down check there"); continue; }
+    if (vp === "desktop" && hash === player && !t.ok(a.movable && !a.sheet, "the player swipe opens a movable window", JSON.stringify(a))) return;
+    if (a.movable && !a.sheet) {
+      // Drag horizontally because a tall window may already fill the available height.
+      const [x, y] = a.head, dx = 100;
+      await p.mouse.move(x, y); await p.mouse.down();
+      await p.mouse.move(x + dx, y, { steps: 10 }); await p.mouse.up();
+      await L.sleep(800);
+      const moved = await state();
+      t.ok(moved && moved.hash === a.hash && Math.abs(moved.panel[0] - a.panel[0] - dx) <= 3,
+        "dragging the title bar moves the same desktop window and leaves it open", JSON.stringify({ before: a, after: moved }));
+      continue;
+    }
     // the card around the map is no map: a pull down on its buttons closes the pop-up (0.4.9 beta15 skipped the whole card)
     await drag(a.ctl, [a.ctl[0], a.ctl[1] + 420]); let k = await state(); for (let i = 0; i < 10 && k; i++) { await L.sleep(200); k = await state(); }
     t.ok(!k, "a pull down on the buttons of the vacuum card closes the pop-up", JSON.stringify(k));

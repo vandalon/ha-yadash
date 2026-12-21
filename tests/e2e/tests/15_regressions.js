@@ -144,13 +144,16 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
       const m = /([\d.]+)px ([\d.]+)px/.exec(bs); return m ? +(m[1] / m[2]).toFixed(2) : "size " + bs; });
     t.ok(sh === 1.78, "player card: a 16:9 picture keeps 16:9 (not stretched to a square)", String(sh));
     // 11. Remotes: the card's rounded corner does not cut off the first tile's frame (2026-12-10: top left of the Apple TV and LG remotes)
-    for (const h of ["#remote-atv", "#remote-tv"]) {
+    for (const [h, tag] of [["#remote-atv", "atv-touchpad"], ["#remote-tv", "webos-touchpad"]]) {
       await L.setHash(p, h); await L.sleep(3500);
-      const cut = await p.evaluate(() => { const bt = window.__deep(".src button").find((b) => b.getBoundingClientRect().width > 0); if (!bt) return null; let c = bt; while (c && c.localName !== "ha-card") c = c.parentElement || (c.getRootNode() || {}).host;
+      const cut = await L.waitFor(p, (tag) => {
+        const bt = window.__deep(tag).map((el) => el.shadowRoot?.querySelector(".src button")).find((b) => b && b.getBoundingClientRect().width > 0);
+        if (!bt) return null; const c = bt.closest("ha-card");
         if (!c) return null; const cs = getComputedStyle(c), rad = parseFloat(cs.borderTopLeftRadius) || 0, r = bt.getBoundingClientRect(), q = c.getBoundingClientRect(), d = Math.min(r.left - q.left, r.top - q.top);
-        return { rad, inset: Math.round(d), clips: cs.overflow !== "visible" && rad > 0 && d < rad * 0.3 }; });
+        return { rad, inset: Math.round(d), clips: cs.overflow !== "visible" && rad > 0 && d < rad * 0.3 }; }, tag);
       if (cut) t.ok(!cut.clips, h + ": the card corner does not cut off the first tile", JSON.stringify(cut));
-      else t.ok(true, h + ": SKIPPED the card corner check, the remote shows no source tile (is the device of the demo connected?)");   // a silent skip hid a not-connected Apple TV (2026-12-21)
+      else if (process.env.YADASH_BETA_FIXTURES === "1") t.ok(false, h + ": the demo remote must show a source tile");
+      else t.skip(h + ": the remote shows no source tile for the card corner check");
       await L.clearHash(p); await L.sleep(1200);
     }
     // 12. Home page: no scrollbar when all cards fit (the gear's spacer only when the last card reaches the gear, 2026-12-10)
