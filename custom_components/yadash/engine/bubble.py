@@ -372,6 +372,7 @@ def chip_sub(chip):
         s = {"entity": chip["entity"], "show_state": True, "show_icon": True, "show_background": True, "fill_width": False, "tap_action": tap,
              "state_content": ["state", "temperature"] if t == "weather" else "state"}
         if chip.get("content_info") == "name": s.update(show_state=False, show_name=True); s.pop("state_content")   # a scene or script: its name
+        if chip.get("content_info") == "name" and chip.get("name"): s["name"] = chip["name"]   # the name without the room
         if chip.get("content_info") == "none": s.update(show_state=False); s.pop("state_content", None)   # Mushroom: no text, only the icon
         if chip.get("icon"): s["icon"] = chip["icon"]   # the chip's own icon (else the entity's)
     else: return None

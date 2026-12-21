@@ -437,6 +437,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def glow_k(): return round(float(G.get("glow_strength", 25) or 0) / 25, 2)   # Settings > Colors > Glow strength: 25 (default) = the theme's own (glass: 6% glow), 100 = 4 times
     def _cap(n): return n[:1].upper() + n[1:]   # "Hal lamp" without the room: "Lamp", not "lamp"
     def strip_room(rid, n): return _cap(n.removeprefix(rname(rid) + " ").strip()) if G.get("strip_area_names", True) else n
+    def scene_name(rid, n):   # a scene or script in its room: the room name goes, at any place ("Slaapkamer Relax" and "Relax slaapkamer" -> "Relax"); None = keep the entity's own name
+        if not G.get("strip_area_names", True) or not rname(rid): return None
+        m = _cap(" ".join(re.sub(r"(?i)(?<!\w)" + re.escape(rname(rid)) + r"(?!\w)", " ", n).split()).strip(" -:"))
+        return m if m and m != n else None
 
     def appliance_left_tpl(rid):
         AP = [a for a in appliances(rid) if a.get("finish") or a.get("remaining")]
@@ -1310,7 +1314,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for c in r["humidifier"]: cards.append(dict(BB.climate(c), grid_options={"columns": 12}))
         for c in r["water_heater"] + r["valve"] + r["safety"]: cards.append({"type": "tile", "entity": c, "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}, "grid_options": {"columns": 6}})
         if r["scene"]:   # the room's scenes and scripts: one row of chips, a tap runs it
-            row = BB.chips_row([{"type": "entity", "entity": s, "content_info": "name", "tap_action": {"action": "perform-action", "perform_action": s.split(".")[0] + ".turn_on", "target": {"entity_id": s}}, "hold_action": {"action": "more-info"}} for s in r["scene"]], align="start")
+            row = BB.chips_row([{"type": "entity", "entity": s, "content_info": "name", "name": scene_name(rid, fname(s)), "tap_action": {"action": "perform-action", "perform_action": s.split(".")[0] + ".turn_on", "target": {"entity_id": s}}, "hold_action": {"action": "more-info"}} for s in r["scene"]], align="start")
             cards.append(dict(row, grid_options={"columns": 12, **row["grid_options"]}))
         gks = iter(k for k, _ in group_keys(RO.get("extra_cards"))); gk = None
         for c in RO.get("extra_cards") or []:
