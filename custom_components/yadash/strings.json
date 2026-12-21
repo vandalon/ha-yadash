@@ -705,6 +705,10 @@
     }
   },
   "issues": {
+    "stale_card_entries": {
+      "title": "YADASH: old card entries",
+      "description": "These standalone card integrations still have entries, but their files are missing. YADASH uses its bundled cards where needed.\n\n{entries}\n\nTo clean up, review and remove these entries in **Settings → Devices & services → Integrations**. Restart Home Assistant to clear this notice."
+    },
     "missing_cards": {
       "title": "YADASH: cards not set up",
       "description": "The dashboard uses cards from integrations that are not set up: {list}. Add them in Settings, Devices and services."

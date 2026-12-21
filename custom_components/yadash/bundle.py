@@ -17,7 +17,9 @@ import logging
 from pathlib import Path
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 
+from .const import DOMAIN
 from .frontend_serve import async_serve
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,9 +67,19 @@ def _module(card: str, name: str):
 async def async_load_cards(hass: HomeAssistant, conf: dict[str, dict] | None = None) -> dict[str, str]:
     """Register the bundled cards that no standalone integration provides. Returns card -> 'bundle' | 'standalone' | 'missing'."""
     out: dict[str, str] = {}
+    stale = []
     for card, (lazy, skip, backend) in CARDS.items():
-        if hass.data.get(card) or card in hass.config.components or [e for e in hass.config_entries.async_entries(card) if not e.disabled_by]:
+        if hass.data.get(card) or card in hass.config.components:
             out[card] = "standalone"; continue
+        entries = hass.config_entries.async_entries(card)
+        if entries:
+            # An old config entry can outlive the standalone integration's files.
+            manifest = Path(hass.config.path("custom_components", card, "manifest.json"))
+            if await hass.async_add_executor_job(manifest.is_file):
+                if any(not e.disabled_by for e in entries):
+                    out[card] = "standalone"; continue
+            else:
+                stale.append(card)
         if card in NEEDS and not hass.config_entries.async_entries(NEEDS[card]):
             out[card] = "unused"; continue   # no LG / Apple TV: nothing to load
         src = await hass.async_add_executor_job(_source, card)
@@ -87,5 +99,13 @@ async def async_load_cards(hass: HomeAssistant, conf: dict[str, dict] | None = N
         files = [f for f in await hass.async_add_executor_job(lambda: sorted((src / "frontend").glob("*.js"))) if f.name not in skip]
         await async_serve(hass, [(f"/{card}/{f.name}", f) for f in files], lazy)
         out[card] = "bundle"
+    if stale:
+        ir.async_create_issue(
+            hass, DOMAIN, "stale_card_entries", is_fixable=False, severity=ir.IssueSeverity.WARNING,
+            translation_key="stale_card_entries",
+            translation_placeholders={"entries": "\n".join(f"- `{card}`" for card in sorted(stale))},
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, "stale_card_entries")
     _LOGGER.debug("YADASH cards: %s", out)
     return out

@@ -117,6 +117,8 @@ These settings change what YADASH displays. They do not change Home Assistant pe
 
 The setup summary offers **Install custom cards** when Bubble Card is missing. Select it to install the supported version, then reload the browser. You can also start the install from Repairs. If the Marketplace is unavailable or the install fails, follow the link in the setup result.
 
+After an upgrade, **YADASH: old card entries** in Repairs lists standalone card integrations whose files are missing. YADASH loads its bundled cards where needed. You can remove the listed entries in **Settings → Devices & services → Integrations**, then restart Home Assistant to clear the notice.
+
 YADASH supports [Bubble Card 3.4.3](https://github.com/Clooos/Bubble-Card/releases/tag/v3.4.3). It uses the card's templates and styles for buttons, lights, people, climate, fans and scenes. Setup leaves an existing installation unchanged. At startup YADASH logs a warning if the Marketplace reports a different installed version. For manual installs, check the version yourself. Changing Bubble Card affects every dashboard that uses it.
 
 YADASH no longer uses Mushroom, Power Flow Card Plus, ApexCharts Card or Hue icons. If no card of your own uses them, you can remove them. If Hue icons is still installed, YADASH uses its `hue:` icons. Without it, YADASH uses mdi icons.

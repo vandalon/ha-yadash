@@ -589,9 +589,9 @@ class OfflineDevicesSensor(SensorEntity):
             if e.device_id:
                 ent_dev[e.entity_id] = e.device_id
                 if not e.disabled_by: dev_ents.setdefault(e.device_id, []).append(e.entity_id)
-        ign_d = set(cfg.get("ignore_devices") or []) | {d.id for d in dreg.devices.values() if d.labels & lab}
+        ign_d = set(cfg.get("ignore_devices") or []) | {d.id for d in dreg.devices if d.labels & lab}
         devices = {d.id: {"name": d.name_by_user or d.name, "disabled": bool(d.disabled_by), "area": (a.name if (a := areg.async_get_area(d.area_id or "")) else "")}
-                   for d in dreg.devices.values()}
+                   for d in dreg.devices}
         states = {s.entity_id: (s.state, s.attributes, s.last_changed) for s in self.hass.states.async_all()}
         found = scan(states, ent_dev, dev_ents, devices, ign_e, ign_d, set(cfg.get("loud") or []), dt_util.utcnow())
         if found != self._devices:

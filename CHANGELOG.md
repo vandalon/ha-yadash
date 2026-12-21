@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- After an upgrade, YADASH loads its bundled cards when old standalone entries point to missing files. A Repair lists those entries for manual cleanup.
+- The offline device scan uses the supported Home Assistant device registry API.
+
 - Card setup gives clearer HACS and Marketplace errors. If an install times out, YADASH checks whether the store finished installing the card before reporting a failure.
 - The demo now tests Apple TV and LG source tiles, the Slaapkamer Achter pop-up, and desktop window dragging. Test reports count skips separately.
 
