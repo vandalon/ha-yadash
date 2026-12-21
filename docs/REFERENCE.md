@@ -45,7 +45,7 @@ Afterwards, Configure opens a short menu: **Run the setup wizard again** (it kee
 **Custom cards** (install community cards) and **Save and close**. Everything else is
 changed on the dashboard itself, in edit mode (bar: Rooms, Players, Settings): rooms, cards, media players, the Home
 column and its sections (including energy, alerts and the voice assistant), and the global settings (title, address,
-sidebar, admin only, theme and style, currency, and Reset to defaults with Undo). Every field is a picker; there are no YAML fields.
+sidebar, admin only, theme and style, currency, and Reset to defaults with Undo). The integration settings use forms. Cards you add can also have a YAML editor.
 
 ## Edit mode on the dashboard
 
@@ -77,7 +77,7 @@ action.
   player's own settings.
 - A group heading: that room group (name, icon, rooms, position). **Rooms** in the bar: all room groups (also to
   bring back a hidden room), with Reset to Home Assistant floors.
-- **Belongs to**, in the settings of a room and of a group of your own: the persons that the room or group belongs to. If the list is empty, everyone sees it. Else only those persons, the administrators and the users in Settings > General > **Users who can see all rooms and groups** see it on the main screen. This hides tiles only. It does not block access.
+- [Belongs to](#belongs-to) controls who sees a room, group, Home section or card.
 - **Players** in the bar: the Home carousel (as above); **All players** there lists every player the dashboard knows.
 - A Home column card: only its part (People, Weather, Cameras, Locks, Alarm, Robot vacuum, Electric cars, Alerts, Doors and windows, Voice assistant,
   Announce field, Media players, Climate (thermostat + air conditioners, found automatically; a name and pop-up card each), Outside, Energy), with Show on the dashboard and Reset to defaults for that part.
@@ -101,17 +101,23 @@ Leave edit mode with the cog, Done or Esc. Changes are saved when you choose Sav
 reloads its config by itself. With edit mode off nothing on the dashboard changes. Cards are recognised by their room
 and entity, so the generated dashboard needs no extra ids. Edit mode and Configure write the same options.
 
+## Belongs to
+
+In edit mode, open an item's settings and choose one or more Home Assistant people under **Belongs to**. Each person needs a linked user account. Clear the field to share the item with everyone who can see its parent. Administrators and accounts under **Settings > General > Users who can see all rooms and groups** can see all assigned items.
+
+- **Rooms and groups.** A room inherits its group's owners unless you assign owners to the room itself. Room assignments also cover the room pop-up and its nested controls.
+- **Cards.** Tap a room entity or a card you added to set its owners. On Home, **Belongs to (this card)** applies to the selected card. The section setting applies to its generated cards and pop-ups. A card inside a restricted section or room can narrow the audience further.
+- **People.** Open the People section and add a row under **Who can see each person and map**. Pick the person whose location you want to show, then choose the people who may see it. Include that person if they should see themselves. The Home count includes only visible people.
+- **Electric cars.** In the car settings, select the battery sensor and set **Belongs to** for that car. The picker, lowest battery level and charging badge use only visible cars.
+- **Alerts.** Home alert counts, alert lists and the doors and windows summary follow room assignments. Entity and car assignments also filter matching alerts. Failed integrations have no room and remain shared with everyone who sees Alerts.
+
+These settings change what YADASH displays. They do not change Home Assistant permissions or hide data in the shared dashboard configuration, sensors or history. Keep safety warnings visible to everyone who needs them.
+
 ## Requirements
 
-Community cards (Marketplace, Frontend). The wizard summary lists the ones the dashboard uses but that are missing and offers
-**Install custom cards**: tick the cards, they are installed from the
-built-in Marketplace (or HACS on older Home Assistant versions), and the result says what to do next (reload the browser). Without the Marketplace,
-or when an install fails, each card gets a My Home Assistant link that opens it in the Marketplace. A Repairs issue (with the
-same install flow) appears when a needed card is missing. Nothing is installed without your choice.
+The setup summary offers **Install custom cards** when Bubble Card is missing. Select it to install the supported version, then reload the browser. You can also start the install from Repairs. If the Marketplace is unavailable or the install fails, follow the link in the setup result.
 
-| Card | Used for | Needed |
-|---|---|---|
-| [Bubble Card](https://github.com/Clooos/Bubble-Card) 3.4.3 or later | buttons, switches, lights, people, climate, fans, the robot vacuum, scenes | required |
+YADASH supports [Bubble Card 3.4.3](https://github.com/Clooos/Bubble-Card/releases/tag/v3.4.3). It uses the card's templates and styles for buttons, lights, people, climate, fans and scenes. Setup leaves an existing installation unchanged. At startup YADASH logs a warning if the Marketplace reports a different installed version. For manual installs, check the version yourself. Changing Bubble Card affects every dashboard that uses it.
 
 YADASH no longer uses Mushroom, Power Flow Card Plus, ApexCharts Card or Hue icons. If no card of your own uses them, you can remove them. If Hue icons is still installed, YADASH uses its `hue:` icons. Without it, YADASH uses mdi icons.
 
@@ -119,14 +125,14 @@ A Bubble card that is narrow on the screen (for example a half-width tile) shows
 
 ## Bundled cards
 
-The own cards come with this integration: pop-up, media carousel, media player and favourites, talk field (with the
+YADASH includes these cards and tools — pop-up, media carousel, media player and favourites, talk field (with the
 intercom endpoint), weather, alerts, price bars, sensor graphs (the room and energy graphs), blinds, front door tools, card styles, camera tools (snapshot tile
-with its picture cache), the chat assistant card, the glass theme, the vacuum room picker, the person trail map, the air conditioner card and the TV remotes with a touchpad for LG webOS and Apple TV (loaded only when Home Assistant has
+with its picture cache), the chat assistant card, the glass theme, the vacuum card and room picker, electric car and charging controls, the person trail map, the air conditioner card and the TV remotes with a touchpad for LG webOS and Apple TV (loaded only when Home Assistant has
 such a TV; the plain TV remote card works with any TV), the light slider card (`custom:yadash-light-slider`) and the
 master switch card (`custom:yadash-master-card`) and the chips card (`custom:yadash-chips-card`, the group headings and the chips on the music cards).
 
 The media player shows a star next to the song title: filled when the song is a Music Assistant favorite, and a tap
-changes it. It works for songs played by Music Assistant and for Apple Music songs on the Sonos itself. Radio, TV,
+changes it. For Apple Music playing directly on Sonos, YADASH uses the Apple song ID to find the exact track in Music Assistant. The star changes your Music Assistant favorites. It stays hidden if the track cannot be identified. Radio, TV,
 AirPlay and the Sonos's local files have no star. Turn it off with "Show favorite star" in the card editor.
 
 Album art cache: Home Assistant keeps album covers on its own disk, so every phone and browser loads them fast. You set
@@ -173,10 +179,9 @@ Tiles that are on glow softly in their on color (switches, fans, unlocked locks,
 
 ## Home tiles and badges
 
-The small tiles at the top of Home show a small icon badge only when there is something to say. People: how many
-people are home. Lock: an open lock while a lock is open. Alarm: a shield when armed, a red siren when triggered. Car:
-a bolt while charging, a plug when plugged in. Weather: a warning sign while a weather warning is active (Meteoalarm,
-KNMI, DWD, NWS and similar). The car tile has a ring around the icon that fills to the battery level. With two or more cars, it shows the car with the lowest battery.
+The People badge counts visible people at home. An open lock means a lock is unlocked. The alarm shows a shield when armed and a red siren when triggered. The car shows a bolt while charging and a plug when connected. Its ring shows the lowest visible battery level.
+
+The weather tile shows a warning when a detected binary sensor is on or a warning count is above zero. YADASH looks for enabled, visible sensors from `meteoalarm`, `knmi`, `dwd_weather_warnings`, `nws_alerts`, `weatheralerts`, `meteoalert` and `met_alerts`. Except for Meteoalarm, the entity ID or original name must contain a warning term such as `warn` or `alert`.
 
 ## Alerts
 
@@ -208,6 +213,12 @@ appliance counts as running. "Other" shows the icon of the device itself. Switch
 Settings > General. To find an appliance, YADASH reads the English names in the Home Assistant
 registry first. It also knows the names of appliances in 31 languages, because a person can name a device in any
 language. To add a language, see "Add a language" above.
+
+### Choose a card for one appliance
+
+In edit mode, tap the appliance or its running sensor in the room pop-up. You can also open **Room settings > Appliances** and tap the cog beside the appliance. Under **Card in the pop-up**, choose **Compact row** (default), **Tile card** or **Custom card**.
+
+Administrators can choose an installed card or enter its type, such as `custom:ha-appliance-card`. Configure it in the visual editor or YAML, check the preview, then select **Use card** and **Save**. The card replaces the appliance row in **Appliances**. The room tile still uses the running sensor and time settings. Choose **Edit card** to change it later. Saving a standard row or tile removes the custom configuration.
 
 ## Managed dashboard
 
@@ -250,18 +261,16 @@ at least one of range (distance), a charging or plug state, a charge limit (a nu
 lock. A device with only a battery (a phone) is not a car. Chargers are devices with power and energy sensors and a charging
 or plug state (or a name that says charger / wallbox), and are shown in the pop-up of a car in the same area or listed by you.
 
-Each car gets a Home tile (battery, range, charging) and a pop-up: the **Electric car** card (battery ring, range, plug and
-charging state, time to full, charge limit marker), tiles (charging, plug, lock, linked charger), the car's climate control
-(on or off and the target temperature), a charge limit slider and a map. Every block only shows when its entity exists;
-**Add card** works as in the other pop-ups.
+Tap the Home car tile to see the selected car. The **Electric car** card shows battery level, range, plug and charging state, time to full and the charge limit. The pop-up can also show charging controls, the lock, a linked charger, climate controls, a charge limit slider and a map. Each block needs a matching entity. Use **Add card** to add your own cards.
+
 A car's climate control is in its pop-up and not in the Home climate list. YADASH finds it on the same device as the car's
 battery, range, charging or location entity. Else it takes a climate entity of a car integration (for example Tesla, Audi,
 Volkswagen, BMW, Kia, Hyundai or Renault). In **Settings per car**, **Climate control** adds one to the pop-up by hand. A climate picked
 by hand also stays on Home. "None" stops the automatic pick. A climate entity that matches no car stays on Home.
 With two or more cars, Home shows one car tile and one **Cars** pop-up. A row of car names at the top of the pop-up selects
-the car to show. The first car shows when the pop-up opens. The tile is green if any car charges. Else its color and battery
-badge show the car with the lowest battery (red below 20%, orange below 40%, else blue). Tap the tile in
-edit mode for **Electric cars**: the cars and chargers are chips with the found ones as the default, plus a name, location and climate control per car.
+the car to show. The first visible car is selected initially. The tile is green if any visible car charges. Else its color and battery
+ring show the visible car with the lowest battery (red below 20%, orange below 40%, else blue). Tap the tile in
+edit mode for **Electric cars**: the cars and chargers are chips with the found ones as the default, plus owners, name, location and climate control per car.
 The card can also be used on its own: `type: custom:yadash-ev-card`, `battery: sensor.xxx`; the other entities are found on
 the same device (visual editor included). A personal car tile (`home.car`) keeps its own tile and pop-up.
 

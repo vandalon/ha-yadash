@@ -236,7 +236,7 @@ NO_DEFAULT = {   # nothing is used when empty: the field shows empty
     "extra", "featured_lights", "appliances", "cameras", "snapshot_camera", "vacuum", "climate_details", "outdoor_temperature", "outdoor_humidity", "tts_players", "tts_hint", "tts_engine", "tts_language", "tts_voice", "tts_script",
     "exclude", "outside_group", "critical_group", "opening_kind", "ignore_devices", "ignore_patterns", "alert_exclude", "assist_pipeline", "cost_entities", "cost_name", "price_title", "group_ignore", "music_assistant_entry",
     "select_entity", "hidden_players", "theme", "room_lights_script", "currency", "title", "url_path", "icon_", "headers", "idle_art", "input_icon", "input_source", "twin", "watermark",
-    "presets", "rooms", "floors", "room", "owners", "see_all_users", "group_ignore", "ev_names", "card_control", "card_hide", "fav_sonos_entity", "card_extra", "fav_ma_entity", "location_areas"}
+    "presets", "rooms", "floors", "room", "owners", "person_owners", "see_all_users", "group_ignore", "ev_names", "card_control", "card_hide", "fav_sonos_entity", "card_extra", "fav_ma_entity", "location_areas"}
 
 
 _PICKS: tuple[Any, Any] = (None, None)   # (snapshot, picks), replaced as a whole: an executor job and the event loop both use it
@@ -916,6 +916,7 @@ EV_KEYS = ("ev_cars", "ev_chargers", "ev_names")
 def ev_names_selector(setups, climates=()):
     """A row per car: its name, its device tracker, its climate control, and (with more than one way to control charging) which one to use."""
     fields = {"battery": {"label": "Car (its battery sensor)", "required": True, "selector": {"entity": {"domain": "sensor", "device_class": "battery"}}},
+              "owners": {"label": "Belongs to", "selector": {"entity": {"domain": "person", "multiple": True}}},
               "name": {"label": "Name", "selector": {"text": {}}},
               "tracker": {"label": "Location (device tracker, empty: automatic)", "selector": {"entity": {"domain": "device_tracker"}}},
               "climate": {"label": "Climate control (empty: automatic)", "selector": {"select": {"mode": "dropdown", "options": [{"value": e, "label": n} for e, n in climates] + [{"value": "none", "label": "None"}]}}}}
@@ -929,7 +930,7 @@ def ev_fields(snap, h) -> dict:
     E = h.get("ev") or {}
     cars = E["cars"] if E.get("cars") is not None else [c["battery"] for c in detect_cars(snap)]
     chs = E["chargers"] if E.get("chargers") is not None else [c["power"] for c in detect_chargers(snap) if c.get("power")]
-    stored = {"name": E.get("names") or {}, "tracker": E.get("trackers") or {}, "control": E.get("control") or {}, "climate": E.get("climates") or {}}
+    stored = {"owners": E.get("owners") or {}, "name": E.get("names") or {}, "tracker": E.get("trackers") or {}, "control": E.get("control") or {}, "climate": E.get("climates") or {}}
     rows = [{"battery": b, **{f: v[b] for f, v in stored.items() if b in v}} for b in {b: None for v in stored.values() for b in v}]
     return {_opt("ev_cars", cars): ent("sensor", multiple=True, device_class="battery"), _opt("ev_chargers", chs): ent("sensor", multiple=True, device_class="power"),
             _opt("ev_names", rows): ev_names_selector(charge_setups(snap), [(e, (snap["states"][e].get("attributes") or {}).get("friendly_name") or e) for e in climate_found(snap)])}
@@ -945,7 +946,7 @@ def ev_apply(snap, h, u) -> dict:
         else: E[k] = v   # anything else, also an empty list (none)
     if "ev_names" in u:
         rows = [r for r in (u["ev_names"] or []) if isinstance(r, dict) and r.get("battery")]
-        for field, k in (("name", "names"), ("tracker", "trackers"), ("control", "control"), ("climate", "climates")):
+        for field, k in (("owners", "owners"), ("name", "names"), ("tracker", "trackers"), ("control", "control"), ("climate", "climates")):
             if field == "control" and len(charge_setups(snap)) < 2: continue   # the field is not shown: a stored choice stays
             v = {r["battery"]: r[field] for r in rows if r.get(field)}
             if v: E[k] = v
@@ -1150,6 +1151,11 @@ def doors_fields(h, auto: dict | None = None) -> dict:
 def home_section_fields(snap, h, sec, auto: dict | None = None) -> dict:
     """One Home section's dialog: Show on the dashboard + that section's fields of the Home form (same keys)."""
     f = {vol.Optional("shown", default=section_shown(effective_home(snap, h), sec)): BOOL}
+    f[_opt("owners", (h.get("section_owners") or {}).get(sec))] = ent("person", multiple=True)
+    if sec == "people":
+        fields = {"person": {"label": "Person", "required": True, "selector": {"entity": {"domain": "person"}}},
+                  "owners": {"label": "Belongs to", "selector": {"entity": {"domain": "person", "multiple": True}}}}
+        f[_opt("person_owners", h.get("person_owners"))] = sel.ObjectSelector(sel.ObjectSelectorConfig(multiple=True, label_field="person", fields=fields))
     keys = HOME_SECTIONS[sec][1]
     if sec == "locks": f.update(lock_fields(snap, h))
     elif sec == "alarm": f[_opt("alarm_entity", h["alarm"] if "alarm" in h else default_alarm(snap))] = ent("alarm_control_panel")   # "" = none on purpose
@@ -1163,6 +1169,7 @@ def home_section_fields(snap, h, sec, auto: dict | None = None) -> dict:
 
 
 def home_section_customised(h, sec) -> bool:
+    if (h.get("card_owners") or {}).get(sec) or (h.get("section_owners") or {}).get(sec) or (sec == "people" and h.get("person_owners")): return True
     for path in SECTION_STORED[sec]:
         k, _, sub = path.partition(".")
         if (sub and sub in (h.get(k) or {})) or (not sub and k in h): return True
@@ -1172,6 +1179,13 @@ def home_section_customised(h, sec) -> bool:
 def home_section_apply(snap, h, sec, u: dict | None, reset: bool = False, auto: dict | None = None) -> dict:
     h = copy.deepcopy(h or {})
     hidden = [x for x in h.get("hidden") or [] if x != sec]
+    u = dict(u or {})
+    if reset or "owners" in u:
+        owners = _store(h.get("section_owners") or {}, {sec: None if reset else u.pop("owners")})
+        h = _store(h, {"section_owners": owners})
+    if sec == "people" and (reset or "person_owners" in u):
+        rows = [] if reset else u.pop("person_owners") or []
+        h = _store(h, {"person_owners": [r for r in rows if isinstance(r, dict) and r.get("person") and r.get("owners")]})
     if reset:
         keep_acs = [x for x in (h.get("climate") or {}).get("acs") or [] if x.get("card") == "mhi"] if sec == "climate" else []   # a stored custom AC card is personal: Reset never drops it
         for path in SECTION_STORED[sec]:

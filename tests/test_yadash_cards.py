@@ -51,7 +51,7 @@ def test_install_dry_run():
     with mock.patch.dict(ci.REPOS, {"Other card": ("someone/other-card", False)}):
         out = asyncio.run(ci.async_install(hass, ["Bubble Card", "Other card"], call=call, prefix="marketplace"))
     assert out["Bubble Card"] == "installed" and out["Other card"].startswith("failed")
-    assert ("marketplace/repository/install", {"repository": "1", "version": "v5"}) in calls
+    assert ("marketplace/repository/install", {"repository": "1", "version": "v3.4.3"}) in calls
     assert res.created == []   # Bubble Card's resource already there: no duplicate
     res2 = FakeResources([]); hass.data["lovelace"].resources = res2
     asyncio.run(ci.async_install(hass, ["Bubble Card"], call=call, prefix="marketplace"))

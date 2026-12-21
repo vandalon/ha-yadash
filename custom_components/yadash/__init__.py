@@ -535,6 +535,8 @@ async def _async_install_switch(hass: HomeAssistant, mgr: "Manager") -> None:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
     if CARDS_KEY not in hass.data:   # bundled cards: once per run (scripts cannot be unregistered)
+        from .cards_install import check_bubble_version
+        entry.async_on_unload(async_at_started(hass, check_bubble_version))
         g = general_options(entry.options)
         hass.data[CARDS_KEY] = await async_load_cards(hass, {"webos_pointer": {"side_channel": bool(g["side_channel"]), "side_port": int(g["side_port"])}})
     hass.async_create_task(async_ma_apple(hass))   # after the cards: their Music Assistant API asks it

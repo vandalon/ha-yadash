@@ -2,6 +2,13 @@
    config: { type: custom:alert-glance, errors: sensor with attribute items (k = integration|offline|danger|battery), warnings?: sensor (state = count)  -- or --  template: Jinja template that renders JSON {"offline": n, "danger": n, "low": n},
              style?: css for the card element (e.g. position:absolute over a tile) }
    Auto-loaded by custom_components/alert_glance (no dashboard resource). */
+// Both the counters and the list use the same subset of the shared HA sensors.
+function visibleAlertItems(items, audience, user) {
+  if (!audience) return items;
+  const { areas, entities, devices } = audience;
+  return items.filter(x => [areas?.[x.a], entities?.[x.e], devices?.[x.d]].every(users => !Array.isArray(users) || users.includes(user)));
+}
+
 class AlertGlance extends HTMLElement {
   setConfig(c) {
     if (!c || !(c.template || c.errors)) throw new Error("alert-glance: errors (+ warnings) entities or a template is required");
@@ -20,8 +27,11 @@ class AlertGlance extends HTMLElement {
   set hass(h) { const first = !this._hass; this._hass = h; if (this._c && this._c.errors) this._fromEntities(); else if (first) this._sub(); }
   _fromEntities() {   // entity mode: plain states, nothing to evaluate per client
     const s = this._hass.states, c = this._c, e = s[c.errors], w = c.warnings && s[c.warnings];
-    const it = (e && e.attributes.items) || [], cnt = k => it.filter(x => x.k === k).length;
-    this._n = { integration: cnt("integration"), offline: cnt("offline"), danger: cnt("danger"), low: w ? parseInt(w.state) || 0 : cnt("battery") }; this._draw();
+    const user = this._hass.user?.id;
+    const it = visibleAlertItems(e?.attributes.items || [], c.audience, user), cnt = k => it.filter(x => x.k === k).length;
+    const low = w && c.audience && Array.isArray(w.attributes.items)
+      ? visibleAlertItems(w.attributes.items, c.audience, user).length : w ? parseInt(w.state) || 0 : cnt("battery");
+    this._n = { integration: cnt("integration"), offline: cnt("offline"), danger: cnt("danger"), low }; this._draw();
   }
   connectedCallback() { if (this._c && this._c.errors) { if (this._hass) this._fromEntities(); } else this._sub(); }
   disconnectedCallback() { if (this._unsub) { this._unsub.then(u => u()).catch(() => {}); this._unsub = null; } }
@@ -70,7 +80,10 @@ class AlertList extends HTMLElement {
   }
   set hass(h) { const first = !this._hass; this._hass = h; if (this._c && this._c.entities) this._fromEntities(); else if (first) this._sub(); }
   _fromEntities() {   // entity mode: concatenate the items attribute of the given sensors
-    const s = this._hass.states; this._n = [].concat(...this._c.entities.map(e => (s[e] && s[e].attributes.items) || [])); if (this._c.area) this._n = this._n.filter(x => x.a === this._c.area); this._draw();   // area: only the items of that room (a room pop-up)
+    const items = this._c.entities.flatMap(e => this._hass.states[e]?.attributes.items || []);
+    this._n = visibleAlertItems(items, this._c.audience, this._hass.user?.id);
+    if (this._c.area) this._n = this._n.filter(x => x.a === this._c.area);
+    this._draw();   // area: only the items of that room (a room pop-up)
   }
   _cell() {   // quiet and nothing to show: the grid cell around it goes too (the pop-up hides a [yd-empty] cell; hui-card resets its own display)
     const hc = this.parentNode; if (!this._c || !this._c.quiet || !hc || hc.localName !== "hui-card") return;

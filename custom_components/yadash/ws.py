@@ -162,6 +162,7 @@ ADMIN_ONLY = frozenset({"restore", "reset_all", "settings/set", "home_cards/set"
 
 def _admin_needed(t: str, msg: dict) -> bool:
     """These put whole options back, change the settings, or add free card definitions (they are shown in an administrator's browser too)."""
+    if t == "appliances/set" and "cards" in msg: return True
     return t in ADMIN_ONLY or (t == "popup/set" and bool(msg.get("added")))
 
 
@@ -421,10 +422,11 @@ async def ws_popup_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     name, cards = got if got is not None else await hass.async_add_executor_job(_popup_cards, _bs(hass), mgr, h)   # none kept: generated again (the snapshot is taken here, on the loop)
     cfg = ((_opts(mgr).get("home") or {}).get("popups") or {}).get(h) or {}
     connection.send_result(msg["id"], {"name": name, "section": section, "cards": cards, "hidden": cfg.get("hidden") or [], "order": cfg.get("order") or [],
-                                       "added": cfg.get("cards") or [], "customised": bool(cfg)})
+                                       "card_owners": cfg.get("card_owners") or {}, "added": cfg.get("cards") or [], "customised": bool(cfg)})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/popup/set", vol.Required("hash"): POPUP_HASH,
+                                  vol.Optional("card_owners"): {str: [cv.entity_id]},
                                   vol.Optional("hidden"): [str], vol.Optional("order"): [str], vol.Optional("added"): vol.All([dict], vol.Length(max=100)), vol.Optional("reset"): bool, vol.Optional("undo"): bool, vol.Optional("show"): str})
 @websocket_api.async_response
 async def ws_popup_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -432,6 +434,9 @@ async def ws_popup_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     mgr = _mgr(hass); o = _opts(mgr); h = msg["hash"]; _section_of(hass, mgr, h); undo = copy.deepcopy(o) if (msg.get("reset") or msg.get("undo")) else None
     home = o.setdefault("home", {}); pops = home.setdefault("popups", {})
     cfg = {} if msg.get("reset") else dict(pops.get(h) or {})
+    if "card_owners" in msg:
+        owners = {**(cfg.get("card_owners") or {}), **msg["card_owners"]}
+        cfg["card_owners"] = {k: v for k, v in owners.items() if v}
     for k in ("hidden", "order", "added"):
         if k in msg: cfg["cards" if k == "added" else k] = _with_ids(msg[k]) if k == "added" else msg[k]
     if "show" in msg:   # Hidden items > Show: only this card back (the rest of the list as it is now)
@@ -695,18 +700,25 @@ async def ws_card_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
     connection.send_result(msg["id"], {"name": st.get("attributes", {}).get("friendly_name", e), "shown": card_shown(snap, rid, _room(mgr, rid), e),
                                        "default_shown": card_shown(snap, rid, {}, e),
                                        "toggles": _entity_toggles(snap, rid, _room(mgr, rid), e),
+                                       "owners": (_room(mgr, rid).get("card_owners") or {}).get(e, []),
                                        "actions": ((_room(mgr, rid).get("actions") or {}).get(e) or {})})   # tap / hold of this card: "" = automatic
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/card/set", vol.Required("area_id"): str,
                                   vol.Required("entity_id"): cv.entity_id, vol.Optional("shown"): bool, vol.Optional("data"): {str: bool},
+                                  vol.Optional("owners"): [cv.entity_id],
                                   vol.Optional("actions"): {vol.Optional("tap"): vol.In(["", "toggle", "more-info", "none"]), vol.Optional("hold"): vol.In(["", "toggle", "more-info", "none"])},
                                   vol.Optional("place"): vol.Schema({vol.Required("entity"): cv.entity_id, vol.Required("after"): bool})})
 @websocket_api.async_response
 async def ws_card_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    mgr = _mgr(hass); rid = msg["area_id"]; snap = _snap(hass, rid); r = _room(mgr, rid); undo = copy.deepcopy(_opts(mgr)) if (msg.get("place") or msg.get("data") or "actions" in msg) else None
+    mgr = _mgr(hass); rid = msg["area_id"]; snap = _snap(hass, rid); r = _room(mgr, rid); undo = copy.deepcopy(_opts(mgr)) if (msg.get("place") or msg.get("data") or "actions" in msg or "owners" in msg) else None
     if msg.get("data"): r = _entity_apply(snap, rid, r, msg["entity_id"], msg["data"])   # the per-entity switches (same options as the room dialog)
     if "shown" in msg: r = set_card_shown(snap, rid, r, msg["entity_id"], msg["shown"])
+    if "owners" in msg:
+        owners = dict(r.get("card_owners") or {})
+        if msg["owners"]: owners[msg["entity_id"]] = msg["owners"]
+        else: owners.pop(msg["entity_id"], None)
+        r = {**r, "card_owners": owners} if owners else {k: v for k, v in r.items() if k != "card_owners"}
     if "actions" in msg:   # rooms.<r>.actions[entity] = {tap, hold}: what a tap and a press-and-hold on this card do (empty = automatic)
         acts = dict(r.get("actions") or {}); a = {k: v for k, v in msg["actions"].items() if v}
         if a: acts[msg["entity_id"]] = a
@@ -1352,17 +1364,24 @@ async def ws_appliances_get(hass: HomeAssistant, connection, msg: dict[str, Any]
     det = detect(snap, rid)
     items = [{**settings_view(snap, a), "shown": a["shown"], "detected": a["detected"]} for a in appliances_view(r, det)]   # the type filled in; icon and color only when the user set them
     connection.send_result(msg["id"], {"name": area_name(snap, rid), "detect": bool(((_opts(mgr).get("general") or {}).get("detect_appliances", True))),
-                                       "customised": r.get("appliances") is not None, "items": items, "detected": det,
+                                       "cards": r.get("appliance_cards") or {}, "customised": r.get("appliances") is not None, "items": items, "detected": det,
                                        "types": [{"value": k, "label": v[0], "icon": v[1]} for k, v in TYPES.items()]})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/appliances/set", vol.Required("area_id"): str, vol.Optional("items"): list, vol.Optional("reset", default=False): bool})
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/appliances/set", vol.Required("area_id"): str, vol.Optional("items"): list,
+                                  vol.Optional("cards"): {cv.entity_id: vol.Schema({vol.Required("type"): vol.All(str, vol.Length(min=1))}, extra=vol.ALLOW_EXTRA)}, vol.Optional("reset", default=False): bool})
 @websocket_api.async_response
 async def ws_appliances_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """rooms.<r>.appliances from the chips; reset = Back to detected (the key is cleared)."""
     from .config_flow import appliances_apply
     mgr = _mgr(hass); rid = msg["area_id"]; _snap(hass, rid); undo = copy.deepcopy(_opts(mgr))
     r = appliances_apply(_room(mgr, rid), None if msg["reset"] else msg.get("items") or [])
+    if msg["reset"] or "cards" in msg:
+        r.pop("appliance_cards", None)
+        if not msg["reset"]:
+            cards = {a["entity"]: msg["cards"][a["entity"]] for a in r["appliances"]
+                     if a.get("card") == "custom" and a["entity"] in msg["cards"]}
+            if cards: r["appliance_cards"] = cards
     await _write(hass, mgr, rid, r)
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
@@ -1417,6 +1436,7 @@ async def ws_home_section_get(hass: HomeAssistant, connection, msg: dict[str, An
         from .config_flow import climate_default_main, climate_found, default_alarm, home_car_climates
         auto = {"alarm_entity": default_alarm(snap)} if sec == "alarm" else {"climate_main": climate_default_main(snap, [e for e in climate_found(snap) if e not in home_car_climates(snap, h)])}
     res = _form(home_section_fields(snap, h, sec, auto if sec == "power" else None), auto)
+    res["card_owners"] = (h.get("card_owners") or {}).get(sec, {})
     if msg["section"] == "outside":   # the heading of the Outside group is the section's name
         from .engine.options import GENERAL
         res["schema"].append({"name": "text_outside", "optional": True, "selector": {"text": {}}})
@@ -1438,6 +1458,7 @@ async def ws_home_section_show(hass: HomeAssistant, connection, msg: dict[str, A
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/home_section/set", vol.Required("section"): str,
+                                  vol.Optional("card_owners"): {str: [cv.entity_id]},
                                   vol.Optional("data"): dict, vol.Optional("reset", default=False): bool})
 @websocket_api.async_response
 async def ws_home_section_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -1447,6 +1468,12 @@ async def ws_home_section_set(hass: HomeAssistant, connection, msg: dict[str, An
     mgr = _mgr(hass); snap = _bs(hass); o = _opts(mgr); h = o.get("home") or {}; undo = copy.deepcopy(o) if msg.get("reset") else None
     vals = None if msg.get("reset") else {k.schema: (msg.get("data") or {}).get(k.schema) for k in home_section_fields(snap, h, msg["section"], auto)}
     o["home"] = home_section_apply(snap, h, msg["section"], vals, reset=bool(msg.get("reset")), auto=auto)
+    if msg.get("reset") or "card_owners" in msg:
+        from .config_flow import _store
+        sections = h.get("card_owners") or {}
+        sec = msg["section"]
+        changed = {} if msg.get("reset") else _store(sections.get(sec) or {}, msg["card_owners"])
+        o["home"] = _store(o["home"], {"card_owners": _store(sections, {sec: changed})})
     if not o["home"]: o.pop("home")
     if msg["section"] == "outside" and ("text_outside" in (msg.get("data") or {}) or msg.get("reset")):   # the name of the Outside heading (a text, default Outside)
         from .config_flow import _store

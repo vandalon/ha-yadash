@@ -17,7 +17,7 @@
     const sc = [...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)); if (sc && q(sc.src)) return q(sc.src);
     const pe = performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)); return (pe && q(pe.name)) || "?";
   })();
-  const BUILD = "2026-12-19-351";   // bumped on every push of this file: Settings > General shows it
+  const BUILD = "2026-12-21-355";   // bumped on every push of this file: Settings > General shows it
   let RUNNING = VERSION;   // the hash of the file actually served now (the URL's ?v= is fixed at Home Assistant's start; the file is revalidated on every load)
   (async () => {
     try {
@@ -563,6 +563,7 @@
       if (keys.has(k) && !(c.cards || []).some(holds)) return { kind: "card", key: "q" + k, hash: pop, pkey: k, node: n };
       return null;
     }
+    if (room && c?.yadash_appliance) return { kind: "card", key: "e" + c.yadash_appliance, area: room.area_id, entity: c.yadash_appliance, node: n };
     if (c && c.type === "custom:media-carousel") return { kind: "carousel", key: "m" + (room ? room.area_id : ""), area: room ? room.area_id : null, ...(!room && !pop ? { main: true } : {}), node: n };   // main: the main screen's own carousel (not one in a pop-up): it has an x
     if (room && c && CONTAINERS.has(c.type) && c.type !== "custom:popup-card") { const i = pickSame(S.roomCards[room.area_id], unPh(c), "c" + room.area_id + ":"); if (i >= 0) return { kind: "custom", key: "c" + i, area: room.area_id, index: i, node: n }; }
     if (!room && c && CONTAINERS.has(c.type) && c.type !== "custom:popup-card") { const i = pickSame(homeCards(), unPh(c), "hc"); if (i >= 0) return { kind: "custom", key: "hc" + i, area: "home", home: true, index: i, node: n }; }   // the same on the main screen   // a stack, grid or conditional card you added: one card of your own (the generated ones stay containers)
@@ -1132,6 +1133,7 @@
     const first = (x) => {
       if (x && typeof x === "object") {
         if (x.type === PH && x.config) return first(x.config);   // a card in a stack shown as a placeholder: its real config
+        if (x.yadash_appliance) return x.yadash_appliance;
         if (typeof x.entity === "string" && x.entity) return x.entity;
         for (const k of ["entities", "cards", "card"]) { const v = x[k]; for (const y of Array.isArray(v) ? v : v ? [v] : []) { const r = y && typeof y === "object" ? first(y) : typeof y === "string" && y.includes(".") ? y : ""; if (r) return r; } }
       }
@@ -1247,7 +1249,8 @@
     for (const p of parts) {
       if (p.key === "tts") continue;   // the talk field is fixed (first): no part, no drop place; a hold + release still opens its dialog
       let s0 = Math.min(...own(p).map((i) => byId.has(i) ? byId.get(i) : -1).filter((i) => i >= 0)); if (!isFinite(s0)) continue;
-      if (s0 > 0 && cfgs[s0 - 1].type === "heading") s0 -= 1;
+      // An empty group already starts on its heading. Never absorb the heading before it.
+      if (s0 > 0 && cfgs[s0].type !== "heading" && cfgs[s0 - 1].type === "heading") s0 -= 1;
       starts.push([s0, p]);
     }
     // a media player (its stack, a carousel) is a section of its own: never part of the section around it (its part when the server has one, else a fence)
@@ -2737,7 +2740,15 @@
   function closeDialog(fromBack) {
     if (S.expect > 0) S.expect = -1;
     if (!S.dialog) return;
-    S.dialog.remove(); S.dialog = null; setUnder(false);
+    const parent = S.dialog.roomDialog;
+    S.dialog.remove(); S.dialog = null;
+    if (parent) {   // Return from an appliance card picker/editor with the unsaved room form intact.
+      S.dialog = parent; dialogHost().append(parent);
+      try { parent.showPopover(); } catch (e) { /* older browser */ }
+      if (fromBack) history.pushState({ ...(history.state || {}), hdDialog: true }, "");
+      return;
+    }
+    setUnder(false);
     if (!fromBack && history.state && history.state.hdDialog) { S.ownBack = true; S.ownPop = Date.now(); history.back(); }   // its popstate is ours, not a user's Back
   }
   window.addEventListener("popstate", () => {
@@ -2878,7 +2889,7 @@
     if (t.kind === "carousel") return carouselDialog(t.area);
     if (t.kind === "presets") return presetsDialog(t.target);
     if (t.kind === "floors") return t.section ? homeSectionDialog(t.section) : formDialog("floors", t.floor);
-    if (t.kind === "home") return homeSectionDialog(t.section);
+    if (t.kind === "home") return homeSectionDialog(t.section, homeUnit(t));
     const room = Object.values(S.info.rooms).find((r) => r.area_id === t.area);
     return cardDialog(t.area, room ? room.name : t.area, t.index, S.roomCards[t.area]);
   }

@@ -180,8 +180,13 @@
   customElements.define("yadash-ev-control-card", YadashEvControlCard);
   /* Two or more cars in one pop-up (generated): a row of car names at the top, the cards of the chosen car below. The first car is chosen at start. */
   class YadashEvCarsCard extends HTMLElement {
-    setConfig(c) { this._c = c; this._i = this._i && this._i < (c.cars || []).length ? this._i : 0; this._draw(); }
-    set hass(h) { this._hass = h; for (const el of this._cards || []) el.hass = h; }
+    setConfig(c) { this._c = c; if (this._hass) this._draw(); }
+    set hass(h) {
+      const changed = !this._hass || this._hass.user?.id !== h.user?.id;
+      this._hass = h;
+      if (changed && this._c) { this._i = 0; this._draw(); }
+      else for (const el of this._cards || []) el.hass = h;
+    }
     getCardSize() { return 8; }
     _draw() {
       const root = this.shadowRoot || this.attachShadow({ mode: "open" });
@@ -190,7 +195,9 @@
         .set{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px}.set[hidden]{display:none}</style><div class="sw" role="group"></div>`;
       this._cards = []; this._views = [];
       const sw = root.querySelector(".sw");
-      (this._c.cars || []).forEach((car, i) => {
+      const cars = (this._c.cars || []).filter(car => !car.users || car.users.includes(this._hass.user?.id));
+      if (!this._i || this._i >= cars.length) this._i = 0;
+      cars.forEach((car, i) => {
         const b = document.createElement("button"); b.textContent = car.name; b.addEventListener("click", () => { this._i = i; this._show(); }); sw.append(b);
         const set = document.createElement("div"); set.className = "set"; if (car.hash) set.dataset.hash = car.hash;   // edit mode: the shown car works as its own pop-up
         for (const c of car.cards || []) {

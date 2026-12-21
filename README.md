@@ -31,33 +31,33 @@ YADASH is not in the default Marketplace list yet. You add it as a custom reposi
 5. Restart Home Assistant.
 6. Go to Settings > Devices & services > Add integration, and choose **YADASH**.
 
-Updates: the Marketplace shows a new version when a release is published here. Install it and restart Home Assistant. The dashboard is rebuilt by itself.
+The Marketplace offers stable updates by default. For betas, follow the [Marketplace pre-release instructions](https://www.home-assistant.io/integrations/marketplace/). Restart Home Assistant after updating YADASH.
 
-Manual install: download `yadash.zip` from a [release](https://github.com/vandalon/ha-yadash/releases), unpack it into the folder `custom_components/yadash` of your Home Assistant configuration, and restart.
+Manual install: download `yadash.zip` from a [release](https://github.com/vandalon/ha-yadash/releases), unpack it into `custom_components/yadash` in your Home Assistant configuration so `manifest.json` is directly inside that folder, then follow steps 5 and 6.
 
 ## Before you start
 
 - Home Assistant 2026.9.0 or newer. To install from the Marketplace you need 2026.11 or newer.
-- Areas and floors set up in Home Assistant (Settings > Areas, labels & zones). Each area becomes a room, and each floor becomes a group of rooms. A device without an area appears in no room.
-- Bubble Card 3.4.3 or later. It is the only community card that YADASH needs. The setup flow offers to install it from the Marketplace.
+- Assign devices or individual entities to areas in Settings > Areas, labels & zones. Floors are optional.
+- [Bubble Card 3.4.3](https://github.com/Clooos/Bubble-Card/releases/tag/v3.4.3) is the only required community card. Setup offers to install this version and leaves existing installations alone.
 - The cards that YADASH ships (pop-up, media carousel, media player, weather, alerts and others) are inside this integration. You do not install them separately.
 
 ## Set up
 
 When you add the integration, choose **Quick setup** (everything is found automatically) or the short **wizard** (name, weather entity, media players). Last, YADASH asks if it must be your default dashboard.
 
-After that, you change everything on the dashboard itself, in edit mode. A small cog in the bottom right corner opens it. With the default settings, only administrators see the cog. In edit mode, a tap on a tile or card opens its settings, and press and hold lets you drag it to a new place. There are no YAML fields.
+After that, you change everything on the dashboard itself, in edit mode. A small cog in the bottom right corner opens it. With the default settings, only administrators see the cog. In edit mode, a tap on a tile or card opens its settings, and press and hold lets you drag it to a new place. Added cards can also use their YAML editor.
 
 YADASH manages its dashboard. It builds the dashboard again when you change a setting, an area or a device, so changes that you make with the Home Assistant dashboard editor do not stay. Use edit mode.
 
 ## What you get
 
-- **Rooms.** A tile and a pop-up for each area, with lights, fans, shutters, climate, sensors, cameras, scenes and media players. A room or group can belong to some persons, and then only they and the administrators see it on the main screen.
+- **Rooms.** A tile and a pop-up for each area, with lights, fans, shutters, climate, sensors, cameras, scenes and media players. Use [Belongs to](docs/REFERENCE.md#belongs-to) to choose who sees rooms, cards, people and cars. This changes dashboard visibility only.
 - **Home column.** People, weather, cameras, locks, alarm, robot vacuum, electric cars, doors and windows, climate, energy and a voice assistant. You choose and order the parts.
-- **Alerts.** Safety sensors, low batteries, offline devices and integrations that failed to start, on Home and as a dot on the room tile.
+- **Alerts.** Home shows safety sensors, low batteries, offline devices and failed integrations. Room tiles flag local alerts.
 - **Media.** A carousel with a card per player, volume control, Sonos groups, and remotes for Apple TV and LG TV.
 - **Energy.** Price, power and gas graphs, an energy flow card, cost tiles and the top power users.
-- **Electric cars.** A tile and a pop-up per car, with charging control from EV Smart Charging or Solar Energy Management.
+- **Electric cars.** One tile and a pop-up with a car picker for multiple cars. Charging controls come from EV Smart Charging or Solar Energy Management.
 - **Appliances.** Washing machines, dryers, dishwashers and others, found by name in 31 languages, with their state on the room tile.
 - **Look.** A glass theme in light and dark mode, color settings, and a Lite mode for older tablets.
 - **Domain tabs** (optional, for administrators). One tab per kind of device: lights, switches, sensors, cameras and others.

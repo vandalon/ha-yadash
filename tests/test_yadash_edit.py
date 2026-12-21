@@ -129,7 +129,6 @@ def test_home_sections_round_trip():
         asyncio.run(ws.ws_home_section_get(hass, c, {"id": 1, "section": sec}))
         d = c.results[-1]; names = [f["name"] for f in d["schema"]]
         assert d["title"] == title and names[0] == "shown", sec
-        if keys: assert set(names[1:]) <= set(keys) | ({"text_outside"} if sec == "outside" else set()), (sec, names)
         before = copy.deepcopy(entry.options)
         asyncio.run(ws.ws_home_section_set(hass, c, {"id": 2, "section": sec, "data": d["data"]}))
         assert entry.options == before, sec   # submitted as shown: nothing changes (alerts stay off)

@@ -170,6 +170,19 @@ const stationArt = (a, cb) => {
   return undefined;
 };
 // native Sonos play (e.g. an Apple Music share link started on the Sonos itself): the Music Assistant twin keeps its last track, so the card follows the Sonos entity for everything
+// Sonos may escape the Apple Music id again when it wraps a share link.
+const appleSongId = id => {
+  for (let i = 0; i < 2 && id.includes("%"); i++) {
+    try { id = decodeURIComponent(id); } catch { break; }
+  }
+  const song = /(?:^|[^a-z])song:(\d+)\b/i.exec(id);
+  if (song) return song[1];
+  const link = /https?:\/\/music\.apple\.com\/[^\s#]+/i.exec(id);
+  if (!link) return "";
+  const url = new URL(link[0]), track = url.searchParams.get("i");
+  if (track && /^\d+$/.test(track)) return track;
+  return /\/song\/(?:[^/]+\/)?(\d+)\/?$/.exec(url.pathname)?.[1] || "";
+};
 const maStream = a => /music assistant/i.test(a.media_playlist || "") || window.maStreamUrl(a.media_content_id) || /^x-sonos-vli:/.test(a.media_content_id || "");   // x-sonos-vli: MA syncing the Sonos with AirPlay speakers (line-in)   // what Music Assistant streams to a Sonos
 // results of the scans over all states (twins, names), kept per entity registry object (it changes when an entity is added / renamed);
 // a "none" found in the first 30 s is not kept (the states may still be loading)
@@ -637,6 +650,7 @@ class AdvancedMediaCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    clearTimeout(this._favRetry); this._favRequest = null; this._favUri = null;
     clearInterval(this._tm); this._tm = null; if (this._ro) this._ro.disconnect();
     for (const t of ["_lt", "_gt", "_bt", "_ft", "_srT", "_ppT", "_natT", "_flT"]) { clearTimeout(this[t]); this[t] = null; }
     if (this._ms) window.removeEventListener("sonos-search", this._ms);
@@ -1092,13 +1106,39 @@ class AdvancedMediaCard extends HTMLElement {
     let uri = "";
     if (c.show_fav !== false && title && title === a.media_title) for (const e of [c.entity, this._ps(), this._ctl(), this._sk()]) {   // a player that shows this very song: Music Assistant's track uri, or the Apple Music song id of a Sonos playing by itself
       const x = (h.states[e] || {}).attributes || {}, id = String(x.media_content_id || ""); if (x.media_title !== title) continue;
-      const am = !maStream(x) && /song(?:%3a|:)(\d+)/i.exec(id);
-      uri = /^[\w-]+:\/\/track\//.test(id) ? id : am ? "apple_music://track/" + am[1] : "";
+      const am = (this._nat === e || !maStream(x)) && appleSongId(id);
+      uri = /^[\w-]+:\/\/track\//.test(id) ? id : am ? "apple_music://track/" + am : "";
       if (uri) break;
     }
-    if (uri === this._favUri) return; this._favUri = uri; this._fav = null; this._fs.classList.remove("on");
+    if (uri === this._favUri) return;
+    clearTimeout(this._favRetry);
+    this._favUri = uri; this._fav = null; this._fs.classList.remove("on");
+    const request = this._favRequest = {};
     if (!uri) return;
-    window.maApi(h, "music/item_by_uri", { uri }).then(r => { if (this._favUri === uri && r) this._favShow({ on: !!r.favorite, lib: r.provider === "library" ? r.item_id : null }); }).catch(() => {});   // unknown to Music Assistant / not reachable: no star
+    const current = () => this._favRequest === request && this._favUri === uri;
+    const lookup = async attempt => {
+      if (!current()) return;
+      const call = (cmd, args) => window.maApi(this._hass || h, cmd, args);
+      let r;
+      try { r = await call("music/item_by_uri", { uri }); } catch { /* retry below */ }
+      if (!current()) return;
+      if (!r && attempt === 1 && uri.startsWith("apple_music://track/")) {
+        // A provider may require an instance URI. Only accept the exact Apple catalogue id.
+        const id = uri.split("/").pop();
+        try {
+          const hits = await call("music/search", { search_query: [a.media_artist, title].filter(Boolean).join(" "), media_types: ["track"], limit: 15 });
+          r = hits?.tracks?.find(t => t.uri && (t.uri === uri || t.provider_mappings?.some(m =>
+            m.provider_domain === "apple_music" && String(m.item_id) === id && m.available !== false)));
+        } catch { /* one final direct lookup below */ }
+      }
+      if (!current()) return;
+      if (r) {
+        this._favShow({ item: r.uri || uri, on: !!r.favorite, lib: r.provider === "library" ? r.item_id : null });
+      } else if (attempt < 2 && this.isConnected) {
+        this._favRetry = setTimeout(() => lookup(attempt + 1), attempt ? 8000 : 2000);
+      }
+    };
+    lookup(0);
   }
   _favShow(f) {
     this._fav = f; this._fs.querySelector("path").setAttribute("d", f.on ? STAR.on : STAR.off);
@@ -1107,10 +1147,10 @@ class AdvancedMediaCard extends HTMLElement {
   async _favToggle() {
     const f = this._fav, uri = this._favUri, h = this._hass; if (!f || f.busy) return;
     window.dispatchEvent(new CustomEvent("haptic", { detail: "light" }));
-    const n = { on: !f.on, lib: f.lib, busy: true }; this._favShow(n);
+    const n = { ...f, on: !f.on, busy: true }; this._favShow(n);
     try {
       if (f.on) await window.maApi(h, "music/favorites/remove_item", { media_type: "track", library_item_id: f.lib });
-      else { const r = await window.maApi(h, "music/library/add_item", { item: uri }); n.lib = r.item_id; await window.maApi(h, "music/favorites/add_item", { item: r.uri }); }
+      else { const r = await window.maApi(h, "music/library/add_item", { item: f.item || uri }); n.lib = r.item_id; await window.maApi(h, "music/favorites/add_item", { item: r.uri }); }
       n.busy = false;
     } catch (e) { if (this._favUri === uri) { this._favShow(f); this._flash("Favorite not saved"); } }
   }
@@ -1223,10 +1263,10 @@ class AdvancedMediaCard extends HTMLElement {
     const pic = c.noart || !live ? "" : ban ? ban : ban === undefined && isRadio ? "" : (a.entity_picture_local || a.entity_picture || "");   // no artwork once nothing plays (idle / stopped): it would sit there without controls
     const none = !live && !tvin;   // nothing playing: the card's own name, never the last track
     const title = none ? (c.name || a.friendly_name || "") : stale ? (a.media_album_name || a.media_title) : c.keep_name ? (c.name || a.friendly_name || "") : c.name ? (a.media_title || c.name) : (a.media_title || a.media_channel || a.source || a.friendly_name || ""), sub = none ? (c.idle_text !== undefined ? c.idle_text : c.state_text ? ({ off: "Off", standby: "Off", unavailable: "" }[s.state] ?? "Nothing playing") : "") : stale ? "" : c.keep_name ? ({ idle: "Idle", off: "Off", standby: "Off" }[s.state] || a.app_name || a.source || "") : (a.media_artist || (c.sub_attrs || []).map(k => a[k]).find(Boolean) || (c.state_text ? { playing: "Playing", paused: "Paused", idle: "Nothing playing", off: "Off", standby: "Off" }[s.state] || "" : ""));
-    if (!this._opt) this._favSync(h, c, live && !tvin ? a : {}, title);
     if (this._opt) {
       const ps = h.states[this._ps()], real = this._ps() === c.entity || !ps || (ps.attributes || {}).media_title === this._opt.title;   // confirmed = MA and the Sonos twin both show it
       if ((title === this._opt.title && real) || (c.skip && ((h.states[c.skip] || {}).attributes || {}).media_title !== this._opt.sk) || Date.now() > this._opt.until || !live || tvin) { this._carry = (this._nx || []).slice(this._skips); this._opt = null; this._skips = 0; this._k = null; } else { this._pp.setAttribute("d", play ? ICON.pause : ICON.play); this._ppb.setAttribute("aria-label", play ? "Pause" : "Play"); return; } }   // a stop or the TV input ends the guess; play / pause shows at once   // optimistic next track on screen until the player confirms it
+    this._favSync(h, c, live && !tvin ? a : {}, title);
     const an = ((a.app_name || a.source || "") + "").toLowerCase(), ap = s.state !== "off" && s.state !== "standby" && !(c.keep_name && s.state === "idle") && !(s.state === "paused" && !a.media_title && !a.media_duration) && ((tvin ? c.tv_apps : c.apps) || []).find(x => { const m = String(x.match || "").toLowerCase(); return m && (x.exact ? an === m : an.includes(m)); });
     this._root.classList.toggle("q", live && !!c.queue && !!a.active_queue && this._hasApi() && !/^library:\/\/radio/.test(a.media_content_id || "") && !c.nobg);
     const tg = h.states[this._tgt(0, c.skip || this._ctl())], tf = tg ? +(tg.attributes || {}).supported_features || 0 : 0;   // the player that gets the buttons cannot skip: no prev / next

@@ -1,4 +1,4 @@
-"""Bubble Card builders (PLAN-bubble-card.md): the one community card YADASH needs. Bubble Card 3.4.3 or later (Jinja in name, icon,
+"""Bubble Card builders (PLAN-bubble-card.md): the one community card YADASH needs. Bubble Card 3.4.3 (Jinja in name, icon,
 state_content and sub-buttons). Styles keep to Bubble's documented variables and a few class names (.bubble-icon, .bubble-icon-container,
 .bubble-sub-button): a big Bubble update can change those, re-check them then."""
 from __future__ import annotations

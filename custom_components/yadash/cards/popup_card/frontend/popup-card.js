@@ -250,7 +250,20 @@
     getGridOptions() { return { columns: 12, rows: "auto" }; }
     set preview(v) { this._flag = !!v; this._layoutHost(); }
     set editMode(v) { this._flag = !!v; this._layoutHost(); }
-    set hass(h) { this._hass = h; if (this._open || this._editor || this._warm) this._kids.forEach(k => { k.hass = h; }); }
+    set hass(h) {
+      const changed = this._hass?.user?.id !== h?.user?.id;
+      this._hass = h;
+      if (changed && this.isConnected && this._c?.visibility) this._syncUser();
+      if (this._open || this._editor || this._warm) this._kids.forEach(k => { k.hass = h; });
+    }
+    _allowed() {
+      return (this._c.visibility || []).every(v => v.condition !== "user" || v.users.includes(this._hass?.user?.id));
+    }
+    _syncUser() {
+      if (this._warm && !this._allowed()) this.warm(false);
+      if (this._open && !this._allowed()) this._hide({});
+      else if (!this._open && location.hash === this._c.hash && !openInst()) this._show({}, false);
+    }
     get hass() { return this._hass; }
 
     setConfig(c) {
@@ -268,8 +281,9 @@
       this._ph.querySelector("span").append("Pop-up ", Object.assign(document.createElement("b"), { textContent: this._c.hash }), c.name ? " · " + c.name : "");
       if (!old || JSON.stringify(old.cards || []) !== JSON.stringify(c.cards || [])) {
         this._builtP = null; this._kids = []; this._grid.textContent = "";
-        if (this._open || this._editor || c.preload) this._build();
+        if (this._open || this._editor || (c.preload && this._allowed())) this._build();
       }
+      if (this.isConnected && (old?.visibility || c.visibility)) this._syncUser();
       this._mode(); this._layoutHost();
     }
     connectedCallback() {
@@ -277,7 +291,7 @@
       requestAnimationFrame(() => this._layoutHost());
       if (this._editor) { this._build(); this._kids.forEach(k => { k.hass = this._hass; }); }
       else if (this._c && location.hash === this._c.hash && !this._open && !openInst()) this._show({ instant: performance.now() - (gone.get(this._c.hash) || -1e9) < 3000 }, false);   // opened directly (link / reload) or the view was rebuilt
-      else if (this._c && this._c.preload) this._build();
+      else if (this._c && this._c.preload && this._allowed()) this._build();
       this._mode();
     }
     disconnectedCallback() {
@@ -475,6 +489,7 @@
       a.oncancel = () => { if (this._hA !== a) return; this._hA = null; P.style.height = ""; this._lh = 0; };   // close / drag cancelled it
     }
     _show(kind = {}, viaNav = true) {
+      if (this._c && !this._allowed()) return;
       if (this._warm) { this._warm = false; this._panel.classList.remove("warm"); }   // already built and streaming
       if (this._editor || !this._c) return;
       this._lift();   // HA's edit wrappers (card-wrapper, section-content: z-index 0) trap the fixed panel under the later columns
@@ -510,7 +525,7 @@
     warm(on) {
       if (!this._c || this._editor) return;
       if (on) {
-        if (this._open || this._warm) return; this._warm = true;
+        if (this._open || this._warm || !this._allowed()) return; this._warm = true;
         this._build(); this._kids.forEach(k => { k.hass = this._hass; });
         if (this._grid.parentNode !== this._body) this._body.appendChild(this._grid);
         this._applyWidth(); this._mode(); this._panel.classList.add("warm"); this._panel.hidden = false;

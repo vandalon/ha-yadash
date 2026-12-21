@@ -122,6 +122,7 @@
           "cameras": "Cameras",
           "snapshot_camera": "Camera on the main screen tile",
           "vacuum": "Robot vacuum",
+          "person_owners": "Who can see each person and map",
           "person_popups": "Pop-up per person",
           "place_lookup": "Look up the town online",
           "outdoor_temperature": "Outside temperature",

@@ -15,9 +15,11 @@ from homeassistant.core import Context, HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
+BUBBLE_VERSION = "v3.4.3"
+
 # name -> (GitHub repository, required)
 REPOS: dict[str, tuple[str, bool]] = {
-    "Bubble Card": ("Clooos/Bubble-Card", True),   # 3.4.3 or later: Jinja templates in name, icon, state_content and sub-buttons
+    "Bubble Card": ("Clooos/Bubble-Card", True),   # 3.4.3: Jinja templates in name, icon, state_content and sub-buttons
 }
 STORES = {   # prefix -> install command, payload builder
     "marketplace": ("marketplace/repository/install", lambda rid, ver: {"repository": rid, **({"version": ver} if ver else {})}),
@@ -95,6 +97,22 @@ async def ws_call(hass: HomeAssistant, command: str, timeout: float = 300, user_
     return await asyncio.wait_for(conn.future, timeout)
 
 
+async def check_bubble_version(hass: HomeAssistant) -> None:
+    """Check store metadata once at startup. Never change a shared installation."""
+    prefix = store(hass)
+    if not prefix: return
+    try:
+        repos = await ws_call(hass, f"{prefix}/repositories/list", categories=["plugin"], timeout=15)
+        for repo in repos or []:
+            if (repo.get("full_name") or "").lower() != REPOS["Bubble Card"][0].lower(): continue
+            version = repo.get("installed_version")
+            if repo.get("installed") and version and str(version).removeprefix("v") != BUBBLE_VERSION[1:]:
+                _LOGGER.warning("Bubble Card %s is installed. YADASH supports %s. Check the card version if tiles or controls look wrong", version, BUBBLE_VERSION)
+            break
+    except Exception:  # noqa: BLE001 - optional check, the store may still be starting
+        _LOGGER.debug("Could not check the Bubble Card version", exc_info=True)
+
+
 async def async_install(hass: HomeAssistant, names: list[str], call=ws_call, prefix: str | None = None, user_id: str | None = None) -> dict[str, str]:
     """Install the picked cards. Returns name -> 'installed' | 'failed: <why>'. `call` / `prefix` are replaceable for tests."""
     out: dict[str, str] = {}
@@ -116,7 +134,8 @@ async def async_install(hass: HomeAssistant, names: list[str], call=ws_call, pre
         if r.get("installed"):
             out[n] = "installed"; continue
         try:
-            await call(hass, cmd, **payload(str(r["id"]), r.get("available_version")))
+            version = BUBBLE_VERSION if n == "Bubble Card" else r.get("available_version")
+            await call(hass, cmd, **payload(str(r["id"]), version))
             out[n] = "installed"
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("YADASH: installing %s failed: %s", n, err)

@@ -196,7 +196,7 @@ def uid(c):
     c = (c or {}).get("card", c) if (c or {}).get("type") == "conditional" else (c or {})
     def first(x):
         if isinstance(x, dict):
-            e = x.get("entity")
+            e = x.get("yadash_appliance") or x.get("entity")
             if isinstance(e, str) and e: return e
             for k in ("entities", "cards", "card"):
                 v = x.get(k)
@@ -292,6 +292,49 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     NO_ALERT_DEV = sorted({d for v in X_DEV.values() for d in v} | IGN_D)
     floors = [(f["name"], f["icon"], [a for a in f["areas"] if a in R and R[a]["include"]]) for f in P["floors"] if not f.get("hidden")]   # a hidden group is left out
     floors = [f for f in floors if f[2]]   # a floor with every room hidden (or Other without rooms) is left out
+    PU = {p: (v.get("attributes") or {}).get("user_id") for p, v in st.items() if p.startswith("person.")}   # person -> its Home Assistant user
+    SEE_ALL = set(snap.get("admins") or []) | set(G.get("see_all_users") or [])   # Belongs to: these users see every room and group
+    def vis(users): return [{"condition": "user", "users": sorted(users)}]
+    def audience(owners):
+        return sorted(SEE_ALL | {PU[p] for p in owners if PU.get(p)}) if owners else None
+
+    def restrict(card, users):
+        if users is not None:
+            card["visibility"] = (card.get("visibility") or []) + vis(users)
+        return card
+
+    ROOM_USERS = {rid: audience(r.get("owners")) for rid, r in R.items()}
+    for f in P["floors"]:
+        for rid in f["areas"]:
+            if rid in R and not R[rid].get("owners"): ROOM_USERS[rid] = audience(f.get("owners"))
+    SECTION_USERS = {k: audience(v) for k, v in (H.get("section_owners") or {}).items()}
+    PERSON_USERS = {r["person"]: audience(r["owners"]) for r in H.get("person_owners") or [] if r.get("owners")}
+    CAR_USERS = {b: audience(v) for b, v in ((H.get("ev") or {}).get("owners") or {}).items() if v}
+    ENTITY_USERS = {e: audience(v) for r in R.values() for e, v in (r.get("card_owners") or {}).items() if v}
+    AREA_USERS = {areas[rid]["name"]: u for rid, u in ROOM_USERS.items() if u is not None and rid in areas}
+    ALERT_USERS = {k: v for k, v in {"areas": AREA_USERS, "entities": ENTITY_USERS | CAR_USERS,
+                   "devices": {EDEV[b]: u for b, u in CAR_USERS.items() if EDEV.get(b)}}.items() if v}
+
+    def subsets(items, access):
+        """One summary per distinct visible set. Unknown users see the shared items."""
+        users = sorted({u for item in items for u in access.get(item, [])})
+        groups = {}
+        for user in [None, *users]:
+            keys = tuple(k for k in items if k not in access or user in access[k])
+            groups.setdefault(keys, []).append(user)
+        for keys, members in groups.items():
+            if not keys: continue
+            if None in members:
+                others = set(users) - set(members)
+                cond = [{"condition": "not", "conditions": vis(others)}] if others else []
+            else: cond = vis(members)
+            yield keys, cond
+
+    # Expand only affected summary tiles after computing their stable edit/order ids.
+    summaries = {}
+    def summary(tile, variants):
+        summaries[id(tile)] = variants
+
     ONLY_REST = len(floors) == 1 and any(f["name"] == floors[0][0] and f.get("rest") for f in P["floors"])   # no floors or own groups (a one-floor house): the catch-all group is shown as Rooms
     DEV_AREA = G["location_entity"] if G["device_location"] else None
     NO_AREA = ["none", "unavailable", "unknown"]
@@ -418,6 +461,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
 
     def appliance_tile(rid, a):   # one compact row in the room pop-up: icon, name, running state / progress / time left; tap = more-info
         e = a["entity"]; nm = a.get("name") or strip_room(rid, fname(e)) or e
+        custom = (R[rid].get("appliance_cards") or {}).get(e)
+        if a.get("card") == "custom" and custom:
+            return dict(copy.deepcopy(custom), yadash_appliance=e)
         if a.get("card") == "tile": return {"type": "tile", "entity": e, "name": nm, "icon": a["icon"], "tap_action": {"action": "more-info"}, "hold_action": {"action": "more-info"}}
         sec = ("{% if " + run_cond(a) + " %}" + minutes_left(a) + "{% set t = [" + jstr(G["text_running"]) + "] %}"
                + ("{% set p = states('" + a["progress"] + "') | float(-1) %}{% if p >= 0 %}{% set t = t + [p | round(0) | int ~ '%'] %}{% endif %}" if a.get("progress") else "")
@@ -586,13 +632,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     # ---------- Home: people, status tiles, weather, climate ----------
     PEOPLE = H["people"]
 
-    def person_cards():   # front door camera snapshot tile + one people icon with the number of people at home
+    def person_cards(people):   # front door camera snapshot tile + one people icon with the number of people at home
         out = []
         if H.get("snapshot_camera"):
             out.append({"type": "custom:camera-snapshot-card", "entity": H["snapshot_camera"], "tap_action": {"action": "navigate", "navigation_path": "#cameras" if H.get("cameras_popup") else "#" + slug(H["camera_room"]) if H.get("camera_room") else "none"}, **{k: H[o] for k, o in (("interval", "snapshot_interval"), ("fit", "snapshot_fit")) if H.get(o)}, "grid_options": {"columns": 2, "rows": 1}})
-        if PEOPLE:
-            n = "{{ " + lst(PEOPLE) + " | select('is_state','home') | list | count }}"
-            out.append({"type": "custom:mushroom-template-card", "entity": PEOPLE[0], "layout": "vertical", "fill_container": True, "icon": "mdi:account-multiple", "icon_color": "{{ 'green' if " + n[3:-3] + " > 0 else 'grey' }}",
+        if people:
+            n = "{{ " + lst(people) + " | select('is_state','home') | list | count }}"
+            out.append({"type": "custom:mushroom-template-card", "entity": people[0], "layout": "vertical", "fill_container": True, "icon": "mdi:account-multiple", "icon_color": "{{ 'green' if " + n[3:-3] + " > 0 else 'grey' }}",
                         "badge_icon": "{{ 'home' if " + n[3:-3] + " > 0 else '' }}", "badge_text": n, "badge_color": "blue", "tap_action": {"action": "navigate", "navigation_path": "#people"}, "hold_action": {"action": "none"}, "grid_options": {"columns": 2, "rows": 1}})   # badge: the number at home; none at 0 (the grey icon says it)
         return out
 
@@ -644,7 +690,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         a = reg.get("area_id") or _devs.get(reg.get("device_id"), {}).get("area_id")
         return (R.get(a) or {}).get("name") or areas.get(a, {}).get("name") or ""
 
-    def openings_popup():   # the open doors and windows by level (red, orange, inside), each level under its heading; closed ones only with Show closed
+    def openings_popup(openings):   # the open doors and windows by level (red, orange, inside), each level under its heading; closed ones only with Show closed
         def nm(e):   # "Area · name" without the area repeated in the name; a name that is only the area says what it is
             a = area_label(e); n = fname(e).strip()
             if a and n.lower().startswith(a.lower()): n = n[len(a):].strip(" -·:")
@@ -658,7 +704,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         def head(text, ents):   # a level's heading: only while one of its sensors is open
             h = {"type": "heading", "heading": text, "heading_style": "subtitle", "grid_options": {"columns": 12}}
             return {"type": "conditional", "conditions": [{"condition": "or", "conditions": [{"condition": "state", "entity": e, "state": "on"} for e in ents]}], "card": h, "grid_options": {"columns": 12}}
-        by_area = sorted(OPENINGS, key=lambda e: (area_label(e) == "", area_label(e).lower(), fname(e).lower()))
+        by_area = sorted(openings, key=lambda e: (area_label(e) == "", area_label(e).lower(), fname(e).lower()))
         alarm = [e for e in by_area if OPEN_KIND.get(e) != "inside"]
         cards = []
         if alarm:
@@ -1578,9 +1624,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if c.get("type") == "grid" and "grid-template-columns" in str((c.get("card_mod") or {}).get("style")):
                     c["card_mod"]["style"] = re.sub(r"repeat\((?:\d+|auto-fit), minmax\([^)]*\)\)", "repeat(auto-fill, minmax(max(150px, calc((100%% - %d * 8px) / %d)), 1fr))" % (pc - 1, pc), c["card_mod"]["style"])   # at most pc columns; fewer when the pop-up is too narrow (the window caps its width)
         ACT = RO.get("actions") or {}   # rooms.<r>.actions[entity] = {tap, hold}: your choice per card in the card editor (toggle, more-info, none)
-        if ACT:
+        if ACT or RO.get("card_owners"):
             def _act(c):
                 if not isinstance(c, dict): return
+                restrict(c, audience((RO.get("card_owners") or {}).get(c.get("yadash_appliance") or c.get("entity"))))
                 a = ACT.get(c.get("entity")) if c.get("type") not in ("heading", "grid") else None
                 if a:
                     for k in ("tap", "hold"):
@@ -1600,6 +1647,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 return v if 1 <= v <= 12 else None   # 12 = the whole row: a grid cell is narrower by default
             def _szkey(c):
                 if not isinstance(c, dict): return None
+                if c.get("yadash_appliance"): return c["yadash_appliance"]
                 if c.get("type") == "custom:media-carousel": return "carousel"
                 if c.get("type") == "custom:yadash-graph-card" and c.get("total"): return "power_total"   # the room's Total graph: its own size (as the editor's sizeKey)
                 if c.get("type") == "custom:yadash-graph-card": return next((x.get("entity") for x in c.get("series") or [] if isinstance(x, dict)), None)   # a sensor graph: its first sensor (as the editor's sizeKey)
@@ -1791,6 +1839,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         top = {"type": "custom:yadash-top-power", "title": "Live top power users", "count": 50, "rows": 5, "sensors": sorted(cand_, key=lambda x: x["entity"])} if cand_ else None   # the devices that use the most power now (live, 0 W left out)
         RAW_POPS["#power"] = {"name": "Power", "cards": [x for x in (costs if cb else None, pr, gr, gpr, semlink, pf, top) if x]}   # the phone layout before hidden / order / own cards
         PC = POPS.get("#power") or {}; OLDG = lambda k: {"custom:apexcharts-card|": "custom:yadash-graph-card|", "custom:power-flow-card-plus|": "energy-distribution|"}.get(k, k)   # the power graph was an ApexCharts card, the flow a Power Flow Card Plus: a stored hide / order still finds them
+        for card in RAW_POPS["#power"]["cards"]:
+            restrict(card, audience((PC.get("card_owners") or {}).get(pkey(card))))
         hid = {OLDG(k) for k in PC.get("hidden") or []}
         if pkey(pr or {}) in hid: pr = None
         if pkey(pf) in hid: pf = None
@@ -1849,6 +1899,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         d = (registry_map_cached(snap).get(e) or {}).get("device_id")
         return next((x for x in _dev_ents.get(d) or [] if x != e and "tilt" in x.split(".", 1)[1] and x.split(".")[0] in ("binary_sensor", "sensor") and x in st), None) if d else None
 
+    opening_users = {}
     def safety_cards():
         nonlocal ALERT_TPL, OPENINGS, OPEN_KIND, OFFLINE_SCAN
         base = {"type": "custom:mushroom-template-card", "layout": "horizontal", "fill_container": True, "grid_options": {"columns": 4, "rows": 1}}
@@ -1874,17 +1925,26 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         OPEN_KIND = {e: kind(e) for e in OPENINGS}
         out = []
         if AL.get("doors_tile", True) and OPENINGS:
-            fb = {e: ("orange" if CG else floor_kind(e)) for e in OPENINGS if e not in EX}   # the level when no group holds the sensor
-            tilts = {e: t for e in OPENINGS if (t := tilt_of(e))}
-            oc = ("{% set ex = " + json.dumps(EX) + " %}{% set fb = " + json.dumps(fb) + " %}{% set tl = " + json.dumps(tilts) + " %}"
-                  + "{% set og = " + ("(state_attr('%s', 'entity_id') or []) | list" % OG if OG else "none") + " %}"
-                  + "{% set cg = " + ("(state_attr('%s', 'entity_id') or []) | list" % CG if CG else "[]") + " %}"
-                  + "{% set ns = namespace(r=0, o=0) %}{% for e in " + lst(OPENINGS) + " if is_state(e, 'on') %}"
-                  + "{% set k = ex.get(e) or ('red' if e in cg else 'inside' if og is not none and e not in og else fb.get(e, 'orange')) %}"
-                  + "{% if k == 'red' and tl.get(e) and states(tl[e]) in ['on', 'tilted'] %}{% set k = 'orange' %}{% endif %}"   # tilted: not fully open
-                  + "{% if k == 'red' %}{% set ns.r = ns.r + 1 %}{% elif k == 'orange' %}{% set ns.o = ns.o + 1 %}{% endif %}{% endfor %}")
-            out.append({"type": "custom:mushroom-template-card", "layout": "vertical", "fill_container": True, "grid_options": {"columns": 2, "rows": 1},
-                        "icon": oc + "{{ 'mdi:door-open' if ns.r else 'mdi:window-open-variant' if ns.o else 'mdi:door-closed-lock' }}", "icon_color": oc + "{{ 'red' if ns.r else 'orange' if ns.o else 'green' }}", "tap_action": {"action": "navigate", "navigation_path": AL.get("doors_tap") or "#openings"}})
+            for e in OPENINGS:
+                reg = registry_map_cached(snap).get(e) or {}
+                rid = reg.get("area_id") or _devs.get(EDEV.get(e), {}).get("area_id")
+                rules = [set(u) for u in (ROOM_USERS.get(rid), ENTITY_USERS.get(e)) if u is not None]
+                if rules: opening_users[e] = sorted(set.intersection(*rules))
+            def door_tile(visible):
+                fb = {e: ("orange" if CG else floor_kind(e)) for e in visible if e not in EX}   # the level when no group holds the sensor
+                tilts = {e: t for e in visible if (t := tilt_of(e))}
+                oc = ("{% set ex = " + json.dumps(EX) + " %}{% set fb = " + json.dumps(fb) + " %}{% set tl = " + json.dumps(tilts) + " %}"
+                      + "{% set og = " + ("(state_attr('%s', 'entity_id') or []) | list" % OG if OG else "none") + " %}"
+                      + "{% set cg = " + ("(state_attr('%s', 'entity_id') or []) | list" % CG if CG else "[]") + " %}"
+                      + "{% set ns = namespace(r=0, o=0) %}{% for e in " + lst(visible) + " if is_state(e, 'on') %}"
+                      + "{% set k = ex.get(e) or ('red' if e in cg else 'inside' if og is not none and e not in og else fb.get(e, 'orange')) %}"
+                      + "{% if k == 'red' and tl.get(e) and states(tl[e]) in ['on', 'tilted'] %}{% set k = 'orange' %}{% endif %}"   # tilted: not fully open
+                      + "{% if k == 'red' %}{% set ns.r = ns.r + 1 %}{% elif k == 'orange' %}{% set ns.o = ns.o + 1 %}{% endif %}{% endfor %}")
+                return {"type": "custom:mushroom-template-card", "layout": "vertical", "fill_container": True, "grid_options": {"columns": 2, "rows": 1},
+                            "icon": oc + "{{ 'mdi:door-open' if ns.r else 'mdi:window-open-variant' if ns.o else 'mdi:door-closed-lock' }}", "icon_color": oc + "{{ 'red' if ns.r else 'orange' if ns.o else 'green' }}", "tap_action": {"action": "navigate", "navigation_path": AL.get("doors_tap") or "#openings"}}
+            tile = door_tile(OPENINGS)
+            if opening_users: summary(tile, [(door_tile(keys), cond) for keys, cond in subsets(OPENINGS, opening_users)])
+            out.append(tile)
         if not AL.get("enabled", True): return out
         classes = AL["safety_classes"] if AL.get("safety_classes") is not None else ["smoke", "moisture", "gas", "carbon_monoxide"]   # [] = none on purpose
         PICKS["home"]["safety_classes"] = ["smoke", "moisture", "gas", "carbon_monoxide"]   # the automatic classes (also when none is stored on purpose)
@@ -1997,6 +2057,17 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if p.get("_vacuum"): n.update(window_columns=2, landscape_width="calc(100vw - 144px)", styles=VACUUM_POPUP_CSS)
         if p.get("_padding"): n["padding"] = p["_padding"]
         if h.startswith("#person-"): n.update(styles=POPUP_PERSON_LAND, close_button=True)   # full screen in landscape: nothing to tap beside it, so it needs the x
+        if p.get("visibility"): n["visibility"] = p["visibility"]
+        restrict(n, linked_users.get(h))
+        if h == "#people":
+            for c in cards: restrict(c, PERSON_USERS.get(c.get("entity")))
+            if all(p in PERSON_USERS for p in PEOPLE):
+                restrict(n, {u for p in PEOPLE for u in PERSON_USERS[p]})
+        if h.startswith("#person-"):
+            restrict(n, PERSON_USERS.get("person." + h[8:]))
+            restrict(n, SECTION_USERS.get("people"))
+        section = {"#cars": "ev", "#openings": "doors", "#assistant": "assist"}.get(h, h[1:])
+        restrict(n, SECTION_USERS.get(section))
         n.update(SWIPES.get(h, {}))
         n.update(copy.deepcopy(PO.get(h) or {}))
         return {k: v for k, v in n.items() if v is not None}
@@ -2008,7 +2079,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         cfg = POPS.get(h) or {}
         if not cfg: return cards
         hidden = set(cfg.get("hidden") or []); rank = {k: i for i, k in enumerate(cfg.get("order") or [])}
-        keep = [c for c in cards if pkey(c) not in hidden]
+        owners = cfg.get("card_owners") or {}
+        keep = [restrict(c, audience(owners.get(pkey(c)))) for c in cards if pkey(c) not in hidden]
         sizes = cfg.get("sizes") or {}   # per card (pkey): its width in the 12-column grid of the pop-up
         def sized(c, sz):   # a stored size: columns (int), or {columns, rows} (rows: a number of grid rows, or "auto")
             g = dict(c.get("grid_options") or {})
@@ -2035,7 +2107,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     # ---------- build ----------
     SECS = {}   # id(card) -> the Home section it belongs to (config_flow.HOME_SECTIONS key): the Settings list follows the dashboard order with it
     def sec(key, cards):
-        for c in cards: SECS[id(c)] = key
+        for c in cards:
+            SECS[id(c)] = key
+            if c.get("card_type") != "pop-up": restrict(c, SECTION_USERS.get(key))
         return cards
     _T("prep")
     stat = status_cards()
@@ -2046,7 +2120,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     for k in ("lock", "alarm", "weather", "car"):
         if k in stat: sec({"lock": "locks", "alarm": "alarm", "weather": "weather", "car": "ev"}[k], [stat[k]])
     chip_cards, assist_pop = assistant_cards()
-    top = list(chip_cards)   # no top bar of status chips: the HA header has only the dashboard tabs (owner decision 2026-12-08)
+    top = sec("assist", list(chip_cards))   # no top bar of status chips: the HA header has only the dashboard tabs (owner decision 2026-12-08)
     TT = H.get("tts") or {}
     TTP = [x for x in TT.get("players") or [] if x not in HID]
     if TTP:
@@ -2054,7 +2128,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         tp = tts_pill(TTP, TT.get("hint") or G["text_say"], own=TT.get("presets"), style=TT.get("style") or (f"margin-{'right' if right else 'left'}:calc(-20% + 48.4px);margin-top:-17px;margin-bottom:0 !important" if chip_cards else ""), background="rgba(var(--rgb-primary-text-color, 255, 255, 255), .08)", blur=True)
         tp["grid_options"] = {"columns": 10 if chip_cards else 12}
         if chip_cards: tp["narrow_style"] = "margin-top:-12px;margin-bottom:0 !important"
-        top.append(tp)
+        top.append(restrict(tp, SECTION_USERS.get("talk")))
         if right: chip_cards[0]["alignment"] = "end"; top.remove(chip_cards[0]); top.append(chip_cards[0])
 
     def ev_charge(s):
@@ -2157,23 +2231,38 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 cards[1:1] = ctl   # right under the car card
             pops.append({"type": "custom:popup-card", "card_type": "pop-up", "hash": h, "name": name, "icon": "mdi:car-electric", "full_width_on_mobile": True, "cards": cards, "grid_options": {"columns": 12}})
         if len(pops) > 1:   # two or more cars: one tile (the first car's entity, so its stored place stays) and one pop-up with a car switch at the top
-            CHS = [("is_state('" + c["charging"] + "','on')") for c in cars if c.get("charging")]
-            CH = "(" + " or ".join(CHS) + ")" if CHS else "false"   # any car charging
-            BAT = "[" + ", ".join("states('" + c["battery"] + "')" for c in cars) + "] | select('is_number') | map('float') | list"   # else the car with the lowest battery (a car with no value is left out)
-            BAT = "(" + BAT + ") | min if (" + BAT + ") else 0"
-            col = "{% set b = " + BAT + " %}{{ 'green' if " + CH + " else 'red' if b < 20 else 'orange' if b < 40 else 'blue' }}"
-            PLS = [("is_state('" + c["plug"] + "','on')") for c in cars if c.get("plug")]
-            tiles = [dict(tiles[0], icon_color=col, badge_color=car_badge_color(CH), **car_ring(BAT), tap_action={"action": "navigate", "navigation_path": "#ev-cars"},
-                          badge_icon=car_badge(CH, "(" + " or ".join(PLS) + ")" if PLS else "false"))]
+            def combined(cars, base):
+                CHS = [("is_state('" + c["charging"] + "','on')") for c in cars if c.get("charging")]
+                CH = "(" + " or ".join(CHS) + ")" if CHS else "false"   # any car charging
+                BAT = "[" + ", ".join("states('" + c["battery"] + "')" for c in cars) + "] | select('is_number') | map('float') | list"   # else the car with the lowest battery (a car with no value is left out)
+                BAT = "(" + BAT + ") | min if (" + BAT + ") else 0"
+                col = "{% set b = " + BAT + " %}{{ 'green' if " + CH + " else 'red' if b < 20 else 'orange' if b < 40 else 'blue' }}"
+                PLS = [("is_state('" + c["plug"] + "','on')") for c in cars if c.get("plug")]
+                return dict(base, icon_color=col, badge_color=car_badge_color(CH), **car_ring(BAT), tap_action={"action": "navigate", "navigation_path": "#ev-cars"},
+                              badge_icon=car_badge(CH, "(" + " or ".join(PLS) + ")" if PLS else "false"))
+            tile = combined(cars, tiles[0])
+            if CAR_USERS:
+                by_battery = {c["battery"]: (c, t) for c, t in zip(cars, tiles)}
+                summary(tile, [(combined([by_battery[k][0] for k in keys], by_battery[keys[0]][1]), cond)
+                               for keys, cond in subsets(by_battery, CAR_USERS)])
+            tiles = [tile]
             for p_ in pops: RAW_POPS.setdefault(p_["hash"], {"name": p_["name"], "cards": list(p_["cards"])})   # edit mode: each car in the Cars pop-up is edited as its own pop-up
-            sw = {"type": "custom:yadash-ev-cars-card", "cars": [{"name": p["name"], "hash": p["hash"], "cards": pop_cards(p["hash"], p["cards"]) if p["hash"] in POPS else p["cards"]} for p in pops], "grid_options": {"columns": 12}}   # a pop-up of one car edited earlier keeps those settings
+            sw = {"type": "custom:yadash-ev-cars-card", "cars": [{"name": p["name"], "hash": p["hash"], **({"users": CAR_USERS[b]} if b in CAR_USERS else {}), "cards": pop_cards(p["hash"], p["cards"]) if p["hash"] in POPS else p["cards"]} for p, b in zip(pops, (c["battery"] for c in cars))], "grid_options": {"columns": 12}}   # a pop-up of one car edited earlier keeps those settings
             pops = [{"type": "custom:popup-card", "card_type": "pop-up", "hash": "#ev-cars", "name": "Cars", "icon": "mdi:car-electric", "full_width_on_mobile": True, "cards": [sw], "grid_options": {"columns": 12}}]
+            if all(c["battery"] in CAR_USERS for c in cars):
+                restrict(pops[0], {u for c in cars for u in CAR_USERS[c["battery"]]})
+        elif pops:
+            restrict(tiles[0], CAR_USERS.get(cars[0]["battery"]))
+            restrict(pops[0], CAR_USERS.get(cars[0]["battery"]))
+        for pop in pops: restrict(pop, SECTION_USERS.get("ev"))
         return tiles, pops
 
     EVT, EVP = ev_stuff()
     _T("ev")
     # top row (2 columns each): camera + people always shown, weather too; doors, lock, car fold with the Home header
-    _pc = person_cards()
+    _pc = person_cards(PEOPLE)
+    if PERSON_USERS and PEOPLE:
+        summary(_pc[-1], [(person_cards(keys)[-1], cond) for keys, cond in subsets(PEOPLE, PERSON_USERS)])
     for c in _pc: sec("cameras" if c.get("type") == "custom:camera-snapshot-card" else "people", [c])
     sec("ev", EVT)
     row = [("plain", c) for c in _pc] + [("fold", c) for c in doors_tile] + ([("fold", stat["lock"])] if "lock" in stat else []) + ([("fold", stat["alarm"])] if "alarm" in stat else []) + ([("plain", stat["weather"])] if "weather" in stat else []) + ([("fold", stat["car"])] if "car" in stat else []) + [("fold", c) for c in EVT]
@@ -2270,9 +2359,18 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if c.get("_grp") and _units and _units[-1][2] == c["_grp"]: _units[-1][1].append(c)
         else: _units.append([c.get("_grp") or uid(c), [c], c.get("_grp")])
     _ids = _unique([u[0] for u in _units])
+    linked_users = {}
     for u, i in zip(_ids, range(len(_units))):
         _units[i][0] = u
-        for c in _units[i][1]: _desc(c, u, _umap)
+        for c in _units[i][1]:
+            _desc(c, u, _umap)
+            owners = (H.get("card_owners") or {}).get(SECS.get(id(c))) or {}
+            users = audience(owners.get(u))
+            restrict(c, users)
+            if users is not None:
+                for child in [c] + (c.get("cards") or []):
+                    target = (child.get("tap_action") or {}).get("navigation_path")
+                    if target: linked_users[target] = users
     for u in _units:   # home.sizes[uid]: the width of a unit (all its cards), set by dragging its edge in the edit mode
         if (H.get("sizes") or {}).get(u[0]):
             for c in u[1]: c["grid_options"] = dict(c.get("grid_options") or {}, columns=_hsz(u[0], 12))
@@ -2285,23 +2383,31 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         narrow_inline(c)
     _T("home order")
     OUTS = [cat(CATN["outside"], "mdi:weather-partly-cloudy")] + fold(CATN["outside"], outdoor_cards()) if outdoor_cards() else []
+    for c in OUTS: restrict(c, SECTION_USERS.get("outside"))
     if VC.get("entity"): top.append(vacuum_popup())   # the generic vacuum card, or the legacy map layout
     if (H.get("car") or {}).get("cards"): top.append(cars_popup())
     top += EVP
     if LOCKS: top.append(locks_popup())
     if ALARM: top.append(alarm_popup())
-    if OPENINGS and AL.get("doors_tile", True) and not AL.get("doors_tap"): top.append(openings_popup())   # a stored own pop-up for the doors tile (doors_tap) wins
-    _mp = remote_popups() + sonos_popups() + homepod_popups() + player_remote_popups(); top += _mp
+    if OPENINGS and AL.get("doors_tile", True) and not AL.get("doors_tap"):
+        pop = openings_popup(OPENINGS)
+        if opening_users:
+            pop["cards"] = [dict(c, visibility=cond) for keys, cond in subsets(OPENINGS, opening_users)
+                            for c in openings_popup(keys)["cards"]]
+            if len(opening_users) == len(OPENINGS): restrict(pop, {u for v in opening_users.values() for u in v})
+        top.append(pop)
+    _mp = remote_popups() + sonos_popups() + homepod_popups() + player_remote_popups(); top += [restrict(p, SECTION_USERS.get("media")) for p in _mp]
     MEDIA_POPS = [x["hash"] for x in _mp]   # the player and remote pop-ups: edit mode frames their cards (ws.py: like the Home pop-ups)
     if PEOPLE: top.append(people_popup())
     if assist_pop: top.append(assist_pop)
     if PEOPLE and H.get("person_popups", True): top += person_popups()
     if WEATHER: top.append(weather_popup())
-    top += climate_popups()
+    for pop in climate_popups(): top.append(restrict(pop, SECTION_USERS.get("climate")))
     _T("home pop-ups")
     for _, _, ids in floors:
         for rid in ids:
-            if has(rid): top += room_popups(rid)
+            if has(rid):
+                for pop in room_popups(rid): top.append(restrict(pop, ROOM_USERS[rid]))
     _T("room pop-ups")
     if CAMS.get("cards") or CAMS.get("cameras"): top.append(cameras_popup())
     for c in ADV.get("custom_popups") or []: top.append(copy.deepcopy(c))
@@ -2315,22 +2421,18 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _T("pop-up wrap")
     secs = [{"type": "grid", "cards": top}]
     grps = []   # the Home groups as units "group:<heading>": the room groups (heading + room tiles), then the Outside group (heading + outdoor cards); home.order places them
-    PU = {p: (v.get("attributes") or {}).get("user_id") for p, v in st.items() if p.startswith("person.")}   # person -> its Home Assistant user
-    SEE_ALL = set(snap.get("admins") or []) | set(G.get("see_all_users") or [])   # Belongs to: these users see every room and group
-    FOWN = {f["name"]: f.get("owners") or [] for f in P["floors"]}
-    def vis(users): return [{"condition": "user", "users": sorted(users)}]
     for title, ic, ids in floors:
         shown = [rid for rid in ids if has(rid)]
         if not shown: continue
         front, cards, seen, public = [], [], set(), False
         for rid in shown:
             c = room_cond(title, rid, tile(rid, R[rid].get("tile_columns") or G["tile_columns"]))
-            ow = R[rid].get("owners") or FOWN.get(title) or []   # the room's own Belongs to, else its group's
-            if not ow: public = True; cards.append(c); continue
-            ou = {PU.get(x) for x in ow} - {None}; seen |= SEE_ALL | ou
-            first = ou - SEE_ALL   # an owner who sees only the own rooms gets them first in the group (a copy shown to that owner only)
+            users = ROOM_USERS[rid]
+            if users is None: public = True; cards.append(c); continue
+            seen.update(users)
+            first = set(users) - SEE_ALL   # owners see their own rooms first
             if first: front.append(dict(copy.deepcopy(c), visibility=vis(first)))
-            if SEE_ALL | ou - first: cards.append(dict(c, visibility=vis(SEE_ALL | ou - first)))
+            if SEE_ALL: cards.append(dict(c, visibility=vis(SEE_ALL)))
         head = cat(title, "mdi:floor-plan", G["text_rooms"], len(shown)) if ONLY_REST else cat(title, ic, n=len(shown))
         if not public: head["visibility"] = vis(seen)   # a group with only private rooms: its heading shows for those who see a room of it
         grps.append(("group:" + title, [head] + front + cards))
@@ -2362,6 +2464,22 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     if bg: view["background"] = bg
     if G.get("theme") and G["theme"] != "none": view["theme"] = G["theme"]   # default glass; "none" = each user's own theme
     _T("room tiles")
+    def expand_summaries(cards):
+        expanded = []
+        for c in cards:
+            if id(c) in summaries:
+                for variant, conditions in summaries[id(c)]:
+                    v = dict(c, **variant)
+                    if "grid_options" in c: v["grid_options"] = c["grid_options"]
+                    else: v.pop("grid_options", None)
+                    if conditions: v["visibility"] = (c.get("visibility") or []) + conditions
+                    expanded.append(v)
+            else:
+                if c.get("type") == "horizontal-stack": c["cards"] = expand_summaries(c["cards"])
+                expanded.append(c)
+        return expanded
+    if summaries:
+        for section in secs: section["cards"] = expand_summaries(section["cards"])
     strip_short_tile_features(secs)
     BB.convert(secs)   # the Mushroom template, person and entity cards -> Bubble buttons (the build keeps their Mushroom form inside: its checks look at those)
     styles_pass(secs)
@@ -2371,7 +2489,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def _by_entity(n):   # cards added "by entity" (custom:yadash-entity) become that entity's default card
         if isinstance(n, list): return [_by_entity(x) for x in n]
         if not isinstance(n, dict): return n
-        if n.get("type") == "custom:yadash-entity" and n.get("entity") in st: return dict(entity_card(n["entity"], n.get("name")), **({"grid_options": n["grid_options"]} if n.get("grid_options") else {}), yadash_from=copy.deepcopy(n))   # yadash_from: edit mode finds the stored card by it
+        if n.get("type") in ("custom:alert-list", "custom:alert-glance") and ALERT_USERS: n["audience"] = ALERT_USERS
+        if n.get("yadash_owners"): restrict(n, audience(n["yadash_owners"]))
+        if n.get("type") == "custom:yadash-entity" and n.get("entity") in st: return dict(entity_card(n["entity"], n.get("name")), **{k: n[k] for k in ("grid_options", "visibility", "yadash_appliance") if k in n}, yadash_from=copy.deepcopy(n))   # yadash_from: edit mode finds the stored card by it
         return {k_: _by_entity(v_) for k_, v_ in n.items()}
     view = _by_entity(view)
     conf = {"views": [view, *([dict(sem_view(G), **{k: view[k] for k in ("background", "theme") if k in view}, **({"visible": [{"user": u} for u in snap["admins"]]} if snap.get("admins") else {}))] if sem_installed(snap) else []), *_dv], "yadash": "YADASH builds this dashboard. Changes made in the Home Assistant dashboard editor are lost. Use edit mode (the gear) to change it."}

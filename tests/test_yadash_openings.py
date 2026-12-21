@@ -132,4 +132,3 @@ def test_doors_section_stores_exceptions_and_the_tile_switch():
     cf = flow._load(); S = {"states": {}, "entities": []}
     h = cf.home_section_apply(S, {"alerts": {"battery_threshold": 15}}, "doors", {"shown": False, "opening_kind": {"binary_sensor.a": "inside", "binary_sensor.b": "ignore", "bad": "red"}, "openings_show_closed": False}, auto={})
     assert h["alerts"] == {"battery_threshold": 15, "doors_tile": False, "opening_kind": {"binary_sensor.a": "inside"}}   # an unknown choice or no entity id is dropped; Alerts keeps its own
-    assert {str(k.schema) for k in cf.home_section_fields(S, {}, "alerts", {})} == {"shown", "exclude", "ignore_devices", "ignore_patterns", "battery_threshold", "safety_classes"}

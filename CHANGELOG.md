@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Administrators can choose a custom card for each appliance in a room pop-up. The compact row remains the default.
+- In a room pop-up, a new group now gets its own outline in edit mode, even when two empty groups are next to each other.
+- The favorite star now recognizes Apple Music share links and double-encoded song IDs on Sonos. It refreshes when a skip completes and retries failed Music Assistant lookups.
+- **Belongs to** now covers Home sections, room entity cards, added cards, people and their maps, cars and pop-ups. Home alerts and summaries follow visibility settings. Home Assistant permissions stay the same.
+- Setup installs Bubble Card 3.4.3 when selected. Existing installations stay in place. YADASH logs a warning if the Marketplace reports a different version at startup.
+
 - New switch in the settings of a card in a room pop-up: "Name without the device name". Home Assistant puts the device name before the name of an entity (Hall sensor Occupancy). With the switch on, YADASH shows only the name of that entity (Occupancy). The switch is per entity and it is off by default. It shows only for an entity that has a device name before its name.
 - The Marketplace now installs YADASH from the file `yadash.zip` of a release. This gives a download count per version on GitHub. You see no difference at install or update. The Marketplace no longer offers the `main` branch as a version.
 - In a room, the scene and script buttons are now one row that wraps where the screen ends. A wide screen shows them on one line, and a phone shows as many lines as it needs. Before, more than 4 buttons always made two lines.
