@@ -7,6 +7,7 @@ if [ ! -d "$SRC/custom_components" ]; then   # a git ref or tag: unpack it into 
   T="$(mktemp -d)"; git -C "$REPO" archive "$SRC" custom_components $(git -C "$REPO" ls-tree --name-only "$SRC" themes) | tar -x -C "$T"
 fi
 FROM="${T:-$SRC}"   # a worktree or checkout is copied as is (includes uncommitted work)
+"$SRC_DIR/cards.sh" "$FROM/custom_components/yadash/cards_install.py"
 mkdir -p "$DEMO_DIR/config/custom_components"
 # a ha-yadash checkout has the cards bundled inside custom_components/yadash/cards: then only yadash is installed (no standalone card integrations)
 if [ -d "$FROM/custom_components/yadash/cards" ]; then

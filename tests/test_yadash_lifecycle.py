@@ -92,7 +92,7 @@ def _manager(monkeypatch, states, stopping=False):
               async_create_task=lambda c: c.close(), data={})
     mgr = Y.Manager.__new__(Y.Manager)
     mgr.hass = hass; mgr.entry = NS(entry_id="e", options={}); mgr.result = {}; mgr.lock = asyncio.Lock(); mgr.inputs = None; mgr.force = False
-    mgr.templates = []; mgr._debounce = MagicMock()
+    mgr.templates = []; mgr._debounce = MagicMock(); mgr.platforms = False
     def build(snap, P): done.append("build"); return {"config": {}, "room_sensors": {}, "alerts": None}
     async def write(res, T=None): done.append("write")
     mgr._async_write = write; mgr._check_cards = lambda: None
@@ -150,10 +150,33 @@ def test_a_failed_write_is_tried_again_at_the_next_registry_event(monkeypatch):
     assert done == ["build", "signal"]
 
 
+def test_ev_cost_sensor_follows_price_and_meter_availability(monkeypatch):
+    mgr, done = _manager(monkeypatch, {})
+    mgr.hass.data["yadash"] = {"e": mgr}
+    mgr.url = None
+    cost = {"energy": ["sensor.energy"]}
+    build = Y.generate
+    monkeypatch.setattr(Y, "generate", lambda snap, p: {**build(snap, p), "ev_cost": dict(cost)})
+    async def reload(hass, entry): done.append("reload")
+    monkeypatch.setattr(Y, "_reload", reload)
+    asyncio.run(mgr.async_regenerate())
+    mgr.platforms = True
+    cost["price"] = "sensor.price"
+    asyncio.run(Y._async_options_updated(mgr.hass, mgr.entry))
+    assert done.count("reload") == 1
+    asyncio.run(mgr.async_regenerate())
+    assert done.count("reload") == 1
+    cost["energy"] = []
+    asyncio.run(mgr.async_regenerate())
+    assert done.count("reload") == 2
+
+
 def test_inputs_key_ignores_values_and_sees_structure():
     def key(state="1", opts=None, devices=("a", "b"), **attrs):
         return Y.inputs_key({"states": {"sensor.x": {"state": state, "attributes": {"friendly_name": "X", "reading": 1, **attrs}}}, "devices": [{"id": i} for i in devices]}, opts or {})
     assert key() == key(state="2", reading=5) == key(devices=("b", "a"))
+    assert key(user_id="a") != key(user_id="b")
+    assert key(device_trackers=["device_tracker.a"]) != key(device_trackers=["device_tracker.b"])
     for other in (key(state="unavailable"), key(friendly_name="Y"), key(source_list=[]), key(opts={"a": 1}), key(devices=("a",))):
         assert other != key()
 

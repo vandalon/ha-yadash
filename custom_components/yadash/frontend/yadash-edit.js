@@ -17,7 +17,7 @@
     const sc = [...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)); if (sc && q(sc.src)) return q(sc.src);
     const pe = performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)); return (pe && q(pe.name)) || "?";
   })();
-  const BUILD = "2026-12-21-355";   // bumped on every push of this file: Settings > General shows it
+  const BUILD = "2026-12-21-356";   // bumped on every push of this file: Settings > General shows it
   let RUNNING = VERSION;   // the hash of the file actually served now (the URL's ?v= is fixed at Home Assistant's start; the file is revalidated on every load)
   (async () => {
     try {
@@ -1085,8 +1085,8 @@
           S.saving = (S.saving || 0) + 1;   // an edit call: when its only answer says nothing changed (changed: false) no regeneration and no lovelace_updated follow, so nobody waits for one
           return pr.then((res) => { S.saving--; if (res && res.revision) S.rev = res.revision;
             if (res && res.changed === true) { S.wBusy = (S.wAt || 0) > (S.updAt || 0) && Date.now() - S.wAt < 15000; S.wAt = Date.now(); }   // wBusy: an earlier write had no lovelace_updated yet, so the next one may be the older one (refreshSoon)
-            if (res && res.changed !== false && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$/.test(nm) && !S.dirty) { S.dirty = true; draftLabel(); } if (res && res.changed === false && !S.saving) { const w = S.waiters || []; S.waiters = []; for (const f of w) f("same"); } return res; }, (e) => { S.saving--; throw e; }); };
-        return edit && dr().length && !m.preview && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$/.test(nm) ? flushFirst().then(send) : send(); };   // the queued draft goes first; this call goes as soon as the batch is saved (the page refresh after it runs on)
+            if (res && res.changed !== false && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^restore$|^revert$/.test(nm) && !S.dirty) { S.dirty = true; draftLabel(); } if (res && res.changed === false && !S.saving) { const w = S.waiters || []; S.waiters = []; for (const f of w) f("same"); } return res; }, (e) => { S.saving--; throw e; }); };
+        return edit && dr().length && !m.preview && !/(^|\/)(get|info)$|^groups_get$|^hidden_get$|^batch$|^restore$|^revert$/.test(nm) ? flushFirst().then(send) : send(); };   // the queued draft goes first; this call goes as soon as the batch is saved (the page refresh after it runs on)
     } else if (!on && c && c.__yadashGuard) { c.sendMessage = c.__yadashGuard.sendMessage; c.sendMessagePromise = c.__yadashGuard.sendMessagePromise; delete c.__yadashGuard; }
   }
   for (const t of ["hass-more-info", "hass-action", "ll-custom"]) window.addEventListener(t, (e) => {   // card actions that do not go through the websocket
@@ -1242,21 +1242,27 @@
   }
   // <planParts> pure (docs/yadash/test_colplan.js): the card configs of a pop-up (page order) + the server's parts -> the section ranges. byId: server id -> index in cfgs.
   function planParts(cfgs, parts, pm) {
-    const seen = {}; const byId = new Map();
-    cfgs.forEach((c, i) => { const u = uidOf(c); const k = (seen[u] = (seen[u] || 0) + 1); byId.set(k > 1 ? u + "#" + k : u, i); });
+    const seen = {}; const byId = new Map(), headings = new Map();
+    cfgs.forEach((c, i) => {
+      const u = uidOf(c); const k = (seen[u] = (seen[u] || 0) + 1); byId.set(k > 1 ? u + "#" + k : u, i);
+      if (c.type === "heading" && c.yadash_part && !headings.has(c.yadash_part)) headings.set(c.yadash_part, i);
+    });
     const starts = [];
     const own = (p) => { const x = p.ids.filter((i) => !/^heading\|/.test(i)); return x.length ? x : p.ids; };   // a heading by its cards: all headings share one id, numbered in page order, so a part moved in edit mode (before Done) would take another part's heading number
     for (const p of parts) {
       if (p.key === "tts") continue;   // the talk field is fixed (first): no part, no drop place; a hold + release still opens its dialog
-      let s0 = Math.min(...own(p).map((i) => byId.has(i) ? byId.get(i) : -1).filter((i) => i >= 0)); if (!isFinite(s0)) continue;
-      // An empty group already starts on its heading. Never absorb the heading before it.
-      if (s0 > 0 && cfgs[s0].type !== "heading" && cfgs[s0 - 1].type === "heading") s0 -= 1;
+      const heading = headings.get(p.key) ?? -1;
+      let s0 = heading >= 0 ? heading : Math.min(...own(p).map(i => byId.get(i) ?? Infinity));
+      if (!isFinite(s0)) continue;
+      // Older dashboards have no section marker. Only claim a heading if the part actually has one.
+      if (heading < 0 && s0 > 0 && p.ids.some(i => /^heading\|/.test(i)) && cfgs[s0].type !== "heading" &&
+          cfgs[s0 - 1].type === "heading" && !cfgs[s0 - 1].yadash_part) s0 -= 1;
       starts.push([s0, p]);
     }
     // a media player (its stack, a carousel) is a section of its own: never part of the section around it (its part when the server has one, else a fence)
     const media = cfgs.map((c, i) => (c.type === "custom:media-carousel" || !!pm[firstEntity(c)] ? i : -1)).filter((i) => i >= 0);
     const owner = (i) => parts.find((q) => q.key !== "tts" && q.ids.some((id) => byId.get(id) === i)) || null;
-    const lastOf = (p) => Math.max(...own(p).map((i) => (byId.has(i) ? byId.get(i) : -1))) + 1;
+    const lastOf = (p) => Math.max(...own(p).map(i => (/^heading\|/.test(i) ? headings.get(p.key) : null) ?? byId.get(i) ?? -1)) + 1;
     return { byId, ranges: sectionRanges(cfgs.length, starts, media.map((i) => [i, owner(i)]), lastOf) };
   }
   // </planParts>
@@ -2628,7 +2634,11 @@
     return got;   // true: new data arrived (the outlines need drawing again)
   }
 
-  async function cancelEdit() {   // Cancel: put the options back as they were when edit mode started (every change is saved at once, so this restores the snapshot)
+  function restoreEdit(options, cancel = false) {
+    if (!hass().user.is_admin) return hass().callWS({ type: "yadash/edit/revert", base_revision: cancel ? S.rev : options._revision, ...(cancel ? { since_revision: S.snapRev } : {}) });
+    return hass().callWS({ type: "yadash/edit/restore", options, ...(cancel && S.snapRev ? { since_revision: S.snapRev } : {}) });
+  }
+  async function cancelEdit() {
     try {
       if (!S.snap) { notice("Cannot cancel these changes. Tap Done to keep them."); return; }
       const now = (await hass().callWS({ type: "yadash/edit/options/get" })).options; const had = dr().length > 0;
@@ -2636,13 +2646,13 @@
         S.expect = 0;
         const ok = await confirmDialog("Cancel editing?", "All changes made since you entered edit mode are discarded.", null, null, "Discard changes", "Keep editing");
         if (!ok) return;
-        discardDraft();   // the draft was never sent: nothing to take back on the server
-        if (JSON.stringify(now) === JSON.stringify(S.snap)) { S.roomCards = {}; S.pops = {}; await refetch(); await info(true); setEdit(false); return; }   // only the draft (the editor lists - group_rooms, home_units - come back from the server too): the page is rebuilt from the unchanged saved dashboard
-        const upd = nextUpdate(); await hass().callWS({ type: "yadash/edit/restore", options: S.snap, ...(S.snapRev ? { since_revision: S.snapRev } : {}) }); refreshSoon(upd);   // refused when someone else saved meanwhile (their edit is never thrown away)
+        if (JSON.stringify(now) === JSON.stringify(S.snap)) { discardDraft(); S.roomCards = {}; S.pops = {}; await refetch(); await info(true); setEdit(false); return; }
+        const upd = nextUpdate(); await restoreEdit(S.snap, true); refreshSoon(upd);   // refused when someone else saved meanwhile (their edit is never thrown away)
+        discardDraft();
         S.roomCards = {}; S.pops = {}; clearTimeout(S.undoT); dropUndo();
       }
       setEdit(false);
-    } catch (e) { fail("Could not cancel. Reload the page to drop your changes.", e); }
+    } catch (e) { fail("Could not cancel. Saved changes are still in place.", e); }
   }
   // F1: the call guard patches hass.connection. If this Home Assistant sends callWS another way, drafts and blocked taps would go out live without a sign: prove at edit start that a probe call passes the guard, else leave edit mode with a notice
   async function guardSelfTest() {
@@ -2666,7 +2676,7 @@
   function setEdit(on) {
     if (!on && S.edit) for (const ms of [400, 2500]) setTimeout(closeEmptyRoom, ms);   // after Done the page is built again: the room may have content now (then it stays open)
     if (on && !S.edit) {
-      S.dirty = false; S.snap = null; hass().callWS({ type: "yadash/edit/options/get" }).then((r) => { if (S.edit) { S.snap = r.options; S.snapRev = r.revision; } }).catch(() => {}); }   // the starting state, for Cancel
+      S.dirty = false; S.snap = null; hass().callWS({ type: "yadash/edit/options/get", begin: true }).then((r) => { if (S.edit) { S.snap = r.options; S.rev = S.snapRev = r.revision; } }).catch(() => {}); }   // the starting state, for Cancel
     if (!on) { S.dirty = false; S.addedPh = []; if (S.itemRO) { S.itemRO.disconnect(); S.itemRO = null; S.roSeen = null; } }
     if (!on && G && G.state === "drag" && G.drag) { try { G.drag.cancel(); } catch (e) { /* the drag is gone anyway */ } }   // before S.items goes: a running drag never reads a dead page
     if (!on) { (S.clips || []).forEach(([n, v]) => { n.style.removeProperty("-webkit-clip-path"); if (v) n.style.setProperty("clip-path", v); else n.style.removeProperty("clip-path"); }); S.clips = []; }
@@ -2794,7 +2804,7 @@
   function undoToast(prev, label) {   // prev: the options to go back to, or a promise of them (the toast is there at once; Undo waits for the save to answer). A new one replaces the old one
     dropUndo(); clearTimeout(S.undoT);
     const t = el("div", { class: "hd-toast hd-undo", popover: "manual", style: "visibility:visible;inset:auto auto calc(env(safe-area-inset-bottom,0px) + 80px) 50%;margin:0;border:0;overflow:visible;opacity:1;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 80px);display:flex;gap:12px;align-items:center;transition:opacity .3s ease" }, [el("span", {}, label || "Reset."),
-      el("button", { class: "hd-btn primary", onclick: async (ev) => { ev.preventDefault(); ev.stopPropagation(); clearTimeout(S.undoT); t.style.opacity = "0"; setTimeout(() => t.remove(), 400); try { const pv = await prev; if (!pv) return; const upd = nextUpdate(); await hass().callWS({ type: "yadash/edit/restore", options: pv }); refreshSoon(upd); S.roomCards = {}; S.pops = {}; await loadRoomCards(); } catch (e) { fail("Could not undo. Try again.", e); } } }, "Undo")]);
+      el("button", { class: "hd-btn primary", onclick: async (ev) => { ev.preventDefault(); ev.stopPropagation(); clearTimeout(S.undoT); t.style.opacity = "0"; setTimeout(() => t.remove(), 400); try { const pv = await prev; if (!pv) return; const upd = nextUpdate(); await restoreEdit(pv); refreshSoon(upd); S.roomCards = {}; S.pops = {}; await loadRoomCards(); } catch (e) { fail("Could not undo. Try again.", e); } } }, "Undo")]);
     const gone = () => { t.style.opacity = "0"; setTimeout(() => t.remove(), 300); };
     dialogHost().append(t); try { t.showPopover(); } catch (e) { /* older browsers: it stays a plain toast */ } S.undoT = setTimeout(gone, UNDO_MS);   // a popover in the top layer, shown after any open dialog: dialogs are top-layer popovers too, a z-index cannot get above them
   }

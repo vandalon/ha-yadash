@@ -81,7 +81,7 @@ module.exports = { name: "beta-flows", viewports: ["desktop", "phone"], async ru
   // 6. Chip rows: no Location chip, no chip outside the screen
   const hashes = await p.evaluate(() => window.__deep("popup-card").map((e) => (e._config || {}).hash));
   t.ok(!hashes.includes("#location"), "the Location chip and pop-up are gone");
-  const out = await p.evaluate(() => window.__deep("mushroom-chips-card").flatMap((c) => [...(c.shadowRoot || c).querySelectorAll("*")].filter((e) => /chip$/.test(e.localName) && e.offsetParent !== null)).map((e) => e.getBoundingClientRect()).filter((r) => r.right > 0 && r.left < innerWidth).filter((r) => r.right > innerWidth + 1 || r.left < -1).length);   // off-screen carousel slides are left out
+  const out = await p.evaluate(() => window.__deep("yadash-chip, .bubble-sub-button").filter(e => e.offsetParent !== null).map((e) => e.getBoundingClientRect()).filter((r) => r.right > 0 && r.left < innerWidth).filter((r) => r.right > innerWidth + 1 || r.left < -1).length);   // off-screen carousel slides are left out
   t.ok(out === 0, "no chip sticks out of the screen", out + " chips outside");
 
   // 7. Glass theme: Ocean background on the view, see-through sidebar on desktop

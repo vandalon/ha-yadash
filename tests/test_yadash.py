@@ -163,6 +163,29 @@ def test_room_popup_group_fold_hides_every_card():   # a full-width group headin
     assert marks == ["f-room-living-grp-wash"] * 2
 
 
+def test_adjacent_empty_groups_have_distinct_heading_keys():
+    headings = [{"type": "heading", "heading": name} for name in ("Wash", "Dry")]
+    out = gen({"rooms": {"living": {"extra_cards": headings}}})
+    cards = popups(out)["#room-living"]["cards"]
+    assert [c["yadash_part"] for c in cards if c.get("heading") in ("Wash", "Dry")] == ["grp:Wash", "grp:Dry"]
+
+
+def test_empty_groups_stay_separate_after_a_drag():
+    import shutil
+    import subprocess
+    import pytest
+    if not shutil.which("node"): pytest.skip("needs node")
+    js = (PKG.parent / "frontend/yadash-edit.js").read_text()
+    helpers = "\n".join(js.split(f"// <{k}>", 1)[1].split("\n", 1)[1].split(f"// </{k}>", 1)[0] for k in ("ids", "planParts", "sectionRanges"))
+    subprocess.run(["node", "-e", helpers + """
+        const PH = "placeholder";
+        const parts = [{key:"a",ids:["heading|"]}, {key:"b",ids:["heading|#2"]}, {key:"devices",ids:["tile|switch.x"]}];
+        const configs = [{type:"heading",yadash_part:"b"}, {type:"heading",yadash_part:"a"}, {type:"tile",entity:"switch.x"}];
+        const ranges = planParts(configs, parts, {}).ranges.map(([start,end,p]) => [start,end,p.key]);
+        require("node:assert/strict").deepEqual(ranges, [[0,1,"b"],[1,2,"a"],[2,3,"devices"]]);
+    """], check=True)
+
+
 def test_room_popup_group_heading_is_full_width():   # a heading of your own was a tile cell: an empty group stood next to the motion tiles (owner 2026-12-16, garage "Wash")
     out = gen({"rooms": {"living": {"extra_cards": [{"type": "heading", "heading": "Wash"}]}}})
     hs = []

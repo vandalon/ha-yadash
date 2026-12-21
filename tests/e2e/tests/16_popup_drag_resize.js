@@ -54,8 +54,11 @@ module.exports = { name: "popup-drag-resize", viewports: ["desktop"], async run(
     // 3. Your card back among your own cards: its place by the lock is dropped
     await drag("c0", "c1", true); await done(); op = (await room()).own_place || {}; t.ok(!op["dr-cam"], "own back among own cards: the place by the lock is gone", JSON.stringify(op));
     // 4. The generated camera: an item of its own (not its whole group), and it moves next to your camera
-    await use(); await edit(); const gc = await keyOf("camera.entrance_camera");
-    if (t.ok(gc, "generated camera: an item of its own", JSON.stringify(Object.keys(await items())))) {
+    await use(); await edit();
+    // The first pass can still label the added camera as a generated entity until the room data arrives.
+    const target = await L.waitFor(p, () => window.__yadashEditApi.state.items.some((i) => i.t.key === "c0" && i.t.node.isConnected));
+    const gc = await keyOf("camera.entrance_camera");
+    if (t.ok(gc && target, "generated camera and added camera are separate drag targets", JSON.stringify(Object.keys(await items())))) {
       const lifted = await drag(gc, "c0", true); t.ok(/\|card /.test(lifted), "generated camera: a hold lifts the camera, not its group", lifted);
       await outlinesOk("generated camera move"); await done(); await edit(); const it4 = await items(), g4 = it4[await keyOf("camera.entrance_camera")], c4 = it4.c0;
       t.ok(g4 && c4 && (Math.abs(g4.r[1] - c4.r[1]) < 10 ? g4.r[0] > c4.r[0] : g4.r[1] > c4.r[1]), "generated camera dropped after your camera: it stands after it", JSON.stringify({ gen: g4 && g4.r, own: c4 && c4.r, op: (await room()).own_place, lifted }));

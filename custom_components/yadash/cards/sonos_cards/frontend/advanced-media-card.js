@@ -405,7 +405,12 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
           const d = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0; if (!d) return; e.preventDefault(); e.stopPropagation();
           const i = idx(row), j = i + d; if (j < 0 || j >= rows.length) return;
           rows.splice(i, 1); rows.splice(j, 0, row); l.insertBefore(row, rows[j + 1] || null); hd.focus(); qBump(qid);
-          call("player_queues/move_item", { queue_id: qid, queue_item_id: it.queue_item_id, pos_shift: d }).catch(() => toast("Could not move the song"));
+          call("player_queues/move_item", { queue_id: qid, queue_item_id: it.queue_item_id, pos_shift: d }).catch(() => {
+            if (w.isConnected && rows[j] === row) {
+              rows.splice(j, 1); rows.splice(i, 0, row); l.insertBefore(row, rows[i + 1] || null); hd.focus();
+            }
+            toast("Could not move the song");
+          });
         }); }
         if (sq) hd.style.display = "none";   // the Sonos queue cannot be reordered from here
         else
@@ -591,6 +596,7 @@ class AdvancedMediaCard extends HTMLElement {
   static getConfigElement() { return document.createElement("advanced-media-card-editor"); }
   static getStubConfig(h) { return { entity: Object.keys((h && h.states) || {}).find(e => e.startsWith("media_player.")) || "" }; }
   connectedCallback() {
+    if (this._hass && this._root && !this._dl) this.hass = this._hass;
     if (this._hass) this._prog();
     if (!this._ro && window.ResizeObserver && this._root) {   // the cover band depends on the card size: crop again after a resize (one frame at a time)
       let raf = 0; this._ro = new ResizeObserver(() => { const w = this._root.clientWidth; this._placeArt(); if (w === this._rw) return; this._rw = w; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (this._cropPic) this._crop(this._cropPic); }); });
@@ -650,7 +656,7 @@ class AdvancedMediaCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    clearTimeout(this._favRetry); this._favRequest = null; this._favUri = null;
+    clearTimeout(this._favRetry); this._favRequest = null; this._favUri = null; this._dl = null;
     clearInterval(this._tm); this._tm = null; if (this._ro) this._ro.disconnect();
     for (const t of ["_lt", "_gt", "_bt", "_ft", "_srT", "_ppT", "_natT", "_flT"]) { clearTimeout(this[t]); this[t] = null; }
     if (this._ms) window.removeEventListener("sonos-search", this._ms);

@@ -21,8 +21,8 @@ module.exports = { name: "generated", viewports: ["desktop"], async run(t) {
     const hv = []; walk(cfg, (o) => { if (o.type === "tile" && o.entity === "climate.hvac" && (o.tap_action || {}).navigation_path === "#hvac") hv.push(o);   /* the main screen tile (it opens the Hvac pop-up) */ });
     t.ok(hv.length > 0 && hv.every((o) => o.icon === "mdi:power" && (o.icon_tap_action || {}).action === "toggle" && !JSON.stringify(o.features || []).includes("climate-hvac-modes")),
       "the Hvac tile is as the HeatPump one: a power icon (toggle), - and + when wide, no row of mode buttons", JSON.stringify(hv.map((o) => [o.icon, o.features])));
-    const noIcon = []; walk(cfg, (o) => { if (/mushroom-template-card/.test(o.type || "") && /^switch\./.test(o.entity || "") && !o.icon) noIcon.push(o.entity); });
-    t.ok(noIcon.length === 0, "every switch button built as a template card has an icon (incl. plugs with a power sensor)", noIcon.join(", "));
+    const noIcon = []; walk(cfg, (o) => { if (o.type === "custom:bubble-card" && o.card_type === "button" && /^switch\./.test(o.entity || "") && !o.icon) noIcon.push(o.entity); });
+    t.ok(noIcon.length === 0, "every Bubble switch button has an icon (incl. plugs with a power sensor)", noIcon.join(", "));
     t.ok(/switch\.vacuum_charger_plug/.test(js), "the demo plugs are in the room pop-up Switches section");
     const iss = (await h.call("repairs/list_issues")).issues || [];
     const miss = iss.filter((i) => i.domain === "yadash" && /card/i.test(i.issue_id)); const low = js.toLowerCase();

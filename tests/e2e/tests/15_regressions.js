@@ -108,11 +108,11 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
       await L.clearHash(p); await L.sleep(800);
     }
     // 13. a camera resized in a room pop-up (a set height) stays inside its cell: the picture fits with margins, it does not overlap the next row (owner 2026-12-10)
-    await use((o) => { const r = o.rooms.entrance = { ...(o.rooms.entrance || {}) }; r.sizes = { ...(r.sizes || {}), "camera.demo_camera": 8 }; });
+    await use((o) => { const r = o.rooms.entrance = { ...(o.rooms.entrance || {}) }; r.sizes = { ...(r.sizes || {}), "camera.entrance_camera": { columns: 8, rows: 2 } }; });
     await L.setHash(p, "#room-entrance"); await L.sleep(5000);
-    const cam = await p.evaluate(() => { const c = window.__deep("hui-card").find((c) => (c.config || {}).entity === "camera.demo_camera" && c.getBoundingClientRect().width > 0), k = window.__deep("camera-snapshot-card").find((x) => x.getBoundingClientRect().width > 0);
-      if (!c || !k) return null; const a = c.getBoundingClientRect(), b = k.shadowRoot.querySelector("ha-card").getBoundingClientRect(); return { over: Math.round(b.bottom - a.bottom), cell: Math.round(a.height), card: Math.round(b.height) }; });
-    t.ok(cam && cam.over <= 1, "room pop-up: a resized camera stays inside its cell (no overlap with the next row)", JSON.stringify(cam));
+    const cam = await p.evaluate(() => { const c = window.__deep("hui-card").find((c) => c.config?.entity === "camera.entrance_camera" && c.getBoundingClientRect().width > 0), k = c?.firstElementChild?.shadowRoot?.querySelector("ha-card");
+      if (!k) return null; const a = c.getBoundingClientRect(), b = k.getBoundingClientRect(); return { rows: c.config.grid_options?.rows, over: Math.round(b.bottom - a.bottom), cell: Math.round(a.height), card: Math.round(b.height) }; });
+    t.ok(cam && cam.rows === 2 && cam.card > 0 && cam.over <= 1, "room pop-up: a resized camera stays inside its cell (no overlap with the next row)", JSON.stringify(cam));
     await L.clearHash(p); await L.sleep(800);
     // 14. cards of a set size (rows) stay in their cell: a picture card narrows (margin at the sides), a long card scrolls inside; a quiet alert list with nothing takes no space (owner 2026-12-10, Entree)
     await use((o) => { const r = o.rooms.entrance = { ...(o.rooms.entrance || {}) }; r.extra_cards = [{ type: "picture-entity", entity: "camera.demo_camera", camera_view: "auto", grid_options: { columns: 12, rows: 2 }, view_layout: { yadash_id: "fx1" } }, { type: "markdown", content: Array.from({ length: 30 }, (_, i) => "Line " + i).join("\n\n"), grid_options: { columns: 12, rows: 2 }, view_layout: { yadash_id: "fx2" } }]; });

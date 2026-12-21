@@ -132,16 +132,29 @@ def _rev(mgr) -> str:
 class _Reply:
     """The connection as an edit command sees it: every dict result gets `revision` (the options after the command) and, when the command
     wrote, `changed` (false: the options are the same, so the dashboard is not regenerated and no lovelace_updated follows)."""
-    def __init__(self, conn, mgr, rev0, writes0):
-        self._conn, self._mgr, self._rev0, self._w0 = conn, mgr, rev0, writes0
+    def __init__(self, conn, mgr):
+        self._conn, self._mgr = conn, mgr
+        self._w0 = getattr(mgr, "_writes", 0)
     def __getattr__(self, k): return getattr(self._conn, k)
     def send_result(self, msg_id, result=None):
         if isinstance(result, dict) and self._mgr is not None:
             rev = _rev(self._mgr); result = {**result, "revision": rev}
-            if getattr(self._mgr, "_writes", 0) != self._w0:
-                result.setdefault("changed", rev != self._rev0)
-                if rev != self._rev0:   # who wrote what: Cancel may only throw away the canceller's own edits
-                    log = self._mgr.__dict__.setdefault("_log", []); log.append((self._rev0, rev, id(self._conn))); del log[:-200]
+            write = self._mgr.__dict__.pop("_last_write", None) if getattr(self._mgr, "_writes", 0) != self._w0 else None
+            if write:
+                rev0, before = write
+                result.setdefault("changed", rev != rev0)
+                if rev == rev0: result.pop("undo", None)   # a no-op has no step of its own to undo
+                if rev != rev0:   # who wrote what: Cancel may only throw away the canceller's own edits
+                    log = self._mgr.__dict__.setdefault("_log", []); log.append((rev0, rev, id(self._conn))); del log[:-200]
+                    # Keep only the start and last step of one uninterrupted edit session.
+                    history = getattr(self._mgr, "_own_edits", None)
+                    if _is_admin(self):
+                        self._mgr._own_edits = None
+                    else:
+                        if not history or history["writer"] != _writer(self) or history["current"] != rev0:
+                            history = {"writer": _writer(self), "since": rev0, "start": before}
+                        history.update(current=rev, previous=before)
+                        self._mgr._own_edits = history
             if isinstance(result.get("undo"), dict): result["undo"] = {**result["undo"], "_revision": rev}   # Undo restores only onto this very state
         self._conn.send_result(msg_id, result)
 
@@ -183,7 +196,7 @@ def _replying(h):
             connection.send_error(msg["id"], "unauthorized", "Only administrators can do this."); return None
         if h is ws_info and not _visible(mgr, connection):
             connection.send_result(msg["id"], {"managed": True, "can_edit": False}); return None
-        return h(hass, _Reply(connection, mgr, _rev(mgr), getattr(mgr, "_writes", 0)) if mgr is not None else connection, msg)
+        return h(hass, _Reply(connection, mgr) if mgr is not None else connection, msg)
     return callback(run)
 
 
@@ -194,6 +207,8 @@ def _put(hass: HomeAssistant, mgr, o: dict) -> None:
     """Store new options: the next edit call reads them at once (_raw); the entry update, which regenerates the dashboard, runs on the next
     loop turn, after the handler sent its reply. Edits that arrive before it ran are written once (one regeneration)."""
     if getattr(mgr, "_batch", None) is not None: mgr._batch["opts"] = o; return   # a batch op: only the working copy changes (one write at the end)
+    # Capture after any awaits in the command. The writer sends its reply on this same loop turn.
+    mgr._last_write = (_rev(mgr), _raw(mgr))
     if getattr(mgr, "_pending_opts", None) is None: mgr._pending_base = mgr.entry.options   # what this edit started from (see _flush)
     mgr._pending_opts = o; mgr._writes = getattr(mgr, "_writes", 0) + 1
     loop = getattr(hass, "loop", None)
@@ -1375,10 +1390,11 @@ async def ws_appliances_set(hass: HomeAssistant, connection, msg: dict[str, Any]
     """rooms.<r>.appliances from the chips; reset = Back to detected (the key is cleared)."""
     from .config_flow import appliances_apply
     mgr = _mgr(hass); rid = msg["area_id"]; _snap(hass, rid); undo = copy.deepcopy(_opts(mgr))
-    r = appliances_apply(_room(mgr, rid), None if msg["reset"] else msg.get("items") or [])
-    if msg["reset"] or "cards" in msg:
+    reset = msg.get("reset", False)
+    r = appliances_apply(_room(mgr, rid), None if reset else msg.get("items") or [])
+    if reset or "cards" in msg:
         r.pop("appliance_cards", None)
-        if not msg["reset"]:
+        if not reset:
             cards = {a["entity"]: msg["cards"][a["entity"]] for a in r["appliances"]
                      if a.get("card") == "custom" and a["entity"] in msg["cards"]}
             if cards: r["appliance_cards"] = cards
@@ -1593,11 +1609,35 @@ async def ws_reset_all(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/options/get"})
+def _writer(connection):
+    return (getattr(connection.user, "id", None), id(getattr(connection, "_conn", connection)))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/options/get", vol.Optional("begin"): bool})
 @websocket_api.async_response
 async def ws_options_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """The stored options as they are (read only: a backup before a bigger change)."""
-    connection.send_result(msg["id"], {"options": copy.deepcopy(_opts(_mgr(hass)))})
+    mgr = _mgr(hass)
+    history = getattr(mgr, "_own_edits", None)
+    if msg.get("begin") and history and history["writer"] == _writer(connection):
+        mgr._own_edits = None
+    connection.send_result(msg["id"], {"options": copy.deepcopy(_opts(mgr))})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/revert", vol.Required("base_revision"): str, vol.Optional("since_revision"): str})
+@websocket_api.async_response
+async def ws_revert(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Undo a permitted edit or cancel this session. Only server snapshots can be restored."""
+    mgr = _mgr(hass)
+    history = getattr(mgr, "_own_edits", None)
+    if (not history or history["writer"] != _writer(connection)
+            or ("since_revision" in msg and msg["since_revision"] != history["since"])
+            or history["current"] != msg["base_revision"] or history["current"] != _rev(mgr)):
+        connection.send_error(msg["id"], "stale", "The edit session changed. Nothing was undone.")
+        return
+    target = history["start" if "since_revision" in msg else "previous"]
+    _put(hass, mgr, copy.deepcopy(dict(target)))
+    connection.send_result(msg["id"], {"ok": True})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/restore", vol.Required("options"): dict, vol.Optional("base_revision"): str,
@@ -1680,7 +1720,7 @@ def ws_rooms(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
 
 
 MAX_BATCH_OPS = 400   # a draft is a few dozen moves; every op costs a copy of the options
-BATCH_OPS = ("popup/set", "list_place", "card/set", "room_cards/set", "home_cards/set", "room_place", "home_place", "home_sections/place",
+BATCH_OPS = ("popup/set", "list_place", "card/set", "room/set", "appliances/set", "room_cards/set", "home_cards/set", "room_place", "home_place", "home_sections/place",
              "part_place", "part_hide", "room_move", "room_hide", "room_always", "group_hide", "group_place", "resize", "room_own_place")   # the layout commands an edit-mode draft may hold
 
 
@@ -1747,6 +1787,6 @@ def async_register(hass: HomeAssistant) -> None:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
     for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_ev_group, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_room_own_place, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_top_tiles_set, ws_home_section_show, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
               ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_color_presets_set, ws_popup_get, ws_popup_set,
-              ws_doors_group_get, ws_doors_group_set, ws_doors_group_create):
+              ws_doors_group_get, ws_doors_group_set, ws_doors_group_create, ws_revert):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))
     websocket_api.async_register_command(hass, ws_ev_control)

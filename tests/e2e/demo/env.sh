@@ -22,7 +22,7 @@ wait_ready() {  # wait until HA answers and the YADASH dashboard exists
   sleep 8
   [ "$NO_MA" = 1 ] || docker exec -i $NAME python3 - < "$SRC_DIR/scripts/wait_ma.py" 2>/dev/null || true
 }
-seed() { docker exec -i $NAME python3 - < "$SRC_DIR/scripts/seed.py"; }
+seed() { docker exec -i -e YADASH_BETA_FIXTURES="${YADASH_BETA_FIXTURES:-0}" $NAME python3 - < "$SRC_DIR/scripts/seed.py"; }
 
 # Music Assistant (second container, same docker network; static IPs because HA does not resolve the container name for MA)
 export MA_IMAGE="ghcr.io/music-assistant/server:2.10.13"   # pinned; also in IMAGE.txt

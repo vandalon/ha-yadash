@@ -37,6 +37,32 @@ def _cleanup(saved):
     sys.modules.update(saved)
 
 
+def test_town_lookup_serializes_people_and_rechecks_local_data():
+    mod, saved = _load()
+    try:
+        people = ["person.a", "person.b", "person.c", "person.d", "person.e"]
+        states = {p: SimpleNamespace(entity_id=p, state="not_home", attributes={"latitude": 51 + i, "longitude": 4}) for i, p in enumerate(people)}
+        states["sensor.phone"] = SimpleNamespace(attributes={"Locality": "Home town"})
+        profile = {"home": {"people": people, "place_lookup": True}}
+        mgr = SimpleNamespace(entry=SimpleNamespace(entry_id="e"), result={"profile": profile, "geo_sensors": {"person.d": {"g": "sensor.phone"}}})
+        sensor = mod.PlaceSensor(SimpleNamespace(states=states, data={}), mgr)
+        sensor.async_write_ha_state = lambda: None
+        calls = []
+        async def lookup(lat, lon):
+            calls.append(asyncio.get_running_loop().time())
+            await asyncio.sleep(0)   # let the other people queue
+            states["person.c"].state = "home"
+            return "Town"
+        sensor._lookup = lookup
+        async def check():
+            await asyncio.gather(*(sensor._check(p) for p in people))
+        asyncio.run(check())
+        assert len(calls) == 3 and all(b - a >= 1 for a, b in zip(calls, calls[1:]))
+        assert sensor.extra_state_attributes["places"] == {"person.a": "Town", "person.b": "Town", "person.e": "Town"}
+    finally:
+        _cleanup(saved)
+
+
 def test_listeners_are_callbacks_and_a_run_writes_the_state():
     mod, saved = _load()
     try:

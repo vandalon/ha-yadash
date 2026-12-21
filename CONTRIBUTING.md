@@ -5,13 +5,17 @@ Open an issue before a large change. Keep a change small and match the style of 
 Run the tests before you open a pull request:
 
 ```bash
-pip install pytest aiohttp pillow
+pip install pytest aiohttp pillow voluptuous
 python3 -m pytest tests
 ```
 
 Text in the dashboard follows [docs/text-style-guide.md](docs/text-style-guide.md). The browser tests and the demo Home Assistant are in [docs/e2e/README.md](docs/e2e/README.md).
 
-Release: change `version` in `custom_components/yadash/manifest.json`, add an entry to CHANGELOG.md, make sure that README.md and [docs/REFERENCE.md](docs/REFERENCE.md) agree with the changes (the README stays brief, the details go in the reference), then tag `v<version>` and publish a GitHub release. Attach the file `yadash.zip` to the release: the Marketplace installs from that file, and GitHub counts its downloads. Make it from the tag, with the integration files at the top level:
+When changing `BUBBLE_VERSION`, add the SHA-256 for the release's `bubble-card.js` to `tests/e2e/demo/cards.sh`. The demo verifies the file on startup and updates.
+
+Before tagging, set `version` in `custom_components/yadash/manifest.json`. Use `0.4.9` for `v0.4.9`, `0.4.9b1` for `v0.4.9-beta01` and `0.4.9rc1` for `v0.4.9-rc01`. Keep two digits in prerelease tags so the Marketplace sorts them correctly.
+
+Update CHANGELOG.md and check README.md and [docs/REFERENCE.md](docs/REFERENCE.md). Push the tag and wait for the Release zip check before publishing. The Marketplace installs from `yadash.zip`. Build it from the tag with the integration files at the top level.
 
 ```bash
 git archive --format=zip -o yadash.zip v<version>:custom_components/yadash
@@ -21,4 +25,4 @@ git archive --format=zip -o yadash.zip v<version>:custom_components/yadash
 gh release create v<version> --title v<version> --notes-file notes.md yadash.zip
 ```
 
-If a release has no `yadash.zip`, the workflow `Release zip` adds it about one minute after you publish. Until then, that version cannot be installed.
+Add `--prerelease` for betas and release candidates. After publication the workflow attaches a missing zip and checks all files against the tag. A mismatched attachment fails the workflow and needs manual replacement.

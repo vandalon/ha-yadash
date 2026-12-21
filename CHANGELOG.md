@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Room sensor graphs and folded Home climate cards follow **Belongs to**. Changing a person's linked account or an administrator's role updates the dashboard. Saving energy settings keeps hidden Home sections hidden.
+- Appliance changes and card settings save together. Editors can undo their own changes and cancel an edit session without administrator rights.
+- Charge now handles power readings in kW and waits for valid readings before ending a charge. It keeps the previous mode if restoring it fails. EV cost tracking follows changes to the charger and price sensor.
+- Town lookup checks the phone's own location data first and spaces out requests when several people move at once.
+- Music Assistant queue moves and removals work again. The favorite star refreshes when reopening the player.
 - Administrators can choose a custom card for each appliance in a room pop-up. The compact row remains the default.
 - In a room pop-up, a new group now gets its own outline in edit mode, even when two empty groups are next to each other.
 - The favorite star now recognizes Apple Music share links and double-encoded song IDs on Sonos. It refreshes when a skip completes and retries failed Music Assistant lookups.

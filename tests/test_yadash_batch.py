@@ -45,6 +45,49 @@ def test_ops_run_in_order_on_one_working_copy_and_write_once():
     assert mgr._batch is None
 
 
+def test_custom_appliance_and_owner_are_one_admin_save():
+    ws, hass, mgr, writes = _setup()
+    entity = "sensor.dryer"
+    card = {"type": "tile", "entity": entity}
+    ops = [{"type": "appliances/set", "area_id": "living", "items": [{"entity": entity, "card": "custom"}], "cards": {entity: card}},
+           {"type": "card/set", "area_id": "living", "entity_id": entity, "owners": ["person.alex"]}]
+    denied = _batch(ws, hass, mgr, ops, C(admin=False))
+    assert denied.errors[0][0] == "unauthorized" and not writes
+    failed = _batch(ws, hass, mgr, [ops[0], {**ops[1], "area_id": "nope"}])
+    assert failed.errors and not writes
+    c = _batch(ws, hass, mgr, ops)
+    assert not c.errors and len(writes) == 1
+    room = writes[0]["rooms"]["living"]
+    assert room["appliance_cards"][entity] == card and room["card_owners"][entity] == ["person.alex"]
+    assert c.results[0]["undo"] == {"general": {"title": "T"}}
+
+
+def test_editor_undo_and_cancel_only_restore_own_uninterrupted_session():
+    initial = {"general": {"admin_edit": False}}
+    ws, hass, mgr, writes = _setup(initial)
+    a, b = C(False), C(False)
+    def send(c, command, **data):
+        msg = {"id": 1, "type": "yadash/edit/" + command, **data}
+        result = ws._replying(ws._op_handler(command))(hass, c, msg)
+        if asyncio.iscoroutine(result): asyncio.run(result)
+    start = ws._rev(mgr)
+    send(a, "options/get", begin=True)
+    send(a, "room_hide", area_id="living", hidden=True)
+    first = ws._rev(mgr)
+    send(b, "options/get", begin=True)
+    send(a, "room_hide", area_id="bedroom", hidden=True)
+    send(b, "revert", base_revision=ws._rev(mgr))
+    assert b.errors[-1][0] == "stale" and len(writes) == 2
+    send(a, "revert", base_revision=ws._rev(mgr))
+    assert ws._rev(mgr) == first
+    send(a, "revert", base_revision=first, since_revision=start)
+    assert not a.errors and mgr.entry.options == initial
+    send(a, "room_hide", area_id="living", hidden=True)
+    send(b, "room_hide", area_id="bedroom", hidden=True)
+    send(a, "revert", base_revision=ws._rev(mgr), since_revision=start)
+    assert a.errors[-1][0] == "stale" and len(writes) == 6
+
+
 def test_an_op_sees_the_earlier_ones_and_a_round_trip_writes_nothing():
     ws, hass, mgr, writes = _setup()
     c = _batch(ws, hass, mgr, [hide("living"), hide("living", False)])

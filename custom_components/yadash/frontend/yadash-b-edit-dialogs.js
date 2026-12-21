@@ -64,13 +64,19 @@ window.__yadashDialogs = function (X) {
     panel.querySelectorAll("button").forEach((b) => (b.disabled = true));
     const T = { t0: performance.now() }; const ms = (x) => Math.round(x - T.t0); savingOn(); if (early) closeDialog();   // at once: the change can take seconds to show (regenerate, event, fetch, draw)
     try {
-      await watchUpdates(); if (first) await hass().callWS(first); const upd = nextUpdate(); upd.then((got) => { T.event = got ? ms(performance.now()) : "timeout"; });
+      await watchUpdates();
+      if (first?.type === "yadash/edit/appliances/set") {
+        await flushDraft();
+        const base = S.rev || (await hass().callWS({ type: "yadash/edit/options/get" })).revision;
+        call = { type: "yadash/edit/batch", base_revision: base, ops: [first, call] };
+      } else if (first) await hass().callWS(first);
+      const upd = nextUpdate(); upd.then((got) => { T.event = got ? ms(performance.now()) : "timeout"; });
       addMark("ws send"); const res = await hass().callWS(call); T.ws = ms(performance.now()); addMark("ws reply" + (res && res.draft ? " (draft)" : "")); closeDialog();
       if (res && res.draft) { savingOff(); return true; }   // queued for Done: the lists the editor reads were updated by the queue, nothing to reload
       const refreshed = refreshSoon(upd);
       // room/get reads section boundaries from the last completed dashboard build.
       // Fetching it straight after Add group would cache the previous room layout.
-      const roomCards = call.type === "yadash/edit/room_cards/set";
+      const roomCards = call.type === "yadash/edit/room_cards/set" || call.type === "yadash/edit/appliances/set" || call.ops?.some(op => op.type === "yadash/edit/appliances/set");
       if (roomCards) await refreshed;
       S.roomCards = {}; S.pops = {}; await loadRoomCards();
       if (roomCards && S.edit) draw();
@@ -653,8 +659,10 @@ window.__yadashDialogs = function (X) {
       await watchUpdates(); const upd = nextUpdate();
       if (dft && back) (S.hideBack = S.hideBack || {})[hideKey(call)] = back;
       const pend = !!call && /^yadash\/edit\/(home|room)_cards\/set$/.test(call.type) && dr().some((o) => o.type === call.type && (o.area_id || "") === (call.area_id || ""));   // a card added in this draft: its removal joins the draft (the op goes away)
-      const rp = hass().callWS(dft || pend || (!!t.hash && !!back) ? { ...call, __draft: true } : call); rp.catch(() => {}); wait.remove(); undoToast(rp.then((r) => (r && r.undo) || prev, () => null), "Hidden.");   // the Undo toast is there at once; its button waits for the save
-      const res = await rp; if (!(res && res.undo || prev)) dropUndo();
+      const rp = hass().callWS(dft || pend || (!!t.hash && !!back) ? { ...call, __draft: true } : call); rp.catch(() => {}); wait.remove();
+      const snapshot = r => r?.changed === false ? null : r?.undo || (prev && { ...prev, _revision: r.revision });
+      undoToast(rp.then(snapshot, () => null), "Hidden.");
+      const res = await rp; if (!snapshot(res)) dropUndo();
       await refreshSoon(upd); if (!(res && res.draft)) { S.roomCards = {}; S.pops = {}; await loadRoomCards(); }
     } catch (e) { wait.remove(); dropUndo(); if (back) back(); fail("Could not hide it. Try again.", e); }
   }

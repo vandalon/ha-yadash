@@ -17,7 +17,7 @@ const SCAN = (ctx) => {
   const sig = (e) => { const h = e.getRootNode().host; return (h ? h.localName + ">" : "") + e.localName + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\s+/).slice(0, 2).join(".") : "") + (e.getAttribute("aria-label") ? "[" + e.getAttribute("aria-label").slice(0, 24) + "]" : ""); };
   const top = (x, y) => { let e = document.elementFromPoint(x, y); while (e && e.shadowRoot) { const n = e.shadowRoot.elementFromPoint(x, y); if (!n || n === e) break; e = n; } return e; };
   const vis = (e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 2 && r.height > 2 && c.visibility !== "hidden" && c.display !== "none" && +c.opacity > 0.05 && r.bottom > 0 && r.top < H && r.right > 0 && r.left < W; };
-  const inter = "button, [role=button], a[href], input, select, ha-switch, mushroom-chip, ha-icon-button, .hd-btn, .hd-cog, yadash-room-tile";
+  const inter = "button, [role=button], a[href], input, select, ha-switch, yadash-chip, ha-icon-button, .hd-btn, .hd-cog, yadash-room-tile";
   const doc = document.scrollingElement; out.overflowX = Math.max(0, doc.scrollWidth - W);
   const all = window.__deep("*").filter((e) => e instanceof HTMLElement);
   const box = ctx === "dialog" ? window.__deep(".hd-modal").filter(vis).pop() : ctx === "popup" ? window.__deep("div.panel").find((x) => getComputedStyle(x).position === "fixed" && x.offsetWidth > 150) : null;
@@ -55,7 +55,7 @@ const SCAN = (ctx) => {
   out.textOut = out.textOut.slice(0, 10); out.contrast = out.contrast.slice(0, 10);
   // 5. the same card on the main screen and in a pop-up
   for (const e of all) {
-    if (!/^(yadash-|mushroom-.*-card$|advanced-media-card$|hui-tile-card$|price-bars$|alert-glance$)/.test(e.localName) || !vis(e)) continue;
+    if (!/^(yadash-|bubble-card$|advanced-media-card$|hui-tile-card$|price-bars$|alert-glance$)/.test(e.localName) || !vis(e)) continue;
     const card = e.shadowRoot && e.shadowRoot.querySelector("ha-card"); const c = card ? getComputedStyle(card) : null; const r = e.getBoundingClientRect();
     const leaf = [...(e.shadowRoot ? window.__deep("*", e.shadowRoot) : [])].find((x) => !x.children.length && (x.textContent || "").trim() && x.offsetWidth > 0 && !["STYLE", "SCRIPT"].includes(x.tagName));
     out.parity.push({ t: e.localName, h: Math.round(r.height), rad: c ? c.borderRadius : "", pad: c ? c.padding : "", bg: c ? c.backgroundColor : "", fs: leaf ? getComputedStyle(leaf).fontSize : "" });

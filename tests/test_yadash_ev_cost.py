@@ -14,6 +14,32 @@ def rows(per5):   # {id: {t: kWh per 5-minute step}}
     return {k: sorted(v.items()) for k, v in per5.items()}
 
 
+def test_charge_now_uses_watts_and_keeps_previous_mode_until_restored(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock, MagicMock
+    import pytest
+    import ha_stub
+    mod = ha_stub.load("custom_components.yadash.charge_now")
+    def power(value, unit): return NS(state=value, attributes={"unit_of_measurement": unit})
+    assert mod._watts(power("0.5", "kW")) == 500
+    for state in (None, power("unavailable", "W"), power("NaN", "W"), power("1", "kWh")):
+        assert mod._watts(state) is None
+    mode = "select.mode"
+    states = {mode: NS(state="now", attributes={"options": ["auto", "now"]})}
+    service = AsyncMock(side_effect=RuntimeError("charger offline"))
+    monkeypatch.setattr(mod, "Store", MagicMock())
+    charger = mod.ChargeNow(NS(states=states, services=NS(async_call=service)))
+    run = charger.runs[mode] = {"prev": "auto"}
+    async def finish():
+        with pytest.raises(RuntimeError): await charger._end(mode, run, True)
+        assert charger.runs[mode]["prev"] == "auto" and run["restoring"]
+        service.side_effect = None
+        await charger._end(mode, run, True)
+        assert mode not in charger.runs and service.await_args.args[2]["option"] == "auto"
+    asyncio.run(finish())
+
+
 def test_hourly_cost_with_fair_solar_share():
     t0 = 0.0
     # hour 0: house uses 4 kWh (3 import + 2 solar - 1 export): solar used 1 -> share 0.25; the car takes 2 kWh at 0.40 -> 2 * 0.75 * 0.40 = 0.60

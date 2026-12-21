@@ -16,7 +16,7 @@ exports.layoutIssues = (p, vp) => p.evaluate((vp) => {
   const all = window.__deep("*");
   for (const e of all) {
     if (!(e instanceof HTMLElement)) continue;
-    const inter = e.matches("button, [role=button], a[href], input, ha-switch, mushroom-chip, ha-icon-button, .hd-btn, [tabindex]:not([tabindex='-1'])");
+    const inter = e.matches("button, [role=button], a[href], input, ha-switch, yadash-chip, ha-icon-button, .hd-btn, [tabindex]:not([tabindex='-1'])");
     if (inter && vis(e)) {
       const r = e.getBoundingClientRect();
       if (vp === "phone" && (r.width < 44 || r.height < 44) && !e.closest(".hd-outline")) out.tap.push(sig(e) + " " + Math.round(r.width) + "x" + Math.round(r.height));

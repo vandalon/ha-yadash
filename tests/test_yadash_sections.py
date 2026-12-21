@@ -14,6 +14,27 @@ def _cf(): return flow._load()
 def _keys(h, units): return [s["key"] for s in _cf().home_sections_view(h, units)]
 
 
+def test_other_home_changes_keep_explicitly_empty_sections():
+    cf = _cf()
+    empty = {"people": [], "weather": "", "locks": [], "alarm": ""}
+    for section, data, reset in (("power", {"price": "sensor.price"}, False), ("media", None, True)):
+        saved = cf.home_section_apply(T.snap(), empty.copy(), section, data, reset=reset, auto={})
+        assert empty.items() <= saved.items()
+
+
+def test_folded_climate_tile_and_its_popup_follow_the_selected_owner():
+    s = T.snap()
+    s["states"]["person.alex"]["attributes"]["user_id"] = "alex"
+    s["states"]["climate.main"] = T.S("heat", hvac_modes=["heat", "off"])
+    s["admins"] = ["admin"]
+    unit = "vertical-stack|climate.main"
+    out = T.gen({"home": {"climate": {"main": "climate.main"}, "card_owners": {"climate": {unit: ["person.alex"]}}}}, s)
+    assert unit in out["home_units"]["sections"]["items"]["climate"]
+    tile = next(c for c in T.cards(out)[0]["cards"] if T.generator.uid(c) == unit)
+    for c in (tile, T.popups(out)["#main"]):
+        assert c["visibility"] == [{"condition": "user", "users": ["admin", "alex"]}]
+
+
 def test_list_follows_the_dashboard_order():
     cf = _cf(); out = T.gen(OPTS); u = out["home_units"]
     assert {"people", "cameras", "doors", "weather"} <= set(u["sections"]["tiles"]) and "outside" in u["sections"]["items"]

@@ -1,7 +1,9 @@
 name: Release zip
 # The Marketplace installs a release from the file yadash.zip (hacs.json: zip_release). A release without that file can not be installed.
-# The zip is normally attached when the release is made. This workflow adds it when it is missing.
+# Validate the tag before release, then check the attached archive or supply the missing one.
 on:
+  push:
+    tags: ['v*']
   release:
     types: [published]
 permissions:
@@ -9,18 +11,47 @@ permissions:
 jobs:
   zip:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
-      - name: Attach yadash.zip if the release has none
+          persist-credentials: false
+      - name: Check manifest against tag and build the Marketplace archive
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          tag = os.environ["TAG"]
+          match = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-(beta|rc)(\d{2}))?", tag)
+          if not match:
+              raise SystemExit(f"Unexpected release tag {tag}")
+          expected, channel, number = match.groups()
+          if channel:
+              expected += ("b" if channel == "beta" else "rc") + str(int(number))
+          actual = json.loads(Path("custom_components/yadash/manifest.json").read_text())["version"]
+          if actual != expected:
+              raise SystemExit(f"{tag} needs manifest version {expected}, found {actual}")
+          PY
+          git archive --format=zip -o yadash.zip HEAD:custom_components/yadash
+      - name: Verify the attached zip or supply it if missing
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
         run: |
-          if gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx yadash.zip; then
-            echo "yadash.zip is there"; exit 0
+          assets=$(gh release view "$TAG" --json assets -q '.assets[].name')
+          if ! grep -Fxq yadash.zip <<< "$assets"; then
+            gh release upload "$TAG" yadash.zip
           fi
-          # the files of custom_components/yadash at the top level of the zip: the Marketplace unpacks it into custom_components/yadash
-          git archive --format=zip -o yadash.zip "HEAD:custom_components/yadash"
-          gh release upload "$TAG" yadash.zip
+          gh release download "$TAG" --pattern yadash.zip --dir "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile("yadash.zip") as expected, ZipFile(Path(os.environ["RUNNER_TEMP"]) / "yadash.zip") as actual:
+              if sorted(actual.namelist()) != sorted(expected.namelist()):
+                  raise SystemExit("The release zip has missing, extra or misplaced files")
+              for name in expected.namelist():
+                  if actual.read(name) != expected.read(name):
+                      raise SystemExit(f"The release zip differs from the tag at {name}")
+          PY

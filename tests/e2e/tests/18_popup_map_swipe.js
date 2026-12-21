@@ -19,7 +19,9 @@ module.exports = { name: "popup-map-swipe", viewports: ["phone", "desktop"], asy
   });
   try {
     await L.sleep(2000);
-    for (const hash of ["#room-living-room", "#player-sonos-woonkamer"]) {   // a room pop-up, and a player pop-up with prev / next (the remotes)
+    const player = await p.evaluate(() => window.__deep("popup-card").map(e => e._c || e._config || {}).find(c => c.hash?.startsWith("#player-") && c.prev && c.next)?.hash);
+    if (!player) throw new Error("The demo needs a main player with previous and next remotes");
+    for (const hash of ["#room-living-room", player]) {
     await L.setHash(p, hash); await L.sleep(2000);
     let st = await state(); if (!t.ok(!!st, "a pop-up opens: " + hash, vp)) return;
     if (hash.startsWith("#player") && !t.ok(st.pn, "the player pop-up has prev / next", JSON.stringify(st))) return;

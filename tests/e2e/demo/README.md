@@ -2,6 +2,8 @@
 
 The demo is a Home Assistant container at http://localhost:8124 (user `demo`). `up.sh` builds or starts it. `update.sh` installs YADASH from a branch or a checkout. `reset.sh` returns it to the clean test state.
 
+For beta checks on a fresh worker, set `YADASH_INSTANCE` to an unused worker number and `YADASH_BETA_FIXTURES=1` before the first `up.sh`. This adds the Office light group, domain tabs, a main music player, cars and energy prices. Use the same worker number for the browser checks. The snapshot predates the extra cars and energy data.
+
 ## Release demo
 
 The release demo is a second Home Assistant container, `yadash-demo-release`, at http://localhost:8140 (user `demo`, password `demo-demo-1234`). It runs a YADASH release tag, and the main demo runs the working tree. Use it to see a bug that users see on the release. Its configuration is in `~/yadash-demo/release/config`. It uses port 8140 because the parallel test workers use 8125 and up.

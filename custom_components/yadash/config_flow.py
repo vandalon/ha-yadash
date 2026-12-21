@@ -730,6 +730,12 @@ def home_fields(snap, h, details: bool) -> dict:
 NONE_KEYS = ("people", "weather", "alarm", "locks")   # Home keys where a stored empty value means none on purpose, not automatic
 
 
+def _clean_home(h):
+    keep = {k: h[k] for k in NONE_KEYS if h.get(k) in ("", [])}
+    if "weather" in h and h["weather"] is None: keep["weather"] = ""   # the setup wizard uses None
+    return {**_clean(h), **keep}
+
+
 def home_apply(snap, h, u) -> dict:
     """Submitted Home form (the keys of the form shown, cleared = None) -> new home options."""
     st = snap["states"]; h = copy.deepcopy(h or {}); u = dict(u)
@@ -757,7 +763,7 @@ def home_apply(snap, h, u) -> dict:
     if has_vac: h2["vacuum"] = _store(h2.get("vacuum") or {}, {"entity": vac})
     if has_al: h2["alerts"] = _store(h2.get("alerts") or {}, {"enabled": al}, {"enabled": True})
     if has_as: h2["assistant"] = _store(h2.get("assistant") or {}, {"enabled": asi}, {"enabled": assistant_card_available(snap)})   # the default is on when HA has Assist: an explicit off is stored
-    return {**_clean(h2), **{k: h2[k] for k in NONE_KEYS if h2.get(k) in ("", [])}, **none}   # a part switched off on purpose (stored empty) stays off when another part is saved
+    return {**_clean_home(h2), **none}
 
 
 # ---- global settings: the edit-mode Settings dialog (ws.py); not tied to one room / section / pop-up ----
@@ -1197,7 +1203,7 @@ def home_section_apply(snap, h, sec, u: dict | None, reset: bool = False, auto: 
             else: h.pop(k, None)
         h["hidden"] = hidden
         if keep_acs: h.setdefault("climate", {})["acs"] = keep_acs
-        return _clean(h)
+        return _clean_home(h)
     u = dict(u or {}); shown = u.pop("shown", True) is not False   # missing = shown
     if sec == "alarm" and "alarm_entity" in u:
         v = u.pop("alarm_entity") or None; h = copy.deepcopy(h)
@@ -1250,7 +1256,7 @@ def home_section_apply(snap, h, sec, u: dict | None, reset: bool = False, auto: 
         h["power"].update({k: "" for k in none})
         if u.get("use_sem") is False: h["power"]["use_sem"] = False   # off must be stored: an empty value means the default (on)
         if not h["power"]: h.pop("power")
-        return _clean(h)
+        return _clean_home(h)
     res = home_apply(snap, h, u)
     if sec == "locks" and none_on_purpose: res["locks"] = []   # kept although empty: none is not automatic
     return res

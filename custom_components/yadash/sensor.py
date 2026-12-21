@@ -1,6 +1,7 @@
 """The two alert sensors (errors / warnings), rendered server-side from the generated templates. The room tiles have no entities (rooms_hub.py)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any
@@ -39,7 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     W = next((x.entity_id for x in hass.states.async_all("weather")), None)   # the outdoor temperature, when there is a weather entity
     done = {x.entity_id for x in hass.states.async_all("climate") if needs_estimate(x.attributes)}
     ents += [ClimateActionSensor(hass, mgr, e, W) for e in sorted(done)]   # heat or cool in auto mode, for climates that do not say it
-    if hass.states.async_entity_ids("person"): ents.append(PlaceSensor(hass, mgr))   # the town of an away person, looked up online when the People pop-up setting is on
+    if mgr.result.get("profile", {}).get("home", {}).get("people"): ents.append(PlaceSensor(hass, mgr))
     if mgr.result.get("alerts"): ents.append(FailedIntegrationsSensor(hass, mgr))   # failed integrations in the errors alerts (Home alerts pop-up)
     if mgr.result.get("offline_scan") is not None: ents.append(OfflineDevicesSensor(hass, mgr))   # built-in offline detection, every 5 minutes (no offline_devices_entity)
     add(ents)
@@ -429,8 +430,13 @@ class PlaceSensor(SensorEntity):
         self._attr_unique_id = f"{mgr.entry.entry_id}_places"
         self.entity_id = PLACES
         self._attr_name = "YADASH places"
-        self._places: dict[str, str] = {}; self._last: dict[str, tuple] = {}; self._cache: dict[tuple, str] = {}; self._next = 0.0
+        self._places: dict[str, str] = {}; self._cache: dict[tuple, str] = {}
         self._busy: set[str] = set()
+        # A helper reload can overlap the last request from the previous sensor.
+        self._rate = hass.data.setdefault(f"{DOMAIN}_place_rate", {"lock": asyncio.Lock(), "next": 0.0, "last": {}})
+        self._last = self._rate["last"]
+        self._untrack = None
+        self._removed = False
 
     @property
     def native_value(self): return len(self._places)
@@ -438,55 +444,90 @@ class PlaceSensor(SensorEntity):
     @property
     def extra_state_attributes(self): return {"places": dict(self._places)}
 
-    def _on(self) -> bool:
+    def _on(self, p: str) -> bool:
         H = (self._mgr.result or {}).get("profile", {}).get("home") or {}
-        return bool(H.get("place_lookup"))
+        return not self._removed and bool(H.get("place_lookup")) and p in (H.get("people") or [])
 
     async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_GENERATED.format(self._mgr.entry.entry_id), self._track_people))
+        self._track_people()
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._removed = True
+        if self._untrack: self._untrack()
+
+    @callback
+    def _track_people(self) -> None:
         from homeassistant.helpers.event import async_track_state_change_event
-        self.async_on_remove(async_track_state_change_event(self.hass, self.hass.states.async_entity_ids("person"), self._changed))
-        for p in self.hass.states.async_entity_ids("person"): self.hass.async_create_task(self._check(p))
+        if self._untrack: self._untrack()
+        people = [p for p in self.hass.states.async_entity_ids("person") if self._on(p)]
+        self._untrack = async_track_state_change_event(self.hass, people, self._changed) if people else None
+        for p in set(people) | set(self._places): self.hass.async_create_task(self._check(p))
 
     @callback
     def _changed(self, ev) -> None:
         p = ev.data["entity_id"]
-        if not self._on() and p not in self._places: return   # lookup off (the default): no task at every GPS update of a person
         self.hass.async_create_task(self._check(p))
 
     def _own_town(self, st) -> bool:   # a tracker of the person has a town or an address: the card uses that, no lookup
         import re
+        geo = ((self._mgr.result or {}).get("geo_sensors") or {}).get(st.entity_id) or {}
+        g = self.hass.states.get(geo["g"]) if geo.get("g") else None
+        if g:
+            if g.attributes.get("locality") or g.attributes.get("Locality"): return True
+            act = self.hass.states.get(geo["a"]) if geo.get("a") else None
+            if act and act.state in ("Stationary", "still") and g.state not in ("unknown", "unavailable", ""): return True
         for d in st.attributes.get("device_trackers") or []:
             t = self.hass.states.get(d)
             for k, v in ((t.attributes.items()) if t else ()):
                 if isinstance(v, str) and v.strip() and (k.lower() in ("locality", "city", "town") or ("," in v and (re.search("geocod|address", k.lower()) or k.lower() == "place"))): return True
         return False
 
-    async def _check(self, p: str) -> None:
-        import math
+    def _position(self, p: str) -> tuple | None:
         st = self.hass.states.get(p)
-        away = st is not None and st.state == "not_home"
-        lat, lon = (st.attributes.get("latitude"), st.attributes.get("longitude")) if st else (None, None)
-        if not (self._on() and away and isinstance(lat, (int, float)) and isinstance(lon, (int, float))) or self._own_town(st):
+        if not self._on(p) or not st or st.state != "not_home" or self._own_town(st): return None
+        lat, lon = st.attributes.get("latitude"), st.attributes.get("longitude")
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and -90 <= lat <= 90 and -180 <= lon <= 180:
+            return lat, lon
+        return None
+
+    def _needs_lookup(self, p, lat, lon) -> bool:
+        import math
+        k = (round(lat, 3), round(lon, 3))
+        if k in self._cache:
+            self._set(p, self._cache[k])
+            return False
+        last = self._last.get(p)
+        if not last: return True
+        distance = math.hypot((lat - last[0]) * 111.0, (lon - last[1]) * 111.0 * math.cos(math.radians(lat)))   # km
+        if distance < 0.5 and last[3]:
+            self._set(p, last[3])
+            return False
+        return time.monotonic() - last[2] >= 300   # also after a failed request
+
+    async def _check(self, p: str) -> None:
+        if self._removed: return
+        pos = self._position(p)
+        if pos is None:
             if self._places.pop(p, None) is not None: self.async_write_ha_state()
             return
-        k = (round(lat, 3), round(lon, 3))
-        if k in self._cache: return self._set(p, self._cache[k])
-        last = self._last.get(p)
-        if last:
-            if time.monotonic() - last[2] < 300: return   # at most one lookup per 5 minutes per person (also after a failed one)
-            d = math.hypot((lat - last[0]) * 111.0, (lon - last[1]) * 111.0 * math.cos(math.radians(lat)))   # km
-            if p in self._places and d < 0.5: return
-        if p in self._busy: return
+        if not self._needs_lookup(p, *pos) or p in self._busy: return
         self._busy.add(p)
         try:
-            wait = self._next - time.monotonic()
-            if wait > 0:
-                import asyncio
-                await asyncio.sleep(wait)
-            self._next = time.monotonic() + 1.1
-            town = await self._lookup(lat, lon)
-            self._last[p] = (lat, lon, time.monotonic())
-            if town: self._cache[k] = town; self._set(p, town)
+            async with self._rate["lock"]:
+                wait = self._rate["next"] - time.monotonic()
+                if wait > 0: await asyncio.sleep(wait)
+                # The person may have moved or turned lookup off while waiting.
+                pos = self._position(p)
+                if pos is None or not self._needs_lookup(p, *pos): return
+                lat, lon = pos
+                k = (round(lat, 3), round(lon, 3))
+                self._rate["next"] = time.monotonic() + 1.1
+                town = await self._lookup(lat, lon)
+                self._last[p] = (lat, lon, time.monotonic(), town)
+                current = self._position(p)
+                if town and current and tuple(round(x, 3) for x in current) == k:
+                    self._cache[k] = town; self._set(p, town)
         finally:
             self._busy.discard(p)
 

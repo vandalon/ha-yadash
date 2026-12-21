@@ -152,7 +152,7 @@ async def async_build_snapshot(hass: HomeAssistant) -> dict[str, Any]:
     return _publish(snap)
 
 
-_KEY_ATTRS = ("friendly_name", "device_class", "unit_of_measurement", "state_class", "supported_features", "supported_color_modes", "icon", "entity_id", "restored")
+_KEY_ATTRS = ("friendly_name", "device_class", "unit_of_measurement", "state_class", "supported_features", "supported_color_modes", "icon", "entity_id", "restored", "user_id", "device_trackers")
 
 
 def inputs_key(snap: dict[str, Any], *rest: Any) -> str:
@@ -333,6 +333,7 @@ class Manager:
                 return
             if res is None or self.hass.is_stopping: return   # the same inputs as the written dashboard, or Home Assistant stops
             self.templates = res.pop("templates"); key = res.pop("inputs"); self.inputs = None
+            helpers_changed = self.platforms and _helpers(self.result) != _helpers(res)
             self.result = res; self.last = {"ok": True, "rooms": len(res.get("room_sensors") or {})}
             async_dispatcher_send(self.hass, SIGNAL_GENERATED.format(self.entry.entry_id)); T("dispatch")
             try:
@@ -351,6 +352,10 @@ class Manager:
                                       translation_key="missing_hacs_cards", translation_placeholders={"list": ", ".join(miss)}, data={"cards": miss})
             else:
                 ir.async_delete_issue(self.hass, DOMAIN, "missing_hacs_cards")
+        # Registry changes and manual regeneration can also add or remove a helper.
+        # The options listener handles its own reload after its last regeneration.
+        if helpers_changed and not getattr(self, "regen_loop", False) and self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id) is self:
+            await _reload(self.hass, self.entry)
 
     def _register(self, G: dict[str, Any]) -> Any:
         """The dashboard entry and the sidebar panel, from the general options only (the generation and the early set-up share it: same settings, no second registration). The Lovelace storage of the dashboard, or None when Lovelace is not loaded."""
@@ -553,7 +558,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception: _LOGGER.exception("YADASH: migrating the old hide switches failed (ignored)")
     old = hass.data[DOMAIN].get(entry.entry_id)   # a reload: its panel is still there, take it over
     mgr = Manager(hass, entry)
-    if old: mgr.url = old.url
+    if old:
+        mgr.url = old.url
+        mgr._own_edits = getattr(old, "_own_edits", None)
+        mgr._log = getattr(old, "_log", [])
     hass.data[DOMAIN][entry.entry_id] = mgr
     running = hass.state is CoreState.running
     if running: await mgr.async_regenerate()
@@ -639,6 +647,14 @@ def _registry_filter(hass: HomeAssistant, ev: str):
 
 def _listen_registries(hass: HomeAssistant, mgr: Manager):
     unsubs = [hass.bus.async_listen(ev, mgr.async_schedule, event_filter=_registry_filter(hass, ev)) for ev in _WATCH]
+    @callback
+    def person_changed(data):
+        if not data["entity_id"].startswith("person.") or hass.state is not CoreState.running: return False
+        old, new = data.get("old_state"), data.get("new_state")
+        return old is None or new is None or any(old.attributes.get(k) != new.attributes.get(k) for k in ("user_id", "device_trackers"))
+    unsubs.append(hass.bus.async_listen("state_changed", mgr.async_schedule, event_filter=person_changed))
+    for ev in ("user_added", "user_updated", "user_removed"):
+        unsubs.append(hass.bus.async_listen(ev, mgr.async_schedule))
     def _off() -> None:
         for u in unsubs: u()
     return _off
@@ -683,7 +699,9 @@ def _remove_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
 def _helpers(res: dict[str, Any]) -> str:
     """What the sensor / switch platforms create from a result (their templates follow SIGNAL_GENERATED without a reload)."""
     G = res.get("profile", {}).get("general", {})
+    evc = res.get("ev_cost") or {}
     return json.dumps([G.get("room_sensor"), G.get("alert_sensors"), G.get("fold_entity"), bool(res.get("alerts")), res.get("offline_scan") is not None,
+                       bool(evc.get("price") and evc.get("energy")), bool(res.get("profile", {}).get("home", {}).get("people")),
                        res.get("folds")], sort_keys=True, default=str)
 
 

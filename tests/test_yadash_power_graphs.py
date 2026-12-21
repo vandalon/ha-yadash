@@ -32,6 +32,20 @@ def graphs(out):
 ON = {"rooms": {"aaron": {"power_total": True}}}   # the Total graph is off by default: shown per room
 
 
+def test_private_series_and_room_total_only_include_permitted_sensors():
+    s = snap()
+    s["states"]["person.alex"] = T.S("home", user_id="alex")
+    s["admins"] = ["admin"]
+    private = ENTS[0][0]
+    opts = {"rooms": {"aaron": {"power_total": True, "graph_sensors": [private], "card_owners": {private: ["person.alex"]}}}}
+    cards = graphs(T.gen(opts, s))
+    restricted = [c for c in cards if any(x["entity"] == private for x in c["series"])]
+    assert len(restricted) == 2
+    assert all(c["visibility"] == [{"condition": "user", "users": ["admin", "alex"]}] for c in restricted)
+    shared = next(c for c in cards if c.get("total") and c not in restricted)
+    assert shared["visibility"] == [{"condition": "not", "conditions": restricted[0]["visibility"]}]
+
+
 def test_total_graph_counts_hidden_power_and_comes_first():
     out = T.gen(ON, snap())
     total = out["room_sensors"]["aaron"]["power"]

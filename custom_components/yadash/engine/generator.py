@@ -651,7 +651,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             for k, end in (("g", "_geocoded_location"), ("a", "_activity"), ("a", "_detected_activity")):   # activity: iOS _activity, Android _detected_activity
                 if (x.endswith(end) or u.endswith(end)) and k not in out: out[k] = x
         return out
-    BB.GEO.clear(); BB.GEO.update({p: geo_sensors(p) for p in PEOPLE})   # also for Bubble person buttons (bubble.from_person)
+    geo = {p: geo_sensors(p) for p in PEOPLE}
+    BB.GEO.clear(); BB.GEO.update(geo)   # also for Bubble person buttons (bubble.from_person)
 
     def people_popup():
         return {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#people", "name": G["text_people"], "icon": "mdi:account-multiple", "full_width_on_mobile": True,
@@ -1494,15 +1495,25 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         GT = {"temperature": "Temperature", "humidity": "Humidity", "illuminance": "Light level", "power": "Power"}
         grs, cgrs = [], []   # cgrs: temperature and humidity graphs, in the Climate part
         CLS = ("temperature", "humidity"); csens = [e for e in sens if st[e]["attributes"].get("device_class") in CLS]; sens = [e for e in sens if e not in csens]   # temperature and humidity: a part of their own (Climate), above Sensors
+        graph_access = {e: audience(owners) for e, owners in (RO.get("card_owners") or {}).items() if owners}
         for dc, es in byc.items():
             if dc in es: dc = st[dc]["attributes"].get("device_class") or st[dc]["attributes"].get("unit_of_measurement") or "other"
-            ser = [{"entity": e, "name": sname(e)} for e in es]
-            (cgrs if dc in CLS else grs).append({"type": "custom:yadash-graph-card", "title": GT.get(dc, dc.title()), "hours": 24, "chart": "line", "series": ser, "decimals": 1 if dc == "temperature" else 0})   # YADASH's own graph (legend: a tap on a name opens that sensor)
+            for keys, conditions in subsets(es, graph_access):
+                ser = [{"entity": e, "name": sname(e)} for e in keys]
+                graph = {"type": "custom:yadash-graph-card", "title": GT.get(dc, dc.title()), "hours": 24, "chart": "line", "series": ser, "decimals": 1 if dc == "temperature" else 0}
+                if conditions: graph["visibility"] = conditions
+                (cgrs if dc in CLS else grs).append(graph)
         SGH = int(G.get("sensor_graph_hours", 12) or 0)   # a power sensor: a small graph of the last hours instead of the watts its switch already shows (0 = the plain tile)
         PWS = [e for e in rooms[rid]["sensor"] if e in st and st[e]["attributes"].get("device_class") == "power"]; PWT = room_power(rid, PWS)   # the sensors of the room total (as the room tile), hidden in HA or not
-        TOT = [{"type": "custom:yadash-graph-card", "total": "Total", "hours": SGH, "chart": "line", "height": 40, "compact": True, "axes": False, "series": [{"entity": e} for e in PWT], "decimals": 0}] if SGH and len(PWT) > 1 else []
-        if TOT and rid not in POWER_TOTAL: POWER_TOTAL.append(rid)
-        if not RO.get("power_total"): TOT = []   # off by default: shown per room (Settings > Hidden items > Show); the x in edit mode hides it again   # the room total first: one line, the sum
+        TOT = []
+        if SGH and len(PWT) > 1:
+            if rid not in POWER_TOTAL: POWER_TOTAL.append(rid)
+            if RO.get("power_total"):
+                for keys, conditions in subsets(PWT, graph_access):
+                    if len(keys) < 2: continue
+                    graph = {"type": "custom:yadash-graph-card", "total": "Total", "hours": SGH, "chart": "line", "height": 40, "compact": True, "axes": False, "series": [{"entity": e} for e in keys], "decimals": 0}
+                    if conditions: graph["visibility"] = conditions
+                    TOT.append(graph)
         SRK = {e: i for i, e in enumerate(rooms[rid]["sensor"])}; KEY = lambda c: -1 if c.get("total") else SRK.get(c.get("entity") or ((c.get("series") or [{}])[0].get("entity")), len(SRK))
         if csens or cgrs:   # the Climate part: tiles and graphs in the room's order
             out.append({"type": "heading", "heading": G["text_climate"], "heading_style": "subtitle"})
@@ -1716,6 +1727,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if PR.get("printer") and PR.get("room") == rid:
             out = printer_layout(PR, out)
         if seq and not (PR.get("printer") and PR.get("room") == rid):   # the layouts of an entrance / the printer rebuild the list: no parts there
+            for k, c in seq:
+                if c.get("type") == "heading": c["yadash_part"] = k
             ids = _unique([uid(c) for _, c in seq]); parts = []
             for (k, _), i in zip(seq, ids):
                 if parts and parts[-1]["key"] == k: parts[-1]["ids"].append(i)
@@ -2301,11 +2314,12 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     top += fold(CATN["home"], _pw + rest_sf)
     vac, clim = climate_cards()
     _T("climate")
-    sec("vacuum", vac); sec("climate", clim)
+    sec("vacuum", vac)
+    clim = sec("climate", fold(CATN["climate"], clim))
     _pl = sec("media", home_players() if "media" not in (H.get("hidden") or []) else [])   # the x on the main screen carousel: off on the main screen only (the players stay in the room pop-ups)
     _T("home players")
     for c in _pl: c["_grp"] = "media"
-    top += _pl + vac + fold(CATN["climate"], clim)
+    top += _pl + vac + clim
     _pulled = {}   # a generated Home unit moved into a group of your own (edit mode): home.extra_cards holds {"type": "custom:yadash-unit", "unit": <unit id>} at its place
     _refs = {c.get("unit") for c in H.get("extra_cards") or [] if isinstance(c, dict) and c.get("type") == "custom:yadash-unit" and c.get("unit")}
     if _refs:
@@ -2553,7 +2567,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             n = st.get(e, {}).get("attributes", {}).get("friendly_name"); m = fname(e) if n else None   # your own name, else the name without the device (Home Assistant puts the device before both)
             return m if m and m != n else None
         for _x in (conf, RAW_POPS, MEDIA_POPS): entity_names_pass(_x, _own)
-    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "offline_scan": OFFLINE_SCAN, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST}
+    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "offline_scan": OFFLINE_SCAN, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST, "geo_sensors": geo}
 
 
 def _no_hue(x):

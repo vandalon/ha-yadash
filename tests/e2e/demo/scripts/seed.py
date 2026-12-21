@@ -13,6 +13,8 @@ AREAS = {  # area: (floor, [entities])
  "Garage": ("Basement", ["cover.garage_door","vacuum.demo_vacuum_0_ground_floor"]),
 }
 ENTRIES = "popup_card media_carousel card_styles glass_theme sonos_cards tts_pill tv_remote apple_tv_remote vacuum_tools weather_cards alert_glance chat_assistant".split()
+RELEASE_CHECKS = os.environ.get("YADASH_BETA_FIXTURES") == "1"
+if RELEASE_CHECKS: AREAS["Office"][1].append("light.office_group")
 
 async def token(s):
     async with s.get(B+"/api/onboarding") as r:
@@ -88,8 +90,6 @@ async def main():
             res = (await c.call("lovelace/resources"))["result"]
             if os.path.exists("/config/www/community/apexcharts-card/apexcharts-card.js") and not any("apexcharts" in r["url"] for r in res):
                 print("resource apexcharts:", (await c.call("lovelace/resources/create", res_type="module", url="/local/community/apexcharts-card/apexcharts-card.js"))["success"])
-            if not any("mushroom" in r["url"] for r in res):
-                print("resource:", (await c.call("lovelace/resources/create", res_type="module", url="/local/community/mushroom/mushroom.js"))["success"])
             for d in sorted(os.listdir("/config/www/community")) if os.path.isdir("/config/www/community") else []:   # every card cards.sh put there
                 if os.path.exists(f"/config/www/community/{d}/{d}.js") and not any(f"/{d}/" in r["url"] for r in res):
                     print("resource", d, (await c.call("lovelace/resources/create", res_type="module", url=f"/local/community/{d}/{d}.js"))["success"])
@@ -108,7 +108,12 @@ async def main():
             if any(on): print("remotes on:", (await ws.call("yadash/edit/restore", options=o)).get("success"))
             # the tests open /home-dashboard: a new set-up now makes /ya-dash, so give the demo the old address
             g = (await ws.call("yadash/edit/options/get"))["result"]
-            if (g["options"].get("general") or {}).get("url_path") != "home-dashboard":
+            if RELEASE_CHECKS:
+                options = g["options"]
+                options.setdefault("general", {})["domain_tabs"] = True
+                options.setdefault("rooms", {}).setdefault("office", {})["light_group"] = "light.office_group"
+                options.setdefault("media", {}).setdefault("carousel", {})["main"] = "media_player.living_room"
+            if RELEASE_CHECKS or (g["options"].get("general") or {}).get("url_path") != "home-dashboard":
                 g["options"].setdefault("general", {}).update(url_path="home-dashboard", title="Home")
                 print("address /home-dashboard:", (await ws.call("yadash/edit/restore", options=g["options"], base_revision=g["revision"])).get("success"))
         await asyncio.sleep(3)   # Home Assistant writes the settings to disk after a second: up.sh restarts right after this script, and a kill before the write loses them
