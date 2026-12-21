@@ -150,6 +150,7 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
         if (!c) return null; const cs = getComputedStyle(c), rad = parseFloat(cs.borderTopLeftRadius) || 0, r = bt.getBoundingClientRect(), q = c.getBoundingClientRect(), d = Math.min(r.left - q.left, r.top - q.top);
         return { rad, inset: Math.round(d), clips: cs.overflow !== "visible" && rad > 0 && d < rad * 0.3 }; });
       if (cut) t.ok(!cut.clips, h + ": the card corner does not cut off the first tile", JSON.stringify(cut));
+      else t.ok(true, h + ": SKIPPED the card corner check, the remote shows no source tile (is the device of the demo connected?)");   // a silent skip hid a not-connected Apple TV (2026-12-21)
       await L.clearHash(p); await L.sleep(1200);
     }
     // 12. Home page: no scrollbar when all cards fit (the gear's spacer only when the last card reaches the gear, 2026-12-10)
