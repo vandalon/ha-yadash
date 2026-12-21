@@ -658,6 +658,10 @@ def _entity_toggles(snap, rid, r, e) -> list[dict]:
             out.append({"name": "switch_graph", "label": "Power graph behind the button", "helper": "On: a faint graph of the power use of the last hours. The hours are in the main settings.", "on": e not in (r.get("switch_graph_off") or []), "list": "switch_graph_off", "scope": "details", "invert": True})
     if dom == "sensor" and st.get("unit_of_measurement"):
         out.append({"name": "graph", "label": "Show as graph", "helper": "On: a graph of the last 24 hours. Sensors of the same kind share one graph.", "on": e in (r.get("graph_sensors") or []), "list": "graph_sensors", "scope": "details"})
+    fn = st.get("friendly_name") or ""; dev = next((x.get("device_id") for x in snap.get("entities", []) if x["entity_id"] == e), None)
+    dn = next((d.get("name") for d in snap.get("devices", []) if d.get("id") == dev), None) if dev else None
+    if dn and fn.startswith(dn + " ") and fn[len(dn) + 1:].strip():   # Home Assistant put the device name before the entity name: a switch to leave it out, for this entity only
+        out.append({"name": "own_name", "label": "Name without the device name", "helper": 'On: the name is "%s", not "%s".' % (fn[len(dn) + 1:].strip(), fn), "on": e in (r.get("own_names") or []), "list": "own_names", "scope": "details"})
     return out
 
 

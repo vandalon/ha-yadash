@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New switch in the settings of a card in a room pop-up: "Name without the device name". Home Assistant puts the device name before the name of an entity (Hall sensor Occupancy). With the switch on, YADASH shows only the name of that entity (Occupancy). The switch is per entity and it is off by default. It shows only for an entity that has a device name before its name.
 - The Marketplace now installs YADASH from the file `yadash.zip` of a release. This gives a download count per version on GitHub. You see no difference at install or update. The Marketplace no longer offers the `main` branch as a version.
 - In a room, the scene and script buttons are now one row that wraps where the screen ends. A wide screen shows them on one line, and a phone shows as many lines as it needs. Before, more than 4 buttons always made two lines.
 - In a room, a scene or script button no longer shows the room name. "Slaapkamer Relax" shows as "Relax". The setting "Strip area names" switches this on and off, as for the other names.

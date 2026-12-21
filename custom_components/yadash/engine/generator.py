@@ -85,6 +85,19 @@ def speaker_art(maker: str, mdl: str) -> str | None:
     return None
 
 
+def entity_names_pass(node, own) -> None:
+    """Card setting "Name without the device name": a tile or a Bubble entry that has no name of its own gets the entity's own name, in place.
+    own(entity) gives that name, or None when it is the same as the Home Assistant name."""
+    if isinstance(node, list):
+        for x in node: entity_names_pass(x, own)
+    elif isinstance(node, dict):
+        e = node.get("entity")
+        if isinstance(e, str) and "name" not in node and (node.get("type") in ("tile", BB.BUBBLE) or node.get("show_name") is True):
+            n = own(e)
+            if n: node["name"] = n
+        for v in node.values(): entity_names_pass(v, own)
+
+
 def strip_short_tile_features(node, inherit=None) -> None:
     """A tile narrower than the full row has no feature controls (a short tile squeezes them into its corner). Done in the generated config itself, so it does not depend on the
     CSS guard (:host(:not([data-full-row]))) that needs card_mod / card_styles on the page. A tile resized to the full row (12 columns) keeps them.
@@ -299,7 +312,15 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
 
     def rname(rid): return R[rid]["name"] or areas.get(rid, {}).get("name", rid)
     def icon(rid): return R[rid]["icon"] or areas.get(rid, {}).get("icon") or room_icon_guess(rname(rid)) or "mdi:door"   # YADASH icon, then HA area icon, then a guess from the room name
-    def fname(e): return (registry_map_cached(snap).get(e) or {}).get("name") or st.get(e, {}).get("attributes", {}).get("friendly_name", e)   # the name you gave the entity ("Slot") first, not device + entity ("Voordeur Slot Slot")
+    def own_name(e, n):   # the entity's own name: Home Assistant puts the device name before it ("Hall sensor Occupancy" -> "Occupancy"); the main entity of a device has only the device name and keeps it
+        d = (_devs.get(EDEV.get(e)) or {}).get("name")
+        return (n[len(d) + 1:].strip() or n) if d and n.startswith(d + " ") else n
+    OWN_NAMES = {e for r in R.values() for e in ((r or {}).get("own_names") or [])}   # the entities with "Name without the device name" on (a switch per card in a room pop-up); it counts wherever YADASH shows the entity
+    def fname(e):   # the name you gave the entity ("Slot") first, not device + entity ("Voordeur Slot Slot"); with "Name without the device name" on, the device name goes for that entity too
+        n = (registry_map_cached(snap).get(e) or {}).get("name")
+        if n: return n
+        n = st.get(e, {}).get("attributes", {}).get("friendly_name", e)
+        return own_name(e, n) if e in OWN_NAMES else n
     def vac_mode_entity(v):   # a vacuum's cleaning mode select on its device, when its options name at least two of the three modes
         dv = EDEV.get(v)
         return next((e for e, d in EDEV.items() if dv and d == dv and e.startswith("select.") and e in st
@@ -2406,6 +2427,12 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     _T("end"); _T.note("rooms %d" % len(rooms)); _T.log()
     BB.convert(RAW_POPS); BB.convert(MEDIA_POPS)   # the pop-up card lists of edit mode: Bubble too (the dashboard itself was converted before styles_pass)
     for _x in (conf, RAW_POPS, MEDIA_POPS): own_chips_pass(_x)   # the music card chips too: no Mushroom card is left
+    if OWN_NAMES:   # a tile or Bubble entry without a name of its own shows the Home Assistant name (device + entity): give the chosen entities their own name
+        def _own(e):
+            if e not in OWN_NAMES: return None
+            n = st.get(e, {}).get("attributes", {}).get("friendly_name"); m = fname(e) if n else None   # your own name, else the name without the device (Home Assistant puts the device before both)
+            return m if m and m != n else None
+        for _x in (conf, RAW_POPS, MEDIA_POPS): entity_names_pass(_x, _own)
     return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "offline_scan": OFFLINE_SCAN, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST}
 
 
