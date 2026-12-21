@@ -1,15 +1,26 @@
 // node e2e/run.js [--only name,name] [--vp phone|desktop]   writes results/<stamp>/ and exits 1 on a NEW failure
 const fs = require("fs"), path = require("path"); const L = require("./lib"); const PG = require("./progress");
-const arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : process.argv[i + 1]; };
-const only = (arg("--only") || "").split(",").filter(Boolean), onlyVp = arg("--vp");
+const arg = (n) => {
+  const i = process.argv.indexOf(n);
+  if (i < 0) return null;
+  const value = process.argv[i + 1];
+  if (!value || value.startsWith("--")) throw new Error(n + " requires a value");
+  return value;
+};
+const selection = arg("--only"), only = selection === null ? [] : selection.split(","), onlyVp = arg("--vp");
 const OUT = process.env.RESULTS_DIR || path.join(process.env.YADASH_DEMO_HOME || path.join(require("os").homedir(), "yadash-demo"), "results", new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19));
 const known = fs.existsSync(path.join(__dirname, "known-issues.txt")) ? fs.readFileSync(path.join(__dirname, "known-issues.txt"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : [];
 const isKnown = (name, c) => known.find((k) => (name + " " + c.msg + " " + c.info).includes(k));
 const status = (c) => c.skip ? "SKIP" : c.ok ? "PASS" : c.known ? "KNOWN" : "FAIL";
 (async () => {
-  fs.mkdirSync(OUT, { recursive: true });
-  const tests = fs.readdirSync(path.join(__dirname, "tests")).filter((f) => f.endsWith(".js")).sort().map((f) => require("./tests/" + f)).filter((x) => !only.length || only.includes(x.name));
+  const available = fs.readdirSync(path.join(__dirname, "tests")).filter((f) => f.endsWith(".js")).sort().map((f) => require("./tests/" + f));
+  const unknown = only.filter((name) => !available.some((tc) => tc.name === name));
+  if (unknown.length) throw new Error("Unknown browser tests: " + unknown.join(", "));
+  if (onlyVp && !["phone", "desktop"].includes(onlyVp)) throw new Error("Unknown viewport: " + onlyVp);
+  const tests = available.filter((x) => !only.length || only.includes(x.name));
   const plan = tests.flatMap((tc) => tc.viewports.filter((v) => !onlyVp || v === onlyVp).map((v) => tc.name + "/" + v));
+  if (!plan.length) throw new Error("No browser tests match the selected filters");
+  fs.mkdirSync(OUT, { recursive: true });
   const live = PG.start(OUT, plan);   // the live progress page (progress.js)
   const b = await L.pw.chromium.launch(); const all = [];
   for (const tc of tests) for (const vp of tc.viewports.filter((v) => !onlyVp || v === onlyVp)) {
@@ -40,4 +51,4 @@ const status = (c) => c.skip ? "SKIP" : c.ok ? "PASS" : c.known ? "KNOWN" : "FAI
   fs.writeFileSync(path.join(OUT, "summary.json"), JSON.stringify({ pass, skip, known: known_, fail }, null, 1));
   live.end();
   process.exit(fail ? 1 : 0);
-})();
+})().catch((err) => { console.error(err.message); process.exit(1); });

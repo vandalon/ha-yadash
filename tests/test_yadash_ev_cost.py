@@ -40,6 +40,108 @@ def test_charge_now_uses_watts_and_keeps_previous_mode_until_restored(monkeypatc
     asyncio.run(finish())
 
 
+def test_charge_now_timer_and_manual_override_after_restart(monkeypatch):
+    import asyncio
+    from copy import deepcopy
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock, Mock, call
+    import ha_stub
+
+    mod = ha_stub.load("custom_components.yadash.charge_now")
+    mode, power, switch = "select.mode", "sensor.charger_power", "switch.charger"
+    modes = {"options": ["auto", "now", "solar"]}
+    states = {mode: NS(state="auto", attributes=modes), power: NS(state="500", attributes={"unit_of_measurement": "W"})}
+    persisted, listeners, timers, tasks = {}, {}, [], []
+
+    def save(data, _delay):
+        persisted.update(deepcopy(data()))
+
+    def watch(_hass, entities, callback):
+        listeners.update(dict.fromkeys(entities, callback))
+
+        def unsubscribe():
+            for entity in entities:
+                listeners.pop(entity)
+
+        return unsubscribe
+
+    def later(_hass, delay, callback):
+        timer = NS(delay=delay, fire=lambda: callback(None), cancel=Mock())
+        timers.append(timer)
+        return timer.cancel
+
+    def change(entity, state):
+        old = states[entity]
+        states[entity] = new = NS(state=state, attributes=old.attributes)
+        if entity in listeners:
+            listeners[entity](NS(data={"entity_id": entity, "old_state": old, "new_state": new}))
+
+    async def service_call(domain, service, data, *, blocking):
+        if domain == "select":
+            change(data["entity_id"], data["option"])
+
+    def schedule(coro):
+        tasks.append(asyncio.create_task(coro))
+
+    async def drain():
+        while tasks:
+            await tasks.pop(0)
+
+    store = NS(async_delay_save=save, async_load=AsyncMock(side_effect=lambda: deepcopy(persisted)))
+    monkeypatch.setattr(mod, "Store", Mock(return_value=store))
+    monkeypatch.setattr(mod, "async_track_state_change_event", watch)
+    monkeypatch.setattr(mod, "async_call_later", later)
+    service = AsyncMock(side_effect=service_call)
+    hass = NS(states=states, services=NS(async_call=service), async_create_task=schedule)
+    request = NS(data={"mode": mode, "power": power, "switch": switch})
+
+    async def run():
+        charger = mod.ChargeNow(hass)
+        await charger.toggle(request)
+        assert service.await_args_list == [
+            call("select", "select_option", {"entity_id": mode, "option": "now"}, blocking=True),
+            call("switch", "turn_on", {"entity_id": switch}, blocking=True),
+        ]
+        assert persisted["runs"][mode]["prev"] == "auto"
+
+        change(power, "99")
+        first = timers[-1]
+        assert first.delay == 300
+        change(power, "100")
+        first.cancel.assert_called_once_with()
+        await drain()
+        assert states[mode].state == "now"
+        change(power, "20")
+        second = timers[-1]
+        assert second is not first
+        change(power, "10")
+        assert timers[-1] is second
+        second.fire()
+        await drain()
+        assert states[mode].state == "auto"
+        assert service.await_args_list[2:] == [
+            call("select", "select_option", {"entity_id": mode, "option": "auto"}, blocking=True)
+        ]
+        assert not charger.runs and not listeners and persisted == {"runs": {}}
+
+        change(power, "500")
+        await charger.toggle(request)
+        charger._unwatch(mode)
+        restarted = mod.ChargeNow(hass)
+        await restarted.load()
+        assert restarted.runs[mode]["prev"] == "auto"
+        service.reset_mock()
+        change(power, "20")
+        timers[-1].fire()   # restoration is queued but has not read the mode yet
+        change(mode, "solar")
+        await drain()
+        assert states[mode].state == "solar"
+        service.assert_not_awaited()
+        assert not restarted.runs and not listeners and persisted == {"runs": {}}
+
+    asyncio.run(run())
+
+
 def test_hourly_cost_with_fair_solar_share():
     t0 = 0.0
     # hour 0: house uses 4 kWh (3 import + 2 solar - 1 export): solar used 1 -> share 0.25; the car takes 2 kWh at 0.40 -> 2 * 0.75 * 0.40 = 0.60

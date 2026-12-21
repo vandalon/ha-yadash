@@ -21,7 +21,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install pytest aiohttp pillow voluptuous
-      - run: python3 -m pytest -q tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install pytest aiohttp pillow voluptuous jinja2
+      - run: python3 -m pytest -q -ra tests
       - name: JS syntax
-        run: for f in custom_components/yadash/frontend/*.js custom_components/yadash/cards/*/frontend/*.js; do node --check "$f"; done
+        run: |
+          find custom_components/yadash tests/e2e -name '*.js' -not -path '*/template/*' -print0 |
+            xargs -0 -n 1 node --check
+  ha-canary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check against the demo Home Assistant version
+        run: |
+          image=$(awk 'NR == 1 {print $1}' tests/e2e/demo/IMAGE.txt)
+          docker run --rm --entrypoint sh -e PYTHONPATH=/usr/src/homeassistant -v "$PWD:/repo:ro" -w /repo "$image" -ec '
+            python -m pip install pytest
+            python -c "import homeassistant"
+            python -m pytest -q -ra -p no:cacheprovider tests/test_yadash_ha_canary.py
+          '

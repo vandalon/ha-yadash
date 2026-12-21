@@ -6,6 +6,8 @@ import types
 from unittest import mock
 from pathlib import Path
 
+import pytest
+
 for n in ("homeassistant", "homeassistant.core"):
     sys.modules.setdefault(n, types.ModuleType(n))
 sys.modules["homeassistant.core"].Context = lambda **kw: kw
@@ -58,6 +60,42 @@ def test_install_dry_run():
     assert res2.created == ["/local/community/Bubble-Card/bubble-card.js?v=v5"]   # missing resource added once
     already = asyncio.run(ci.async_install(hass, ["Bubble Card"], call=lambda h, c, **k: _ret(store_list(("Bubble Card",))) if c.endswith("/list") else _boom(), prefix="marketplace"))
     assert already == {"Bubble Card": "installed"}   # nothing to do when already installed
+
+
+@pytest.mark.parametrize("recheck", ["installed", "missing", "error"])
+def test_install_timeout_checks_store_before_reporting_failure(monkeypatch, recheck):
+    resources = FakeResources([])
+    hass = types.SimpleNamespace(data={"lovelace": types.SimpleNamespace(resources=resources)})
+    const = types.ModuleType("homeassistant.components.lovelace.const")
+    const.LOVELACE_DATA = "lovelace"
+    monkeypatch.setitem(sys.modules, const.__name__, const)
+    calls = []
+
+    async def call(hass, cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        if cmd.endswith("/install"):
+            raise TimeoutError("download reply timed out")
+        if len(calls) == 1:
+            return store_list()
+        if recheck == "error":
+            raise RuntimeError("store unavailable")
+        return store_list(("Bubble Card",) if recheck == "installed" else ())
+
+    out = asyncio.run(ci.async_install(hass, ["Bubble Card"], call=call, prefix="marketplace"))
+    assert calls[:3] == [
+        ("marketplace/repositories/list", {"categories": ["plugin"]}),
+        ("marketplace/repository/install", {"repository": "1", "version": ci.BUBBLE_VERSION}),
+        ("marketplace/repositories/list", {"categories": ["plugin"], "timeout": 15}),
+    ]
+    if recheck == "installed":
+        assert out == {"Bubble Card": "installed"}
+        assert resources.created == ["/local/community/Bubble-Card/bubble-card.js?v=v5"]
+    else:
+        message = out["Bubble Card"]
+        assert message.startswith("failed: Installing")
+        assert ("Checking Marketplace again" in message) == (recheck == "error")
+        assert resources.created == []
+        assert len(calls) == 3
 
 
 async def _ret(v): return v

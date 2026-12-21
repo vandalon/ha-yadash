@@ -5,8 +5,8 @@ Open an issue before a large change. Keep a change small and match the style of 
 Run the tests before you open a pull request:
 
 ```bash
-pip install pytest aiohttp pillow voluptuous
-python3 -m pytest tests
+pip install pytest aiohttp pillow voluptuous jinja2
+python3 -m pytest -ra tests
 ```
 
 Text in the dashboard follows [docs/text-style-guide.md](docs/text-style-guide.md). The browser tests and the demo Home Assistant are in [docs/e2e/README.md](docs/e2e/README.md).

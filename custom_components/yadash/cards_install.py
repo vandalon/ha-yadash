@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from time import monotonic
 from typing import Any
 
 from homeassistant.core import Context, HomeAssistant
@@ -113,33 +114,63 @@ async def check_bubble_version(hass: HomeAssistant) -> None:
         _LOGGER.debug("Could not check the Bubble Card version", exc_info=True)
 
 
+def _failure(step: str, err: Exception) -> str:
+    detail = " ".join(str(err).split())
+    if isinstance(err, TimeoutError):
+        return f"failed: {step} timed out" + (f" — {detail}" if detail else "")
+    return f"failed: {step} failed — {type(err).__name__}" + (f": {detail}" if detail else "")
+
+
 async def async_install(hass: HomeAssistant, names: list[str], call=ws_call, prefix: str | None = None, user_id: str | None = None) -> dict[str, str]:
     """Install the picked cards. Returns name -> 'installed' | 'failed: <why>'. `call` / `prefix` are replaceable for tests."""
     out: dict[str, str] = {}
     prefix = prefix or store(hass)
     if prefix is None:
+        _LOGGER.warning("YADASH: no HACS or Marketplace install handler available for %s", names)
         return {n: "not installed: HACS is not set up" for n in names}
     cmd, payload = STORES[prefix]
     if user_id:   # the real call knows who started the flow; a replaced `call` (tests) keeps its own signature
         base = call; call = lambda h, c, **kw: base(h, c, user_id=user_id, **kw)
+    label = "HACS" if prefix == "hacs" else "Marketplace"
+    list_cmd = f"{prefix}/repositories/list"
+    started = monotonic()
     try:
-        repos = await call(hass, f"{prefix}/repositories/list", categories=["plugin"])
+        by = {(r.get("full_name") or "").lower(): r
+              for r in await call(hass, list_cmd, categories=["plugin"]) or []}
     except Exception as err:  # noqa: BLE001
-        return {n: f"failed: {err}" for n in names}
-    by = {(r.get("full_name") or "").lower(): r for r in repos or []}
+        _LOGGER.exception("YADASH: %s for %s failed after %.1fs", list_cmd, names, monotonic() - started)
+        return {n: _failure(f"Loading the {label} card list", err) for n in names}
     for n in names:
         r = by.get(REPOS[n][0].lower())
         if r is None:
-            out[n] = "failed: not found in the store"; continue
+            _LOGGER.warning("YADASH: %s did not return %s in the plugin list", list_cmd, REPOS[n][0])
+            out[n] = f"failed: {label} did not list {REPOS[n][0]}"
+            continue
         if r.get("installed"):
             out[n] = "installed"; continue
+        version = BUBBLE_VERSION if n == "Bubble Card" else r.get("available_version")
+        target = f"{REPOS[n][0]} {version or 'latest'}"
+        started = monotonic()
         try:
-            version = BUBBLE_VERSION if n == "Bubble Card" else r.get("available_version")
             await call(hass, cmd, **payload(str(r["id"]), version))
             out[n] = "installed"
         except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("YADASH: installing %s failed: %s", n, err)
-            out[n] = f"failed: {err}"
+            elapsed = monotonic() - started
+            out[n] = _failure(f"Installing {target} via {label}", err)
+            if isinstance(err, TimeoutError):
+                out[n] += f" after {elapsed:.1f}s"
+                # The store may have finished without replying to the download command.
+                try:
+                    current = await call(hass, list_cmd, categories=["plugin"], timeout=15)
+                    if any(str(repo.get("id")) == str(r["id"]) and repo.get("installed") for repo in current or []):
+                        _LOGGER.info("YADASH: %s timed out after %.1fs but %s reports %s installed",
+                                     cmd, elapsed, label, n)
+                        out[n] = "installed"
+                        continue
+                except Exception as check_err:  # noqa: BLE001
+                    _LOGGER.exception("YADASH: %s could not verify %s after timeout", list_cmd, target)
+                    out[n] += ". " + _failure(f"Checking {label} again", check_err).removeprefix("failed: ")
+            _LOGGER.exception("YADASH: %s for %s failed after %.1fs", cmd, target, elapsed)
     if any(v == "installed" for v in out.values()):
         await _ensure_resources(hass, prefix, [n for n, v in out.items() if v == "installed"], call)
     return out
@@ -162,7 +193,7 @@ async def _ensure_resources(hass: HomeAssistant, prefix: str, names: list[str], 
                 await res.async_create_item({"res_type": "module", "url": url + "?v=" + str(r.get("installed_version") or "1")})
                 have.append(url.lower())
     except Exception:  # noqa: BLE001
-        _LOGGER.warning("YADASH: could not check the dashboard resources", exc_info=True)
+        _LOGGER.exception("YADASH: could not check or register dashboard resources for %s via %s", names, prefix)
 
 
 class CardsFlowMixin:
@@ -203,7 +234,8 @@ class CardsFlowMixin:
         try:
             self.cards_result = self.cards_task.result()
         except Exception as err:  # noqa: BLE001
-            self.cards_result = {n: f"failed: {err}" for n in self.cards_pick}
+            _LOGGER.exception("YADASH: unexpected card installation error for %s", self.cards_pick)
+            self.cards_result = {n: _failure("Card setup", err) for n in self.cards_pick}
         self.cards_task = None
         return self.async_show_progress_done(next_step_id="cards_done")
 
@@ -213,7 +245,13 @@ class CardsFlowMixin:
             return await self._cards_back()
         lines = []
         for n, v in (self.cards_result or {}).items():
-            lines.append("- %s: installed" % n if v == "installed" else "- %s: not installed (%s). Install it by hand: %s" % (n, v.removeprefix("failed: "), my_link(n)))
+            if v == "installed":
+                lines.append(f"- {n}: installed")
+            else:
+                reason = v.removeprefix("failed: ").removeprefix("not installed: ")
+                lines.append(f"- {n}: could not confirm installation. {reason}. Check the store and install it if missing: {my_link(n)}")
+        if any(v != "installed" for v in (self.cards_result or {}).values()):
+            lines.append("\nFor details, search Home Assistant logs for `custom_components.yadash.cards_install`.")
         ok = any(v == "installed" for v in (self.cards_result or {}).values())
         return self.async_show_form(step_id="cards_done", data_schema=vol.Schema({}), description_placeholders={
             "result": "\n".join(lines), "reload": "Reload the browser (or restart the app) to load the new cards." if ok else ""},
