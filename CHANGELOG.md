@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Card setup gives clearer HACS and Marketplace errors. If an install times out, YADASH checks whether the store finished installing the card before reporting a failure.
+- The demo now tests Apple TV and LG source tiles, the Slaapkamer Achter pop-up, and desktop window dragging. Test reports count skips separately.
+
 - Room sensor graphs and folded Home climate cards follow **Belongs to**. Changing a person's linked account or an administrator's role updates the dashboard. Saving energy settings keeps hidden Home sections hidden.
 - Appliance changes and card settings save together. Editors can undo their own changes and cancel an edit session without administrator rights.
 - Charge now handles power readings in kW and waits for valid readings before ending a charge. It keeps the previous mode if restoring it fails. EV cost tracking follows changes to the charger and price sensor.

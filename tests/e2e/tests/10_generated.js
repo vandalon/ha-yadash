@@ -26,7 +26,12 @@ module.exports = { name: "generated", viewports: ["desktop"], async run(t) {
     t.ok(/switch\.vacuum_charger_plug/.test(js), "the demo plugs are in the room pop-up Switches section");
     const iss = (await h.call("repairs/list_issues")).issues || [];
     const miss = iss.filter((i) => i.domain === "yadash" && /card/i.test(i.issue_id)); const low = js.toLowerCase();
-    const unused = miss.flatMap((i) => String((i.translation_placeholders || {}).list || "").split(/,\s*/)).filter((n) => n && !low.includes(n.toLowerCase().replace(/ card$/, "").replace(/\s+/g, "")));
+    // Repairs names the integrations, while the dashboard uses their touchpad card types.
+    const remoteTypes = { apple_tv_remote: "custom:atv-touchpad", webos_pointer: "custom:webos-touchpad" };
+    const usedTypes = new Set(); walk(cfg, (card) => { if (typeof card.type === "string") usedTypes.add(card.type); });
+    const unused = miss.flatMap((i) => String((i.translation_placeholders || {}).list || "").split(/,\s*/))
+      .filter((name) => name && (remoteTypes[name] ? !usedTypes.has(remoteTypes[name])
+        : !low.includes(name.toLowerCase().replace(/ card$/, "").replace(/\s+/g, ""))));
     t.ok(unused.length === 0, "Repairs 'cards not set up' lists only cards the dashboard uses", unused.join(", "));
     const o = (await h.call("yadash/edit/options/get")).options;
     t.ok(!(o.general && o.general.chips && o.general.chips.length), "the Top bar is empty by default (no stored chips)", JSON.stringify((o.general || {}).chips));
