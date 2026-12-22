@@ -87,7 +87,9 @@ window.__yadashDialogs = function (X) {
       savingOff();
       if (early) { fail("Could not save.", e); return false; }
       panel.querySelectorAll("button").forEach((b) => (b.disabled = false));
-      panel.append(el("div", { class: "hd-error" }, "Could not save: " + (e.message || e.code || e)));
+      panel.querySelector(".hd-save-error")?.remove();
+      const error = el("div", { class: "hd-error hd-save-error", role: "alert" }, "Could not save: " + (e.message || e.code || e));
+      panel.append(error); error.scrollIntoView({ block: "nearest" });
       return false;
     }
   }
@@ -138,6 +140,7 @@ window.__yadashDialogs = function (X) {
   }
   const grip = () => el("span", { class: "hd-drag", title: "Drag to reorder (arrow keys also work)", role: "button", tabindex: "0", "aria-label": "Drag to reorder" }, el("ha-icon", { icon: "mdi:drag" }));
 
+  const RESET_STYLE = "border:0;background:none;padding:0;font:inherit;" + QUIET;
   async function appliancesBox(area, entity) {   // the room's appliances: a chip each (tap = shown / hidden), its own settings behind the cog; unset = detected
     let d = null; try { d = await hass().callWS({ type: "yadash/edit/appliances/get", area_id: area }); } catch (e) { return null; }   // an older backend: no section
     const admin = hass().user.is_admin;
@@ -147,6 +150,15 @@ window.__yadashDialogs = function (X) {
       if (open < 0 || !d.detect) return null;
     }
     const start = JSON.stringify(list);
+    const revision = d.appliance_revision ? { appliance_revision: d.appliance_revision } : {};
+    const warning = el("div", { class: "hd-error", role: "alert" });
+    const validate = () => {
+      const ids = list.map(a => a.entity);
+      warning.textContent = ids.some(id => !id) ? "Choose a running sensor for each appliance."
+        : new Set(ids).size !== ids.length ? "Choose a different running sensor for each appliance." : "";
+      warning.hidden = !warning.textContent;
+      return warning.hidden;
+    };
     const det = (e) => d.detected.find((x) => x.entity === e) || {};
     const fname = (e) => ((hass().states[e] || {}).attributes || {}).friendly_name || e;
     const types = d.types || [];   // the type decides icon, color and power threshold (an older backend: no Type field)
@@ -174,7 +186,7 @@ window.__yadashDialogs = function (X) {
         if (choose) pickType(area, label, [], target);
         else run(() => editCard(area, label, [], null, structuredClone(item.customCard), null, null, target));
       };
-      f.schema = S_.filter(([n]) => !entity || n === "card").map(([n, , sel]) => ({ name: n, selector: sel })); f.data = { card: "compact", ...a };
+      f.schema = S_.filter(([n]) => !entity || n === "card").map(([n, , sel]) => ({ name: n, selector: sel, required: n === "entity" })); f.data = { card: "compact", ...a };
       f.computeLabel = (x) => (S_.find((y) => y[0] === x.name) || [])[1] || x.name;
       f.computeHelper = (x) => "Default: " + (dflt[x.name] ? (x.name === "card" ? (dflt.card === "tile" ? "Tile card" : "Compact row") : dflt[x.name]) : "None") + ".";
       f.addEventListener("value-changed", (e) => {
@@ -185,6 +197,10 @@ window.__yadashDialogs = function (X) {
         }
         const cardChanged = v.card !== (list[i].card || "compact");
         list[i] = { ...list[i], ...v }; back = false;
+        if (!entity) {
+          if (!v.entity) list[i].entity = "";   // a cleared selector may omit the field
+          validate();
+        }
         if (cardChanged) draw();
         if (retype) { delete list[i].threshold; draw(); }   // a new type: its own threshold; an icon or color the user set stays (the list holds only those)
       });
@@ -194,23 +210,28 @@ window.__yadashDialogs = function (X) {
       if (entity) return el("div", { style: "margin-top:16px" }, [f, ...controls]);
       return el("div", { style: "border-left:2px solid var(--divider-color);padding-left:10px;margin:4px 0 8px" }, [f, ...controls,
         el("div", { style: "display:flex;gap:12px;flex-wrap:wrap" }, [
-          d.detected.some((x) => x.entity === a.entity) ? el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { const { icon, color, threshold, ...auto } = D; list[i] = { ...auto, shown: a.shown, detected: true }; draw(); } }, "Reset to automatic: " + (a.name || fname(a.entity))) : null,
-          d.detected.some((x) => x.entity === a.entity) ? null : el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list.splice(i, 1); open = -1; draw(); } }, "Remove")].filter(Boolean))]);
+          d.detected.some((x) => x.entity === a.entity) ? el("button", { type: "button", style: RESET_STYLE, onclick: () => { const { icon, color, threshold, ...auto } = D; list[i] = { ...auto, shown: a.shown, detected: true }; draw(); } }, "Reset to automatic: " + (a.name || fname(a.entity))) : null,
+          d.detected.some((x) => x.entity === a.entity) ? null : el("button", { type: "button", style: RESET_STYLE, onclick: () => { list.splice(i, 1); open = -1; draw(); } }, "Remove")].filter(Boolean))]);
     }
     function draw() {
       if (entity) { box.replaceChildren(settings(open)); return; }
+      validate();
       box.replaceChildren(
         !d.detect ? el("div", { class: "hd-sub" }, "Appliance detection is off (Settings > General).") : list.length ? el("div", { class: "hd-sub" }, "Tap to show or hide.") : "",
         el("div", { class: "hd-chips" }, list.length ? list.map((a, i) => el("span", { class: "hd-chip" + (a.shown ? " on" : "") }, [
           el("button", { title: a.shown ? "Shown: tap to hide" : "Hidden: tap to show", "aria-pressed": a.shown ? "true" : "false", onclick: () => { a.shown = !a.shown; back = false; draw(); } }, [el("ha-icon", { icon: a.shown ? (a.icon || (a.type ? tOf(a.type).icon || ((hass().states[a.entity] || {}).attributes || {}).icon : det(a.entity).icon) || "mdi:power-plug") : "mdi:eye-off-outline" }), a.name || fname(a.entity), a.shown ? el("ha-icon", { icon: "mdi:check", class: "hd-tick" }) : null]),
           el("button", { title: "Settings of this appliance", "aria-label": "Settings", onclick: () => { open = open === i ? -1 : i; draw(); } }, el("ha-icon", { icon: "mdi:cog-outline" }))])) : [el("span", { class: "hd-sub" }, "None found in this room.")]),
-        ...(open >= 0 && list[open] ? [settings(open)] : []), addF,
-        (d.customised && !back) || JSON.stringify(list) !== start ? el("a", { role: "button", tabindex: "0", style: QUIET, onclick: () => { list = d.detected.map((a) => ({ ...a, shown: true, detected: true })); back = d.customised; open = -1; draw(); } }, "Reset to automatic") : "");
+        ...(open >= 0 && list[open] ? [settings(open)] : []), warning, addF,
+        (d.customised && !back) || JSON.stringify(list) !== start ? el("button", { type: "button", style: RESET_STYLE, onclick: () => { list = d.detected.map((a) => ({ ...a, shown: true, detected: true })); back = d.customised; open = -1; draw(); } }, "Reset to automatic") : "");
     }
     draw();
     return { node: entity ? box : el("details", list.some((a) => a.shown) ? { open: "" } : {}, [el("summary", {}, "Appliances" + (list.filter((a) => a.shown).length ? " (" + list.filter((a) => a.shown).length + ")" : "")), box]),
       state: () => JSON.stringify([list, back]), start: JSON.stringify([JSON.parse(start), false]),
-      call: () => back ? { type: "yadash/edit/appliances/set", area_id: area, reset: true } : { type: "yadash/edit/appliances/set", area_id: area,
+      valid: () => {
+        if (validate()) return true;
+        box.closest("details").open = true; warning.scrollIntoView({ block: "nearest" }); return false;
+      },
+      call: () => back ? { type: "yadash/edit/appliances/set", area_id: area, ...revision, reset: true } : { type: "yadash/edit/appliances/set", area_id: area, ...revision,
         items: list.map(({ customCard, ...item }) => item),
         ...(admin ? { cards: Object.fromEntries(list.filter(a => a.card === "custom" && a.customCard).map(a => [a.entity, a.customCard])) } : {}) } };
   }
@@ -291,6 +312,7 @@ window.__yadashDialogs = function (X) {
          const S0 = JSON.parse(start);
          if (fLay && JSON.stringify(fLay.data) !== JSON.stringify(S0[3])) call.layout = { ...fLay.data };
          const appCall = app && app.state() !== app.start ? app.call() : null;
+         if (appCall && !app.valid()) return;
          if (appCall && Object.keys(call).length === 2) return save(appCall, panel);   // only the appliances changed (Undo comes with it)
          if (appCall) return save(call, panel, appCall);
          save(call, panel);
@@ -466,7 +488,7 @@ window.__yadashDialogs = function (X) {
     const search = el("input", { class: "hd-search", placeholder: "Search cards, or type a card type", oninput: (e) => fill(e.target.value) });
     fill("");
     modal("Add a card to " + roomName, "Pick the kind of card. You set it up in the next step.", el("div", {}, [search, grid]),
-      [el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel")]);
+      [el("button", { class: "hd-btn", onclick: () => closeDialog() }, "Cancel")]);
     if (appliance) S.dialog.roomDialog = appliance.parent;
     setTimeout(() => search.focus(), 50);
   }
@@ -497,11 +519,18 @@ window.__yadashDialogs = function (X) {
     }
     const body = el("div", {});
     const preview = el("div", { class: "hd-preview" });
-    const showPreview = () => { const c = helpers.createCardElement(cfg); c.hass = hass(); preview.replaceChildren(c); };
+    const showPreview = () => {
+      try {
+        const c = helpers.createCardElement(cfg); c.hass = hass(); preview.replaceChildren(c);
+        if (cfg.type === "tile" && !cfg.entity?.trim()) return check(false, "Specify an entity.");
+        if (c.localName === "hui-error-card") return check(false, "Fix the card configuration before saving.");
+        check(true);
+      } catch (e) { preview.replaceChildren(); check(false, e.message || "Invalid card configuration."); }
+    };
     // the card's own visual editor and a YAML editor, with a switch between them (not every card offers all its settings in the UI)
     { const h = hass(); if (h && h.loadFragmentTranslation) await Promise.all(["lovelace", "config"].map((f) => h.loadFragmentTranslation(f).catch(() => {}))); }   // the editors' texts (conditions, options) live in these parts: HA loads them only in its own dashboard editor
     if (!customElements.get("ha-yaml-editor")) { try { helpers.createCardElement({ type: "button" }); await customElements.get("hui-button-card").getConfigElement(); } catch (e) { /* HA's editor parts stay unloaded: UI only */ } }
-    let ed = null, valid = true, yaml = false, saveBtn = null;
+    let valid = true, yaml = false, syntaxOk = true, saveBtn = null;
     const slot = el("div", {}), err = el("div", { class: "hd-error" });
     const check = (ok, text) => { valid = ok; err.textContent = ok ? "" : text; if (saveBtn) saveBtn.disabled = !ok; };
     const showUi = async () => {
@@ -509,18 +538,23 @@ window.__yadashDialogs = function (X) {
       const lp = lovelacePanel(), lo = lp && (S.phReal || lp.lovelace); e1.lovelace = (lo && lo.config) || undefined;   // like HA's own card editor: hass + the dashboard CONFIG (the card picker of a stack / conditional needs it), then setConfig
       e1.hass = hass(); e1.setConfig(cfg);   // throws on settings the visual editor cannot show
       e1.addEventListener("config-changed", (e) => { e.stopPropagation(); cfg = e.detail.config; showPreview(); });
-      ed = e1; yaml = false; slot.replaceChildren(e1); check(true);
+      yaml = false; slot.replaceChildren(e1);
       setTimeout(() => { if (e1.isConnected) e1.hass = hass(); }, 0);   // editors that localize labels in their first render get hass again once connected
     };
     const showYaml = () => {
       const y = document.createElement("ha-yaml-editor"); y.hass = hass(); y.defaultValue = cfg;
-      y.addEventListener("value-changed", (e) => { e.stopPropagation(); const v = e.detail.value; if (e.detail.isValid && v && typeof v.type === "string") { cfg = v; check(true); try { showPreview(); } catch (x) { /* the preview shows its own error */ } } else check(false, "Not valid YAML for a card (it needs a type)."); });
-      ed = null; yaml = true; slot.replaceChildren(y); check(true);
+      y.addEventListener("value-changed", (e) => {
+        e.stopPropagation(); const v = e.detail.value;
+        syntaxOk = !!(e.detail.isValid && typeof v?.type === "string" && v.type.trim());
+        if (!syntaxOk) return check(false, "Not valid YAML for a card (it needs a type).");
+        cfg = v; showPreview();
+      });
+      yaml = true; slot.replaceChildren(y);
     };
     const hasUi = !!(cls && cls.getConfigElement), hasYaml = !!customElements.get("ha-yaml-editor");
     const swap = hasUi && hasYaml ? el("button", { class: "hd-btn link", onclick: async () => {
-      if (!valid) return;
-      try { if (yaml) await showUi(); else showYaml(); } catch (e) { check(true); err.textContent = "The visual editor cannot show these settings."; }
+      if (!syntaxOk) return;
+      try { if (yaml) await showUi(); else showYaml(); } catch (e) { err.textContent = "The visual editor cannot show these settings."; }
       swap.textContent = yaml ? "Show visual editor" : "Show code editor";
     } }, "Show code editor") : null;
     if (hasUi) { try { await showUi(); } catch (e) { if (hasYaml) { showYaml(); if (swap) swap.textContent = "Show visual editor"; } } }
@@ -544,7 +578,7 @@ window.__yadashDialogs = function (X) {
     if (index != null) {
       buttons.push(el("button", { class: "hd-btn warn", onclick: armed("Tap again to remove", () => put(cards.filter((_, i) => i !== index), () => phRemoved(area, index))) }, "Remove"));
     }
-    buttons.push(swap, el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: closeDialog }, "Cancel"));   // the YAML switch stays in view in the footer, however long the editor is
+    buttons.push(swap, el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: () => closeDialog() }, "Cancel"));   // the YAML switch stays in view in the footer, however long the editor is
     if (hasUi || hasYaml) buttons.push(saveBtn = el("button", { class: "hd-btn primary", onclick: () => {
       if (!valid) return;
       const out = { ...sized(cfg) }, l = cards.slice();
@@ -555,6 +589,7 @@ window.__yadashDialogs = function (X) {
       addMark("Add click", true); const added = out;   // an add and a changed card are drafted: no real card until Done, nothing to look for (phPend walks the whole page every 250 ms)
       put(l, index == null ? () => phAdded(area, added) : null, true);
     } }, appliance ? "Use card" : index == null && !replaces ? "Add" : "Save"));
+    if (saveBtn) saveBtn.disabled = !valid;
     const panel = modal((index == null && !replaces ? "New card in " : "Card in ") + roomName, cardName(cfg), body, buttons.filter(Boolean));
     if (appliance) S.dialog.roomDialog = appliance.parent;
   }

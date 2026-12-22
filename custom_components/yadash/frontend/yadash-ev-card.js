@@ -10,6 +10,12 @@
   if (customElements.get("yadash-ev-card")) return;
   const KEYS = ["range", "charging", "plug", "limit", "time_to_full"];
   const num = (hass, e) => { const s = e && hass.states[e]; const v = s ? parseFloat(s.state) : NaN; return Number.isFinite(v) ? v : null; };
+  function minutes(h, entity) {
+    const value = num(h, entity); if (value == null || value < 0) return null;
+    const unit = h.states[entity].attributes.unit_of_measurement || "min";   // legacy sensors without a unit report minutes
+    const factor = { ms: 1 / 60000, s: 1 / 60, min: 1, h: 60, d: 1440 }[unit];
+    return factor ? Math.round(value * factor) : null;
+  }
   const nameOf = (s) => ((s && s.attributes.friendly_name) || "").toLowerCase();
   function role(hass, e) {   // same rules as engine/ev.py
     const s = hass.states[e]; if (!s) return null; const a = s.attributes, dom = e.split(".")[0], dc = a.device_class, u = a.unit_of_measurement, n = (nameOf(s) + " " + e).toLowerCase();
@@ -42,17 +48,20 @@
       const h = this._hass, c = this._c; if (!h || !c) return;
       if (!this._root) this._root = this.attachShadow({ mode: "open" });
       const e = this._eff(); const st = h.states[c.battery];
-      if (!st) { this._root.innerHTML = `<ha-card><div style="padding:16px">Not found: ${c.battery}</div></ha-card>`; return; }
-      const pct = Math.max(0, Math.min(100, num(h, c.battery) ?? 0)), rng = num(h, e.range), lim = num(h, e.limit), ttf = num(h, e.time_to_full);
-      const charging = e.charging && h.states[e.charging] && h.states[e.charging].state === "on", plugged = e.plug && h.states[e.plug] && h.states[e.plug].state === "on";
+      if (!st) { this._key = null; this._root.innerHTML = `<ha-card><div style="padding:16px">Not found: ${c.battery}</div></ha-card>`; return; }
+      const level = num(h, c.battery), pct = level == null ? null : Math.max(0, Math.min(100, level));
+      const rng = num(h, e.range), lim = num(h, e.limit), ttf = minutes(h, e.time_to_full);
+      const charging = h.states[e.charging]?.state === "on", plug = h.states[e.plug]?.state;
       const rangeUnit = e.range ? (h.states[e.range] || { attributes: {} }).attributes.unit_of_measurement || "" : "";
       const name = c.name || (st.attributes.friendly_name || c.battery).replace(/ battery( level)?$/i, "");
       const cs = c.cost && h.states[c.cost], ca = (cs && cs.attributes) || {}, cv = cs ? parseFloat(cs.state) : NaN, cu = (cs && cs.attributes.unit_of_measurement) || "";
       const money = (v) => { if (v == null || !Number.isFinite(+v)) return "–"; try { return new Intl.NumberFormat((h.locale && h.locale.language) || undefined, { style: "currency", currency: cu, maximumFractionDigits: 2 }).format(+v); } catch (err) { return (+v).toFixed(2) + (cu ? " " + cu : ""); } };   // EUR -> € in the user's language; a symbol as unit stays as it is
       const cost = cs && Number.isFinite(cv) ? [[ca.session_active ? "This session" : "Last session", ca.session_cost], ["Today", cv], ["This month", ca.month_cost]] : null;
-      const key = JSON.stringify([pct, rng, lim, ttf, charging, plugged, name, cost]); if (key === this._key) return; this._key = key;
-      const status = charging ? "Charging" + (ttf != null ? " · " + (ttf >= 60 ? Math.floor(ttf / 60) + " h " + Math.round(ttf % 60) + " min" : Math.round(ttf) + " min") + " to full" : "") : plugged ? "Plugged in" : e.plug || e.charging ? "Not plugged in" : "";
-      const R = 54, C = 2 * Math.PI * R, col = pct < 20 ? "var(--error-color,#db4437)" : charging ? "var(--success-color,#43a047)" : "var(--primary-color)";
+      const status = charging ? "Charging" + (ttf != null ? " · " + (ttf >= 60 ? Math.floor(ttf / 60) + " h " + ttf % 60 + " min" : ttf + " min") + " to full" : "")
+        : plug === "on" ? "Plugged in" : plug === "off" ? "Not plugged in"
+        : !e.plug && h.states[e.charging]?.state === "off" ? "Not charging" : e.plug || e.charging ? "Unavailable" : "";
+      const key = JSON.stringify([pct, rng, rangeUnit, lim, status, name, cost]); if (key === this._key) return; this._key = key;
+      const R = 54, C = 2 * Math.PI * R, col = pct != null && pct < 20 ? "var(--error-color,#db4437)" : charging ? "var(--success-color,#43a047)" : "var(--primary-color)";
       this._root.innerHTML = `<style>
         ha-card{padding:16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
         .ring{position:relative;width:128px;height:128px;flex:none}.ring svg{transform:rotate(-90deg)}
@@ -61,10 +70,10 @@
         .r{font-size:1.4em;font-weight:500}.bar{position:relative;height:10px;border-radius:5px;background:var(--divider-color);margin-top:6px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:${col}}.bar b{position:absolute;top:-4px;bottom:-4px;width:3px;border-radius:2px;background:var(--primary-text-color)}
         .l{font-size:.8em;color:var(--secondary-text-color)}
         .cost{flex-basis:100%;display:flex;gap:8px;border-top:1px solid var(--divider-color);padding-top:10px}.cost div{flex:1;min-width:0;text-align:center}.cost b{display:block;font-size:1.05em;font-weight:600;font-variant-numeric:tabular-nums}.cost span{font-size:.8em;color:var(--secondary-text-color)}</style>
-        <ha-card><div class="ring"><svg width="128" height="128" viewBox="0 0 128 128"><circle cx="64" cy="64" r="${R}" fill="none" stroke="var(--divider-color)" stroke-width="10"/><circle cx="64" cy="64" r="${R}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct / 100)}"/></svg>
-        <div class="t"><span class="p">${Math.round(pct)}%</span><span class="u">${charging ? "⚡ charging" : "battery"}</span></div></div>
+        <ha-card><div class="ring"><svg width="128" height="128" viewBox="0 0 128 128"><circle cx="64" cy="64" r="${R}" fill="none" stroke="var(--divider-color)" stroke-width="10"/><circle cx="64" cy="64" r="${R}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - (pct ?? 0) / 100)}"/></svg>
+        <div class="t"><span class="p">${pct == null ? "–" : Math.round(pct) + "%"}</span><span class="u">${pct == null ? "Unavailable" : charging ? "⚡ charging" : "battery"}</span></div></div>
         <div class="info"><div class="n">${name}</div>${rng != null ? `<div class="r">${Math.round(rng)} ${rangeUnit}</div>` : ""}<div class="s">${status}</div>
-        ${lim != null ? `<div><div class="bar"><i style="width:${pct}%"></i><b style="left:calc(${Math.max(0, Math.min(100, lim))}% - 1px)"></b></div><div class="l">Charge limit ${Math.round(lim)}%</div></div>` : ""}</div>
+        ${lim != null ? `<div><div class="bar"><i style="width:${pct ?? 0}%"></i><b style="left:calc(${Math.max(0, Math.min(100, lim))}% - 1px)"></b></div><div class="l">Charge limit ${Math.round(lim)}%</div></div>` : ""}</div>
         ${cost ? `<div class="cost" title="Charge cost: solar power counts as free">${cost.map(([k, v]) => `<div><b>${money(v)}</b><span>${k}</span></div>`).join("")}</div>` : ""}</ha-card>`;
       const cb = this._root.querySelector(".cost"); if (cb) { cb.style.cursor = "pointer"; cb.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: c.cost } }))); }   // a tap: the cost sensor (its history)
     }

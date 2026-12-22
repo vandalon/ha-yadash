@@ -9,6 +9,8 @@ fi
 FROM="${T:-$SRC}"   # a worktree or checkout is copied as is (includes uncommitted work)
 "$SRC_DIR/cards.sh" "$FROM/custom_components/yadash/cards_install.py"
 mkdir -p "$DEMO_DIR/config/custom_components"
+# Existing workers also need the demo remote routes used by the current browser tests.
+cp -R "$SRC_DIR/template/custom_components/yadash_demo_extras" "$DEMO_DIR/config/custom_components/"
 # a ha-yadash checkout has the cards bundled inside custom_components/yadash/cards: then only yadash is installed (no standalone card integrations)
 if [ -d "$FROM/custom_components/yadash/cards" ]; then
   for c in $COMPONENTS; do rm -rf "$DEMO_DIR/config/custom_components/$c"; done

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Appliance settings reject stale saves, missing running sensors and duplicates. The card editor blocks invalid Tiles, and canceling a custom card picker no longer adds a Back step.
+- Similar group names fold independently. Search reveals matches in collapsed groups and restores them on clear. Keyboard users can open rooms, reset appliance visibility and clear search. Settings opens with a name and focus.
+- Graphs discard late results from previous sensors. Master switches ignore unavailable devices and clear old power graphs.
+- Media cards share favorite changes and use the seek player's playback state and current duration. EV cards respect duration and range units and distinguish missing readings from zero or unplugged.
+- The demo serves the Apple TV remote's stock icons.
+
 - After an upgrade, YADASH loads its bundled cards when old standalone entries point to missing files. A Repair lists those entries for manual cleanup.
 - The offline device scan uses the supported Home Assistant device registry API.
 

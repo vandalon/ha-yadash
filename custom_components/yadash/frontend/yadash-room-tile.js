@@ -107,6 +107,7 @@
       }
       (S.cards.get(c.room) || S.cards.set(c.room, []).get(c.room));
       const l = S.cards.get(c.room); if (!l.includes(this)) l.push(this);
+      this._e.card.setAttribute("aria-label", c.name || c.room);
       setIcon(this._e.icon, c.icon || "mdi:door"); this._base = null;
       this._apply();
     }
@@ -151,6 +152,12 @@
     }
     _wire() {
       const card = this._e.card; let t = 0, held = false;
+      card.setAttribute("role", "button"); card.tabIndex = 0;
+      card.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Enter" && ev.key !== " ") return;
+        ev.preventDefault();
+        if (!ev.repeat) this._tap();
+      });
       const down = () => { held = false; clearTimeout(t); t = setTimeout(() => { held = true; this._hold(); }, 500); };
       const up = () => clearTimeout(t);
       card.addEventListener("pointerdown", down); card.addEventListener("pointerup", up); card.addEventListener("pointerleave", up); card.addEventListener("pointercancel", up);

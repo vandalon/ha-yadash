@@ -17,7 +17,7 @@
     const sc = [...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)); if (sc && q(sc.src)) return q(sc.src);
     const pe = performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)); return (pe && q(pe.name)) || "?";
   })();
-  const BUILD = "2026-12-21-356";   // bumped on every push of this file: Settings > General shows it
+  const BUILD = "2026-12-21-357";   // bumped on every push of this file: Settings > General shows it
   let RUNNING = VERSION;   // the hash of the file actually served now (the URL's ?v= is fixed at Home Assistant's start; the file is revalidated on every load)
   (async () => {
     try {
@@ -2719,10 +2719,10 @@
     if (S.expect === -1) return el("div", { class: "hd-panel" });   // the loading sheet was closed meanwhile: do not pop up
     const replacing = !!S.dialog;
     if (replacing) { S.dialog.remove(); S.dialog = null; }   // one dialog replaces another: keep its history entry
-    const head = el("div", { class: "hd-head" }, [el("div", { style: "flex:1;min-width:0" }, [el("h2", {}, title), sub ? el("p", { class: "hd-sub" }, sub) : null]),
+    const head = el("div", { class: "hd-head" }, [el("div", { style: "flex:1;min-width:0" }, [el("h2", { id: "hd-dialog-title" }, title), sub ? el("p", { class: "hd-sub" }, sub) : null]),
       el("button", { class: "hd-x", title: "Close", "aria-label": "Close", onclick: () => closeDialog() }, "×")]);
     const scroll = el("div", { class: "hd-body" }, body);
-    const panel = el("div", { class: "hd-panel", role: "dialog", "aria-modal": "true" }, [el("div", { class: "hd-grip" }), head, scroll,
+    const panel = el("div", { class: "hd-panel", role: "dialog", "aria-modal": "true", "aria-labelledby": "hd-dialog-title", tabindex: "-1" }, [el("div", { class: "hd-grip" }), head, scroll,
       el("div", { class: "hd-foot" }, buttons)]);
     panel.append = (...n) => scroll.append(...n);   // errors etc. go in the scrolling body
     // tap outside closes, but only when the press also started outside: the click that follows the tap which opened
@@ -2735,6 +2735,7 @@
     head.addEventListener("touchend", (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 70) closeDialog(); y0 = null; });
     m.setAttribute("popover", "manual");   // top layer: above any pop-up that is open (a z-index cannot beat the top layer)
     dialogHost().append(m); S.dialog = m; kbFit(); try { m.showPopover(); } catch (e) { /* an old browser: the z-index is enough */ } setUnder(true);
+    panel.focus({ preventScroll: true });
     if (!replacing && !(history.state && history.state.hdDialog)) history.pushState({ ...(history.state || {}), hdDialog: true }, "");   // Back closes the dialog
     return panel;
   }
@@ -2755,7 +2756,8 @@
     if (parent) {   // Return from an appliance card picker/editor with the unsaved room form intact.
       S.dialog = parent; dialogHost().append(parent);
       try { parent.showPopover(); } catch (e) { /* older browser */ }
-      if (fromBack) history.pushState({ ...(history.state || {}), hdDialog: true }, "");
+      parent.querySelector(".hd-panel")?.focus({ preventScroll: true });
+      if (fromBack === true) history.pushState({ ...(history.state || {}), hdDialog: true }, "");
       return;
     }
     setUnder(false);

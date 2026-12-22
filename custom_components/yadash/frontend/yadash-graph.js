@@ -161,6 +161,7 @@
         const b = (await one(s.minus)) || [];
         return a.map((v, i) => (v == null && b[i] == null ? null : (v || 0) - (b[i] || 0)));   // import minus export: below zero when the house sends power back
       }));
+      if (c !== this._c) return;   // setConfig replaced this series while history was loading
       if (all.every((x) => x === null)) { this._at = 0; return; }   // failed: try again at the next update
       let vals = all.map((x) => x || new Array(n).fill(null));
       if (c.total) vals = [Array.from({ length: n }, (_, i) => vals.reduce((t, x) => (x[i] == null ? t : (t || 0) + x[i]), null))];   // total: one line, the sum of the series

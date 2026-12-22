@@ -216,6 +216,8 @@ Settings > General. To find an appliance, YADASH reads the English names in the 
 registry first. It also knows the names of appliances in 31 languages, because a person can name a device in any
 language. To add a language, see "Add a language" above.
 
+Each appliance in a room needs its own running sensor. To hide an appliance, tap its name in **Room settings > Appliances**. If someone else saves changes to the room's appliances while your editor is open, reopen the settings and apply your changes again.
+
 ### Choose a card for one appliance
 
 In edit mode, tap the appliance or its running sensor in the room pop-up. You can also open **Room settings > Appliances** and tap the cog beside the appliance. Under **Card in the pop-up**, choose **Compact row** (default), **Tile card** or **Custom card**.

@@ -27,6 +27,7 @@
     if (!wantT) wantT = setTimeout(() => fetchHist(h), 30);
     return p;
   };
+  const actionable = (h, ids) => ids.filter(e => ["on", "off"].includes(h.states[e]?.state));
   class YadashMasterCard extends HTMLElement {
     setConfig(c) { if (!c || !Array.isArray(c.entities)) throw new Error("entities is required"); this._c = c; this._key = null; if (this._hass) this._render(); }
     set hass(h) { this._hass = h; this._render(); }
@@ -34,7 +35,7 @@
     getGridOptions() { return { columns: 12, rows: 1, min_columns: 3 }; }
     _render() {
       const h = this._hass, c = this._c; if (!h || !c) return;
-      const ents = c.entities.filter((e) => h.states[e]);
+      const ents = actionable(h, c.entities);
       const on = ents.filter((e) => h.states[e].state === "on").length;
       let w = null; for (const p of c.power || []) { const s = h.states[p]; const v = s ? parseFloat(s.state) : NaN; if (Number.isFinite(v)) w = (w || 0) + (s.attributes.unit_of_measurement === "kW" ? v * 1000 : v); }
       const pw = w === null ? "" : " · " + (w >= 1000 ? (w / 1000).toFixed(1) + " kW" : Math.round(w) + " W");
@@ -52,15 +53,21 @@
       const r = this.shadowRoot, ic = r.querySelector("ha-icon");
       ic.icon = c.icon || ""; ic.style.display = c.icon ? "" : "none";
       r.querySelector(".n").textContent = c.name || "";
-      r.querySelector(".s").textContent = (c.entities.length === 1 ? (on ? "On" : "Off") : `${on} of ${ents.length} on`) + pw;
+      r.querySelector(".s").textContent = (!ents.length ? "Unavailable" : c.entities.length === 1 ? (on ? "On" : "Off") : `${on} of ${ents.length} on`) + pw;
       this.toggleAttribute("one", c.entities.length === 1); this.toggleAttribute("btn", !!c.button && c.entities.length > 1); this.toggleAttribute("on", on > 0);
       this._graph();
       const sw = r.querySelector("ha-switch"); sw.checked = on > 0; sw.disabled = !ents.length;
     }
     async _graph() {   // last 24 h of the summed power, 48 half-hour slots, drawn as a filled area behind the text
-      const h = this._hass, p = (this._c.power || []).filter((e) => h.states[e]); if (!p.length || !this.shadowRoot) return;
+      const h = this._hass, p = (this._c.power || []).filter((e) => h.states[e]);
+      const key = p.join(",");
+      if (key !== this._graphKey) {
+        this._graphKey = key; this._gAt = 0;
+        this.shadowRoot.querySelector("svg.g path").removeAttribute("d");
+      }
+      if (!p.length) return;
       if (this._gAt && Date.now() - this._gAt < 300000) return; this._gAt = Date.now();
-      const got = await Promise.all(p.map((e) => slotsOf(h, e))); if (got.some((x) => !x)) return;
+      const got = await Promise.all(p.map((e) => slotsOf(h, e))); if (key !== this._graphKey || got.some((x) => !x)) return;
       const sum = new Array(N).fill(0); for (const g of got) for (let i = 0; i < N; i++) sum[i] += g[i];
       const mx = Math.max(...sum), mn = Math.min(...sum), y = (v) => (10 - (mx > mn ? 1 + (v - mn) / (mx - mn) * 8.5 : 1.5)).toFixed(2); const path = this.shadowRoot.querySelector("svg.g path"); if (!path) return;
       path.setAttribute("d", mx > 0 ? "M0 10 " + sum.map((v, i) => `L${i} ${y(v)} L${i + 1} ${y(v)}`).join(" ") + " L48 10Z" : "");
@@ -82,7 +89,7 @@
       document.body.appendChild(w); try { w.showPopover(); } catch (e) {}
     }
     _toggle() {
-      const h = this._hass, ents = (this._c.entities || []).filter((e) => h.states[e]); if (!ents.length) return;
+      const h = this._hass, ents = actionable(h, this._c.entities); if (!ents.length) return;
       const any = ents.some((e) => h.states[e].state === "on");
       h.callService("homeassistant", any ? "turn_off" : "turn_on", { entity_id: ents });
     }
@@ -94,7 +101,7 @@
     setConfig(c) { this._c = c || {}; }
     getCardSize() { return 1; }
     set hass(h) { this._hass = h; if (this._all) this._all.hass = h; if (this.shadowRoot) return;
-      this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:flex;gap:8px;align-items:stretch}ha-card{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:10px;padding:0 14px;height:56px;box-sizing:border-box}yadash-master-card{flex:0 0 min(260px,42%);display:block}@media (max-width:600px){:host{flex-direction:column}yadash-master-card{flex:none}}input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--primary-text-color);font:inherit;font-size:16px}ha-icon{opacity:.6;--mdc-icon-size:20px}.x{cursor:pointer;opacity:.6;display:none}</style><ha-card><ha-icon icon="mdi:magnify"></ha-icon><input type="text" placeholder="Search" aria-label="Search this tab" autocomplete="off"><ha-icon class="x" icon="mdi:close" role="button" aria-label="Clear"></ha-icon></ha-card>`;
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:flex;gap:8px;align-items:stretch}ha-card{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:10px;padding:0 14px;height:56px;box-sizing:border-box}yadash-master-card{flex:0 0 min(260px,42%);display:block}@media (max-width:600px){:host{flex-direction:column}yadash-master-card{flex:none}}input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--primary-text-color);font:inherit;font-size:16px}ha-icon{opacity:.6;--mdc-icon-size:20px}.x{cursor:pointer;display:none;border:0;padding:0;background:none;color:inherit}</style><ha-card><ha-icon icon="mdi:magnify"></ha-icon><input type="text" placeholder="Search" aria-label="Search this tab" autocomplete="off"><button type="button" class="x" aria-label="Clear"><ha-icon icon="mdi:close"></ha-icon></button></ha-card>`;
       if (this._c.all) { const a = document.createElement("yadash-master-card"); a.setConfig(this._c.all); a.hass = h; this._all = a; this.shadowRoot.appendChild(a); }   // the tab's All button on the same line (owner 2026-12-10)
       const i = this.shadowRoot.querySelector("input"), x = this.shadowRoot.querySelector(".x");
       i.addEventListener("input", () => { x.style.display = i.value ? "block" : "none"; this._filter(i.value); });
@@ -111,7 +118,8 @@
       if (!bar) { bar = document.createElement("div"); bar.className = "yd-search-bar"; bar.style.cssText = "margin:4px 4px 8px;padding:0 var(--masonry-view-card-margin, 4px)"; cols.before(bar); }
       if (this.parentNode !== bar) { if (cell) cell.style.display = "none"; bar.appendChild(this); }
     }
-    _filter(q) {
+    _filter(q, retries = 10) {
+      cancelAnimationFrame(this._retry);
       const v0 = this._view(); if (!v0) return; const v = v0.shadowRoot || v0, h = this._hass, w = q.trim().toLowerCase().split(/\s+/).filter(Boolean);   // the cards live in the view's shadow root
       const deep = (r, o = []) => { for (const n of r.querySelectorAll("*")) { if (n.localName === "hui-card") o.push(n); if (n.shadowRoot) deep(n.shadowRoot, o); } return o; };
       const text = (c) => { const k = c.config || {}, e = [k.entity, ...(k.entities || [])].filter(Boolean); return [k.name, k.heading, ...e, ...e.map((x) => ((h.states[x] || {}).attributes || {}).friendly_name)].filter(Boolean).join(" ").toLowerCase(); };
@@ -129,7 +137,26 @@
           for (const t of deep(c)) { const on = sHit || hit(text(t)); t.style.display = on ? "" : "none"; if (on) m++; }
           c.style.display = m ? "" : "none"; if (sub) sub.style.display = m ? "" : "none"; sub = null; n += m;
         }
-        ((top.parentElement && top.parentElement.localName === "hui-card") ? top.parentElement : top).style.display = n ? "" : "none";
+        // HA detaches the contents of a folded stack. Match its config first, then filter the mounted tiles.
+        let pending = false;
+        for (const c of all) {
+          if (c.config?.type !== "vertical-stack") continue;
+          const key = c.config.styles?.match?.(/--yadash-fold-([a-z0-9-]+)/)?.[1];
+          if (!key) continue;
+          const matches = config => hit(text({ config })) || config.cards?.some(matches);
+          const reveal = !!(w.length && (n || gHit || matches(c.config)));
+          if (reveal && !n) pending = true;
+          if (reveal === !!c.__yadashSearch) continue;
+          c.__yadashSearch = reveal;
+          if (reveal) c.style.setProperty("--yadash-fold-" + key, "block");
+          else c.style.removeProperty("--yadash-fold-" + key);
+          c._updateVisibility?.();
+        }
+        if (pending && retries) {
+          cancelAnimationFrame(this._retry);
+          this._retry = requestAnimationFrame(() => this._filter(q, retries - 1));
+        }
+        ((top.parentElement && top.parentElement.localName === "hui-card") ? top.parentElement : top).style.display = !w.length || n || pending ? "" : "none";
       }
       for (const c of deep(v).filter((c) => /yadash-master-card/.test((c.config || {}).type || "") && ((c.config || {}).entities || []).length > 1 && /^All( |$)/.test((c.config || {}).name || ""))) c.style.display = w.length ? "none" : "";   // the switch for the whole tab: not while filtering
     }

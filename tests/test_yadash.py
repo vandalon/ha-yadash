@@ -142,6 +142,30 @@ def test_room_popup_group_folds():   # a group of your own in a room pop-up coll
     assert ("head", "f-room-living-grp-mine") in found and ("card", "f-room-living-grp-mine") in found
 
 
+def test_similar_group_names_fold_independently_on_home_and_in_rooms():
+    def keys(names):
+        extra = [c for name in names for c in ({"type": "heading", "heading": name}, {"type": "markdown", "content": name})]
+        out = gen({"rooms": {"living": {"extra_cards": extra}}, "home": {"extra_cards": extra}})
+        result = []
+        for area in (popups(out)["#room-living"], cards(out)[0]["cards"]):
+            headings, bodies = {}, {}
+            def walk(o):
+                if isinstance(o, dict):
+                    if o.get("type") == "heading" and o.get("heading") in names:
+                        headings[o["heading"]] = o["tap_action"]["yadash_fold"]
+                    if o.get("type") == "markdown" and o.get("content") in names:
+                        bodies[o["content"]] = o["yadash_fold"]
+                    for v in o.values(): walk(v)
+                elif isinstance(o, list):
+                    for v in o: walk(v)
+            walk(area)
+            assert headings == bodies and len(set(bodies.values())) == len(names)
+            result.append(headings)
+        return result
+    names = ["Coffee Bar", "Coffee-Bar"]
+    assert keys(names) == keys(names[::-1])
+
+
 def test_away_place_reads_any_tracker_town():   # an iCloud3 tracker has geocoded_location 'Street, Town' but no Companion app sensor: only the distance showed; any tracker's town / address attribute counts (owner 2026-12-16, Aaron)
     BB = sys.modules["hd_engine.bubble"]
     js = BB.geo_css("person.x", {})

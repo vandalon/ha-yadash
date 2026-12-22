@@ -12,6 +12,7 @@ import time
 from importlib import import_module
 from pathlib import Path
 
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -78,11 +79,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         if hass.config_entries.async_entries(platform):
             continue
         # The generator discovers remote support in the registry. The normal bundle
-        # loader requires a paired TV, so serve just its JS here, without the backend.
+        # loader requires a paired TV, so serve the frontend assets without the backend.
         remote = registry.async_get_or_create("remote", platform, f"yadash_demo_{platform}",
                                               suggested_object_id=f"demo_{platform}")
         hass.states.async_set(remote.entity_id, "on", {"friendly_name": f"Demo {platform} remote"})
         await frontend.async_serve(hass, [(f"/{card}/{script}", cards / card / "frontend" / script)])
+        if platform == "apple_tv":
+            stock = cards / card / "frontend" / "stock"
+            await hass.http.async_register_static_paths([StaticPathConfig(f"/{card}/stock", str(stock), cache_headers=True)])
     return True
 
 

@@ -30,7 +30,7 @@
     if (typeof orig !== "function" || typeof P._setElementVisibility !== "function" || orig.__yadash) return;   // another Home Assistant: the CSS still hides the card (the cell stays)
     const wrapped = function (t) {
       const k = keyOf(this.config);
-      if (k) { cards.add(this); if (!seen.has(k)) { seen.add(k); if (dflt(k)) apply(k); } if (folded(k) && this._element && this.hass) return void this._setElementVisibility(false); }
+      if (k) { cards.add(this); if (!seen.has(k)) { seen.add(k); if (dflt(k)) apply(k); } if (folded(k) && !this.__yadashSearch && this._element && this.hass) return void this._setElementVisibility(false); }
       return orig.call(this, t);
     };
     wrapped.__yadash = true; P._updateVisibility = wrapped;

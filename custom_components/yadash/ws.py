@@ -1369,6 +1369,12 @@ async def ws_talk_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
+def _appliance_revision(room):
+    """Only the fields replaced by an appliance save. A layout draft may have been flushed since opening."""
+    data = [room.get("appliances"), room.get("appliance_cards")]
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/appliances/get", vol.Required("area_id"): str})
 @websocket_api.async_response
 async def ws_appliances_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -1379,11 +1385,13 @@ async def ws_appliances_get(hass: HomeAssistant, connection, msg: dict[str, Any]
     det = detect(snap, rid)
     items = [{**settings_view(snap, a), "shown": a["shown"], "detected": a["detected"]} for a in appliances_view(r, det)]   # the type filled in; icon and color only when the user set them
     connection.send_result(msg["id"], {"name": area_name(snap, rid), "detect": bool(((_opts(mgr).get("general") or {}).get("detect_appliances", True))),
+                                       "appliance_revision": _appliance_revision(r),
                                        "cards": r.get("appliance_cards") or {}, "customised": r.get("appliances") is not None, "items": items, "detected": det,
                                        "types": [{"value": k, "label": v[0], "icon": v[1]} for k, v in TYPES.items()]})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/appliances/set", vol.Required("area_id"): str, vol.Optional("items"): list,
+                                  vol.Optional("appliance_revision"): str,
                                   vol.Optional("cards"): {cv.entity_id: vol.Schema({vol.Required("type"): vol.All(str, vol.Length(min=1))}, extra=vol.ALLOW_EXTRA)}, vol.Optional("reset", default=False): bool})
 @websocket_api.async_response
 async def ws_appliances_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -1391,7 +1399,20 @@ async def ws_appliances_set(hass: HomeAssistant, connection, msg: dict[str, Any]
     from .config_flow import appliances_apply
     mgr = _mgr(hass); rid = msg["area_id"]; _snap(hass, rid); undo = copy.deepcopy(_opts(mgr))
     reset = msg.get("reset", False)
-    r = appliances_apply(_room(mgr, rid), None if reset else msg.get("items") or [])
+    room = _room(mgr, rid)
+    if "appliance_revision" in msg and msg["appliance_revision"] != _appliance_revision(room):
+        connection.send_error(msg["id"], "stale", "Appliances changed. Reopen the settings and try again."); return
+    items = msg.get("items") or []
+    if not reset:
+        seen = set()
+        for item in items:
+            entity = item.get("entity") if isinstance(item, dict) else None
+            if not isinstance(entity, str) or not entity.strip():
+                connection.send_error(msg["id"], "invalid_appliance", "Choose a running sensor for each appliance."); return
+            if entity in seen:
+                connection.send_error(msg["id"], "invalid_appliance", "Choose a different running sensor for each appliance."); return
+            seen.add(entity)
+    r = appliances_apply(room, None if reset else items)
     if reset or "cards" in msg:
         r.pop("appliance_cards", None)
         if not reset:

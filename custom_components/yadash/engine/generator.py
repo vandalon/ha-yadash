@@ -827,6 +827,15 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     FLOOR_SEEN: list[str] = []
 
     def fkey(t): return "f-" + re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")   # collapse key of a group / category heading (yadash-fold.js: browser state, CSS variable --yadash-fold-<key>)
+    def group_folds(prefix, groups):
+        # Preserve existing browser keys. Only collisions need a suffix, independent of display order.
+        keys = {}; counts = {}
+        for g in sorted(groups):
+            base = fkey(prefix + g)
+            counts[base] = counts.get(base, 0) + 1
+            keys[g] = base if counts[base] == 1 else f"{base}--{counts[base]}"
+        return keys
+
     def foldwrap(key, card):   # the card hides with its group: display follows the variable the heading tap sets (no entities, no switches)
         return {"type": "vertical-stack", "cards": [card], "styles": FOLD_CSS % key, **({"grid_options": card["grid_options"]} if "grid_options" in card else {})}
 
@@ -1596,8 +1605,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     hd_ = {"type": "heading", "heading": t, "heading_style": "subtitle"}; out.append(hd_); seq.append((k, hd_))
                 if c.get("type") == "heading" and (RO.get("heading_names") or {}).get(k): c = dict(c, heading=RO["heading_names"][k])   # a group or section heading with a name of your own (the key stays: order and hiding keep working)
                 prev = k; out.append(c); seq.append((k, c))
-            for g_ in {k for k, _ in seq if str(k).startswith("grp:")}:   # a group of your own folds like a Home group: its heading taps it, its cards hide (yadash-fold.js)
-                fk_ = fkey("room " + rid + " " + g_); gc_ = [c for k, c in seq if k == g_]
+            folds = group_folds("room " + rid + " ", {k for k, _ in seq if str(k).startswith("grp:")})
+            for g_, fk_ in folds.items():
+                gc_ = [c for k, c in seq if k == g_]
                 hd_ = next((x for c in gc_ for x in [c] + (c.get("cards") or [] if c.get("type") == "grid" else []) if x.get("type") == "heading"), None)   # the heading: on its own, or the first cell of the group's tile grid
                 if not hd_ or hd_.get("tap_action") or hd_.get("styles") or hd_.get("card_mod"): continue   # a heading with its own tap action or styles keeps them
                 fc_ = [x for c in gc_ for x in ([y for y in c["cards"] if y is not hd_] if c.get("type") == "grid" and any(y is hd_ for y in c.get("cards") or []) else [c]) if x is not hd_]   # the cards that hide (in the heading's grid: its other cells)
@@ -2335,11 +2345,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         top[:] = [c for c in top if id(c) not in _gone]
     _xi = []   # per home.extra_cards entry: its card on the page (the unit of each, for the edit mode)
     _xc = []   # cards added to the Home column in edit mode (home.extra_cards): units after the generated ones; a heading starts a group (one unit: the heading + the cards after it)
-    gks = iter(k for k, _ in group_keys(H.get("extra_cards"))); gk = None
+    home_groups = [k for k, _ in group_keys(H.get("extra_cards"))]
+    home_folds = group_folds("home ", home_groups)
+    gks = iter(home_groups); gk = None
     _xheads = {}   # group key -> [its heading card, the number of cards in it]
     def hfold(x, g):   # a card in a group of your own: hidden with it when its heading is tapped (yadash-fold.js reads yadash_fold)
         if x.get("type") == "heading": _xheads[g] = [x, 0]; return
-        k = fkey("home " + g); x["yadash_fold"] = k
+        k = home_folds[g]; x["yadash_fold"] = k
         if isinstance(x.get("styles"), str) and re.fullmatch(r":host \{ display: var\(--yadash-fold-[a-z0-9-]+, block\) !important; \}\n", x["styles"]):
             x["styles"] = FOLD_CSS % k   # a generated unit moved here (Climate, ...): it folds with this group, no longer with its old heading
         if g in _xheads: _xheads[g][1] += 1
@@ -2362,7 +2374,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     if gk: gend(gk)
     for gk_, (h, n) in _xheads.items():   # the heading of a group of your own collapses it like a floor heading: tap = fold, chevron, count while collapsed (a heading with its own tap action or styles keeps them)
         if h.get("tap_action") or h.get("styles") or h.get("card_mod"): continue
-        fold_heading(h, fkey("home " + gk_), n)
+        fold_heading(h, home_folds[gk_], n)
     top += _xc
     VIS_END = len(top)
     _body = lambda c: (c.get("card", c) if c.get("type") == "conditional" else c)

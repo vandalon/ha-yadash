@@ -596,6 +596,12 @@ class AdvancedMediaCard extends HTMLElement {
   static getConfigElement() { return document.createElement("advanced-media-card-editor"); }
   static getStubConfig(h) { return { entity: Object.keys((h && h.states) || {}).find(e => e.startsWith("media_player.")) || "" }; }
   connectedCallback() {
+    this._favoriteChanged ||= ({ detail }) => {
+      if (!detail.uri || detail.uri !== this._favUri) return;
+      clearTimeout(this._favRetry); this._favRequest = null;   // ignore lookups started before the toggle
+      this._favShow({ ...detail.favorite });
+    };
+    window.addEventListener("yadash-track-favorite", this._favoriteChanged);
     if (this._hass && this._root && !this._dl) this.hass = this._hass;
     if (this._hass) this._prog();
     if (!this._ro && window.ResizeObserver && this._root) {   // the cover band depends on the card size: crop again after a resize (one frame at a time)
@@ -656,6 +662,7 @@ class AdvancedMediaCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._favoriteChanged) window.removeEventListener("yadash-track-favorite", this._favoriteChanged);
     clearTimeout(this._favRetry); this._favRequest = null; this._favUri = null; this._dl = null;
     clearInterval(this._tm); this._tm = null; if (this._ro) this._ro.disconnect();
     for (const t of ["_lt", "_gt", "_bt", "_ft", "_srT", "_ppT", "_natT", "_flT"]) { clearTimeout(this[t]); this[t] = null; }
@@ -901,7 +908,11 @@ class AdvancedMediaCard extends HTMLElement {
   _ctl() { return this._config.ctl || this._config.entity; }
   _ps() { return this._config.ps || this._ctl(); }
   _sk() { if (this._nat) return this._nat; return this._maE() || this._config.skip || this._ctl(); }   // seeks go to the Music Assistant player: the Sonos twin ignores media_seek while MA streams to it
-  _ctlAttrs() { const st = this._hass && this._hass.states, k = st && st[this._sk()], s = st && st[this._config.entity]; return (k && k.attributes && +k.attributes.media_duration && k.attributes.media_title === (s && s.attributes.media_title) ? k.attributes : s && s.attributes) || {}; }   // position / duration: from the entity that receives the seek when it plays the same song (the Sonos twin reports a stale position)
+  _positionPlayer() {   // use the seek target only when it plays the same track
+    const st = this._hass?.states, k = st?.[this._sk()], s = st?.[this._config.entity];
+    return +k?.attributes?.media_duration && k.attributes.media_title === s?.attributes?.media_title ? k : s;
+  }
+  _ctlAttrs() { return this._positionPlayer()?.attributes || {}; }
   // Sonos speech-enhancement switch of the speaker (same device, platform sonos); found once per player from the entity registry, no config needed
   _seE(h) {
     const c = this._base, list = [this._config.entity, c.skip, c.ps, c.ctl, c.entity].filter(Boolean), reg = h.entities || {};
@@ -1158,6 +1169,7 @@ class AdvancedMediaCard extends HTMLElement {
       if (f.on) await window.maApi(h, "music/favorites/remove_item", { media_type: "track", library_item_id: f.lib });
       else { const r = await window.maApi(h, "music/library/add_item", { item: f.item || uri }); n.lib = r.item_id; await window.maApi(h, "music/favorites/add_item", { item: r.uri }); }
       n.busy = false;
+      window.dispatchEvent(new CustomEvent("yadash-track-favorite", { detail: { uri, favorite: n } }));
     } catch (e) { if (this._favUri === uri) { this._favShow(f); this._flash("Favorite not saved"); } }
   }
   _showOpt(it) {
@@ -1208,7 +1220,7 @@ class AdvancedMediaCard extends HTMLElement {
   }
   _prog() {
     if (!this._hass || !this._fill) return;
-    const a = this._ctlAttrs(), dur = +a.media_duration || 0, s = this._hass.states[this._config.entity];
+    const s = this._positionPlayer(), a = s?.attributes || {}, dur = +a.media_duration || 0;
     const run = !!dur && !!s && s.state === "playing" && this._vis !== false;   // the 1 s tick only runs while a song with a duration plays
     if (run && !this._tm) this._tm = setInterval(() => this._prog(), 1000); else if (!run && this._tm) { clearInterval(this._tm); this._tm = null; }
     if (this._seeking) return;
@@ -1221,7 +1233,10 @@ class AdvancedMediaCard extends HTMLElement {
     if (s && s.state === "playing" && a.media_position_updated_at) pos += (Date.now() - Date.parse(a.media_position_updated_at)) / 1000;
     this._fill.style.transform = "scaleX(" + Math.min(1, Math.max(0, pos / dur)) + ")";
     const mm = x => Math.floor(x / 60) + ":" + String(Math.floor(x % 60)).padStart(2, "0"), p = Math.round(Math.min(dur, pos));
-    if (this._rg._p !== p) { this._rg._p = p; this._rg.setAttribute("aria-valuemax", Math.round(dur)); this._rg.setAttribute("aria-valuenow", p); this._rg.setAttribute("aria-valuetext", mm(p) + " of " + mm(dur)); }
+    if (this._rg._p !== p || this._rg._dur !== dur) {
+      this._rg._p = p; this._rg._dur = dur;
+      this._rg.setAttribute("aria-valuemax", Math.round(dur)); this._rg.setAttribute("aria-valuenow", p); this._rg.setAttribute("aria-valuetext", mm(p) + " of " + mm(dur));
+    }
   }
   set hass(h) {
     const ak = window.yadashArt.init(h);   // the album art cache key, once per page
@@ -1279,7 +1294,8 @@ class AdvancedMediaCard extends HTMLElement {
     this._root.classList.toggle("nop", !!tg && live && !tvin && !(tf & 16)); this._root.classList.toggle("non", !!tg && live && !tvin && !(tf & 32));
     const srs = [s.state, a.media_content_id, ca.media_content_id, ca.source, live, tvin, !!ap, this._nat, c.show_source, c.source_pos, "active_queue" in (s.attributes || {})].join("|");
     if (srs !== this._srs) { this._srs = srs; this._source(h, c, s, ca, live && !tvin && !ap); this._srcRow(); }   // only when something it depends on changed (no DOM queries on every update)
-    const k = [title, sub, pic, play, live, tvin, tvk, ap && ap.match, a.media_duration, a.media_position_updated_at].join("|");
+    const pos = this._positionPlayer();
+    const k = [title, sub, pic, play, live, tvin, tvk, ap && ap.match, pos?.state, pos?.attributes.media_duration, pos?.attributes.media_position, pos?.attributes.media_position_updated_at].join("|");
     if (k === this._k) return; this._k = k; this._root.classList.remove("busy", "wait");
     if (a.media_title !== this._pt) { this._pt = a.media_title; this._skips = 0; this._pf(a); if (this._carry) { this._nx = this._carry.length ? this._carry : null; this._carry = null; this._root.classList.toggle("n", !!this._nx); } }   // until the fresh prefetch arrives, the tracks after the confirmed one
     const sub2 = ap && !c.keep_name ? "" : sub; this._t.textContent = title; this._s.textContent = sub2; this._s.classList.toggle("hide", !sub2);

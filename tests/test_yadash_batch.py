@@ -34,6 +34,45 @@ def _batch(ws, hass, mgr, ops, conn=None, base=None):
 def hide(area, hidden=True): return {"type": "yadash/edit/room_hide", "area_id": area, "hidden": hidden}
 
 
+def test_appliance_save_rejects_stale_dialog_even_after_a_fresh_options_read():
+    item = {"entity": "sensor.washer", "name": "Washer"}
+    ws, hass, mgr, writes = _setup({"rooms": {"living": {"appliances": [item]}}})
+    a, b = C(), C()
+    for editor in (a, b):
+        asyncio.run(ws.ws_appliances_get(hass, editor, {"id": 1, "area_id": "living"}))
+    def save(editor, **change):
+        snapshot = editor.results[0]
+        return {"type": "appliances/set", "area_id": "living", "id": 2,
+                "appliance_revision": snapshot["appliance_revision"], "items": [{**snapshot["items"][0], **change}]}
+    # Unrelated layout changes should not prevent the appliance save.
+    assert not _batch(ws, hass, mgr, [hide("bedroom")]).errors
+    asyncio.run(ws.ws_appliances_set(hass, a, save(a, name="Laundry")))
+    assert a.results[-1]["ok"]
+    stale = save(b, card="tile")
+    asyncio.run(ws.ws_appliances_set(hass, b, stale))
+    assert b.errors[-1][0] == "stale"
+    assert _batch(ws, hass, mgr, [stale, hide("living")]).errors[0][0] == "stale"
+    assert len(writes) == 2
+    assert writes[-1]["rooms"]["living"]["appliances"][0]["name"] == "Laundry"
+
+
+def test_missing_running_sensor_does_not_hide_an_appliance():
+    ws, hass, mgr, writes = _setup()
+    for item in ({"entity": ""}, {"name": "Washer"}, {"entity": "  "}):
+        c = C()
+        asyncio.run(ws.ws_appliances_set(hass, c, {"id": 1, "area_id": "living", "items": [item]}))
+        assert c.errors and c.errors[0][0] == "invalid_appliance"
+    assert not writes
+
+
+def test_duplicate_running_sensor_rejects_whole_batch():
+    ws, hass, mgr, writes = _setup()
+    items = [{"entity": "sensor.washer", "name": name} for name in ("Washer", "Dryer")]
+    c = _batch(ws, hass, mgr, [hide("bedroom"), {"type": "appliances/set", "area_id": "living", "items": items}])
+    assert c.errors and c.errors[0][0] == "invalid_appliance"
+    assert not writes
+
+
 def test_ops_run_in_order_on_one_working_copy_and_write_once():
     ws, hass, mgr, writes = _setup()
     c = _batch(ws, hass, mgr, [hide("living"), hide("bedroom")])
