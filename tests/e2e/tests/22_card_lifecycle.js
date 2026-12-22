@@ -119,9 +119,10 @@ module.exports = { name: "card-lifecycle", viewports: ["desktop"], async run(t, 
         Object.defineProperty(c, "hass", { set() { updates++; } });
         c._hass = {};
         document.body.append(c);
+        const mounted = updates;
         watch?.();
         c.remove();
-        return updates === 1 && removed === 1;
+        return mounted === 1 && updates === mounted + 1 && removed === 1;
       } finally { window.matchMedia = original; }
     });
     t.ok(carousel, "media carousel reacts to screen conditions and removes its listener");

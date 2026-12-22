@@ -51,7 +51,8 @@ const hassTrack = (el, h, cfg) => {
     setConfig(c) {
       if (!Array.isArray(c.windows) || !c.windows.length) throw new Error("windows: add at least one window (entity_top + entity_bottom)");
       c.windows.forEach((w, i) => { if (!w || !w.entity_top || !w.entity_bottom) throw new Error(`windows[${i}]: entity_top and entity_bottom are required`); });
-      this._c = c; this._drag = null; this._over = {};
+      this._resetGesture();
+      this._c = c; this._over = {};
       if (!this.shadowRoot) this.attachShadow({ mode: "open" });
       this.style.setProperty("--acc", c.color || "var(--primary-color)");
       this._build();
@@ -111,6 +112,19 @@ const hassTrack = (el, h, cfg) => {
       const s = this.shadowRoot.querySelector(".hd .s"), n = this._p.length;
       if (s) s.textContent = closed === n ? "All closed" : open === n ? "All open" : closed ? `${closed} of ${n} closed` : `${n - open} of ${n} partly covered`;
     }
+    disconnectedCallback() { this._resetGesture(); this._over = {}; }
+    connectedCallback() { this._draw(); }
+    _resetGesture() {
+      clearTimeout(this._gt);
+      this._g = null;
+      const drag = this._drag;
+      this._drag = null;
+      if (drag) {
+        drag.d.classList.remove("on");
+        if (drag.d.hasPointerCapture?.(drag.id)) drag.d.releasePointerCapture(drag.id);
+      }
+      this.shadowRoot?.querySelector(".wall")?.classList.remove("drag");
+    }
     _dragHandle(d, i) {
       const pane = () => this._p[i].p;
       d.addEventListener("click", ev => ev.stopPropagation());
@@ -121,43 +135,53 @@ const hassTrack = (el, h, cfg) => {
         try { d.setPointerCapture(ev.pointerId); } catch (e) {}
         const [t, b] = this._tb(i);
         // both rails at the same spot (fabric gathered): pick the rail on the first movement
-        this._drag = { i, r: Math.abs(100 - b - t) < 3 ? null : d.dataset.r, y0: ev.clientY, d };
+        this._drag = { i, id: ev.pointerId, value: null, r: Math.abs(100 - b - t) < 3 ? null : d.dataset.r, y0: ev.clientY, d };
         d.classList.add("on"); this.shadowRoot.querySelector(".wall").classList.add("drag");
       };
       // touch: hold the dot still for drag_hold ms (default 350) to grab it, so scrolling past the card never moves a blind; mouse: grab at once
       const hold = () => (this._c.drag_hold === undefined ? 350 : +this._c.drag_hold || 0);
       d.addEventListener("pointerdown", ev => {
+        if (!this._hass || ev.button !== 0 || !ev.isPrimary || this._drag || this._g) return;
         ev.preventDefault(); ev.stopPropagation(); clearTimeout(this._gt); this._g = null;
         if (ev.pointerType !== "touch" || !hold()) return start(ev);
         const g = this._g = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, ev };
-        this._gt = setTimeout(() => { if (this._g !== g) return; this._g = null; try { window.dispatchEvent(new CustomEvent("haptic", { detail: "medium" })); } catch (e) {} try { d.animate([{ transform: "scale(1)", boxShadow: "0 0 0 0 rgba(255,255,255,.7)" }, { transform: "scale(1.6)", offset: .4 }, { transform: "scale(1)", boxShadow: "0 0 0 46px rgba(255,255,255,0)" }], { duration: 450, easing: "ease-out" });
+        this._gt = setTimeout(() => { if (this._g !== g || !d.isConnected) return; this._g = null; try { window.dispatchEvent(new CustomEvent("haptic", { detail: "medium" })); } catch (e) {} try { d.animate([{ transform: "scale(1)", boxShadow: "0 0 0 0 rgba(255,255,255,.7)" }, { transform: "scale(1.6)", offset: .4 }, { transform: "scale(1)", boxShadow: "0 0 0 46px rgba(255,255,255,0)" }], { duration: 450, easing: "ease-out" });
           const w = this.shadowRoot.querySelector(".wall"); if (w) w.animate([{ filter: "brightness(1)" }, { filter: "brightness(1.35)", offset: .3 }, { filter: "brightness(1)" }], { duration: 400 }); } catch (e) {} start(g.ev); }, hold());   // the hold registered, it moves now: the dot grows with a ring that spreads past the finger, and the curtain area flashes (a finger hides the dot itself)
       });
       d.addEventListener("pointermove", ev => {
         const g = this._g; if (!g || ev.pointerId !== g.id || Math.hypot(ev.clientX - g.x, ev.clientY - g.y) <= 8) return;
         clearTimeout(this._gt); this._g = null; this._hint(pane(), ev.clientX, ev.clientY);   // moved before the hold: a scroll; tell how to move the blind (above the finger)
       });
-      ["pointerup", "pointercancel"].forEach(t => d.addEventListener(t, () => { clearTimeout(this._gt); this._g = null; }));
+      ["pointerup", "pointercancel"].forEach(t => d.addEventListener(t, ev => { if (ev.pointerId === this._g?.id) { clearTimeout(this._gt); this._g = null; } }));
       d.addEventListener("pointermove", ev => {
-        const g = this._drag; if (!g || g.i !== i) return;
+        const g = this._drag; if (!g || g.d !== d || g.id !== ev.pointerId) return;
         const box = pane().getBoundingClientRect(), f = Math.round(Math.min(1, Math.max(0, (ev.clientY - box.top) / box.height)) * 100);
         const w = this._c.windows[i], t0 = this._pos(w.entity_top), b0 = this._pos(w.entity_bottom);
         if (!g.r) { const dy = ev.clientY - g.y0; if (Math.abs(dy) < 4) return; g.r = dy > 0 ? (b0 > 0 ? "b" : "t") : (t0 > 0 ? "t" : "b"); }
-        this._over[i] = g.r === "t" ? { t: Math.min(f, 100 - b0) } : { b: Math.min(100 - f, 100 - t0) };
+        this._over[i] = g.value = g.r === "t" ? { t: Math.min(f, 100 - b0) } : { b: Math.min(100 - f, 100 - t0) };
         this._draw();
       });
       const end = ev => {
-        const g = this._drag; if (!g || g.i !== i) return;
-        this._drag = null; d.classList.remove("on"); this.shadowRoot.querySelector(".wall").classList.remove("drag");
-        const o = this._over[i], w = this._c.windows[i];
-        if (ev.type === "pointerup" && o) {
-          if (o.t != null) this._hass.callService("cover", "set_cover_position", { entity_id: w.entity_top, position: o.t });
-          if (o.b != null) this._hass.callService("cover", "set_cover_position", { entity_id: w.entity_bottom, position: o.b });
+        const g = this._drag; if (!g || g.d !== d || g.id !== ev.pointerId) return;
+        this._resetGesture();
+        const value = g.value, w = this._c.windows[i], overlay = this._over;
+        if (!value) return;
+        const clear = () => {
+          if (this._over !== overlay || overlay[i] !== value) return;
+          delete overlay[i]; this._draw();
+        };
+        if (ev.type === "pointerup") {
+          const top = value.t != null;
           this._justDragged = true; setTimeout(() => (this._justDragged = false), 300);
-          setTimeout(() => { delete this._over[i]; this._draw(); }, 1500);   // keep the dragged spot until the state catches up
-        } else { delete this._over[i]; this._draw(); }
+          setTimeout(clear, 1500);
+          try {
+            Promise.resolve(this._hass.callService("cover", "set_cover_position", {
+              entity_id: top ? w.entity_top : w.entity_bottom, position: top ? value.t : value.b,
+            })).catch(clear);
+          } catch (e) { clear(); }
+        } else clear();
       };
-      d.addEventListener("pointerup", end); d.addEventListener("pointercancel", end);
+      for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) d.addEventListener(type, end);
     }
     _hint(el, fx, fy) {   // short pill just above the finger (fx, fy), never under it (owner 2026-12-11); no point: over the pane. In a fixed layer on the page so nothing laid over the card can cover it; at most every 4 s
       const text = this._c.drag_hint === undefined ? "Press and hold to move" : this._c.drag_hint;

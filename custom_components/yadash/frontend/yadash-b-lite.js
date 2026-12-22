@@ -21,4 +21,13 @@ const apply = () => { const on = liteOn(); document.documentElement.classList.to
   if (on && !style) { style = document.createElement("style"); style.id = "yadash-lite-style"; style.textContent = CSS; document.head.append(style); }
   if (!on && style) { style.remove(); style = null; } };
 export function start() { apply(); window.addEventListener("yadash-lite-changed", apply); window.addEventListener("storage", apply); }
-export function stop() { window.removeEventListener("yadash-lite-changed", apply); window.removeEventListener("storage", apply); }
+export function stop() {
+  window.removeEventListener("yadash-lite-changed", apply);
+  window.removeEventListener("storage", apply);
+  mo?.disconnect(); mo = null;
+  style?.remove(); style = null;
+  const root = document.documentElement;
+  root.classList.remove("yadash-lite");
+  root.style.removeProperty("--yadash-lite-base");
+  root.style.removeProperty("--yadash-lite-solid");
+}

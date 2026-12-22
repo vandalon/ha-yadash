@@ -21,9 +21,12 @@ const pbUnit = (h, e) => { const u = ((h && h.states[e]) || { attributes: {} }).
 // today's extra (the all-in price now minus the market price now: taxes and costs). null when tomorrow's price is not known yet.
 function pbTomorrow(prices, allIn, now) {
   const P = (prices || []).map(p => [new Date(String(p.timestamp || p.time || p.start).replace(" ", "T")).getTime(), +p.price]).filter(p => !isNaN(p[0]) && !isNaN(p[1])).sort((a, b) => a[0] - b[0]);
-  const t0 = new Date(now); t0.setHours(0, 0, 0, 0); const day = t0.getTime() + 86400000, from = day + 6 * 3600000, noon = day + 12 * 3600000;
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0); day.setDate(day.getDate() + 1);
+  const from = new Date(day).setHours(6), noon = new Date(day).setHours(12);
+  const end = new Date(day).setDate(day.getDate() + 1);
   const at = t => { let r = null; for (const p of P) if (p[0] <= t) r = p; return r; };
-  const mNow = at(now), tm = P.filter(p => p[0] >= from && p[0] < day + 86400000), mTm = tm.filter(p => p[0] <= noon).pop() || tm[0];
+  const mNow = at(now), tm = P.filter(p => p[0] >= from && p[0] < end), mTm = tm.filter(p => p[0] <= noon).pop() || tm[0];
   if (!mNow || !mTm || isNaN(allIn)) return null;
   return mTm[1] + (allIn - mNow[1]);
 }
@@ -111,11 +114,20 @@ class PriceBars extends HTMLElement {
   }
   set hass(h) { this._hass = h; this._draw(); }
   connectedCallback() { this._t = setInterval(() => this._draw(true), 60000); }
-  disconnectedCallback() { clearInterval(this._t); }
+  disconnectedCallback() {
+    clearInterval(this._t); clearTimeout(this._tt);
+    this._ro?.disconnect(); this._roEl = null;
+  }
+  _clearBars() {
+    this._d = []; this._lb = null;
+    this.shadowRoot.querySelectorAll(".w,.p,.y,.y2,.lab,.tip").forEach(el => { el.textContent = ""; });
+    const tip = this.shadowRoot.querySelector(".tip");
+    if (tip) tip.style.display = "none";
+  }
   _draw(force) {
     const h = this._hass, c = this._c, w = this.shadowRoot && this.shadowRoot.querySelector(".w");
     if (!h || !c || !w) return;
-    const st = h.states[c.entity]; if (!st) return;
+    const st = h.states[c.entity]; if (!st) { this._key = ""; this._clearBars(); return; }
     if (c.history_days) return this._drawDays(h, c, st, w, force);
     if (c.power_hours) return this._drawPower(h, c, st, w, force);
     const now = Date.now(), H = 3600000;
@@ -134,7 +146,7 @@ class PriceBars extends HTMLElement {
       d = d.filter(p => p[0] >= +start && p[0] < +end);
     }
     this._d = d;
-    if (!d.length) { w.innerHTML = ""; return; }
+    if (!d.length) { this._clearBars(); return; }
     const v = d.map(p => p[1]).sort((x, y) => x - y), lo = v[Math.floor(v.length * 0.33)], hi = v[Math.floor(v.length * 0.66)];
     const [min, max] = pbScale(v);
     let html = "", nowPos = null;
@@ -227,7 +239,7 @@ class PriceBars extends HTMLElement {
     const d = this._d = tmw ? [...this._hist, [t1.getTime(), tv, 1]] : this._hist, R = this.shadowRoot, f = (x) => pbNum(h, x, 2);
     const pe = R.querySelector(".p"), cur = parseFloat(st.state);
     if (pe) pe.textContent = isNaN(cur) ? "" : f(cur) + " " + pbUnit(h, c.entity);
-    if (!d.length) { w.innerHTML = ""; return; }
+    if (!d.length) { this._clearBars(); if (pe && !isNaN(cur)) pe.textContent = f(cur) + " " + pbUnit(h, c.entity); return; }
     const v = d.map((p) => p[1]).sort((x, y) => x - y), lo = v[Math.floor(v.length * 0.33)], hi = v[Math.floor(v.length * 0.66)];
     const [min, max] = pbScale(v);
     w.innerHTML = d.map((p) => `<div class="b${p[2] ? " tm" : ""}" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 100))}%;background:${p[1] < lo ? "#93c5fd" : p[1] > hi ? "#2563eb" : "#60a5fa"}"></div>`).join("") + (c.title || c.labels ? this._useSvg(h, c, d, "day") : "");
@@ -268,7 +280,7 @@ class PriceBars extends HTMLElement {
     const d = []; for (let k = h0 - (c.power_hours - 1) * H; k <= h0; k += H) d.push([k, by[k] == null ? NaN : by[k]]);
     this._d = d;
     const v = d.map((p) => p[1]).filter((x) => !isNaN(x)).sort((x, y) => x - y);
-    if (!v.length) { w.innerHTML = ""; return; }
+    if (!v.length) { this._clearBars(); return; }
     const lo = v[Math.floor(v.length * 0.33)], hi = v[Math.floor(v.length * 0.66)], min = Math.min(0, v[0]), max = Math.max(v[v.length - 1], 0);
     w.innerHTML = d.map((p, i) => isNaN(p[1]) ? `<div class="b" style="height:3px;background:var(--secondary-text-color,#888);opacity:.25"></div>`
       : `<div class="b" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 85))}%;background:${v.length < 3 || (p[1] > lo && p[1] < hi) ? "#fbbf24" : p[1] <= lo ? "#fde68a" : "#f59e0b"}${i < d.length - 1 ? ";opacity:.6" : ""}"></div>`).join("");

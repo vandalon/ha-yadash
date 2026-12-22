@@ -395,8 +395,12 @@ class AtvTouchpad extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity) throw new Error("entity (the Apple TV media player) is required");
     if (this._raw && this._c && stableJson(c) === stableJson(this._raw)) return;   // the dashboard handing back what the cogwheel just saved: nothing to rebuild
+    if (this._c?.entity !== c.entity || this._c?.remote !== c.remote) this._resetRemoteInfo();
+    if (this._c && (this._c.entity !== c.entity || (this._c.apple_app_icons === true) !== (c.apple_app_icons === true) ||
+        (this._c.app_icons !== false) !== (c.app_icons !== false))) this._resetIcons();
     this._raw = JSON.parse(JSON.stringify(c)); this._saved = JSON.parse(JSON.stringify(c));
     this._merge(c); this._build();
+    if (this.isConnected) { this._resolve(); this._loadIcons(); }
   }
   _merge(c) {   // the card's options with their defaults (this._c), from the raw options
     this._c = { sources: true, app_switcher: true, volume: true, keyboard: true, haptics: true, keep_screen_on: true, mute_hold: false, volume_repeat: true, mute_button: true, ring_pause: true, ring_resume: true, app_icons: true, app_names: true, settings_button: true, swipe_hold: true, source_style: "tiles", source_colors: true, source_rows: 1, source_icons: {}, hide_sources: [], source_order: [], swipe_slow: 96, swipe_fast: 22, command_gap: 140, height: "auto", pad_ratio: 1.3, ...c };
@@ -672,13 +676,13 @@ class AtvTouchpad extends HTMLElement {
     const evs = ["popup-card-opened", "popup-card-closed", "hashchange", "location-changed", "popstate", "resize"]; evs.forEach((k) => window.addEventListener(k, ev));
     this._gearOff = () => { io.disconnect(); clearTimeout(t); evs.forEach((k) => window.removeEventListener(k, ev)); };
   }
-  connectedCallback() { this._poll(false); this._gearWatch(true);
+  connectedCallback() { this._poll(false); this._gearWatch(true); this._resolve(); this._loadIcons();
     const run = () => { this._wake(); this._corners(); };   // the card moves (pop-up sliding in, scrolling): checked now and then, only reads positions, and only while the card is on screen (a closed pop-up polls nothing)
     if (typeof IntersectionObserver === "function") { this._io && this._io.disconnect(); this._io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { run(); this._poll(true, run); } else { this._poll(false); this._wakeOff(); } }); this._io.observe(this); }
     else this._poll(true, run);
     if (!this._onHide) this._onHide = () => { if (document.visibilityState === "hidden") { this._stopHolds(); this._saveNow(); } }; document.addEventListener("visibilitychange", this._onHide); }
   _poll(on, fn) { clearInterval(this._cornT); this._cornT = on ? setInterval(fn, 600) : 0; }
-  disconnectedCallback() { this._gearWatch(false); this._stopHolds(); this._volClose(); this._poll(false); if (this._io) { this._io.disconnect(); this._io = null; } this._wakeOff(); document.removeEventListener("visibilitychange", this._onHide); this._saveNow(); clearInterval(this._barT); this._barT = null; }
+  disconnectedCallback() { clearTimeout(this._iconRetry); this._iconRetry = null; this._iconRequest = this._infoRequest = null; this._gearWatch(false); this._stopHolds(); this._volClose(); this._poll(false); if (this._io) { this._io.disconnect(); this._io = null; } this._wakeOff(); document.removeEventListener("visibilitychange", this._onHide); this._saveNow(); clearInterval(this._barT); this._barT = null; }
   async _saveDashboard() {   // write this card's options into the dashboard it is on (the card that had the options as last saved)
     if (!this._isAdmin()) { this._say("Only an administrator can change the card's settings"); return; }
     const conn = this._hass.connection, seg = (location.pathname.split("/")[1] || "").trim(), url = !seg || seg === "lovelace" ? null : seg;
@@ -805,11 +809,13 @@ class AtvTouchpad extends HTMLElement {
     if (!this._isAdmin()) box.querySelectorAll("input, .pdrag").forEach(x => { x.disabled = true; x.style.pointerEvents = "none"; x.style.opacity = ".5"; });
   }
   set hass(h) {
+    if (this._hass?.connection !== h?.connection) { this._resetRemoteInfo(); this._resetIcons(); }
     this._hass = h;
+    if (!this._c) return;
     const st = this._st(), now = st && st.state;
     if (this._pst !== undefined && ["unavailable", "unknown"].includes(this._pst) !== ["unavailable", "unknown"].includes(now) && !["unavailable", "unknown"].includes(now)) { this._infoFor = null; this._touchBroken = 0; }   // back after a reconnect: ask anew
     this._pst = now;
-    this._resolve();
+    this._resolve(); this._loadIcons();
     // Home Assistant sends a new hass for every entity change in the house: redraw only when a state this card shows changed (identity of the state objects),
     // else at most every 30 s (the "Apple TV looks off: reconnect" check is time based)
     const hs = h.states, rel = [st, hs[this._remote()], hs[this._volEnt()], hs[this._muteEnt()], hs[this._kbSensor()]], old = this._rel;
@@ -1046,6 +1052,14 @@ button[hidden]{display:none !important}
 
   // The remote entity, the config entry and the keyboard sensor are found from the media player: first in the frontend's entity list
   // (same device), and the integration answers the rest (config entry id) over a websocket command. Options win when set.
+  _resetRemoteInfo() {
+    this._info = this._infoFor = this._infoRequest = this._remoteId = this._remoteFor = null;
+    this._touchBroken = 0;
+  }
+  _resetIcons() {
+    this._icons = this._ids = this._iconsFor = this._iconRequest = null;
+    clearTimeout(this._iconRetry); this._iconRetry = null;
+  }
   _resolve() {
     const c = this._c, h = this._hass; if (!c || !h) return;
     if ((!this._remoteId && Date.now() - (this._remoteAt || 0) > 10000) || this._remoteFor !== c.entity) {   // no remote found: look again only every 10 s (the scan walks every registry entry)
@@ -1058,12 +1072,17 @@ button[hidden]{display:none !important}
     // ask again when the answer was "no" (or failed) and is older than 15 s: switching profiles or a reconnect drops the Apple TV's connection
     // for a moment, and an answer from that moment switched touch off until the card was opened anew
     const stale = this._infoFor === c.entity && (!this._info || this._info.touch === false) && Date.now() - (this._infoAt || 0) > 15000;
-    if ((this._infoFor !== c.entity || stale) && h.connection && !this._infoBusy) {
-      this._infoBusy = true; this._infoAt = Date.now();
+    if ((this._infoFor !== c.entity || stale) && h.connection && this.isConnected && !this._infoRequest) {
+      const request = this._infoRequest = {};
+      this._infoAt = Date.now();
       h.connection.sendMessagePromise({ type: "apple_tv_remote/info", entity_id: c.entity })
-        .then(r => { this._info = r; this._infoFor = c.entity; if (!this._remoteId && r.remote) this._remoteId = c.remote || r.remote; this._loadIcons(); })
-        .catch(() => { this._info = null; this._infoFor = c.entity; })
-        .finally(() => { this._infoBusy = false; this._refresh(); });
+        .then(r => {
+          if (this._infoRequest !== request) return;
+          this._info = r; this._infoFor = c.entity;
+          if (!this._remoteId && r.remote) this._remoteId = this._c.remote || r.remote;
+        })
+        .catch(() => { if (this._infoRequest === request) { this._info = null; this._infoFor = c.entity; } })
+        .finally(() => { if (this._infoRequest === request) { this._infoRequest = null; this._refresh(); } });
     }
   }
   _remote() { return this._c.remote || this._remoteId || (this._info && this._info.remote) || null; }
@@ -1261,11 +1280,28 @@ button[hidden]{display:none !important}
   // the whole surface): that scrubs in every app. Put the finger down and hold it still for ring_hold ms (default 350) first, and the touch goes to the
   // rim of the Apple TV's touch surface and rests there: apps with Apple's own player then show their jog ring, and going round the drawn ring's centre
   // turns it (the finger's angle round the centre is the touch's place on the rim). circle_native_apps: apps where a plain circle uses the ring too
-  _loadIcons() {   // app_icons: the real icon of each App Store app, looked up by the integration (once per entity and page)
-    if (this._c.app_icons === false || this._iconsFor === this._c.entity || !this._hass) return; this._iconsFor = this._c.entity;
-    this._hass.connection.sendMessagePromise({ type: "apple_tv_remote/app_icons", entity_id: this._c.entity, ...(this._c.apple_app_icons === true ? { apple: true } : {}) })
-      .then(r => { const m = {}, ids = {}; Object.keys(r.icons || {}).forEach(k => { m[norm(k).toLowerCase()] = r.icons[k]; }); Object.keys(r.ids || {}).forEach(k => { ids[norm(k).toLowerCase()] = r.ids[k]; }); this._icons = m; this._ids = ids; const el = this.shadowRoot && this.shadowRoot.querySelector("#src"); if (el) el.dataset.k = ""; this._refresh(); })
-      .catch(() => {});
+  _loadIcons() {
+    const c = this._c, connection = this._hass?.connection;
+    if (!c || c.app_icons === false || !connection || !this.isConnected) return;
+    const entity = c.entity, apple = c.apple_app_icons === true;
+    const key = JSON.stringify([entity, apple]);
+    if (this._iconsFor === key || this._iconRequest?.key === key || this._iconRetry) return;
+    const request = this._iconRequest = { key };
+    const current = () => this._iconRequest === request && this.isConnected && this._c.entity === entity &&
+      (this._c.apple_app_icons === true) === apple && this._c.app_icons !== false;
+    const retry = () => {
+      if (!current()) return;
+      this._iconRetry = setTimeout(() => { this._iconRetry = null; this._loadIcons(); }, 15000);
+    };
+    connection.sendMessagePromise({ type: "apple_tv_remote/app_icons", entity_id: entity, apple }).then(r => {
+      if (!current()) return;
+      const normalized = obj => Object.fromEntries(Object.entries(obj || {}).map(([n, v]) => [norm(n).toLowerCase(), v]));
+      this._icons = normalized(r.icons); this._ids = normalized(r.ids);
+      if (r.retry) retry(); else this._iconsFor = key;
+      const el = this.shadowRoot?.querySelector("#src");
+      if (el) el.dataset.k = "";
+      this._refresh();
+    }).catch(retry).finally(() => { if (this._iconRequest === request) this._iconRequest = null; });
   }
   _onRing(el, x, y) {   // the finger lands on the ring drawn round the logo (a band either side of it)
     const w = el.querySelector(".ringw"), rw = w && w.getBoundingClientRect(); if (!rw || !rw.width) return false;

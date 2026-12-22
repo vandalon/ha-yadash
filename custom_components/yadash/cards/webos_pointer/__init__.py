@@ -334,7 +334,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         conf["channels"].append({"name": name, "number": number, "enabled": True})
         return True
 
-    async def go_to_first(entity_id: str) -> None:
+    async def go_to_first(entity_id: str, stopped) -> None:
         """Tune to channel 1: by number through the TV's channel list, else by typing 1 + OK on the remote."""
         try:
             await hass.services.async_call("media_player", "play_media", {"entity_id": entity_id, "media_content_type": "channel", "media_content_id": "1"}, blocking=True)
@@ -343,6 +343,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         await asyncio.sleep(2)
         if now_channel(entity_id)[1] != "1":
             for key in ("1", "ENTER"):
+                if stopped(): return
                 try:
                     await hass.services.async_call("webostv", "button", {"entity_id": entity_id, "button": key}, blocking=True)
                 except Exception:  # noqa: BLE001
@@ -356,12 +357,14 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
 
     async def run_scan(entity_id: str) -> None:
         scan = scans[entity_id]
-        scan.update(running=True, found=0, stop=False, error="")
+        stopped = lambda: scan["stop"]
+        tuned = False
         start = ("", "")
         orig = ("", "")   # the channel you were watching: the scan returns there
         orig_app = ""   # the app/input you were on when the scan had to switch to Live TV
         switched = False
         try:
+            if stopped(): return
             st = hass.states.get(entity_id)
             if not tv_is_on(entity_id):
                 raise HomeAssistantError("The TV is off. Turn it on and try again")
@@ -372,23 +375,28 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
             listed = tv_channels(entity_id)
             if not listed and st.attributes.get("app_id") != LIVE_TV_APP_ID:
                 # the TV only keeps its channel list loaded while it is on Live TV: switch there first, then look again
-                await hass.services.async_call("webostv", "command", {"entity_id": entity_id, "command": "system.launcher/launch", "payload": {"id": LIVE_TV_APP_ID}}, blocking=True)
                 switched = True
+                await hass.services.async_call("webostv", "command", {"entity_id": entity_id, "command": "system.launcher/launch", "payload": {"id": LIVE_TV_APP_ID}}, blocking=True)
                 for _ in range(40):
+                    if stopped(): return
                     await asyncio.sleep(0.2)
                     cur = hass.states.get(entity_id)
                     if cur and cur.attributes.get("app_id") == LIVE_TV_APP_ID and cur.attributes.get("media_title"):
                         break
                 for _ in range(12):   # up to 6 s for the channel list to arrive
+                    if stopped(): return
                     listed = tv_channels(entity_id)
                     if listed:
                         break
                     await asyncio.sleep(0.5)
+            if stopped(): return
             if listed:   # the TV has its own channel list (radio included): no zapping needed
                 for c in sort_by_number([{"name": c["name"], "number": c["number"]} for c in listed]):   # lowest number first
                     scan["found"] += add_found(entity_id, c["name"], c["number"])
                 return
-            await go_to_first(entity_id)   # a scan always starts at channel 1, so channels are learned in number order
+            tuned = True
+            await go_to_first(entity_id, stopped)
+            if stopped(): return
             start = now_channel(entity_id)
             if not start[0]:
                 raise HomeAssistantError("The TV shows no channel (no signal or no channels)")
@@ -403,6 +411,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
             async def read() -> tuple[str, str]:
                 nonlocal last
                 for _ in range(20):   # wait up to 4 s for the TV to report the new channel
+                    if stopped(): return "", ""
                     await asyncio.sleep(0.2)
                     cur = now_channel(entity_id)
                     if cur[0] and not same_channel(cur, last):
@@ -415,17 +424,20 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
                 return cur
 
             def found(cur: tuple[str, str]) -> None:
-                scan["found"] += add_found(entity_id, cur[0], cur[1])
+                if not stopped():
+                    scan["found"] += add_found(entity_id, cur[0], cur[1])
 
             # find the LAST channel first: one step back from channel 1 wraps around to it. The scan then runs until it reaches that channel,
             # instead of guessing the end from repeated or missing names
             await press("CHANNELDOWN")
             end = await read()
-            await go_to_first(entity_id)
+            if stopped(): return
+            await go_to_first(entity_id, stopped)
+            if stopped(): return
             start = now_channel(entity_id)
             last = start
             until = end if end[0] and not same_channel(end, start) else None
-            await zap_scan(step, _first(start, read), should_stop=lambda: scan["stop"], on_found=found, until=until, dup_limit=25 if until else 4, max_steps=1500)
+            await zap_scan(step, _first(start, read), should_stop=stopped, on_found=found, until=until, dup_limit=25 if until else 4, max_steps=1500)
         except HomeAssistantError as err:
             scan["error"] = str(err)
         except Exception as err:  # noqa: BLE001
@@ -437,7 +449,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
                     await hass.services.async_call("webostv", "command", {"entity_id": entity_id, "command": "system.launcher/launch", "payload": {"id": orig_app}}, blocking=True)
                 except Exception:  # noqa: BLE001
                     pass
-            if orig[0]:   # back to the channel you were watching
+            if tuned and orig[0]:   # back to the channel you were watching
                 try:
                     await hass.services.async_call("media_player", "play_media", {"entity_id": entity_id, "media_content_type": "channel", "media_content_id": orig[1] or orig[0]}, blocking=True)
                 except Exception:  # noqa: BLE001
@@ -464,6 +476,9 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
     @websocket_api.async_response
     async def ws_scan(hass_, connection, msg):
         entity_id = msg["entity_id"]
+        if msg["action"] == "start" and scans.get(entity_id, {}).get("running"):
+            connection.send_result(msg["id"], scan_status(entity_id))
+            return
         if msg["action"] == "start" and not tv_is_on(entity_id):   # checked before anything starts
             scans[entity_id] = {"running": False, "found": 0, "stop": False, "error": "The TV is off. Turn it on and try again"}
         elif msg["action"] == "start" and not scans.get(entity_id, {}).get("running"):

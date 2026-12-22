@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Charge now restores the previous mode after an unplugged restart, retries failed restores and ignores a pause button coming back online.
+- Daily energy costs use interval tariffs to fill gaps in recorded costs. Incomplete prices and midnight updates no longer produce misleading totals.
+- Dashboard moves can resume after a failed cleanup. Fold settings survive migration.
+- Sonos favorites, queue updates, search and radio playback handle delayed responses and multiple players. Apple TV icons retry and LG scans respect cancellation.
+- Weather, prices, climate, blinds, vacuum controls and media cards clear stale state when settings or connections change. Unconfirmed announcements keep their draft.
+- Dashboard navigation cleans up gestures, pop-ups, styles and forecast subscriptions. Bubble Card layout updates and color undo are scoped to the current view.
+
 - Camera controls follow configuration changes and report failed door commands. Closing the intercom cancels pending microphone access, and failed announcements preserve new drafts.
 - Dashboard regeneration reports storage failures. EV charging costs account for tariff changes within a meter reading and stay unavailable when readings are missing.
 - LG scans distinguish channels that share a name and restore the previous app on failure. Apple TV retries temporary icon lookup failures.

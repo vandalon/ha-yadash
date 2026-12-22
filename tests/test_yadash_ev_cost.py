@@ -32,7 +32,7 @@ def test_charge_now_uses_watts_and_keeps_previous_mode_until_restored(monkeypatc
     charger = mod.ChargeNow(NS(states=states, services=NS(async_call=service)))
     run = charger.runs[mode] = {"prev": "auto"}
     async def finish():
-        with pytest.raises(RuntimeError): await charger._end(mode, run, True)
+        with pytest.raises(RuntimeError): await charger._finish(mode, True)
         assert charger.runs[mode]["prev"] == "auto" and run["restoring"]
         service.side_effect = None
         await charger._end(mode, run, True)

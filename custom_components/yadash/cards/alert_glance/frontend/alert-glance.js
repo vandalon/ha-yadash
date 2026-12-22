@@ -9,10 +9,30 @@ function visibleAlertItems(items, audience, user) {
   return items.filter(x => [areas?.[x.a], entities?.[x.e], devices?.[x.d]].every(users => !Array.isArray(users) || users.includes(user)));
 }
 
+function stopTemplate(card) {
+  const sub = card._templateSub;
+  card._templateSub = null;
+  if (sub?.promise) sub.promise.then(u => u()).catch(() => {});
+}
+
+function subscribeTemplate(card, receive) {
+  const template = card._c?.template, connection = card._hass?.connection;
+  if (!template || !connection || !card.isConnected || card._templateSub) return;
+  const sub = card._templateSub = {};
+  sub.promise = connection.subscribeMessage(m => {
+    if (card._templateSub !== sub) return;
+    let value;
+    try { value = typeof m.result === "string" ? JSON.parse(m.result) : m.result; } catch (e) { value = null; }
+    receive(value);
+  }, { type: "render_template", template });
+  sub.promise.catch(() => { if (card._templateSub === sub) card._templateSub = null; });
+}
+
 class AlertGlance extends HTMLElement {
   setConfig(c) {
     if (!c || !(c.template || c.errors)) throw new Error("alert-glance: errors (+ warnings) entities or a template is required");
-    this._c = c; this._key = null;
+    stopTemplate(this);
+    this._c = c; this._key = null; this._n = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.style.cssText = "display:block;" + (c.style || "");
     this.shadowRoot.innerHTML = `<style>
@@ -22,9 +42,13 @@ class AlertGlance extends HTMLElement {
       .wide{gap:0;padding:0}.wide .it{flex:1;flex-direction:row;justify-content:center;gap:8px;height:34px;border-left:1px solid rgba(127,127,127,.25)}.wide .it:first-child{border-left:0}
       .wide ha-icon{--mdc-icon-size:22px}.wide b{display:block;font-size:16px;font-weight:600;line-height:1.1}.wide small{display:block;font-size:11px;font-weight:400;white-space:nowrap;color:var(--secondary-text-color)}
     </style><div class="i${c.wide ? " wide" : ""}"></div>`;
-    this._sub();
+    if (c.errors && this._hass) this._fromEntities(); else this._sub();
   }
-  set hass(h) { const first = !this._hass; this._hass = h; if (this._c && this._c.errors) this._fromEntities(); else if (first) this._sub(); }
+  set hass(h) {
+    if (this._hass?.connection !== h?.connection) stopTemplate(this);
+    this._hass = h;
+    if (h && this._c?.errors) this._fromEntities(); else this._sub();
+  }
   _fromEntities() {   // entity mode: plain states, nothing to evaluate per client
     const s = this._hass.states, c = this._c, e = s[c.errors], w = c.warnings && s[c.warnings];
     const user = this._hass.user?.id;
@@ -34,12 +58,10 @@ class AlertGlance extends HTMLElement {
     this._n = { integration: cnt("integration"), offline: cnt("offline"), danger: cnt("danger"), low }; this._draw();
   }
   connectedCallback() { if (this._c && this._c.errors) { if (this._hass) this._fromEntities(); } else this._sub(); }
-  disconnectedCallback() { if (this._unsub) { this._unsub.then(u => u()).catch(() => {}); this._unsub = null; } }
-  _sub() {   // template mode: the counts come from a server-side template
-    const c = this._c, h = this._hass;
-    if (!c || !c.template || !h || this._unsub || !this.isConnected) return;
-    this._unsub = h.connection.subscribeMessage(m => { try { this._n = typeof m.result === "string" ? JSON.parse(m.result) : m.result; } catch (e) { this._n = null; } this._draw(); },
-      { type: "render_template", template: c.template });
+  disconnectedCallback() { stopTemplate(this); }
+  _sub() {
+    if (this._c?.errors) return;
+    subscribeTemplate(this, n => { this._n = n; this._draw(); });
   }
   _draw() {
     const el = this.shadowRoot && this.shadowRoot.querySelector(".i"); if (!el) return;
@@ -59,6 +81,10 @@ const alGet = t => { try { const o = JSON.parse(localStorage.getItem(alKey(t)));
 class AlertList extends HTMLElement {
   setConfig(c) {
     if (!c || !(c.template || c.entities)) throw new Error("alert-list: entities (sensors with an items attribute) or a template is required");
+    stopTemplate(this);
+    if (this._empty) {
+      this.style.display = ""; this._empty = false; this._cell();
+    }
     this._c = c; this._key = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>
@@ -78,7 +104,11 @@ class AlertList extends HTMLElement {
     this._n = alGet(c.template); if (this._n) this._draw();
     this._sub();
   }
-  set hass(h) { const first = !this._hass; this._hass = h; if (this._c && this._c.entities) this._fromEntities(); else if (first) this._sub(); }
+  set hass(h) {
+    if (this._hass?.connection !== h?.connection) stopTemplate(this);
+    this._hass = h;
+    if (h && this._c?.entities) this._fromEntities(); else this._sub();
+  }
   _fromEntities() {   // entity mode: concatenate the items attribute of the given sensors
     const items = this._c.entities.flatMap(e => this._hass.states[e]?.attributes.items || []);
     this._n = visibleAlertItems(items, this._c.audience, this._hass.user?.id);
@@ -90,13 +120,15 @@ class AlertList extends HTMLElement {
     hc.style.display = this._empty ? "none" : ""; hc.toggleAttribute("yd-empty", !!this._empty);
   }
   connectedCallback() { requestAnimationFrame(() => this._cell()); if (this._c && this._c.entities) { if (this._hass) this._fromEntities(); } else this._sub(); }
-  disconnectedCallback() { if (this._unsub) { this._unsub.then(u => u()).catch(() => {}); this._unsub = null; } }
+  disconnectedCallback() { stopTemplate(this); }
   _sub() {
-    const c = this._c, h = this._hass;
-    if (!c || !c.template || !h || this._unsub || !this.isConnected) return;
-    this._unsub = h.connection.subscribeMessage(m => { try { this._n = typeof m.result === "string" ? JSON.parse(m.result) : m.result; } catch (e) { this._n = []; } try { localStorage.setItem(alKey(c.template), JSON.stringify({ t: Date.now(), n: this._n })); } catch (e) {} this._draw(); },
-      { type: "render_template", template: c.template });
-    this._unsub.catch(() => { this._unsub = null; });
+    if (this._c?.entities) return;
+    const template = this._c?.template;
+    subscribeTemplate(this, n => {
+      this._n = Array.isArray(n) ? n : [];
+      try { localStorage.setItem(alKey(template), JSON.stringify({ t: Date.now(), n: this._n })); } catch (e) {}
+      this._draw();
+    });
   }
   _draw() {
     const el = this.shadowRoot && this.shadowRoot.querySelector("#l"); if (!el) return;

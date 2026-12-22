@@ -572,16 +572,24 @@ def color_dot(rgb) -> dict:
     return {"name": "", "icon": "mdi:circle", "color": "#%02x%02x%02x" % (r, g, b), "data": {"rgb_color": [r, g, b]}}
 
 
-def set_color_presets(o, op, index=None, rgb=None, presets=None) -> tuple[dict, list]:
+def set_color_presets(o, op, index=None, rgb=None, presets=None, expected=None) -> tuple[dict, list]:
     """The color dots of the color pop-ups (General color presets, shared by every light): save = the light's color into dot `index`,
-    add = a new dot at the end (at most MAX_COLOR_DOTS), restore = the whole list back (Undo). Returns the new options and the new list."""
+    add = a new dot at the end (at most MAX_COLOR_DOTS), undo = reverse only the previous addition or replacement. Returns the new options and the new list."""
     o = migrate_options(copy.deepcopy(dict(o or {})))
     g = o.setdefault("general", {})
     cur = copy.deepcopy(g.get("color_presets") if isinstance(g.get("color_presets"), list) else GENERAL["color_presets"])
     dots = [i for i, p in enumerate(cur) if not is_white_preset(p)]
-    if op == "restore":
-        new = [p for p in (presets or []) if isinstance(p, dict) and isinstance(p.get("data"), dict) and p.get("icon")]
-        if len([p for p in new if not is_white_preset(p)]) > MAX_COLOR_DOTS: raise ValueError("too many colors")
+    if op == "undo":
+        if presets is None or expected is None or any(not isinstance(p.get("data"), dict) or not p.get("icon") for p in presets):
+            raise ValueError("Invalid color undo.")
+        if cur != expected:
+            raise ValueError("The color list changed on another device. Nothing was undone.")
+        if len(expected) == len(presets) + 1 and expected[:-1] == presets and not is_white_preset(expected[-1]):
+            new = cur[:-1]
+        elif len(expected) == len(presets) and sum(a != b for a, b in zip(expected, presets)) <= 1:
+            new = presets
+        else:
+            raise ValueError("Invalid color undo.")
     elif op == "save":
         if index is None or not 0 <= index < len(dots): raise ValueError("no such color")
         new = cur; new[dots[index]] = color_dot(rgb)

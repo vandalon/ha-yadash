@@ -32,7 +32,7 @@ def keep_playing_on(hass: HomeAssistant) -> bool:
 
 
 def song_id(attrs: dict) -> str:
-    m = re.search(r"song%3a(\d+)", str(attrs.get("media_content_id") or ""), re.I)
+    m = re.search(r"song%(?:25)?3a(\d+)", str(attrs.get("media_content_id") or ""), re.I)
     return m.group(1) if m else ""
 
 
@@ -43,36 +43,65 @@ def songs_left(attrs: dict) -> int:
 
 def similar_ids(tracks: Any, have: str, seed: str, n: int) -> list[str]:
     """Apple Music ids of similar tracks, in order, without the seed, duplicates or songs already in the queue (`have` = their ids joined)."""
+    queued = set(re.findall(r"song%(?:25)?3a(\d+)", have, re.I))
     out: list[str] = []
     for t in tracks if isinstance(tracks, list) else []:
         ids = [str(m.get("item_id")) for m in (t.get("provider_mappings") or []) if m.get("provider_domain") == "apple_music" and re.fullmatch(r"\d+", str(m.get("item_id") or ""))] if isinstance(t, dict) else []
-        if ids and ("%3a" + ids[0]).lower() not in have.lower() and ids[0] != seed and ids[0] not in out and len(out) < n: out.append(ids[0])
+        if ids and ids[0] not in queued and ids[0] != seed and ids[0] not in out and len(out) < n: out.append(ids[0])
     return out
 
 
+def _playback(hass: HomeAssistant, sonos: str):
+    st = hass.states.get(sonos)
+    if st is None:
+        return None
+    members = tuple(st.attributes.get("group_members") or [sonos])
+    coord = members[0]
+    cs = hass.states.get(coord)
+    if cs is None:
+        return None
+    a = cs.attributes
+    key = (members, tuple(a.get("group_members") or [coord]), cs.state,
+           a.get("media_content_id"), a.get("media_title"), a.get("queue_position"))
+    return coord, cs, key
+
+
 async def async_top_up(hass: HomeAssistant, sonos: str, seed: str = "", count: int = 10) -> int:
-    """Adds similar songs to `sonos`'s queue; returns how many (0 = nothing to add or the switch is off)."""
-    if not keep_playing_on(hass): return 0
-    lock = hass.data.setdefault(LOCKS, {}).setdefault(sonos, asyncio.Lock())
-    async with lock:   # one at a time per speaker; the state is read again once it is our turn
-        st = hass.states.get(sonos)
-        if st is None: return 0
-        coord = (st.attributes.get("group_members") or [sonos])[0]
-        if not seed and coord in hass.data.get("sonos_cards_filling", ()): return 0   # a move is still filling the queue
-        cs = hass.states.get(coord) or st
+    """Add similar songs while the playback and Sonos group still match the request."""
+    playback = _playback(hass, sonos)
+    if not playback or not keep_playing_on(hass):
+        return 0
+    coord, cs, key = playback
+
+    def current():
+        now = _playback(hass, sonos)
+        return bool(now and now[2] == key and keep_playing_on(hass)
+                    and (seed or coord not in hass.data.get("sonos_cards_filling", ())))
+
+    lock = hass.data.setdefault(LOCKS, {}).setdefault(coord, asyncio.Lock())
+    async with lock:
+        if not current():
+            return 0
         a = cs.attributes
         sid = seed or song_id(a)
-        if not seed: await ma_stream(hass)   # the real stream port, read once
-        if not sid or not (seed or (is_native(cs.state, a, stream_port(hass)) and songs_left(a) < 2)): return 0
+        if not seed:
+            await ma_stream(hass)
+        if not current() or not sid or not (seed or (is_native(cs.state, a, stream_port(hass)) and songs_left(a) < 2)):
+            return 0
         n = max(1, min(int(count or 10), 25))
         try:
             q = await hass.services.async_call("sonos", "get_queue", {"entity_id": coord}, blocking=True, return_response=True)
+            if not current():
+                return 0
             have = " ".join(str(i.get("media_content_id") or "") for i in ((q or {}).get(coord) or []))
             tracks = await ma_call(hass, "music/tracks/similar_tracks", {"item_id": sid, "provider_instance_id_or_domain": "apple_music", "limit": n * 2})
-        except Exception as x:  # noqa: BLE001 - nothing similar is not an error
-            _LOGGER.debug("top-up: lookup failed: %s", type(x).__name__); return 0
-        ids = similar_ids(tracks, have, sid, n); added = 0
-        for i in ids:
+        except Exception as x:  # noqa: BLE001
+            _LOGGER.debug("top-up: lookup failed: %s", type(x).__name__)
+            return 0
+        added = 0
+        for i in similar_ids(tracks, have, sid, n):
+            if not current():
+                break
             try:
                 await hass.services.async_call("media_player", "play_media", {"entity_id": coord, "media_content_id": APPLE_URL.format(i), "media_content_type": "music", "enqueue": "add"}, blocking=True)
                 added += 1

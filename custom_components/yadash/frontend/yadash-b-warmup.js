@@ -1,43 +1,104 @@
-/* YADASH behaviour "warmup" (loaded by yadash-behaviour.js when the Prepare pop-ups switch is on): A few seconds after the dashboard has loaded (and again after a reconnect, at most every 5 min) it fetches the data
-   that pop-ups would otherwise load when opened and stores it in localStorage where the cards read it (custom:weather-panel forecast, custom:alert-list result).
-   It finds the cards by scanning the current dashboard's config, so nothing is hardcoded. Runs one request at a time, only when the tab is visible. */
-let offs = [];
+/* Prepare pop-ups by caching the weather forecasts and alert templates on the open dashboard.
+   Runs one request at a time, only while enabled and the tab is visible. */
+let stopRun;
+
 export function start(api) {
-  const ha = () => document.querySelector("home-assistant"), hass = () => { const h = ha(); return h && h.hass; };
-  const hash = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
-  const once = (h, msg, ms = 8000) => new Promise(res => {   // first message of a subscription, then unsubscribe
-    let done = false, unsub = null; const fin = v => { if (done) return; done = true; res(v); if (unsub) unsub(); };
-    h.connection.subscribeMessage(m => fin(m), msg).then(u => { unsub = u; if (done) u(); }).catch(() => fin(null));
-    setTimeout(() => fin(null), ms);
+  const life = new AbortController(), { signal } = life;
+  const jobs = new Set();
+  const schedule = (fn, delay) => {
+    const timer = setTimeout(() => {
+      jobs.delete(timer);
+      if (!signal.aborted) fn();
+    }, delay);
+    jobs.add(timer);
+  };
+  const once = (h, msg) => new Promise(resolve => {
+    if (signal.aborted) { resolve(null); return; }
+    let finished = false, unsubscribe;
+    const finish = value => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+      if (unsubscribe) Promise.resolve().then(unsubscribe).catch(() => {});
+      resolve(value);
+    };
+    const cancel = () => finish(null);
+    const timer = setTimeout(cancel, 8000);
+    signal.addEventListener("abort", cancel, { once: true });
+    Promise.resolve().then(() => signal.aborted ? null : h.connection.subscribeMessage(finish, msg))
+      .then(remove => {
+        if (!remove) return;
+        unsubscribe = remove;
+        if (finished) return unsubscribe();
+      }).catch(cancel);
   });
-  const cards = (n, out) => { if (Array.isArray(n)) n.forEach(x => cards(x, out)); else if (n && typeof n === "object") { if (n.type === "custom:weather-panel" || n.type === "custom:alert-list") out.push(n); Object.values(n).forEach(v => typeof v === "object" && cards(v, out)); } return out; };
+  const cards = (node, out) => {
+    if (!node || typeof node !== "object") return out;
+    if (["custom:weather-panel", "custom:alert-list"].includes(node.type)) out.push(node);
+    for (const value of Object.values(node)) cards(value, out);
+    return out;
+  };
+  const hash = text => {
+    let n = 0;
+    for (let i = 0; i < text.length; i++) n = (n * 31 + text.charCodeAt(i)) | 0;
+    return n;
+  };
   let last = 0, busy = false;
-  const run = async () => {
-    const h = hass(); if (!h || busy || document.hidden || Date.now() - last < 3e5) return; busy = true; last = Date.now();
+
+  async function run() {
+    const h = api.hass(), path = location.pathname.split("/")[1];
+    const current = () => !signal.aborted && !document.hidden && location.pathname.split("/")[1] === path &&
+      api.hass()?.connection === h.connection && api.hass()?.user?.id === h.user?.id;
+    if (!h?.connection || !current() || busy || Date.now() - last < 300000) return;
+    busy = true;
     try {
-      const seg = location.pathname.split("/")[1], cfg = await h.callWS({ type: "lovelace/config", url_path: seg === "lovelace" ? null : seg });
+      const cfg = await h.callWS({ type: "lovelace/config", url_path: path === "lovelace" ? null : path });
       const seen = new Set();
-      for (const c of cards(cfg, [])) {
-        if (c.type === "custom:alert-list" && c.template && !seen.has(c.template)) {
-          seen.add(c.template); const m = await once(h, { type: "render_template", template: c.template });
-          if (m) { try { localStorage.setItem("al_cache:" + hash(c.template), JSON.stringify({ t: Date.now(), n: typeof m.result === "string" ? JSON.parse(m.result) : m.result })); } catch (e) {} }
-        } else if (c.type === "custom:weather-panel" && c.entity && !seen.has(c.entity)) {
-          seen.add(c.entity); const s = h.states[c.entity], f = (s && s.attributes.supported_features) || 0;
-          for (const [bit, t] of [[1, "daily"], [2, "hourly"]]) if (f & bit) {
-            const m = await once(h, { type: "weather/subscribe_forecast", forecast_type: t, entity_id: c.entity });
-            if (m && m.forecast) { try { localStorage.setItem("wp_cache:" + c.entity + ":" + t, JSON.stringify({ t: Date.now(), f: m.forecast })); } catch (e) {} }
+      for (const card of cards(cfg, [])) {
+        if (!current()) return;
+        if (card.type === "custom:alert-list" && card.template) {
+          const key = "al_cache:" + hash(card.template);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const m = await once(h, { type: "render_template", template: card.template });
+          if (m && current()) {
+            try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), n: typeof m.result === "string" ? JSON.parse(m.result) : m.result })); } catch (e) {}
+          }
+        } else if (card.type === "custom:weather-panel" && card.entity) {
+          const f = h.states[card.entity]?.attributes.supported_features || 0;
+          const types = [];
+          if (f & 1) types.push("daily");
+          if (f & 2) types.push("hourly");
+          if (!types.length) types.push(f & 4 ? "twice_daily" : "daily");
+          for (const type of types) {
+            if (!current()) return;
+            const key = "wp_cache:" + card.entity + ":" + type;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const m = await once(h, { type: "weather/subscribe_forecast", forecast_type: type, entity_id: card.entity });
+            if (m?.forecast && current()) {
+              try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), f: m.forecast })); } catch (e) {}
+            }
           }
         }
       }
-    } catch (e) {}
-    busy = false;
+      if (current()) last = Date.now();
+    } catch (e) { /* warmup is optional */ }
+    finally { busy = false; }
+  }
+
+  const queue = () => schedule(run, 3000);
+  const c = api.hass()?.connection;
+  c?.addEventListener("ready", queue);
+  document.addEventListener("visibilitychange", queue, { signal });
+  schedule(run, 5000);
+  stopRun = () => {
+    life.abort();
+    for (const timer of jobs) clearTimeout(timer);
+    jobs.clear();
+    c?.removeEventListener("ready", queue);
   };
-  const idle = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 5000 }) : setTimeout(fn, 1000));
-  const t1 = setTimeout(() => idle(run), 5000);   // after the page settled: 5 s of quiet first
-  const c = hass() && hass().connection, rd = () => setTimeout(() => idle(run), 3000);
-  if (c) { c.addEventListener("ready", rd); offs.push(() => { try { c.removeEventListener("ready", rd); } catch (e) { /* old socket */ } }); }
-  const vis = () => { if (!document.hidden) setTimeout(() => idle(run), 3000); };
-  document.addEventListener("visibilitychange", vis);
-  offs.push(() => { clearTimeout(t1); document.removeEventListener("visibilitychange", vis); });
 }
-export function stop() { offs.forEach(f => f()); offs = []; }
+
+export function stop() { stopRun?.(); stopRun = null; }

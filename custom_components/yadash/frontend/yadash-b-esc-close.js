@@ -13,10 +13,13 @@ export function start(api) {
     if (i) { try { i.open = false; } catch (e) { /* ignore */ } i.removeAttribute("open"); i.dispatchEvent(new CustomEvent("closed", { bubbles: true, composed: true })); }
     d.dispatchEvent(new CustomEvent("dialog-closed", { bubbles: true, composed: true, detail: { dialog: d.localName } }));
   };
+  let closeTimer;
+  offs.push(() => clearTimeout(closeTimer));
   offs.push(api.listen("keydown", e => {
-    if (e.key !== "Escape" || !e.isTrusted) return;
+    if (e.key !== "Escape" || !e.isTrusted || e.repeat) return;
     const d = topDialog(); if (!d) return;
-    setTimeout(() => { const n = topDialog(); if (n && n === d) close(n); }, (window.ESC_CLOSE && window.ESC_CLOSE.delay) || 60);
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => { const n = topDialog(); if (n && n === d) close(n); }, (window.ESC_CLOSE && window.ESC_CLOSE.delay) || 60);
   }));
   // The first Esc closes the open YADASH pop-up, also when the focus is in a text field of that pop-up (popup-card alone only leaves the field then).
   // A HA dialog or another modal over the pop-up closes first (one at a time, top first).

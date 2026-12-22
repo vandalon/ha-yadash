@@ -1,6 +1,8 @@
 """Edit saves commit options before reporting success."""
 import sys
 import types
+
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -204,3 +206,21 @@ def test_hiding_two_openings_keeps_both_and_preserves_alert_settings(monkeypatch
         "openings_hidden": ["binary_sensor.printer", "binary_sensor.front", "binary_sensor.back"],
         "openings_show_closed": True,
     }
+
+
+def test_color_undo_does_not_overwrite_a_newer_color_change():
+    import ha_stub
+
+    options = ha_stub.load("custom_components.yadash.engine.options")
+    before = options.GENERAL["color_presets"]
+    set_color_presets = options.set_color_presets
+    opts, first = set_color_presets({}, "save", index=0, rgb=[24, 31, 69])
+    restored, colors = set_color_presets(opts, "undo", presets=before, expected=first)
+    assert colors == before
+    added, second = set_color_presets(restored, "add", rgb=[15, 20, 33])
+    assert set_color_presets(added, "undo", presets=before, expected=second)[1] == before
+
+    newer, third = set_color_presets(opts, "save", index=1, rgb=[49, 71, 55])
+    with pytest.raises(ValueError, match="changed on another device"):
+        set_color_presets(newer, "undo", presets=before, expected=first)
+    assert newer["general"]["color_presets"] == third

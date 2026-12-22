@@ -278,7 +278,11 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
                     icon_refreshing.difference_update(old)
             hass_.async_create_background_task(_refresh(), "apple_tv_remote icon refresh")
         urls = {b: (local.get(b) if b in local else (f"{ICON_URL}/{icon_index[b]}" if icon_index.get(b) else None)) for b in ids.values() if wanted(b, msg["apple"])}
-        connection.send_result(msg["id"], {"icons": {name: urls.get(bid) for name, bid in ids.items() if urls.get(bid)}, "ids": ids})   # ids: app name -> bundle ID (the card matches Apple's apps by ID, in every language)
+        connection.send_result(msg["id"], {
+            "icons": {name: urls.get(bid) for name, bid in ids.items() if urls.get(bid)},
+            "ids": ids,
+            "retry": any(b not in icon_index for b in todo),
+        })   # ids: app name -> bundle ID (the card matches Apple's apps by ID, in every language)
 
     @websocket_api.require_admin
     @websocket_api.websocket_command({

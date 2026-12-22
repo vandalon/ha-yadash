@@ -24,40 +24,69 @@
   if (window.__cardStyles) return; window.__cardStyles = true;
   const SHEETS = new Map();
   const sheet = css => { let s = SHEETS.get(css); if (!s) { s = new CSSStyleSheet(); try { s.replaceSync(css); } catch (e) { console.warn("card-styles: bad CSS", e); } SHEETS.set(css, s); } return s; };
-  const add = (root, css) => { if (!root || !css) return; const s = sheet(css); if (!root.adoptedStyleSheets.includes(s)) root.adoptedStyleSheets = [s, ...root.adoptedStyleSheets]; };   // first, like card-mod's <style>: on equal specificity the card's own styles win (use !important to override them)
+  const add = (roots, root, css) => {
+    if (!css) return;
+    if (!roots.has(root)) roots.set(root, new Set());
+    roots.get(root).add(sheet(css));
+  };
+  const styledRoots = new WeakMap();
+  const replaceSheets = (el, next) => {
+    const previous = el.__cardStylesSheets || new Map();
+    for (const root of new Set([...previous.keys(), ...next.keys()])) {
+      let state = styledRoots.get(root);
+      if (!state) styledRoots.set(root, state = { owners: new Map(), inserted: new Set() });
+      if (next.has(root)) state.owners.set(el, next.get(root)); else state.owners.delete(el);
+      const own = root.adoptedStyleSheets.filter(s => !state.inserted.has(s));
+      const added = new Set([...state.owners.values()].flatMap(s => [...s]).reverse().filter(s => !own.includes(s)));
+      root.adoptedStyleSheets = [...added, ...own];
+      state.inserted = added;
+      if (!state.owners.size) styledRoots.delete(root);
+    }
+    el.__cardStylesSheets = next;
+  };
   const RETRY = [0, 60, 250, 700, 1500, 3000, 5000];
   // one level: `st` is a CSS string or a { key: value } map; `root` = a shadow root. Returns true when everything was found.
-  const level = (root, st) => {
+  const level = (roots, root, st) => {
     if (!root || st === undefined || st === null) return false;
-    if (typeof st === "string") { add(root, st); return true; }
+    if (typeof st === "string") { add(roots, root, st); return true; }
     if (typeof st !== "object") return true;
     let done = true;
     for (const [k, v] of Object.entries(st)) {
-      if (k === "." || k === "") { if (typeof v === "string") add(root, v); else done = level(root, v) && done; continue; }
+      if (k === "." || k === "") { if (typeof v === "string") add(roots, root, v); else done = level(roots, root, v) && done; continue; }
       if (k.endsWith("$")) {
         let els = []; try { els = [...root.querySelectorAll(k.slice(0, -1).trim())]; } catch (e) { continue; }
         if (!els.length) { done = false; continue; }
-        for (const el of els) { if (!el.shadowRoot) { done = false; continue; } done = level(el.shadowRoot, v) && done; }
-      } else if (typeof v === "string") add(root, v.includes("{") ? v : `${k}{${v}}`);   // full CSS, or declarations for that selector
+        for (const el of els) { if (!el.shadowRoot) { done = false; continue; } done = level(roots, el.shadowRoot, v) && done; }
+      } else if (typeof v === "string") add(roots, root, v.includes("{") ? v : `${k}{${v}}`);   // full CSS, or declarations for that selector
     }
     return done;
   };
   const apply = (el, st) => {
-    if (!el || !st) return;
-    if (el.__cardStylesFor === st && el.__cardStylesDone) return;
-    el.__cardStylesFor = st; el.__cardStylesDone = false;
-    const run = i => { if (el.__cardStylesFor !== st) return; if (level(el.shadowRoot, st)) { el.__cardStylesDone = true; return; }
-      if (i + 1 < RETRY.length) setTimeout(() => run(i + 1), RETRY[i + 1] - RETRY[i]); };
+    if (!el || el.__cardStylesFor?.styles === st || (!st && !el.__cardStylesFor)) return;
+    const job = el.__cardStylesFor = { styles: st };
+    if (!st) { replaceSheets(el, new Map()); return; }
+    const run = i => {
+      if (el.__cardStylesFor !== job) return;
+      const roots = new Map(), done = level(roots, el.shadowRoot, st);
+      replaceSheets(el, roots);
+      if (!done && i + 1 < RETRY.length) setTimeout(() => run(i + 1), RETRY[i + 1] - RETRY[i]);
+    };
     if (el.updateComplete && typeof el.updateComplete.then === "function") el.updateComplete.then(() => run(0), () => run(0)); else run(0);
   };
   const stylesOf = c => (c && typeof c === "object" && c.type !== "custom:bubble-card" ? c.styles : undefined);   // Bubble Card reads its own `styles` (CSS with JS / Jinja templates)
   // style_vars: CSS variables from entity states / attributes, set on the card element (they inherit into its shadow root)
   const setVars = (el, sv, hass) => {
-    if (!el || !sv || typeof sv !== "object" || !hass || !hass.states) return;
-    const prev = el.__cardStylesVars || (el.__cardStylesVars = {});
-    for (const [name, d] of Object.entries(sv)) {
-      if (!d || typeof d !== "object") continue;
-      const st = hass.states[d.entity];
+    if (!el) return;
+    const prev = el.__cardStylesVars || (el.__cardStylesVars = new Map());
+    const vars = Object.entries(sv || {}).filter(([, d]) => d && typeof d === "object");
+    const names = new Set(vars.map(([name]) => "--" + name.replace(/^--/, "")));
+    for (const [prop, old] of prev) {
+      if (names.has(prop)) continue;
+      if (old.inline) el.style.setProperty(prop, old.inline, old.priority); else el.style.removeProperty(prop);
+      prev.delete(prop);
+    }
+    for (const [name, d] of vars) {
+      const st = hass?.states?.[d.entity];
       let v = !st ? undefined : d.attribute ? st.attributes[d.attribute] : st.state;
       v = v === undefined || v === null ? undefined : String(v);
       if (d.map && typeof d.map === "object") {   // "*" = any other (present) value; default = missing value
@@ -65,8 +94,14 @@
         v = v === undefined ? (d.default !== undefined ? String(d.default) : undefined) : has(v) ? String(d.map[v]) : has("*") ? String(d.map["*"]) : (d.default !== undefined ? String(d.default) : v);
       }
       else if (v === undefined && d.default !== undefined) v = String(d.default);
-      if (prev[name] === v) continue; prev[name] = v;
       const prop = "--" + name.replace(/^--/, "");
+      let record = prev.get(prop);
+      if (!record) {
+        record = { inline: el.style.getPropertyValue(prop), priority: el.style.getPropertyPriority(prop) };
+        prev.set(prop, record);
+      }
+      if ("value" in record && record.value === v) continue;
+      record.value = v;
       if (v === undefined || v === "") el.style.removeProperty(prop); else el.style.setProperty(prop, v);
     }
   };
@@ -93,14 +128,20 @@
   };
   const trackRow = (hc, el, st) => {
     const s = typeof st === "string" ? st : JSON.stringify(st), row = /data-full-row/.test(s), fit = /--fit-name/.test(s);
-    if (!el || hc.__cardStylesRow === el || !(row || fit) || typeof ResizeObserver === "undefined") return;
-    if (hc.__cardStylesRO) hc.__cardStylesRO.disconnect();
-    hc.__cardStylesRow = el;
+    const key = Number(row) + 2 * Number(fit), prev = hc.__cardStylesRow;
+    if (prev?.el === el && prev.key === key) return;
+    if (hc.__cardStylesRO) { hc.__cardStylesRO.disconnect(); hc.__cardStylesRO = null; }
+    if (prev?.el) {
+      prev.el.removeAttribute("data-full-row");
+      if (prev.key & 2) nameOf(prev.el.shadowRoot)?.[0].style.removeProperty("font-size");
+    }
+    hc.__cardStylesRow = { el, key };
+    if (!el || !key || typeof ResizeObserver === "undefined") return;
     let rowEl = null;
     const ro = hc.__cardStylesRO = new ResizeObserver(() => { const p = rowOf(hc); if (p && p !== rowEl) { if (rowEl) ro.unobserve(rowEl); ro.observe(rowEl = p); }
       const w = hc.offsetWidth, pw = p ? p.clientWidth : 0, full = pw > 0 && w >= pw * 0.9;
       if (row) el.toggleAttribute("data-full-row", full);
-      if (fit && !fitName(el) && el.updateComplete) el.updateComplete.then(() => requestAnimationFrame(() => fitName(el))); });
+      if (fit && !fitName(el) && el.updateComplete) el.updateComplete.then(() => requestAnimationFrame(() => { if (hc.__cardStylesRO === ro) fitName(el); })); });
     ro.observe(hc);
   };
   // 1) hui-card: after it has built / updated its card, style the card element
@@ -108,9 +149,15 @@
     const P = C && C.prototype; if (!P || P.__cardStyles) return; P.__cardStyles = true;
     const up = P.updated;
     P.updated = function () { const r = up ? up.apply(this, arguments) : undefined; const c = this.config || this._config, st = stylesOf(c);
-      const el = (st || (c && c.style_vars)) ? this._element || this.firstElementChild || (this.shadowRoot && this.shadowRoot.firstElementChild) : null;
-      if (st) { apply(el, st); trackRow(this, el, st); }
-      if (c && c.style_vars) setVars(el, c.style_vars, this.hass || (el && el.hass));   // every hass update: only changed variables are written
+      const el = this._element || this.firstElementChild || this.shadowRoot?.firstElementChild;
+      const old = this.__cardStylesElement;
+      if (old && old !== el) { apply(old, undefined); setVars(old, undefined); }
+      this.__cardStylesElement = st || c?.style_vars ? el : null;
+      if (this.__cardStylesElement || old === el) {
+        apply(el, st);
+        setVars(el, c?.style_vars, this.hass || el?.hass);
+      }
+      trackRow(this, this.__cardStylesElement, st);
       return r; };
   };
   customElements.whenDefined("hui-card").then(() => patchHuiCard(customElements.get("hui-card")));
@@ -118,8 +165,11 @@
   const patchCard = C => {
     const P = C && C.prototype; if (!P || typeof P.setConfig !== "function" || P.__cardStylesSC) return; P.__cardStylesSC = true;
     const sc = P.setConfig;
-    P.setConfig = function (c) { const r = sc.apply(this, arguments); const st = stylesOf(c); if (st) apply(this, st);
-      this.__cardStylesSV = c && c.style_vars; if (this.__cardStylesSV) followHass(this); return r; };
+    P.setConfig = function (c) { const r = sc.apply(this, arguments); apply(this, stylesOf(c));
+      this.__cardStylesSV = c && c.style_vars;
+      if (this.__cardStylesSV) followHass(this);
+      if (this.__cardStylesVars || this.__cardStylesSV) setVars(this, this.__cardStylesSV, this.hass ?? this.__cardStylesLastHass);
+      return r; };
   };
   // style_vars on a card created outside hui-card (e.g. the card inside a conditional card): follow its own hass, per instance
   // (set up here, after construction: Lit defines its property accessors only when the first element is created)
@@ -129,7 +179,7 @@
     const cur = el.hass;
     if (hd && (hd.set || hd.get)) {
       Object.defineProperty(el, "hass", { configurable: true, enumerable: true, get() { return hd.get ? hd.get.call(this) : hd.value; },
-        set(v) { if (hd.set) hd.set.call(this, v); else hd.value = v; if (this.__cardStylesSV) setVars(this, this.__cardStylesSV, v); } });
+        set(v) { this.__cardStylesLastHass = v; if (hd.set) hd.set.call(this, v); else hd.value = v; if (this.__cardStylesSV) setVars(this, this.__cardStylesSV, v); } });
     } else {
       let val = cur; Object.defineProperty(el, "hass", { configurable: true, enumerable: true, get() { return val; }, set(v) { val = v; if (this.__cardStylesSV) setVars(this, this.__cardStylesSV, v); } });
     }

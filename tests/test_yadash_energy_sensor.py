@@ -50,7 +50,7 @@ def test_ev_charge_cost_leaves_today_unknown_until_the_recorder_reports(monkeypa
 
         recorder = sys.modules["homeassistant.components.recorder"]
         monkeypatch.setattr(recorder, "get_instance", lambda _: SimpleNamespace(async_add_executor_job=executor))
-        monkeypatch.setattr(mod, "dt_util", SimpleNamespace(start_of_local_day=lambda: MID))
+        monkeypatch.setattr(mod, "dt_util", SimpleNamespace(start_of_local_day=lambda: MID, now=lambda: MID + timedelta(hours=3)))
         monkeypatch.setattr(mod, "time", SimpleNamespace(time=lambda: ST + 600))
         stats = {ev: [(ST - 300, 0)]}
         monkeypatch.setattr(mod, "_stats", lambda *args: stats)
@@ -223,5 +223,35 @@ def test_town_lookup_rechecks_latest_position_after_inflight_request(monkeypatch
             assert seen == [51.5, 52.0] and sensor.extra_state_attributes["places"][person] == "New town"
 
         asyncio.run(run())
+    finally:
+        _cleanup(saved)
+
+
+def test_refresh_coalesces_and_discards_late_results():
+    from unittest.mock import AsyncMock, Mock
+
+    mod, saved = _load()
+    try:
+        mod.dt_util = SimpleNamespace(start_of_local_day=lambda: MID, now=lambda: MID + timedelta(days=1))
+        sys.modules["homeassistant.components.recorder"].get_instance = lambda h: SimpleNamespace(
+            async_add_executor_job=AsyncMock(return_value={}))
+        for cls in (mod.EnergyTodaySensor, mod.EvChargeCostSensor):
+            tasks = []
+            hass = SimpleNamespace(states={}, data={}, async_create_task=tasks.append, config=SimpleNamespace(currency="EUR"))
+            mgr = SimpleNamespace(entry=SimpleNamespace(entry_id="e"), result={"ev_cost": {"energy": ["in"], "price": "p"}})
+            sensor = cls(hass, mgr)
+            sensor.hass = hass
+            sensor._prefs = AsyncMock(return_value=PREFS)
+            sensor.async_write_ha_state = Mock()
+            asyncio.run(sensor._refresh())
+            assert sensor._again
+            sensor.async_write_ha_state.assert_not_called()
+            sensor._request(True)
+            sensor._request(True)
+            assert len(tasks) == 1
+            sensor._refresh = AsyncMock()
+            asyncio.run(sensor.async_will_remove_from_hass())
+            asyncio.run(tasks.pop())
+            sensor._refresh.assert_not_called()
     finally:
         _cleanup(saved)

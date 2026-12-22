@@ -54,3 +54,108 @@ def test_merged_favorite_tag():
 
 def test_long_press_does_not_lift_the_cover():
     assert ".t img{pointer-events:none;-webkit-touch-callout:none;-webkit-user-drag:none}" in JS
+
+
+def test_top_up_rechecks_playback_after_lookup_and_each_add(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as NS
+
+    import ha_stub
+    topup = ha_stub.load("custom_components.yadash.cards.sonos_cards.topup")
+    monkeypatch.setattr(topup, "keep_playing_on", lambda _: True)
+    speaker, member = "media_player.sonos", "media_player.member"
+    tracks = [{"provider_mappings": [{"provider_domain": "apple_music", "item_id": str(i)}]} for i in [31, 32]]
+
+    async def verify(change):
+        attrs = {"group_members": [speaker, member], "media_content_id": "song%253a30", "queue_position": 1}
+        states = {eid: NS(state="playing", attributes=dict(attrs)) for eid in (speaker, member)}
+        calls = []
+
+        async def service(domain, action, data, **kwargs):
+            if action == "get_queue":
+                return {speaker: []}
+            calls.append(data["entity_id"])
+            if change == "after_append":
+                states[speaker].attributes["queue_position"] = 2
+
+        async def lookup(*args):
+            if change == "during_lookup":
+                states[speaker].attributes["media_content_id"] = "song%3a80"
+            if change == "regroup":
+                states[member].attributes["group_members"] = [member]
+            return tracks
+
+        monkeypatch.setattr(topup, "ma_call", lookup)
+        hass = NS(states=states, data={}, services=NS(async_call=service))
+        added = await topup.async_top_up(hass, member, "30")
+        assert added == len(calls)
+        assert calls == [speaker] * {"during_lookup": 0, "regroup": 0, "after_append": 1, None: 2}[change]
+
+    for change in ("during_lookup", "regroup", "after_append", None):
+        asyncio.run(verify(change))
+
+
+def test_explicit_music_assistant_entry_never_falls_through_to_another_server():
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock, MagicMock
+
+    import ha_stub
+    api = ha_stub.load("custom_components.yadash.cards.sonos_cards.ma_api")
+    main, secondary = AsyncMock(return_value="main"), AsyncMock(return_value="secondary")
+    def entry(entry_id, handler):
+        return NS(entry_id=entry_id, disabled_by=None, runtime_data=NS(mass=NS(send_command=handler)), data={})
+    hass = NS(config_entries=NS(async_entries=lambda _: [entry("main", main), entry("secondary", secondary)]),
+              services=MagicMock())
+    assert asyncio.run(api.ma_call(hass, "providers", entry_id="secondary")) == "secondary"
+    with pytest.raises(api.MaUnavailable, match="selected"):
+        asyncio.run(api.ma_call(hass, "providers", entry_id="retired"))
+    main.assert_not_awaited()
+    secondary.assert_awaited_once()
+    hass.services.has_service.assert_not_called()
+
+
+def test_simultaneous_preference_writes_compare_and_commit_per_user(monkeypatch):
+    import asyncio
+    import sys
+    from types import SimpleNamespace as NS
+
+    import ha_stub
+    api = ha_stub.load("custom_components.yadash.cards.sonos_cards.ma_api", websocket_handlers=True)
+    records = {user: {} for user in ("first", "second")}
+    results = {}
+
+    async def scenario():
+        started, allow_commit = asyncio.Event(), asyncio.Event()
+
+        async def user_store(hass, user_id):
+            data = records[user_id]
+            async def write(key, value):
+                started.set()
+                await allow_commit.wait()
+                data[key] = value
+            return NS(data=data, async_set_item=write)
+
+        monkeypatch.setitem(sys.modules, "homeassistant.components.frontend.storage",
+                            NS(async_user_store=user_store))
+        hass = NS(data={})
+
+        async def write(user, msg_id, before, value):
+            conn = NS(user=NS(id=user), send_result=lambda i, r: results.update({i: r}))
+            await api.ws_save_preferences(hass, conn, {"id": msg_id, "before": before, "value": value})
+
+        first = asyncio.create_task(write("first", 1, {}, {"list": "Radio"}))
+        await started.wait()
+        pending = asyncio.create_task(write("first", 2, {}, {"hist": ["test"]}))
+        await asyncio.sleep(0)
+        allow_commit.set()
+        await asyncio.gather(first, pending)
+        before = results[2]["value"]
+        await write("first", 3, before, {**before, "hist": ["test"]})
+        await write("second", 4, {}, {"list": "Playlists"})
+
+    asyncio.run(scenario())
+    assert results == {1: {"saved": True}, 2: {"saved": False, "value": {"list": "Radio"}},
+                       3: {"saved": True}, 4: {"saved": True}}
+    assert records == {"first": {"sonos_favorites": {"list": "Radio", "hist": ["test"]}},
+                       "second": {"sonos_favorites": {"list": "Playlists"}}}

@@ -216,6 +216,7 @@ class EnergyTodaySensor(RestoreEntity, SensorEntity):
         self._attr_native_value = None
         self._attrs: dict[str, Any] = {}
         self._busy = False; self._again = False; self._failed = False; self._later = None; self._last = 0.0
+        self._removed = False
 
     @property
     def native_unit_of_measurement(self) -> str | None:
@@ -256,6 +257,7 @@ class EnergyTodaySensor(RestoreEntity, SensorEntity):
     def _on_started(self, _hass=None) -> None: self._request(True)
 
     async def async_will_remove_from_hass(self) -> None:
+        self._removed = True
         if self._later: self._later(); self._later = None
 
     async def _prefs(self):
@@ -265,11 +267,14 @@ class EnergyTodaySensor(RestoreEntity, SensorEntity):
     @callback
     def _request(self, now: bool = False) -> None:
         """Ask for a recompute: at most one running, state changes at most once a minute (a trailing run lands the last)."""
+        if self._removed: return
         if self._busy: self._again = True; return
         wait = 0 if now else 60 - (time.monotonic() - self._last)
         if wait > 0:
             if self._later is None: self._later = async_call_later(self.hass, wait, self._trail)
             return
+        if self._later: self._later(); self._later = None
+        self._busy = True
         self.hass.async_create_task(self._run())
 
     @callback
@@ -277,7 +282,7 @@ class EnergyTodaySensor(RestoreEntity, SensorEntity):
         self._later = None; self._request(True)
 
     async def _run(self) -> None:
-        self._busy = True
+        if self._removed: return
         try:
             await self._refresh()
         except Exception:  # noqa: BLE001 - the dashboard shows no cost, never an error
@@ -298,7 +303,6 @@ class EnergyTodaySensor(RestoreEntity, SensorEntity):
         stats = await rec.async_add_executor_job(_stats, self.hass, start, w["energy"] + w["cost"])
         pts = await rec.async_add_executor_job(_history, self.hass, start, w["price"]) if w["price"] else {}
         end = _local_day_end(start)
-        prices = {e: E.hourly_prices(v, st, end) for e, v in pts.items()}
         now_price, units = {}, {}
         for e in w["price"]:
             x = self.hass.states.get(e)
@@ -306,11 +310,16 @@ class EnergyTodaySensor(RestoreEntity, SensorEntity):
             units[e] = x.attributes.get("unit_of_measurement")
             try: now_price[e] = float(x.state)
             except (TypeError, ValueError): pass
-        res = E.compute(p, st, end, {k: stats.get(k) for k in w["energy"]}, {k: stats.get(k) for k in w["cost"]}, prices, now_price, cs, units)
+        res = E.compute(p, st, end, {k: stats.get(k) for k in w["energy"]}, {k: stats.get(k) for k in w["cost"]},
+                        now_price=now_price, cost_sensors=cs, units=units, price_history=pts)
         gas = next((it["energy"] for it in p["gas"]), None)
         gx = self.hass.states.get(gas) if gas else None
         res["gas_unit"] = gx.attributes.get("unit_of_measurement") if gx else None
-        res["day"] = dt_util.now().date().isoformat()
+        if self._removed: return
+        if start.date() != dt_util.now().date():
+            self._again = True
+            return
+        res["day"] = start.date().isoformat()
         res["sources"] = {k: len(v) for k, v in p.items()}
         self._attr_native_value = res.pop("cost")
         self._attrs = res
@@ -380,6 +389,10 @@ class EvChargeCostSensor(EnergyTodaySensor):
             sm["cost"] = None
         if not V.has_meter_data(stats, ev, y0.timestamp(), day0.timestamp()):
             sm["before"] = None
+        if self._removed: return
+        if day0.date() != dt_util.now().date():
+            self._again = True
+            return
         day = day0.date().isoformat()
         yesterday = y0.date().isoformat()
         md = V.month_days(self._attrs.get("month_days"), day, sm["cost"], yesterday, sm["before"])

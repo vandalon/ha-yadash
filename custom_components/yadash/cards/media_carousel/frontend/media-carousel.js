@@ -90,10 +90,13 @@
     getGridOptions() { return { columns: 12, rows: "auto" }; }
     setConfig(c) {
       if (!c || !Array.isArray(c.slides) || !c.slides.length) throw new Error("media-carousel: `slides` is required");
-      const same = this._c && JSON.stringify(this._c.slides) === JSON.stringify(c.slides);
+      if (this._c && JSON.stringify(this._c) === JSON.stringify(c)) return;
+      const same = this._c && this._c.entity === c.entity && this._c.static === c.static &&
+        JSON.stringify(this._c.slides) === JSON.stringify(c.slides);
+      this._resetInteraction();
       this._c = c;
       if (c.gap !== undefined) this.style.setProperty("--media-carousel-gap", typeof c.gap === "number" ? c.gap + "px" : c.gap); else this.style.removeProperty("--media-carousel-gap");
-      if (!same) this._build();
+      if (!same) this._build(); else this._sync();
       this._watchScreens();
     }
     set hass(h) {
@@ -115,11 +118,43 @@
     }
     connectedCallback() {   // on_load: once per page load (or card mount) and when the app comes back after a while
       this._watchScreens();
-      if (!this._llc) { this._llc = e => { const o = e.detail && e.detail.media_carousel; if (o === undefined) return; e.stopPropagation(); const i = this._slides ? this._slides.findIndex(x => String(x.option) === String(o)) : -1; if (i >= 0) { this._pend = { i, until: Date.now() + 4000 }; this._slideTo(i, i > this._cur ? 1 : -1, 0, () => this._select(o)); } }; this.addEventListener("ll-custom", this._llc); }   // a chip in a slide (tap_action fire-dom-event, media_carousel: option) jumps to that slide
+      for (const type of ["pointerup", "pointercancel", "touchend", "touchcancel"]) addEventListener(type, this._lift, true);
+      if (!this._llc) { this._llc = e => { const o = e.detail && e.detail.media_carousel; if (o === undefined) return; e.stopPropagation(); const i = this._slides ? this._slides.findIndex(x => String(x.option) === String(o)) : -1; if (i >= 0) { this._waitFor(i); this._slideTo(i, i > this._cur ? 1 : -1, 0, () => this._select(o)); } }; this.addEventListener("ll-custom", this._llc); }   // a chip in a slide (tap_action fire-dom-event, media_carousel: option) jumps to that slide
       if (!this._loaded) { this._loaded = true; this._loadPending = true; }
+      if (this._hass && this._c) this.hass = this._hass;
       if (!this._vis) { this._vis = () => { if (document.hidden) this._hiddenAt = Date.now(); else if (this._hiddenAt && Date.now() - this._hiddenAt > 60000) { this._hiddenAt = 0; this._loadPending = true; if (this._hass) { this._loadPending = false; this._onLoad(); } } }; document.addEventListener("visibilitychange", this._vis); }
     }
-    disconnectedCallback() { this._clearScreens(); if (this._vis) { document.removeEventListener("visibilitychange", this._vis); this._vis = null; } }
+    disconnectedCallback() {
+      this._resetInteraction();
+      this._clearScreens();
+      for (const type of ["pointerup", "pointercancel", "touchend", "touchcancel"]) removeEventListener(type, this._lift, true);
+      if (this._vis) { document.removeEventListener("visibilitychange", this._vis); this._vis = null; }
+    }
+    _waitFor(i) {
+      clearTimeout(this._selectionTimer);
+      const pending = this._pend = { i };
+      this._selectionTimer = setTimeout(() => {
+        if (this._pend !== pending) return;
+        this._pend = null;
+        this._sync();
+      }, 4000);
+    }
+    _resetInteraction() {
+      this._endGesture?.();
+      for (const timer of [this._selectionTimer, this._syncT, this._liveT]) clearTimeout(timer);
+      this._pend = this._touch = null;
+      this._anim = this._drag = false;
+      this._cancelMotion();
+      this._slides.forEach(s => { s.el.classList.remove("peek"); s.el.style.transform = ""; });
+      this._vp.style.overflow = "";
+    }
+    _cancelMotion() {
+      const motion = this._motion;
+      this._motion = null;
+      motion?.animations.forEach(animation => animation.cancel());
+      this._vp.classList.remove("anim");
+      this._vp.style.height = "";
+    }
     _clearScreens() {
       for (const query of this._screens || []) query.removeEventListener("change", this._screenChanged);
       this._screens = [];
@@ -148,7 +183,7 @@
       this._dbg(`on_load -> ${r.option} (select ${sel ? sel.state : "?"})`);
       if (sel ? String(sel.state) === String(r.option) : !this._c.entity && String(this._opt) === String(r.option)) return;
       const i = this._slides.findIndex(x => String(x.option) === String(r.option));
-      if (i >= 0) { this._pend = { i, until: Date.now() + 4000 }; this._show(i); }   // show it now, the select follows
+      if (i >= 0) { this._waitFor(i); this._show(i); }   // show it now, the select follows
       this._select(r.option);
     }
     get hass() { return this._hass; }
@@ -213,11 +248,12 @@
       return -1;
     }
     _sync() {
-      if (this._drag || this._anim) return;
+      if (!this._c || this._drag || this._anim) return;
       if (this._touch && Date.now() - this._touch < 10000 && !this._pend) { clearTimeout(this._syncT); this._syncT = setTimeout(() => this._sync(), 400); return; }   // a finger on the carousel: no switch under it (Auto rules), again once it lifts
       const a = this._active();
       if (this._pend) {   // after a swipe: stay on the chosen slide until the select caught up (or 4 s)
-        if (a === this._pend.i || Date.now() > this._pend.until) this._pend = null; else return;
+        if (a !== this._pend.i) return;
+        clearTimeout(this._selectionTimer); this._pend = null;
       }
       if (a === this._cur) return;
       if (this._cur < 0 || a < 0 || !this.isConnected || this._static()) { this._show(a); return; }   // static: no slide animation
@@ -233,8 +269,9 @@
     }
     // animate from the current slide to slide i; dir 1 = it comes in from the right; dx = where the finger left the current one
     _slideTo(i, dir, dx, after) {
+      if (this._motion) { this._cancelMotion(); this._show(this._cur); this._drag = false; }
       const cur = this._slides[this._cur], nxt = this._slides[i], W = this._vp.offsetWidth || innerWidth;
-      if (!cur || !nxt) { this._show(i); if (after) after(); return; }
+      if (!cur || !nxt || cur === nxt || this._static()) { this._anim = false; this._show(i); if (after) after(); return; }
       this._fresh(i);
       this._anim = true; this.style.display = "";
       const h0 = cur.el.offsetHeight;
@@ -242,10 +279,11 @@
       this._vp.style.height = h0 + "px"; this._vp.classList.add("anim"); this._vp.offsetHeight;
       this._vp.style.height = h1 + "px";
       const a1 = cur.el.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${-dir * W}px)` }], { duration: MS, easing: EASE, fill: "forwards" });
-      nxt.el.animate([{ transform: `translateX(${dir * W + dx}px)` }, { transform: "translateX(0)" }], { duration: MS, easing: EASE, fill: "forwards" });
-      a1.finished.catch(() => {}).then(() => {
-        this._slides.forEach(s => s.el.getAnimations().forEach(x => x.cancel()));
-        this._vp.classList.remove("anim"); this._vp.style.height = "";
+      const a2 = nxt.el.animate([{ transform: `translateX(${dir * W + dx}px)` }, { transform: "translateX(0)" }], { duration: MS, easing: EASE, fill: "forwards" });
+      const motion = this._motion = { animations: [a1, a2] };
+      Promise.allSettled(motion.animations.map(a => a.finished)).then(() => {
+        if (this._motion !== motion || !this.isConnected) return;
+        this._cancelMotion();
         this._anim = false; this._show(i);
         if (after) after();
         this._sync();
@@ -263,7 +301,15 @@
       const h = this._hass, e = this._c.entity; if (opt === undefined) return;
       if (!e) { this._opt = String(opt); this._sync(); return; }   // no select: the carousel's own state
       if (!h) return;
-      h.callService(e.split(".")[0] === "select" ? "select" : "input_select", "select_option", { entity_id: e, option: String(opt) });
+      const pending = this._pend;
+      const failed = () => {
+        if (!pending || this._pend !== pending) return;
+        clearTimeout(this._selectionTimer); this._pend = null; this._sync();
+      };
+      try {
+        Promise.resolve(h.callService(e.split(".")[0] === "select" ? "select" : "input_select",
+          "select_option", { entity_id: e, option: String(opt) })).catch(failed);
+      } catch (e) { failed(); }
     }
     _wire() {   // pointer drag on the strip: the current slide and its neighbour follow the finger
       const vp = this._vp; let g = null;
@@ -310,15 +356,21 @@
           cur.el.style.transform = ""; this._slides[j].el.style.transform = "";
           vp.style.overflow = "";
           this._drag = false;
-          this._pend = { i: j, until: Date.now() + 4000 };
+          this._waitFor(j);
           const opt = this._slides[j].option;
           this._slideTo(j, dir, dx, () => this._select(opt));
         } else {   // spring back: every moved slide eases back to where it was parked
           const xs = el => { const m = /translateX\((-?[\d.]+)px\)/.exec(el.style.transform || ""); return m ? +m[1] : 0; };
           const moved = [cur.el, ...[was.next, was.prev].filter((k, n, l) => k >= 0 && l.indexOf(k) === n).map(k => this._slides[k].el)];
-          const done = moved.map(el => { const x = xs(el), to = el === cur.el ? 0 : (x > 0 ? was.W : -was.W); el.style.transform = `translateX(${to}px)`;
-            return el.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${to}px)` }], { duration: 180, easing: "ease-out" }).finished.catch(() => {}); });
-          Promise.all(done).then(() => { cur.el.style.transform = ""; reset(was); this._drag = false; this._sync(); });
+          const animations = moved.map(el => {
+            const x = xs(el), to = el === cur.el ? 0 : (x > 0 ? was.W : -was.W); el.style.transform = `translateX(${to}px)`;
+            return el.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${to}px)` }], { duration: 180, easing: "ease-out" });
+          });
+          const motion = this._motion = { animations };
+          Promise.allSettled(animations.map(a => a.finished)).then(() => {
+            if (this._motion !== motion || !this.isConnected) return;
+            this._cancelMotion(); cur.el.style.transform = ""; reset(was); this._drag = false; this._sync();
+          });
         }
       };
       const cancel = e => { if (!g || e.pointerId !== g.id) return; const was = end(); if (was && was.on) { this._slides[this._cur].el.style.transform = ""; reset(was); this._drag = false; this._sync(); } };
@@ -330,9 +382,10 @@
         g = { id, x0: x, y0: y, t0: Date.now(), on: false, dx: 0 };
         return true;
       };
-      const down = () => { this._touch = Date.now(); }, lift = () => { if (this._touch) { this._touch = 0; this._touchEnd = Date.now(); } };   // any touch on the carousel (also on a slider or a button): no live pick meanwhile
+      this._endGesture = end;
+      const down = () => { this._touch = Date.now(); };
+      this._lift = () => { if (this._touch) { this._touch = 0; this._touchEnd = Date.now(); } };   // any touch on the carousel (also on a slider or a button): no live pick meanwhile
       vp.addEventListener("pointerdown", down, true); vp.addEventListener("touchstart", down, { capture: true, passive: true });
-      for (const t of ["pointerup", "pointercancel", "touchend", "touchcancel"]) addEventListener(t, lift, true);
       vp.addEventListener("pointerdown", e => {   // mouse / pen; fingers use touch events (iOS: the same path the pop-up swipe uses)
         if (e.pointerType === "touch" || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
         if (start(e.pointerId, e.clientX, e.clientY, e.composedPath())) { addEventListener("pointermove", move, true); addEventListener("pointerup", up, true); addEventListener("pointercancel", cancel, true); }

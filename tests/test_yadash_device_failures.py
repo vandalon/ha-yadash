@@ -3,6 +3,8 @@ import asyncio
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 import ha_stub
 
 
@@ -19,15 +21,27 @@ def test_channel_scan_keeps_identically_named_channels_and_stops_at_the_right_nu
     assert step.await_count == 3
 
 
-def test_failed_channel_scan_restores_the_original_app(monkeypatch):
+@pytest.mark.parametrize("scenario", ["no_signal", "queued_stop", "stop_during_launch", "failed_launch"])
+def test_channel_scan_cancellation_and_restoration(monkeypatch, scenario):
     mod = ha_stub.load("custom_components.yadash.cards.webos_pointer", websocket_handlers=True)
     services, commands, tasks = {}, {}, []
     entity = "media_player.demo"
     state = NS(state="on", attributes={"app_id": "original"})
 
+    connection = NS(send_result=MagicMock())
+
+    async def action(name):
+        await commands["ws_scan"](hass, connection, {"entity_id": entity, "id": 1, "action": name})
+        return connection.send_result.call_args.args[1]
+
     async def call(domain, service, data, **kwargs):
         if domain == "webostv" and service == "command":
             state.attributes["app_id"] = data["payload"]["id"]
+            if state.attributes["app_id"] != "original":
+                if scenario == "stop_during_launch":
+                    await action("stop")
+                if scenario == "failed_launch":
+                    raise RuntimeError("launch failed")
 
     async def no_wait(_):
         return None
@@ -45,13 +59,23 @@ def test_failed_channel_scan_restores_the_original_app(monkeypatch):
     async def run():
         await mod.async_setup_backend(hass)
         await services["webos_scan_channels"](NS(data={"entity_id": entity}))
+        if scenario == "queued_stop":
+            state.state = "off"
+            assert (await action("start"))["running"]
+            state.state = "on"
+            await action("stop")
         await tasks.pop()
-        connection = NS(send_result=MagicMock())
-        await commands["ws_scan"](hass, connection, {"entity_id": entity, "id": 1, "action": "status"})
-        return connection.send_result.call_args.args[1]
+        return await action("status")
 
     status = asyncio.run(run())
-    assert status == {"running": False, "found": 0, "error": "The TV shows no channel (no signal or no channels)"}
+    assert not status["running"] and status["found"] == 0
+    if scenario == "queued_stop":
+        service.assert_not_called()
+        return
+    if scenario == "no_signal":
+        assert status["error"] == "The TV shows no channel (no signal or no channels)"
+    if scenario == "stop_during_launch":
+        assert not status["error"] and service.await_count == 2
     launches = [c.args[2]["payload"]["id"] for c in service.await_args_list if c.args[:2] == ("webostv", "command")]
     assert launches == [mod.LIVE_TV_APP_ID, "original"]
 
@@ -80,3 +104,37 @@ def test_apple_icon_lookup_distinguishes_failure_from_a_known_miss():
     assert asyncio.run(mod.lookup_icons(session, [app], "us", cache)) == {app: None}
     assert asyncio.run(mod.lookup_icons(session, [app], "us", cache)) == {app: None}
     assert session.get.call_count == 3
+
+
+def test_apple_icon_retry_flag_only_for_transient_failures(monkeypatch, tmp_path):
+    import sys
+
+    mod = ha_stub.load("custom_components.yadash.cards.apple_tv_remote", websocket_handlers=True)
+    commands = {}
+    app = NS(name="Demo", identifier="org.demo.app")
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.aiohttp_client", NS(async_get_clientsession=lambda _: None))
+    monkeypatch.setitem(sys.modules, mod.__name__ + ".icons", NS(wanted=lambda *_: True))
+    atv = NS(apps=NS(app_list=AsyncMock(return_value=[app])))
+    registry = NS(async_get=lambda _: NS(platform="apple_tv", config_entry_id="tv"))
+    monkeypatch.setattr(mod.er, "async_get", lambda _: registry)
+    monkeypatch.setattr(mod, "lookup_icons", AsyncMock(side_effect=[{}, {app.identifier: None}]))
+    monkeypatch.setattr(mod, "async_serve", AsyncMock())
+    monkeypatch.setattr(mod.websocket_api, "require_admin", lambda f: f)
+    monkeypatch.setattr(mod.websocket_api, "async_register_command", lambda _, f: commands.update({f.__name__: f}))
+
+    async def execute(fn, *args):
+        return fn(*args)
+
+    hass = NS(config=NS(country="NL", path=lambda _: str(tmp_path)), async_add_executor_job=execute,
+              config_entries=NS(async_get_entry=lambda _: NS(runtime_data=NS(atv=atv))),
+              http=NS(async_register_static_paths=AsyncMock()))
+
+    async def run():
+        await mod.async_setup_backend(hass)
+        conn = MagicMock()
+        for retry in (True, False, False):
+            await commands["ws_app_icons"](hass, conn, {"id": 1, "entity_id": "media_player.tv", "apple": False})
+            assert conn.send_result.call_args.args[1]["retry"] is retry
+        assert mod.lookup_icons.await_count == 2
+
+    asyncio.run(run())

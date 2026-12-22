@@ -245,3 +245,34 @@ def test_migrate_entry_moves_old_options_and_refuses_a_newer_version(monkeypatch
     old = NS(version=1, options={"general": {"title": "T"}, "access": {}})
     assert asyncio.run(Y.async_migrate_entry(hass, old)) is True
     assert updates and updates[0]["version"] == 5 and updates[0]["options"]["general"]["title"] == "T"
+
+
+def test_fold_migration_reads_a_stored_state_and_updates_before_removing(monkeypatch):
+    restore = MagicMock()
+    states = {"switch.room": "on", "switch.floor": "on", "switch.live": "on"}
+    restore.async_get_stored_state.side_effect = lambda eid: NS(state=NS(state=states[eid])) if eid in states else None
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.restore_state", NS(async_get=lambda _: restore))
+    entry = NS(entry_id="yadash", options={"floors": [{"name": "First floor"}]})
+    entities = [
+        NS(domain="switch", entity_id="switch.room", unique_id="yadash_fold_hide_room_kitchen"),
+        NS(domain="switch", entity_id="switch.floor", unique_id="yadash_fold_hide_first_floor"),
+        NS(domain="switch", entity_id="switch.live", unique_id="yadash_fold_hide_room_hall"),
+        NS(domain="switch", entity_id="switch.unknown", unique_id="yadash_fold_hide_room_office"),
+    ]
+    events = []
+    registry = NS(async_remove=lambda eid: events.append(eid))
+    monkeypatch.setattr(Y.er, "async_get", lambda _: registry)
+    monkeypatch.setattr(Y.er, "async_entries_for_config_entry", lambda *_: entities)
+    def update(config, *, options):
+        events.append("save")
+        config.options = options
+    hass = NS(states={"switch.floor": NS(state="unavailable"), "switch.live": NS(state="off")},
+              config_entries=NS(async_update_entry=update))
+
+    Y._migrate_fold_switches(hass, entry)
+    assert events == ["save", "switch.room", "switch.floor", "switch.live"]
+    assert entry.options["rooms"] == {"kitchen": {"include": False}}
+    assert entry.options["floors"] == [{"name": "First floor", "hidden": True}]
+    events.clear()
+    Y._remove_stale_entities(hass, entry)
+    assert events == []

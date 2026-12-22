@@ -61,11 +61,12 @@ def test_names_we_import_exist():
         "homeassistant.components.lovelace.const": ["LOVELACE_DATA"],
         "homeassistant.components.lovelace.dashboard": ["LovelaceStorage"],
         "homeassistant.components.frontend": ["async_register_built_in_panel", "async_remove_panel"],
+        "homeassistant.components.frontend.storage": ["async_user_store"],
         "homeassistant.components.websocket_api": ["websocket_command", "async_response", "require_admin", "event_message", "async_register_command"],
         "homeassistant.helpers.start": ["async_at_started"],
         "homeassistant.helpers.debounce": ["Debouncer"],
         "homeassistant.helpers.dispatcher": ["async_dispatcher_send", "async_dispatcher_connect"],
-        "homeassistant.helpers.restore_state": ["async_get"],
+        "homeassistant.helpers.restore_state": ["async_get", "RestoreStateData"],
         "homeassistant.helpers.event": ["TrackTemplate", "async_track_template_result", "async_call_later"],
         "homeassistant.helpers.area_registry": ["EVENT_AREA_REGISTRY_UPDATED"],
         "homeassistant.helpers.device_registry": ["EVENT_DEVICE_REGISTRY_UPDATED"],
@@ -84,9 +85,11 @@ def test_call_signatures_we_use():
     from homeassistant.components.lovelace.dashboard import LovelaceStorage
     from homeassistant.helpers.debounce import Debouncer
     from homeassistant.helpers.issue_registry import async_create_issue
+    from homeassistant.helpers.restore_state import RestoreStateData
     assert {"frontend_url_path", "require_admin", "config", "update", "sidebar_title", "sidebar_icon"} <= _params(frontend.async_register_built_in_panel)
     assert {"hass", "config"} <= _params(LovelaceStorage.__init__)
     assert {"async_load", "async_save"} <= {n for n in dir(LovelaceStorage)}
+    assert "entity_id" in _params(RestoreStateData.async_get_stored_state)
     assert {"cooldown", "immediate", "function"} <= _params(Debouncer.__init__)
     assert {"is_fixable", "severity", "translation_key", "translation_placeholders", "data"} <= _params(async_create_issue)
 

@@ -25,10 +25,10 @@
   class YadashVacuumFeature extends HTMLElement {
     constructor() { super(); this.attachShadow({ mode: "open" }); }   // before setConfig: glass.js adopts its track rules into it
     static getStubConfig() { return {}; }
-    setConfig(c) { this._config = c || {}; this._built = false; this._render(); }
+    setConfig(c) { this._close(); this._config = c || {}; this._built = false; this._render(); }
     set hass(h) { this._hass = h; this._render(); }
     get hass() { return this._hass; }
-    set context(c) { this._context = c; this._render(); }
+    set context(c) { if (c?.entity_id !== this._context?.entity_id) this._close(); this._context = c; this._render(); }
     set stateObj(s) { this._so = s; this._render(); }   // hui-card-feature sets it (a getter alone throws there)
     get stateObj() { return (this._hass && this._context && this._hass.states[this._context.entity_id]) || this._so; }
     _mode() { const e = this._config && this._config.mode_entity; return e && this._hass && this._hass.states[e]; }
@@ -82,9 +82,17 @@
         pop.appendChild(row);
       });
       document.body.appendChild(pop);
-      this._off = (e) => { if (!e || e.type !== "pointerdown" || !e.composedPath().includes(pop)) this._close(); };
+      this._off = e => {
+        if (e.type === "pointerdown") {
+          const path = e.composedPath();
+          if (path.includes(pop) || path.includes(btn)) return;
+        }
+        this._close();
+      };
       this._key = (e) => { if (e.key === "Escape") this._close(); };
-      setTimeout(() => { addEventListener("pointerdown", this._off, true); addEventListener("scroll", this._off, true); addEventListener("keydown", this._key); }, 0);
+      addEventListener("pointerdown", this._off, true);
+      addEventListener("scroll", this._off, true);
+      addEventListener("keydown", this._key);
     }
     _close() {
       if (!this._pop) return; this._pop.remove(); this._pop = null;

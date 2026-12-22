@@ -4,7 +4,7 @@
    The width is measured on the page (a ResizeObserver), so it follows the screen size, rotation and a resize in edit mode.
    The card gets the attribute yadash-narrow; its own styles (engine/bubble.py NARROW_CSS) hide the controls.
    A narrow slider works as an on / off button: a tap toggles the light or fan, the icon and a hold keep their own actions. */
-let offs = [], ro = null;
+let offs = [], activeWatch = null;
 const NARROW_PX = 240, SHARE = 0.6;
 const tileInline = c => !!c && c.type === "tile" && c.features_position === "inline" && (c.features || []).length > 0;   // an HA tile with a control in its line (lock, cover, vacuum...)
 const ours = c => !!c && (tileInline(c) || !!c.yadash_one_line || !!c.yadash_glide || c.card_type === "climate" || (c.card_type === "button" && (c.button_type === "slider" || String(c.entity || "").startsWith("vacuum."))));
@@ -15,7 +15,7 @@ const whole = el => {   // a one-line tile (engine/generator.py cost tiles, yada
   if (s.textContent !== s.__ydShown) s.__ydRaw = s.textContent;   // Bubble wrote a new text
   const t = el.hasAttribute("yadash-narrow") ? s.__ydRaw.replace(/\d+[.,]\d+/g, m => String(Math.round(parseFloat(m.replace(",", "."))))) : s.__ydRaw;
   s.__ydShown = t; if (s.textContent !== t) s.textContent = t;
-  if (!s.__ydMo) { s.__ydMo = new MutationObserver(() => whole(el)); s.__ydMo.observe(s, { childList: true, characterData: true, subtree: true }); }
+
 };
 const glide = el => {   // a one-line name that is cut off: when the card comes into view, scroll it to the end and back, once each time
   const n = (el.shadowRoot || el).querySelector(".bubble-name"); if (!n || n.__ydGlide) return;
@@ -36,7 +36,6 @@ const fit = el => {   // a name that is too long first gets a smaller font, down
   n.querySelectorAll("*").forEach(c => c.style.setProperty("font-size", "inherit", "important"));   // an inner part with its own size follows
 };
 const ease = x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
-const seenIn = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) setTimeout(() => { fit(e.target); glide(e.target); }, 300); }), { threshold: 0.9 });
 const cfg = el => el.config || el._config;
 const TILE_CSS = "ha-card{container-type:inline-size}@container (max-width: 239px){hui-card-features{display:none !important}}";   // a narrow tile: no control in its line (it was cut off); CSS, so it follows every width at once
 const tileCss = el => { const r = el.shadowRoot; if (!r || r.querySelector("style[data-yd-narrow]")) return; const st = document.createElement("style"); st.dataset.ydNarrow = ""; st.textContent = TILE_CSS; r.append(st); };
@@ -47,28 +46,74 @@ const measure = el => {
   if (el.localName === "hui-tile-card") { tileCss(el); return; }
   if (el.config && el.config.yadash_one_line) whole(el);
   if (el.config && (el.config.yadash_glide || el.config.yadash_fit_min)) fit(el);
-  if (el.config && el.config.yadash_fit_min && !el.__ydText) {   // an amount that fills in or changes later (a cost template): fit again on each new text
-    const n = (el.shadowRoot || el).querySelector(".bubble-name");
-    if (n) { el.__ydText = true; new MutationObserver(() => fit(el)).observe(n, { childList: true, characterData: true, subtree: true }); }
-  }
-  if (el.config && (el.config.yadash_one_line || el.config.yadash_glide) && !el.__ydSeen) { el.__ydSeen = true; seenIn.observe(el); }
 };
 export function start(api) {
-  const seen = new WeakSet(), inRow = new Map();   // row element -> the cards measured against it
-  const safe = el => { try { measure(el); } catch (err) { console.warn("YADASH narrow:", err); } };   // one card that fails does not stop the others
-  ro = new ResizeObserver(es => es.forEach(e => { if (e.target.localName === "bubble-card" || e.target.localName === "hui-tile-card") safe(e.target); (inRow.get(e.target) || []).forEach(safe); }));
-  const watch = el => { if (seen.has(el) || !ours(cfg(el))) return; seen.add(el); if (el.localName === "hui-tile-card") { tileCss(el); return; } ro.observe(el); const row = rowOf(el);
-    if (row) { if (!inRow.has(row)) { inRow.set(row, []); ro.observe(row); } inRow.get(row).push(el); } };
+  const cards = new Map(), rows = new Map();
+  const safe = el => { try { measure(el); } catch (err) { console.warn("YADASH narrow:", err); } };
+  const ro = new ResizeObserver(entries => entries.forEach(({ target }) => {
+    if (cards.has(target)) watch(target);
+    for (const card of [...(rows.get(target) || [])]) watch(card);
+  }));
+  const io = new IntersectionObserver(entries => entries.forEach(e => {
+    if (e.isIntersecting) setTimeout(() => {
+      if (activeWatch === watch && cards.has(e.target)) { fit(e.target); glide(e.target); }
+    }, 300);
+  }), { threshold: 0.9 });
+  const unrow = (card, row) => {
+    if (!row) return;
+    const set = rows.get(row);
+    set?.delete(card);
+    if (!set?.size) { rows.delete(row); ro.unobserve(row); }
+  };
+  const forget = el => {
+    const data = cards.get(el); if (!data) return;
+    ro.unobserve(el); io.unobserve(el); data.text.disconnect();
+    unrow(el, data.row); cards.delete(el); el.removeAttribute("yadash-narrow");
+    el.shadowRoot?.querySelector("style[data-yd-narrow]")?.remove();
+  };
+  const watch = el => {
+    if (activeWatch !== watch) return;
+    if (!el.isConnected || !ours(cfg(el))) { forget(el); return; }
+    const c = cfg(el), row = rowOf(el);
+    let data = cards.get(el);
+    if (data?.config !== c) {
+      forget(el);
+      data = { config: c, row: null, target: null, text: new MutationObserver(() => safe(el)) };
+      cards.set(el, data); ro.observe(el);
+      if (c.yadash_one_line || c.yadash_glide) io.observe(el);
+    }
+    if (data.row !== row) {
+      unrow(el, data.row); data.row = row;
+      if (row) {
+        if (!rows.has(row)) { rows.set(row, new Set()); ro.observe(row); }
+        rows.get(row).add(el);
+      }
+    }
+    safe(el);
+    const target = c.yadash_one_line ? el.shadowRoot?.querySelector(".bubble-state") :
+      c.yadash_fit_min ? el.shadowRoot?.querySelector(".bubble-name") : null;
+    if (data.target !== target) {
+      data.text.disconnect(); data.target = target;
+      if (target) data.text.observe(target, { childList: true, characterData: true, subtree: true });
+    }
+  };
+  activeWatch = watch;
+  offs.push(() => { ro.disconnect(); io.disconnect(); for (const el of cards.keys()) forget(el); });
   const scan = root => { for (const el of root.querySelectorAll("*")) { if (el.localName === "bubble-card" || el.localName === "hui-tile-card") watch(el); if (el.shadowRoot) scan(el.shadowRoot); } };
-  const P = customElements.get("bubble-card");
   const hook = C => { const p = C && C.prototype; if (!p || p.__ydNarrow) return; p.__ydNarrow = true; const sc = p.setConfig;
-    p.setConfig = function (c) { const r = sc.apply(this, arguments); if (ours(c)) requestAnimationFrame(() => { if (this.isConnected) watch(this); measure(this); }); return r; }; };
-  if (P) hook(P); else customElements.whenDefined("bubble-card").then(() => hook(customElements.get("bubble-card")));
-  customElements.whenDefined("hui-tile-card").then(() => hook(customElements.get("hui-tile-card")));   // HA tiles with an inline control
-  const again = () => { try { scan(document); } catch (e) { /* page not ready */ } };
-  again(); const t = setInterval(again, 2000); setTimeout(() => clearInterval(t), 20000);   // cards built before this module started
-  offs.push(() => clearInterval(t));
-  const onHash = () => [300, 1200].forEach(ms => setTimeout(again, ms));   // a pop-up builds its cards when it opens (not connected before): find them then
+    p.setConfig = function () { const r = sc.apply(this, arguments); requestAnimationFrame(() => activeWatch?.(this)); return r; }; };
+  for (const tag of ["bubble-card", "hui-tile-card"]) {
+    if (customElements.get(tag)) hook(customElements.get(tag));
+    else customElements.whenDefined(tag).then(() => hook(customElements.get(tag)));
+  }
+  const again = () => {
+    if (activeWatch !== watch) return;
+    for (const el of cards.keys()) if (!el.isConnected) forget(el);
+    try { scan(document); } catch (e) { /* page not ready */ }
+  };
+  again(); const t = setInterval(again, 2000), end = setTimeout(() => clearInterval(t), 20000);
+  offs.push(() => { clearInterval(t); clearTimeout(end); });
+  const onHash = () => [300, 1200].forEach(ms => setTimeout(again, ms));
   window.addEventListener("hashchange", onHash); offs.push(() => window.removeEventListener("hashchange", onHash));
   // a narrow slider: no slide; a short tap toggles it
   const narrowSlider = path => {
@@ -93,4 +138,4 @@ export function start(api) {
   }));
   offs.push(api.listen("click", e => { if (narrowSlider(e.composedPath ? e.composedPath() : [])) e.stopPropagation(); }));
 }
-export function stop() { offs.forEach(f => f()); offs = []; if (ro) ro.disconnect(); ro = null; }
+export function stop() { activeWatch = null; offs.forEach(f => f()); offs = []; }

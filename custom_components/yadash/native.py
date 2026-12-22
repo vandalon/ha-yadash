@@ -57,13 +57,12 @@ async def async_resource(hass: Any, resources: Any, add: bool) -> None:
 
 async def async_move_default(hass: Any, old: str, new: str) -> None:
     """The system default dashboard (Settings > Dashboards) follows a changed address."""
-    try:
-        from homeassistant.components.frontend.storage import async_system_store
-        store = await async_system_store(hass)
-        core = store.data.get("core") or {}
-        if core.get("default_panel") == old: await store.async_set_item("core", {**core, "default_panel": new})
-    except Exception:  # noqa: BLE001 - the user sets it again in Settings
-        _LOGGER.warning("YADASH: the default dashboard was not moved to /%s", new, exc_info=True)
+    from homeassistant.components.frontend.storage import async_system_store
+
+    store = await async_system_store(hass)
+    core = store.data.get("core") or {}
+    if core.get("default_panel") == old:
+        await store.async_set_item("core", {**core, "default_panel": new})
 
 
 async def async_set_default(hass: Any, url: str) -> None:

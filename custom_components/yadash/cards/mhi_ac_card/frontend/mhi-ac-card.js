@@ -20,7 +20,8 @@ const hassTrack = (el, h, cfg) => {
 class MhiAcCard extends HTMLElement {
   setConfig(c) {
     if (!c || !c.climate || !c.prefix) throw new Error("mhi-ac-card: climate and prefix are required");
-    this._c = c; this._built = false;
+    clearTimeout(this._tt); this._tg = null; this._f = null; this._missing = null;
+    this._unpaint(); this._bl = null; this._c = c; this._built = false;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
   }
   getCardSize() { return 6; }
@@ -57,7 +58,7 @@ class MhiAcCard extends HTMLElement {
   }
   _unpaint() { if (this._pe) { this._pe.style.background = this._pb || ""; this._pe = null; const c = this.shadowRoot.querySelector(".card"); if (c) c.style.background = ""; } }
   connectedCallback() { if (!this._rz) { this._rz = () => { this._bl = null; this._bleed(); }; addEventListener("resize", this._rz); } }
-  disconnectedCallback() { this._unpaint(); this._bl = null; if (this._rz) { removeEventListener("resize", this._rz); this._rz = null; } }
+  disconnectedCallback() { clearTimeout(this._tt); this._tg = null; this._unpaint(); this._bl = null; if (this._rz) { removeEventListener("resize", this._rz); this._rz = null; } }
   _build() {
     const c = this._c;
     this.shadowRoot.innerHTML = `<style>
@@ -122,9 +123,18 @@ class MhiAcCard extends HTMLElement {
   set hass(h) {
     const t = this._c && this._built ? hassTrack(this, h, this._c) : (this.__ht = null, h); if (!t) return;   // nothing it shows changed
     h = t; this._hass = h; if (!this._c) return;
-    if (!this._built) this._build(); else if (!this._bl && !this._bt) { this._bt = 1; setTimeout(() => { this._bt = 0; this._bleed(); }, 400); }
     const c = this._c, $ = s => this.shadowRoot.querySelector(s), st = h.states[c.climate];
-    if (!st) { this.shadowRoot.querySelector(".card").textContent = "Unknown entity " + c.climate; return; }
+    if (!st) {
+      if (this._missing !== c.climate) {
+        clearTimeout(this._tt); this._tg = null; this._f = null;
+        this._unpaint(); this._bl = null; this.style.margin = "";
+        this._missing = c.climate; this._built = false;
+        this.shadowRoot.textContent = "Unknown entity " + c.climate;
+      }
+      return;
+    }
+    this._missing = null;
+    if (!this._built) this._build(); else if (!this._bl && !this._bt) { this._bt = 1; setTimeout(() => { this._bt = 0; this._bleed(); }, 400); }
     const a = st.attributes, mode = MODES.find(m => m[0] === st.state) || MODES[0], g = (d, s) => h.states[this._id(d, s)];
     $(".card").style.setProperty("--ac", mode[3]); this._paint();
     this.shadowRoot.querySelectorAll(".m").forEach(b => b.classList.toggle("on", b.dataset.m === st.state));

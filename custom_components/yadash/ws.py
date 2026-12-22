@@ -1724,11 +1724,12 @@ def _own_since(mgr, since: str, me: int) -> bool:
     return False
 
 
-@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/color_presets/set", vol.Required("op"): vol.In(["save", "add", "restore"]), vol.Optional("index"): vol.All(int, vol.Range(min=0, max=50)),
-                                  vol.Optional("rgb"): vol.All([vol.All(int, vol.Range(min=0, max=255))], vol.Length(min=3, max=3)), vol.Optional("presets"): vol.All([dict], vol.Length(max=40))})
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/color_presets/set", vol.Required("op"): vol.In(["save", "add", "undo"]), vol.Optional("index"): vol.All(int, vol.Range(min=0, max=50)),
+                                  vol.Optional("rgb"): vol.All([vol.All(int, vol.Range(min=0, max=255))], vol.Length(min=3, max=3)), vol.Optional("presets"): vol.All([dict], vol.Length(max=40)),
+                                  vol.Optional("expected"): vol.All([dict], vol.Length(max=40))})
 @websocket_api.async_response
 async def ws_color_presets_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    """The color dots of the color pop-ups: a hold on a dot saves the light's color into it, the + dot adds one, Undo puts the list back.
+    """The color dots of the color pop-ups: a hold on a dot saves the light's color into it, the + dot adds one, Undo checks that the list is still current.
     Administrators only (ADMIN_ONLY). The reply has the list before the change (for Undo)."""
     from .engine.options import set_color_presets
     mgr = _mgr(hass); o = _opts(mgr)
@@ -1737,7 +1738,7 @@ async def ws_color_presets_set(hass: HomeAssistant, connection, msg: dict[str, A
         from .engine.options import GENERAL
         before = copy.deepcopy(GENERAL["color_presets"])
     if msg["op"] in ("save", "add") and "rgb" not in msg: connection.send_error(msg["id"], "invalid", "No color."); return
-    try: new_o, new = set_color_presets(o, msg["op"], msg.get("index"), msg.get("rgb"), msg.get("presets"))
+    try: new_o, new = set_color_presets(o, msg["op"], msg.get("index"), msg.get("rgb"), msg.get("presets"), msg.get("expected"))
     except ValueError as e: connection.send_error(msg["id"], "invalid", str(e)); return
     _write_all(hass, mgr, new_o)
     connection.send_result(msg["id"], {"ok": True, "before": before, "presets": new})

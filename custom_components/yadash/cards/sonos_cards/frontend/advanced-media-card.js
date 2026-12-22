@@ -35,8 +35,8 @@
    Auto-loaded by custom_components/sonos_cards (no dashboard resource). */
 // Music Assistant server API: the integration's proxy (sonos_cards/ma_api: Home Assistant's own Music Assistant connection), else rest_command.ma_api
 // on an older server. Resolves to the command's result; rejects with a plain-English message.
-window.maApi = window.maApi || ((h, command, args) => h.connection.sendMessagePromise({ type: "sonos_cards/ma_api", command, args: args || {} }).then(r => r && r.content, e => {
-  if (e && e.code === "unknown_command" && h.services && h.services.rest_command && h.services.rest_command.ma_api)
+window.maApi = window.maApi || ((h, command, args, entryId) => h.connection.sendMessagePromise({ type: "sonos_cards/ma_api", command, args: args || {}, ...(entryId ? { entry_id: entryId } : {}) }).then(r => r && r.content, e => {
+  if (!entryId && e && e.code === "unknown_command" && h.services && h.services.rest_command && h.services.rest_command.ma_api)
     return h.connection.sendMessagePromise({ type: "call_service", domain: "rest_command", service: "ma_api", service_data: { command, args: args || {} }, return_response: true }).then(r => (r.response || r).content);
   throw new Error((e && e.message) || "Music Assistant could not be reached");
 }));

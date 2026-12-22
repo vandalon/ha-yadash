@@ -83,7 +83,7 @@ class TtsPill extends HTMLElement {
       } catch (e) {
         console.warn("tts-pill:", e);
         if (request === sendRevision) {
-          inp.placeholder = "Not sent";
+          inp.placeholder = e?.code === "timeout" ? "Delivery unconfirmed" : "Not sent";
           if (draft === draftRevision && !inp.value) { inp.value = msg; sync(); }
         }
       } finally {

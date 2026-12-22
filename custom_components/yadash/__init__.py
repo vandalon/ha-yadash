@@ -417,6 +417,22 @@ class Manager:
         data.dashboards.pop(url, None)
         self._panel = None
 
+    async def _finish_dashboard_move(self, col, url: str) -> bool:
+        previous = self.entry.data.get("retired_dashboard")
+        if not previous:
+            return True
+        try:
+            await native.async_move_default(self.hass, previous["url"], url)
+            if previous["id"] != dashboard_id(self.entry) and native.item(col, previous["id"]):
+                await col.async_delete_item(previous["id"])
+        except Exception:
+            _LOGGER.warning("YADASH: could not finish removing /%s after moving to /%s", previous["url"], url, exc_info=True)
+            return False
+        entry_data = dict(self.entry.data)
+        entry_data.pop("retired_dashboard", None)
+        self.hass.config_entries.async_update_entry(self.entry, data=entry_data)
+        return True
+
     async def _async_register(self, G: dict[str, Any]) -> Any:
         """The dashboard as a real Home Assistant dashboard, made or moved over when needed. Its Lovelace storage, or None."""
         from homeassistant.components.lovelace.const import LOVELACE_DATA
@@ -425,7 +441,8 @@ class Manager:
         if data is None or col is None or self.native_failed: return self._register(G)
         old_id = dashboard_id(self.entry)
         own = native.item(col, old_id)
-        url = self._free_url(G["url_path"] or "home-dashboard", data, own)
+        ready = not own or await self._finish_dashboard_move(col, own["url_path"])
+        url = self._free_url(G["url_path"] or "home-dashboard", data, own) if ready else own["url_path"]
         if own and own["url_path"] == url:
             await native.async_update(col, own, G)
         else:
@@ -439,20 +456,23 @@ class Manager:
                         if u and u in data.dashboards: self._drop_panel(u, data)
                 new = await native.async_create(col, url, G)
                 if old and old.get("config"): await data.dashboards[url].async_save(old["config"])
-                keep = {"legacy_dashboard_id": old_id} if old and not own else {}
+                if own:
+                    keep = {"retired_dashboard": {"id": old_id, "url": own["url_path"]}}
+                else:
+                    keep = {"legacy_dashboard_id": old_id} if old else {}
                 self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, **keep, "dashboard_id": new["id"]})
             except Exception:  # noqa: BLE001 - the dashboard as it was keeps working
                 _LOGGER.exception("YADASH: could not make /%s a Home Assistant dashboard, it stays as it was", url)
-                self.native_failed = True
                 if new: await col.async_delete_item(new["id"])
                 if own:
                     self.url = own["url_path"]
                     return data.dashboards.get(self.url)
+                self.native_failed = True
                 self.url = None
                 return self._register(G)
-            if own:   # a new address: the copy is made, the old one goes, and a default dashboard follows
-                await col.async_delete_item(own["id"])
-                await native.async_move_default(self.hass, own["url_path"], url)
+            self.url = url
+            if own:
+                await self._finish_dashboard_move(col, url)
         self.url = url
         await native.async_resource(self.hass, getattr(data, "resources", None), True)
         return data.dashboards.get(url)
@@ -680,20 +700,33 @@ def _migrate_fold_switches(hass: HomeAssistant, entry: ConfigEntry) -> None:
     old = [e for e in er.async_entries_for_config_entry(reg, entry.entry_id) if e.domain == "switch" and "_fold_" in e.unique_id]
     if not old: return
     rd = restore_get(hass)
-    last = getattr(rd, "last_states", None) or {}   # attribute name differs between HA versions; a missing one only loses the carry-over
-    opts = copy.deepcopy(dict(entry.options)); changed = False
+    get_stored = getattr(rd, "async_get_stored_state", None)
+    opts = copy.deepcopy(dict(entry.options))
     groups = {"hide_" + str(g.get("name", "")).lower().replace(" ", "_"): g for g in opts.get("floors") or []}
+    removed = []
     for e in old:
         key = e.unique_id.split("_fold_", 1)[1]
-        stored = last.get(e.entity_id); st = hass.states.get(e.entity_id)
-        on = (st.state if st else stored.state if stored else "off") == "on"
-        if on and key.startswith("hide_room_"):
-            opts.setdefault("rooms", {}).setdefault(key[len("hide_room_"):], {})["include"] = False; changed = True
-        elif on and key in groups:
-            groups[key]["hidden"] = True; changed = True
-        reg.async_remove(e.entity_id)
-    if changed: hass.config_entries.async_update_entry(entry, options=opts)
-    _LOGGER.info("YADASH: removed %d hide switches (hiding is now in the options)", len(old))
+        state = getattr(hass.states.get(e.entity_id), "state", None)
+        if state not in ("on", "off"):
+            stored = get_stored(e.entity_id) if get_stored else (getattr(rd, "last_states", None) or {}).get(e.entity_id)
+            state = getattr(stored, "state", None)
+            state = getattr(state, "state", state)
+        if state not in ("on", "off"):
+            continue
+        if state == "on":
+            if key.startswith("hide_room_"):
+                opts.setdefault("rooms", {}).setdefault(key[len("hide_room_"):], {})["include"] = False
+            elif key in groups:
+                groups[key]["hidden"] = True
+            else:
+                continue
+        removed.append(e.entity_id)
+    if opts != dict(entry.options):
+        hass.config_entries.async_update_entry(entry, options=opts)
+    for entity_id in removed:
+        reg.async_remove(entity_id)
+    if removed:
+        _LOGGER.info("YADASH: removed %d hide switches (hiding is now in the options)", len(removed))
 
 
 @callback
@@ -702,6 +735,8 @@ def _remove_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
     old room sensors (the room tiles have no entities any more)."""
     reg = er.async_get(hass)
     for e in er.async_entries_for_config_entry(reg, entry.entry_id):
+        if e.domain == "switch" and "_fold_" in e.unique_id:
+            continue  # fold migration owns these entries
         st = hass.states.get(e.entity_id)
         if st is None or st.attributes.get("restored") or e.unique_id.startswith(f"{entry.entry_id}_room_"):
             reg.async_remove(e.entity_id)
@@ -764,8 +799,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     col = native.collection(hass)
-    if col and native.item(col, dashboard_id(entry)):
-        await col.async_delete_item(dashboard_id(entry))   # takes the panel and the content with it
+    retired = (entry.data.get("retired_dashboard") or {}).get("id")
+    for dash_id in dict.fromkeys((dashboard_id(entry), retired)):
+        if dash_id and col and native.item(col, dash_id):
+            await col.async_delete_item(dash_id)   # takes the panel and the content with it
     from homeassistant.components.lovelace.const import LOVELACE_DATA
     await native.async_resource(hass, getattr(hass.data.get(LOVELACE_DATA), "resources", None), False)
     for old in (dashboard_id(entry), entry.data.get("legacy_dashboard_id")):

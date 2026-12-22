@@ -19,7 +19,7 @@ export function start(api) {
     if (!rgb) { toast(st && st.state === "on" ? "The light has no color now (it is white). Nothing was saved." : "The light is off. Turn it on in a color first. Nothing was saved."); return; }
     api.haptic("medium");
     call(d.op === "add" ? { op: "add", rgb } : { op: "save", index: d.index, rgb }).then(r => {
-      toast(d.op === "add" ? "Color added" : "Color saved", { text: "Undo", action: () => call({ op: "restore", presets: r.before }).then(() => toast("Undone"), fail) });
+      toast(d.op === "add" ? "Color added" : "Color saved", { text: "Undo", action: () => call({ op: "undo", presets: r.before, expected: r.presets }).then(() => toast("Undone"), fail) });
     }, fail);
   }));
 }

@@ -34,6 +34,7 @@ def load(name="custom_components.yadash", *, websocket_handlers=False):
     finder = _Finder(); sys.meta_path.insert(0, finder)
     try:
         importlib.import_module("homeassistant.core").callback = lambda f: f
+        importlib.import_module("homeassistant.exceptions").HomeAssistantError = RuntimeError
         if websocket_handlers:
             websocket = importlib.import_module("homeassistant.components.websocket_api")
             websocket.websocket_command = lambda schema: lambda handler: handler

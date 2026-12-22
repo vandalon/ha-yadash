@@ -44,7 +44,7 @@ const wpGet = (e, t) => { try { const k = wpKey(e, t), raw = localStorage.getIte
 class WeatherPanel extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity) throw new Error("weather-panel: entity is required");
-    this._unsubF();
+    this._unsubF(); this._resetForecastScroll();
     this._c = c; this._f = {}; this._hk = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = WP_DEFS + `<style>
@@ -64,15 +64,30 @@ class WeatherPanel extends HTMLElement {
     this.shadowRoot.addEventListener("scroll", e => { const h = e.target; if (h && h.matches && h.matches('.st[data-t="daily"]')) { if (!this._dprog) this._du = Date.now(); return; } if (!h || !h.matches || !h.matches('.st[data-t="hourly"]')) return; if (this._prog) { clearTimeout(this._pt); this._pt = setTimeout(() => { this._prog = false; }, 150); return; } if (this._rt) return; this._rt = setTimeout(() => { this._rt = 0; this._follow(h); }, 120); }, { capture: true, passive: true });
     const touch = e => { if (e.target.closest && e.target.closest('.st[data-t="daily"]')) this._du = Date.now(); }; this.shadowRoot.addEventListener("touchstart", touch, { passive: true }); this.shadowRoot.addEventListener("wheel", touch, { passive: true });
   }
-  set hass(h) { const first = !this._hass; this._hass = h; if (first || this._types().join() !== this._ty || (this._retryAt && Date.now() >= this._retryAt)) this._sub(); this._head(); }
+  set hass(h) {
+    const changed = this._hass?.connection !== h?.connection;
+    if (changed) {
+      this._unsubF(); this._resetForecastScroll();
+      this._f = {}; this._retryAt = 0;
+    }
+    this._hass = h;
+    if (changed || this._types().join() !== this._ty || (this._retryAt && Date.now() >= this._retryAt)) this._sub();
+    this._head();
+  }
   connectedCallback() { this._sub(); }
-  disconnectedCallback() { this._unsubF(); }
+  disconnectedCallback() { this._unsubF(); this._resetForecastScroll(); }
+  _resetForecastScroll() {
+    for (const timer of [this._pt, this._rt, this._dt]) clearTimeout(timer);
+    this._pt = this._rt = this._dt = this._du = this._anch = 0;
+    this._prog = this._dprog = false;
+    this._day = this._k = null;
+  }
   _unsubF() { for (const t in this._u) this._u[t].then(u => u()).catch(() => {}); this._u = {}; }
   _types() { const s = this._hass?.states[this._c?.entity], f = (s && s.attributes.supported_features) || 0, t = []; if (f & 1) t.push("daily"); if (f & 2) t.push("hourly"); if (!t.length && f & 4) t.push("twice_daily"); return t.length ? t : ["daily"]; }
   _sub() {
-    const h = this._hass; if (!this._c || !h || !this.isConnected) return;
+    const h = this._hass; if (!this._c || !h?.connection?.subscribeMessage || !this.isConnected) return;
     const ty = this._types(), k = ty.join();
-    if (this._ty !== k) { this._unsubF(); this._ty = k; this._build(ty); }
+    if (this._ty !== k) { this._unsubF(); this._resetForecastScroll(); this._ty = k; this._build(ty); }
     this._retryAt = 0;
     for (const t of ty) {
       if (this._u[t]) continue;
@@ -114,11 +129,18 @@ class WeatherPanel extends HTMLElement {
     this.shadowRoot.querySelector(".fc").innerHTML = ty.map(t => `<div class="lb" data-l="${t}">${L[t]}</div><div class="st" data-t="${t}"></div>${t === "hourly" ? `<div class="gr"></div>` : ""}`).join("");
   }
   _head() {
-    const s = this._hass?.states[this._c?.entity]; if (!s) return; const a = s.attributes, r = this.shadowRoot, u = this._hass.config.unit_system || {};
-    const key = [s.state, a.temperature, a.humidity, a.pressure, a.wind_speed].join("|"); if (key === this._hk) return; this._hk = key;
+    const r = this.shadowRoot; if (!r) return;
+    const s = this._hass?.states[this._c?.entity];
+    if (!s) {
+      if (this._hk) { r.querySelector(".top").textContent = ""; r.querySelector(".at").textContent = ""; this._hk = null; }
+      return;
+    }
+    const a = s.attributes, u = this._hass.config?.unit_system || {};
     const st = this._hass.formatEntityState ? this._hass.formatEntityState(s) : s.state, tu = a.temperature_unit || u.temperature || "°C";
-    r.querySelector(".top").innerHTML = `${wpIcon(s.state, ((this._f.hourly || [])[0] || {}).precipitation)}<div><div class="tm">${a.temperature != null ? Math.round(a.temperature * 10) / 10 + tu : ""}</div><small>${st}</small></div>`;
+    const icon = wpIcon(s.state, this._f.hourly?.[0]?.precipitation);
     const it = [["water-percent", a.humidity, "%"], ["gauge", a.pressure, " " + (a.pressure_unit || "hPa")], ["weather-windy", a.wind_speed, " " + (a.wind_speed_unit || "km/h")], ["eye-outline", a.visibility, " " + (a.visibility_unit || "km")], ["cloud-outline", a.cloud_coverage, "%"]].filter(x => x[1] != null);
+    const key = JSON.stringify([icon, a.temperature, tu, st, it]); if (key === this._hk) return; this._hk = key;
+    r.querySelector(".top").innerHTML = `${icon}<div><div class="tm">${a.temperature != null ? Math.round(a.temperature * 10) / 10 + tu : ""}</div><small>${st}</small></div>`;
     r.querySelector(".at").innerHTML = it.map(x => `<span><ha-icon icon="mdi:${x[0]}" style="--mdc-icon-size:16px"></ha-icon> ${Math.round(x[1] * 10) / 10}${x[2]}</span>`).join("");
   }
   _draw(t) {
@@ -152,7 +174,7 @@ class WeatherPanel extends HTMLElement {
     if (smooth && h.scrollTo) h.scrollTo({ left: t.offsetLeft - h.children[0].offsetLeft, behavior: "smooth" }); else h.scrollLeft = t.offsetLeft - h.children[0].offsetLeft;
   }
   _follow(h) {   // scrolling: the day of the first visible hour becomes the selected day
-    const f0 = this._f.hourly, c = h.children; if (!f0 || c.length < 2) return; const i = wpIdxAt(h.scrollLeft, c[1].offsetLeft - c[0].offsetLeft, f0.length), d = wpDk(f0[i].datetime);
+    const f0 = this._f.hourly, c = h.children; if (!h.isConnected || !f0?.length || c.length < 2) return; const i = wpIdxAt(h.scrollLeft, c[1].offsetLeft - c[0].offsetLeft, f0.length), d = wpDk(f0[i].datetime);
     if (d === (this._day || wpDk(Date.now()))) return; this._day = d; this._draw("daily"); this._graphDay(); this._keepDay();
   }
   _keepDay() {   // day changed by hourly scroll: bring the selected day chip into view (not while the user works the day strip)

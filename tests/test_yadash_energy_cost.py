@@ -65,7 +65,7 @@ def test_fallback_uses_each_hours_price_and_explicit_stat_cost_wins():
     r = E.compute(p, MID, MID + 24 * H, en, {}, prices)
     assert r["import_cost"] == 0.4 and r["compensation"] == 0.2 and r["cost"] == 0.2
     p["import"][0]["cost"] = "sensor.c"
-    assert E.compute(p, MID, None, en, {"sensor.c": [(MID, 9.0)]}, prices)["import_cost"] == 9.0
+    assert E.compute(p, MID, None, en, {"sensor.c": [(MID, 9.0)]}, prices)["import_cost"] == 9.3  # second hour still needs its tariff
 
 
 def test_hourly_price_is_time_weighted_and_mwh_units():

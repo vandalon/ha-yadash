@@ -40,6 +40,7 @@ class ChargeNow:
         self.runs: dict[str, dict[str, Any]] = {}   # per charge-mode select: prev (the mode to go back to), switch, pause, connected, power
         self.unsub: dict[str, list] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._retries = {}
 
     async def load(self) -> None:
         for mode, run in ((await self.store.async_load() or {}).get("runs") or {}).items():
@@ -48,7 +49,7 @@ class ChargeNow:
                 self._save()
                 continue
             self.runs[mode] = run
-            self._watch(mode)
+            self._watch(mode, resumed=True)
 
     def _save(self) -> None:
         self.store.async_delay_save(lambda: {"runs": self.runs}, 1)
@@ -70,12 +71,31 @@ class ChargeNow:
                 if st.state != "now": await self.hass.services.async_call("select", "select_option", {"entity_id": mode, "option": "now"}, blocking=True)
                 if d.get("switch"): await self.hass.services.async_call(d["switch"].split(".")[0], "turn_on", {"entity_id": d["switch"]}, blocking=True)
             except Exception:
-                await self._finish(mode, True)
+                try:
+                    await self._finish(mode, True)
+                except Exception:
+                    _LOGGER.debug("YADASH: charge startup rollback will be retried", exc_info=True)
                 raise
 
     async def _end(self, mode: str, run: dict, restore: bool) -> None:
         async with self._locks.setdefault(mode, asyncio.Lock()):
-            if self.runs.get(mode) is run: await self._finish(mode, restore)
+            if self.runs.get(mode) is not run:
+                return
+            try:
+                await self._finish(mode, restore)
+            except Exception:
+                _LOGGER.debug("YADASH: charge-mode restore for %s will be retried", mode, exc_info=True)
+
+    def _retry_restore(self, mode: str, run: dict) -> None:
+        if mode in self._retries:
+            return
+
+        @callback
+        def retry(_now):
+            self._retries.pop(mode, None)
+            self.hass.async_create_task(self._end(mode, run, True))
+
+        self._retries[mode] = async_call_later(self.hass, 30, retry)
 
     async def _finish(self, mode: str, restore: bool) -> str | None:
         run = self.runs[mode]
@@ -86,24 +106,30 @@ class ChargeNow:
             st = self.hass.states.get(mode)
             if not st or st.state in BAD: return None   # retry when the mode comes back
             if st.state == "now":
-                previous = run.get("prev")
-                if previous and previous in (st.attributes.get("options") or []):
-                    await self.hass.services.async_call("select", "select_option", {"entity_id": mode, "option": previous}, blocking=True)
-                else:
-                    if switch := run.get("switch"):
-                        await self.hass.services.async_call(switch.split(".")[0], "turn_off", {"entity_id": switch}, blocking=True)
-                    if previous:
-                        warning = f"YADASH: the previous charge mode is no longer available for {mode}. Choose a charge mode."
-                        _LOGGER.warning("%s", warning)
+                try:
+                    previous = run.get("prev")
+                    if previous and previous in (st.attributes.get("options") or []):
+                        await self.hass.services.async_call("select", "select_option", {"entity_id": mode, "option": previous}, blocking=True)
+                    else:
+                        if switch := run.get("switch"):
+                            await self.hass.services.async_call(switch.split(".")[0], "turn_off", {"entity_id": switch}, blocking=True)
+                        if previous:
+                            warning = f"YADASH: the previous charge mode is no longer available for {mode}. Choose a charge mode."
+                            _LOGGER.warning("%s", warning)
+                except Exception:
+                    self._retry_restore(mode, run)
+                    raise
         self._unwatch(mode)
         self.runs.pop(mode)
         self._save()
         return warning
 
     def _unwatch(self, mode: str) -> None:
+        if cancel := self._retries.pop(mode, None):
+            cancel()
         for u in self.unsub.pop(mode, []): u()
 
-    def _watch(self, mode: str) -> None:
+    def _watch(self, mode: str, *, resumed: bool = False) -> None:
         self._unwatch(mode); run = self.runs[mode]; un = self.unsub[mode] = []
         end = lambda restore: self.hass.async_create_task(self._end(mode, run, restore))
         low = {"t": None}
@@ -132,12 +158,13 @@ class ChargeNow:
             if new is None or new.state in BAD: return
             if eid == mode and new.state != "now": end(False)   # another mode chosen by hand: that choice stays
             elif eid == mode and run.get("restoring"): end(True)
-            elif eid == run.get("pause") and old is not None and new.state != old.state: end(True)   # a button's state is the time of its last press
+            elif eid == run.get("pause") and old is not None and old.state != "unavailable" and new.state != old.state: end(True)   # a button's state is the time of its last press
             elif eid == run.get("connected") and new.state == "off": end(True)
 
         un.append(async_track_state_change_event(self.hass, [e for e in (mode, run.get("pause"), run.get("connected"), run.get("power")) if e], changed))
         un.append(low_off)
-        if run.get("restoring"): end(True)
+        cable = self.hass.states.get(run["connected"]) if resumed and run.get("connected") else None
+        if run.get("restoring") or (cable and cable.state == "off"): end(True)
         elif run.get("power"): power_check()
 
 

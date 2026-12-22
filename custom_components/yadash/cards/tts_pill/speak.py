@@ -81,7 +81,8 @@ async def ws_speak(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         async with asyncio.timeout(SPEAK_TIMEOUT_S):
             await hass.services.async_call("tts", "speak", data, target={"entity_id": engine}, blocking=True, context=connection.context(msg))
     except TimeoutError:
-        pass  # still speaking
+        connection.send_error(msg["id"], "timeout", "Could not confirm the announcement. It may still play.")
+        return
     except Exception as err:  # noqa: BLE001 - reported to the card
         _LOGGER.debug("tts_pill speak failed", exc_info=True)
         connection.send_error(msg["id"], "failed", str(err)); return

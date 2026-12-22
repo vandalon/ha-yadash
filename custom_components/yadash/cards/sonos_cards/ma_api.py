@@ -69,7 +69,7 @@ class MaUnavailable(HomeAssistantError):
 
 def _entries(hass: HomeAssistant, entry_id: str | None):
     es = [e for e in hass.config_entries.async_entries("music_assistant") if not e.disabled_by]
-    if entry_id: es = [e for e in es if e.entry_id == entry_id] or es
+    if entry_id: es = [e for e in es if e.entry_id == entry_id]
     return es
 
 
@@ -77,7 +77,8 @@ async def ma_call(hass: HomeAssistant, command: str, args: dict | None = None, e
     """One Music Assistant API command; raises MaUnavailable with a plain message when it cannot be done."""
     args = args or {}
     err = None
-    for e in _entries(hass, entry_id):
+    entries = _entries(hass, entry_id)
+    for e in entries:
         mass = getattr(getattr(e, "runtime_data", None), "mass", None)   # the integration's signed-in client
         if mass is not None and hasattr(mass, "send_command"):
             try:
@@ -100,10 +101,11 @@ async def ma_call(hass: HomeAssistant, command: str, args: dict | None = None, e
             except Exception as x:  # noqa: BLE001
                 err = x; _LOGGER.debug("Music Assistant command %s over HTTP failed: %s", command, type(x).__name__)
                 if not _may_retry(command, x): raise
-    if hass.services.has_service("rest_command", "ma_api"):
+    if not entry_id and hass.services.has_service("rest_command", "ma_api"):
         r = await hass.services.async_call("rest_command", "ma_api", {"command": command, "args": args}, blocking=True, return_response=True)
         return (r or {}).get("content")
-    if not _entries(hass, entry_id): raise MaUnavailable("Music Assistant is not set up in Home Assistant")
+    if not entries:
+        raise MaUnavailable("The selected Music Assistant server is unavailable" if entry_id else "Music Assistant is not set up in Home Assistant")
     raise MaUnavailable("Music Assistant could not be reached" + (": " + str(err) if isinstance(err, MaUnavailable) else ""))
 
 
@@ -157,8 +159,34 @@ async def ws_ma_stream(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     connection.send_result(msg["id"], await ma_stream(hass))
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): "sonos_cards/save_preferences",
+    vol.Required("before"): dict,
+    vol.Required("value"): dict,
+})
+@websocket_api.async_response
+async def ws_save_preferences(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Compare and save the signed-in user's favorites preferences under one lock."""
+    from homeassistant.components.frontend.storage import async_user_store
+
+    key = "sonos_favorites"
+    user_id = connection.user.id
+    locks = hass.data.setdefault("sonos_cards_preference_locks", {})
+    async with locks.setdefault(user_id, asyncio.Lock()):
+        store = await async_user_store(hass, user_id)
+        current = store.data.get(key)
+        if not isinstance(current, dict):
+            current = {}
+        if current != msg["before"]:
+            connection.send_result(msg["id"], {"saved": False, "value": current})
+            return
+        await store.async_set_item(key, msg["value"])
+    connection.send_result(msg["id"], {"saved": True})
+
+
 def async_setup_ma_api(hass: HomeAssistant) -> None:
     if hass.data.get(KEY): return
     hass.data[KEY] = ma_call
     websocket_api.async_register_command(hass, ws_ma_api)
     websocket_api.async_register_command(hass, ws_ma_stream)
+    websocket_api.async_register_command(hass, ws_save_preferences)

@@ -169,7 +169,7 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
         c.style.cssText = "position:fixed;left:20px;top:80px;width:360px;z-index:9999"; document.body.append(c); await new Promise((r) => setTimeout(r, 800));
         const d = c.shadowRoot.querySelector(".wall .d"), w = c.shadowRoot.querySelector(".wall"); if (!d || !w) { c.remove(); return "no dot or wall"; }
         let n = 0; const o = w.animate.bind(w); w.animate = (...a) => { n++; return o(...a); };
-        const r = d.getBoundingClientRect(), e = { pointerId: 7, pointerType: "touch", clientX: r.left + 3, clientY: r.top + 3, bubbles: true, composed: true };
+        const r = d.getBoundingClientRect(), e = { pointerId: 7, isPrimary: true, pointerType: "touch", clientX: r.left + 3, clientY: r.top + 3, bubbles: true, composed: true };
         d.dispatchEvent(new PointerEvent("pointerdown", e)); await new Promise((r) => setTimeout(r, 900)); d.dispatchEvent(new PointerEvent("pointerup", e)); window.dispatchEvent(new PointerEvent("pointerup", e));
         c.remove(); return n; }, cov);
       t.ok(fl === 1, "curtains: a touch hold flashes the curtain area once (visible past the finger)", String(fl));

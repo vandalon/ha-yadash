@@ -66,14 +66,14 @@
   // ---- lazy loading: big card scripts load when a card of their type is first used ----
   // Default: the scripts YADASH bundles lazily. Your own list: window.LAZY_RESOURCES = [{ tags: ["my-card", /^prefix-/], urls: ["/local/x.js"] }]
   // (also when it is set after this file ran: tags asked for meanwhile load then). Your own list works on every dashboard; the default only on YADASH ones.
-  const BUNDLED = [{ tags: ["weather-chart-card"], urls: ["/weather_cards/weather-chart-card.js?v=1"] }];
+  const BUNDLED = [{ tags: ["weather-chart-card"], urls: ["/weather_cards/weather-chart-card.js?v=2"] }];
   let own = window.LAZY_RESOURCES; const asked = new Set(), done = new Set();
   const find = (list, tag) => (list || []).find(x => (x.tags || []).some(t => t instanceof RegExp ? t.test(tag) : t === tag));
   const load = r => { if (done.has(r)) return; done.add(r); r.urls.reduce((p, u) => p.then(() => import(u)), Promise.resolve()).catch(e => { done.delete(r); console.warn("YADASH lazy loading:", e); }); };
   const lazy = tag => {
     const r = find(own, tag); if (r) return load(r);
     if (!Array.isArray(own)) asked.add(tag);
-    const b = find(BUNDLED, tag); if (b && (!Y.flags ? !ready : Y.flags.lazy_load)) load(b);   // before the page is known: load (a missed card stays broken)
+    const b = find(BUNDLED, tag); if (b && (Y.flags || !ready)) load(b);   // before the page is known: load (a missed card stays broken)
   };
   try { Object.defineProperty(window, "LAZY_RESOURCES", { configurable: true, get: () => own, set: v => { own = v; asked.forEach(t => { if (find(v, t)) lazy(t); }); asked.clear(); } }); } catch (e) { /* defined elsewhere */ }
   const wd = customElements.whenDefined.bind(customElements);
@@ -86,6 +86,7 @@
   const apply = () => {
     const f = read(); const changed = JSON.stringify(f) !== JSON.stringify(Y.flags); Y.flags = f;
     if (changed) window.dispatchEvent(new CustomEvent("yadash-behaviour", { detail: f }));
+    if (f?.lazy_load === false) BUNDLED.forEach(load);
     for (const k of Object.keys(FILES)) {
       if (want(k) && !active[k]) {
         active[k] = "loading";
