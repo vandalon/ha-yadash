@@ -230,6 +230,13 @@ The dashboard is **managed**: the integration rewrites it on every options chang
 registry changes (debounced 15 s) and when you call `yadash.regenerate`. Edits made in the dashboard editor are
 overwritten; use the dashboard edit mode and its Settings for your own overrides. Removing the integration deletes the generated dashboard.
 
+To add a custom pop-up, open YADASH edit mode on the main screen and choose **Add card → Pop-up card**. Set a unique
+`hash`, the `cards` it should open, and any window settings in the code editor. Click **Add** and then **Done**.
+The definition is saved with the main screen cards and stays reachable when a group is collapsed. You can also keep
+pop-up definitions in `advanced.custom_popups`. If a hash is repeated, a generated pop-up keeps it, followed by the
+last definition in the main screen cards and then the last definition in the advanced options. To delete a custom
+pop-up, remove its saved definition and any navigation buttons you no longer want.
+
 ## Domain tabs
 
 If you switch on Settings > Domain tabs in edit mode, the dashboard gets extra tabs after Home. Only administrators see these tabs, and also the SEM tab. Each tab shows one kind of device: lights, switches, fans, covers, climate, media, locks, vacuums, sensors, binary sensors, cameras or toggles (`input_boolean`).

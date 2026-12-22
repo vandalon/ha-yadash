@@ -75,7 +75,12 @@
     if (Object.keys(cur).length) o[h] = cur; else delete o[h];
     localStorage.setItem(POS_KEY, JSON.stringify(o)); } catch (e) { /* storage blocked */ } };
   const up = n => n.parentNode || n.host || null;
-  const inEditor = el => { for (let n = el; n; n = up(n)) if (n.localName === "hui-dialog-edit-card" || n.localName === "hui-card-preview") return true; return false; };
+  const inEditor = el => {
+    for (let n = el; n; n = up(n)) {
+      if (n.localName === "hui-dialog-edit-card" || n.localName === "hui-card-preview" || n.classList?.contains("hd-preview")) return true;
+    }
+    return false;
+  };
   const LIFT = new Map();   // ancestor -> { v, pr: its own z-index before, n: open pop-ups that lifted it } (_lift / _drop)
   const openInst = () => { for (const i of all) if (i._open) return i; return null; };
   const fire = (t, hash) => window.dispatchEvent(new CustomEvent(t, { detail: { hash } }));

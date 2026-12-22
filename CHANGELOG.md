@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pop-ups added from the YADASH editor stay reachable when a group on the main screen is collapsed. Each pop-up hash opens one target. Built-in pop-ups keep their hashes.
+- The pop-up preview stays inside the card editor and leaves room for the code editor.
+
 - Charge now restores the previous mode after an unplugged restart, retries failed restores and ignores a pause button coming back online.
 - Daily energy costs use interval tariffs to fill gaps in recorded costs. Incomplete prices and midnight updates no longer produce misleading totals.
 - Dashboard moves can resume after a failed cleanup. Fold settings survive migration.

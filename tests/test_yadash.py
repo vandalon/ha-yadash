@@ -466,6 +466,69 @@ def test_generic_fallbacks():
     assert "hue:room-living" in json.dumps(generator.generate(s, P)["config"])
 
 
+def test_external_popup_card_settings_survive_two_rebuilds():
+    from hd_engine.remote_keep import merge_remote_cards
+
+    vacuum = "vacuum.robot"
+    camera = "camera.robot_live"
+    popup_hash = "#custom-remote"
+    remote = {"type": "custom:external-vacuum-remote-card", "entity": vacuum, "camera": camera, "native": True}
+    gamepad = {"type": "button", "icon": "mdi:gamepad-variant", "tap_action": {"action": "navigate", "navigation_path": popup_hash}}
+    patrol = {"type": "markdown", "content": "Patrol fixture"}
+    own = {"type": "custom:popup-card", "hash": popup_hash, "width": "440px", "movable": False,
+           "view_layout": {"yadash_id": "custom-remote-id"}, "cards": [remote]}
+    heading = {"type": "heading", "heading": "Controls"}
+    grouped = {"type": "markdown", "content": "Control card"}
+    s = snap()
+    s["states"].update({vacuum: S("docked"), camera: S("idle")})
+    o = {"home": {"extra_cards": [heading, grouped, own], "vacuum": {"entity": vacuum},
+                  "popups": {"#vacuum": {"cards": [gamepad, patrol]}}}}
+    first = gen(o, s)
+    merge_remote_cards(gen({}, s)["config"], first["config"])
+    second = gen(o, s)
+    merge_remote_cards(first["config"], second["config"])
+    assert first["config"] == second["config"]
+    for build in (first, second):
+        pops = popups(build)
+        assert pops[popup_hash]["cards"] == [remote]
+        assert pops[popup_hash]["width"] == "440px" and pops[popup_hash]["movable"] is False
+        assert pops[popup_hash]["view_layout"] == own["view_layout"]
+        assert "yadash_fold" not in pops[popup_hash]
+        assert any(c.get("content") == "Control card" and c.get("yadash_fold") for c in _walk(build["config"]))
+        assert sum(c.get("hash") == popup_hash for c in _walk(build["config"])) == 1
+        vac = pops["#vacuum"]["cards"]
+        assert any(c.get("tap_action") == gamepad["tap_action"] for c in vac)
+        assert any(c.get("content") == "Patrol fixture" for c in vac)
+        assert not any(c.get("type") == remote["type"] for c in _walk(vac))
+
+
+def test_custom_popup_hashes_are_unique_and_saved_edits_win():
+    from hd_engine.remote_keep import merge_remote_cards
+
+    def own(h, text):
+        return {"type": "custom:popup-card", "hash": h, "cards": [{"type": "markdown", "content": text}]}
+
+    s = snap()
+    s["states"]["vacuum.robot"] = S("docked")
+    o = {"home": {"vacuum": {"entity": "vacuum.robot"}, "extra_cards": [own("#manual", "Old UI"),
+                                                                      own("manual", "Edited"), own("vacuum", "Collision")]},
+         "advanced": {"custom_popups": [own("#manual", "Old advanced"), own("#vacuum", "Another collision"),
+                                        dict(own("#another", "Legacy"), type="custom:bubble-card", card_type="pop-up")]}}
+    first = gen(o, s)
+    pops = popups(first)
+    assert pops["#manual"]["cards"][0]["content"] == "Edited"
+    assert pops["#vacuum"]["cards"][0]["type"] == "custom:yadash-vacuum-card"
+    assert pops["#another"]["cards"][0]["content"] == "Legacy"
+    assert sum(c.get("hash") == "#manual" for c in _walk(first["config"])) == 1
+    assert sum(c.get("hash") == "#vacuum" for c in _walk(first["config"])) == 1
+    o["home"].pop("extra_cards")
+    o["advanced"]["custom_popups"] = [own("#another", "Another edit")]
+    second = gen(o, s)
+    merge_remote_cards(first["config"], second["config"])
+    assert "#manual" not in popups(second)
+    assert popups(second)["#another"]["cards"][0]["content"] == "Another edit"
+
+
 def test_trail_map_fallback():
     P = options.resolve(snap(), {}); P["general"]["trail_map"] = False
     j = json.dumps(generator.generate(snap(), P)["config"])

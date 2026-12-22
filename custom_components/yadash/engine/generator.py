@@ -2343,6 +2343,17 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if u in _refs: _pulled[u] = cs
         _gone = {id(c) for cs in _pulled.values() for c in cs}
         top[:] = [c for c in top if id(c) not in _gone]
+    _body = lambda c: (c.get("card", c) if c.get("type") == "conditional" else c)
+
+    def popup_hash(p):
+        if not isinstance(p, dict): return None
+        h = p.get("hash")
+        if isinstance(h, str) and h and (p.get("type") == "custom:popup-card"
+                                        or (p.get("type") == "custom:bubble-card" and p.get("card_type") == "pop-up")):
+            return h if h.startswith("#") else "#" + h
+        return None
+
+    home_popups = []   # pop-ups added with Add card are navigation targets, independent of the visible Home groups
     _xi = []   # per home.extra_cards entry: its card on the page (the unit of each, for the edit mode)
     _xc = []   # cards added to the Home column in edit mode (home.extra_cards): units after the generated ones; a heading starts a group (one unit: the heading + the cards after it)
     home_groups = [k for k, _ in group_keys(H.get("extra_cards"))]
@@ -2358,6 +2369,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def gend(g):   # the end of a group you made: the next card starts on a new row (yadash-fold.js), never beside the group's cards under its heading
         _xc.append({"type": "custom:yadash-group-end", "grid_options": {"columns": 12}, "_grp": "home:" + g})
     for c in H.get("extra_cards") or []:
+        if popup_hash(_body(c)):
+            home_popups.append(c)
+            _xi.append(None)
+            continue
         if c.get("type") == "heading":
             if gk: gend(gk)
             gk = next(gks, None)
@@ -2377,7 +2392,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         fold_heading(h, home_folds[gk_], n)
     top += _xc
     VIS_END = len(top)
-    _body = lambda c: (c.get("card", c) if c.get("type") == "conditional" else c)
     _start = next((k for k, c in enumerate(top) if _body(c).get("type") not in ("custom:mushroom-chips-card", CHIPS, "custom:tts-pill")), len(top))   # the talk bar (chips + talk field) stays on top
     _hidden = lambda c: _body(c).get("type") == "custom:popup-card" or _body(c).get("card_type") == "pop-up"   # pop-ups are not on the page: they keep out of the order
     _span = top[_start:VIS_END]; _units, _umap = [], {}   # one unit per card; the cards of one _grp (the media players) are one unit
@@ -2436,7 +2450,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 for pop in room_popups(rid): top.append(restrict(pop, ROOM_USERS[rid]))
     _T("room pop-ups")
     if CAMS.get("cards") or CAMS.get("cameras"): top.append(cameras_popup())
-    for c in ADV.get("custom_popups") or []: top.append(copy.deepcopy(c))
     for p in top:
         if p.get("type") == "conditional": p = p["card"]
         if p.get("card_type") == "pop-up" and p.get("type") in ("custom:popup-card", "custom:bubble-card"):   # bubble-card: own pop-ups written for the old Bubble Card
@@ -2444,6 +2457,34 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if p.get("hash") in POPS and p["hash"] != "#power": p["cards"] = pop_cards(p["hash"], p["cards"])
             add_hold(p["cards"])
             nn = popup_card(p); p.clear(); p.update(nn)
+
+    def popup_hashes(node):
+        if isinstance(node, dict):
+            if h := popup_hash(node): yield h
+            for value in node.values(): yield from popup_hashes(value)
+        elif isinstance(node, list):
+            for value in node: yield from popup_hashes(value)
+
+    # The saved options are the source for own pop-ups. Never recover them from an older dashboard build.
+    own_popups = {}
+    for c in [*(ADV.get("custom_popups") or []), *home_popups]:
+        if isinstance(c, dict) and (h := popup_hash(_body(c))):
+            own_popups[h] = c   # last saved definition wins, including hashes written without a leading #
+    used_hashes = set(popup_hashes(top)) if own_popups else set()
+    for h, c in own_popups.items():
+        if h in used_hashes: continue   # a generated pop-up keeps its navigation target
+        c = copy.deepcopy(c); p = _body(c); p["hash"] = h
+        cards = p.get("cards") or []
+        RAW_POPS[h] = {"name": p.get("name"), "cards": list(cards)}
+        p["cards"] = pop_cards(h, cards)
+        if p["type"] == "custom:bubble-card":
+            add_hold(p["cards"])
+            nn = popup_card(p); p.clear(); p.update(nn)
+        else:
+            restrict(p, linked_users.get(h))
+            p.update({k: copy.deepcopy(v) for k, v in (PO.get(h) or {}).items() if k not in ("type", "hash", "cards")})
+        top.append(c)
+        used_hashes.update(popup_hashes(c))
     _T("pop-up wrap")
     secs = [{"type": "grid", "cards": top}]
     grps = []   # the Home groups as units "group:<heading>": the room groups (heading + room tiles), then the Outside group (heading + outdoor cards); home.order places them
