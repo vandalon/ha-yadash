@@ -67,7 +67,7 @@ window.__yadashDialogs = function (X) {
       await watchUpdates();
       if (first?.type === "yadash/edit/appliances/set") {
         await flushDraft();
-        const base = S.rev || (await hass().callWS({ type: "yadash/edit/options/get" })).revision;
+        const base = (!call.room_base && S.rev) || (await hass().callWS({ type: "yadash/edit/options/get" })).revision;
         call = { type: "yadash/edit/batch", base_revision: base, ops: [first, call] };
       } else if (first) await hass().callWS(first);
       const upd = nextUpdate(); upd.then((got) => { T.event = got ? ms(performance.now()) : "timeout"; });
@@ -298,7 +298,8 @@ window.__yadashDialogs = function (X) {
     const panel = modal(d.name, openRoom() ? "" : "To change single cards, choose Open room and tap a card.",
       el("div", {}, [fRoom, hidSlot, fRest, autoRow(fRoom), mediaSlot, tileSec, appSlot, fLay ? el("details", {}, [el("summary", {}, "Pop-up layout"), fLay]) : null, (fDet.schema || []).length && (() => { const x = el("details", {}, [el("summary", {}, "More settings for this room"), fDet]); x.addEventListener("toggle", () => x.open && lazyOptions(area, d, "details", fDet, x)); return x; })()].filter(Boolean)),
       [d.customised ? el("button", { class: "hd-btn warn", onclick: async () => {
-          const r = await confirmDialog("Reset " + d.name + "?", "This room goes back to automatic: devices, names, tile and layout. Custom cards are kept.", null, d.cards.length ? "Also remove the " + d.cards.length + " custom card" + (d.cards.length === 1 ? "" : "s") : null);
+          const count = d.cards.length + (d.appliance_card_count || 0);
+          const r = await confirmDialog("Reset " + d.name + "?", "This room goes back to automatic: devices, names, tile and layout. Custom cards are kept.", null, count ? "Also remove the " + count + " custom card" + (count === 1 ? "" : "s") : null);
           if (r) save({ type: "yadash/edit/room/set", area_id: area, reset: true, remove_cards: r.check }, panel); } }, "Reset this room") : null,
        el("span", { class: "hd-grow" }),
        openRoom() ? null : el("button", { class: "hd-btn", title: "Open the pop-up of this room to edit its cards", onclick: () => { closeDialog(true); location.replace("#" + slugOf(area)); history.replaceState(null, ""); } }, "Open room"),   // replaces the dialog's history entry
@@ -306,16 +307,23 @@ window.__yadashDialogs = function (X) {
        el("button", { class: "hd-btn primary", onclick: () => {
          if (state() === start && !(app && app.state() !== app.start)) return closeDialog();
          const call = { type: "yadash/edit/room/set", area_id: area };
-         if (JSON.stringify(fRoom.data) !== JSON.stringify(JSON.parse(start)[0])) call.room = fRoom.data;
-         if (JSON.stringify(fDet.data) !== JSON.stringify(JSON.parse(start)[1])) call.details = fDet.data;
-         if (fTile && JSON.stringify(fTile.data) !== JSON.stringify(JSON.parse(start)[2])) call.tile = { ...fTile.data };
-         const S0 = JSON.parse(start);
-         if (fLay && JSON.stringify(fLay.data) !== JSON.stringify(S0[3])) call.layout = { ...fLay.data };
+         const before = JSON.parse(start), after = JSON.parse(state());
+         const base = {};
+         ["room", "details", "tile", "layout"].forEach((section, i) => {
+           if (JSON.stringify(before[i]) === JSON.stringify(after[i])) return;
+           if (!d.room_patch) { call[section] = after[i]; return; }
+           const keys = new Set([...Object.keys(before[i]), ...Object.keys(after[i])]);
+           const changed = [...keys].filter(k => JSON.stringify(before[i][k] ?? null) !== JSON.stringify(after[i][k] ?? null));
+           if (!changed.length) return;
+           base[section] = Object.fromEntries(changed.map(k => [k, before[i][k] ?? null]));
+           call[section] = Object.fromEntries(changed.map(k => [k, after[i][k] ?? null]));
+         });
+         if (Object.keys(base).length) call.room_base = base;
          const appCall = app && app.state() !== app.start ? app.call() : null;
          if (appCall && !app.valid()) return;
          if (appCall && Object.keys(call).length === 2) return save(appCall, panel);   // only the appliances changed (Undo comes with it)
          if (appCall) return save(call, panel, appCall);
-         save(call, panel);
+         if (Object.keys(call).length > 2) save(call, panel); else closeDialog();
        } }, "Save")]);
     for (const f_ of [fRoom, fRest]) for (const ev of ["pointerdown", "focusin"]) f_.addEventListener(ev, () => lazyOptions(area, d, "room", fRoom, null), { once: true });   // fRest: its pickers (Extra entities, Belongs to ...) are fRoom's too; the main form's long lists (entities from other areas, ~260 KB) only once it is touched: the dialog opens from the small reply
   }

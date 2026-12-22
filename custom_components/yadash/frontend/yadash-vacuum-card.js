@@ -23,7 +23,7 @@
       const h = this._hass, c = this._c; if (!h || !c) return;
       const st = h.states[c.entity];
       if (!this._root) { this._root = this.attachShadow({ mode: "open" }); }
-      if (!st) { this._root.innerHTML = `<ha-card><div style="padding:16px">Not found: ${c.entity}</div></ha-card>`; return; }
+      if (!st) { this._key = null; this._root.innerHTML = `<ha-card><div style="padding:16px">Not found: ${c.entity}</div></ha-card>`; return; }
       const a = st.attributes, f = a.supported_features || 0, state = st.state;
       const name = c.name || a.friendly_name || c.entity;
       const key = JSON.stringify([state, a.battery_level, a.fan_speed, a.fan_speed_list, f, name, a.status]);

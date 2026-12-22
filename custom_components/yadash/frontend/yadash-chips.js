@@ -383,25 +383,51 @@ const weatherSvg = t => `
       this._chip = document.createElement("yadash-chip"); r.appendChild(this._chip);
       bindActions(this._chip, () => this._config || {}); }
     setConfig(c) {
-      const keys = this.constructor.TPL || [];
-      if (this._config) keys.forEach(k => { if (this._config[k] !== c[k] || this._config.entity !== c.entity) this._unsub(k); });
-      this._config = { tap_action: { action: this.constructor.TAP || "more-info" }, hold_action: { action: "more-info" }, ...c };
-      this._key = JSON.stringify(this._config); this._res = { ...(CACHE.get(this._key) || {}) };
+      const config = { tap_action: { action: this.constructor.TAP || "more-info" }, hold_action: { action: "more-info" }, ...c };
+      const key = JSON.stringify(config);
+      if (key !== this._key) {
+        this._disconnectTemplates();
+        this._config = config;
+        this._key = key;
+        this._res = { ...CACHE.get(this._cacheKey()) };
+      }
+      this._connect();
       this._render();
     }
-    set hass(h) { const first = !this._hass; this._hass = h; if (first) this._connect(); this._render(); }
+    set hass(h) {
+      const changed = this._hass?.connection !== h?.connection || this._hass?.user?.id !== h?.user?.id;
+      if (changed) this._disconnectTemplates();
+      this._hass = h;
+      if (changed) {
+        this._res = { ...CACHE.get(this._cacheKey()) };
+        this._connect();
+      }
+      this._render();
+    }
     get hass() { return this._hass; }
     connectedCallback() { this._connect(); }
-    disconnectedCallback() { for (const k of [...this._subs.keys()]) this._unsub(k); if (this._key) CACHE.set(this._key, this._res); }
+    disconnectedCallback() { this._disconnectTemplates(); }
+    _cacheKey() {
+      const user = this._hass?.user?.id;
+      return user && this._key ? JSON.stringify([user, this._key]) : undefined;
+    }
+    _disconnectTemplates() {
+      for (const key of [...this._subs.keys()]) this._unsub(key);
+      const cache = this._cacheKey();
+      if (cache) CACHE.set(cache, this._res);
+    }
     val(k) { const v = this._config && this._config[k]; return isTpl(v) ? (this._res[k] !== undefined ? String(this._res[k]) : undefined) : v; }
     _connect() {
       const h = this._hass, c = this._config; if (!h || !c || !this.isConnected) return;
       for (const k of this.constructor.TPL || []) {
         if (!isTpl(c[k]) || this._subs.has(k)) continue;
-        const p = h.connection.subscribeMessage(m => { if (m && "result" in m) { this._res = { ...this._res, [k]: m.result }; this._render(); } },
-          { type: "render_template", template: c[k], entity_ids: c.entity_id, variables: { config: c, user: h.user && h.user.name, entity: c.entity }, strict: true });
+        const p = h.connection.subscribeMessage(m => {
+          if (this._subs.get(k) !== p || !m || !("result" in m)) return;
+          this._res = { ...this._res, [k]: m.result };
+          this._render();
+        }, { type: "render_template", template: c[k], entity_ids: c.entity_id, variables: { config: c, user: h.user && h.user.name, entity: c.entity }, strict: true });
         this._subs.set(k, p);
-        p.catch(() => { this._subs.delete(k); this._res = { ...this._res, [k]: c[k] }; this._render(); });
+        p.catch(() => { if (this._subs.get(k) === p) this._subs.delete(k); });
       }
     }
     _unsub(k) { const p = this._subs.get(k); if (!p) return; this._subs.delete(k); p.then(u => u && u()).catch(() => {}); }

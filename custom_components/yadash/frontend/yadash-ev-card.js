@@ -26,11 +26,13 @@
     else if (dom === "number" && u === "%" && /target|limit|max|charge level|charge limit/.test(n) && !/minimum|min /.test(n)) return "limit";
     return null;
   }
-  function found(hass, battery) {   // the other entities of the device of the battery sensor
-    const out = {}; const dev = hass.entities && hass.entities[battery] && hass.entities[battery].device_id;
-    if (!dev) return out;
-    for (const e of Object.keys(hass.entities).sort()) {
-      if (hass.entities[e].device_id !== dev) continue;
+  function deviceEntities(hass, battery) {
+    const dev = hass.entities?.[battery]?.device_id;
+    return dev ? Object.keys(hass.entities).filter(e => hass.entities[e].device_id === dev).sort() : [];
+  }
+  function found(hass, battery, ids = deviceEntities(hass, battery)) {
+    const out = {};
+    for (const e of ids) {
       const r = role(hass, e); if (r && !out[r]) out[r] = e;
     }
     return out;
@@ -42,8 +44,16 @@
     getGridOptions() { return { columns: 12, min_columns: 6 }; }
     static getStubConfig(hass, entities) { return { battery: (entities || Object.keys(hass.states)).find((e) => e.startsWith("sensor.") && hass.states[e].attributes.device_class === "battery" && hass.states[e].attributes.unit_of_measurement === "%" && Object.keys(found(hass, e)).length) || "" }; }
     static async getConfigElement() { return document.createElement("yadash-ev-card-editor"); }
-    _eff() { const h = this._hass, b = this._c.battery; if (!this._auto || this._autoEnt !== h.entities || this._autoBat !== b) { this._auto = found(h, b); this._autoEnt = h.entities; this._autoBat = b; }   // found() walks and sorts every entity of the registry: only when the registry (a new object on every change) or the battery changed, not on every state update
-      const auto = this._auto; const o = {}; for (const k of KEYS) o[k] = this._c[k] || auto[k]; return o; }
+    _eff() {
+      const h = this._hass, battery = this._c.battery;
+      if (this._autoEnt !== h.entities || this._autoBat !== battery) {
+        this._deviceEntities = deviceEntities(h, battery);
+        this._autoEnt = h.entities;
+        this._autoBat = battery;
+      }
+      const auto = found(h, battery, this._deviceEntities);
+      return Object.fromEntries(KEYS.map(k => [k, this._c[k] || auto[k]]));
+    }
     _render() {
       const h = this._hass, c = this._c; if (!h || !c) return;
       if (!this._root) this._root = this.attachShadow({ mode: "open" });
@@ -56,7 +66,11 @@
       const name = c.name || (st.attributes.friendly_name || c.battery).replace(/ battery( level)?$/i, "");
       const cs = c.cost && h.states[c.cost], ca = (cs && cs.attributes) || {}, cv = cs ? parseFloat(cs.state) : NaN, cu = (cs && cs.attributes.unit_of_measurement) || "";
       const money = (v) => { if (v == null || !Number.isFinite(+v)) return "–"; try { return new Intl.NumberFormat((h.locale && h.locale.language) || undefined, { style: "currency", currency: cu, maximumFractionDigits: 2 }).format(+v); } catch (err) { return (+v).toFixed(2) + (cu ? " " + cu : ""); } };   // EUR -> € in the user's language; a symbol as unit stays as it is
-      const cost = cs && Number.isFinite(cv) ? [[ca.session_active ? "This session" : "Last session", ca.session_cost], ["Today", cv], ["This month", ca.month_cost]] : null;
+      const cost = cs ? [
+        ...(!c.cost_total ? [[ca.session_active ? "This session" : "Last session", ca.session_cost]] : []),
+        [c.cost_total ? "All chargers · today" : "Today", cv],
+        [c.cost_total ? "All chargers · this month" : "This month", ca.month_cost]
+      ] : null;
       const status = charging ? "Charging" + (ttf != null ? " · " + (ttf >= 60 ? Math.floor(ttf / 60) + " h " + ttf % 60 + " min" : ttf + " min") + " to full" : "")
         : plug === "on" ? "Plugged in" : plug === "off" ? "Not plugged in"
         : !e.plug && h.states[e.charging]?.state === "off" ? "Not charging" : e.plug || e.charging ? "Unavailable" : "";

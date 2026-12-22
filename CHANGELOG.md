@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Sonos checks the target group before changing its queue. Hiding an opening preserves other door settings, and custom groups with numbered names stay separate.
+- Light sliders and vacuum cards recover their current state. Template chips reconnect when their settings change, and cancelled two-finger gestures drop pending changes.
+- Price bars follow quarter-hour tariffs, preserve the scale for negative prices, and discard history from a previously selected sensor. Place lookup remembers a newer location while a request is running.
+
+- Camera snapshots follow the current camera and account. Weather forecasts and vacuum room lists recover when their source changes or a request fails.
+- Sonos keeps the previous queue until new playback is confirmed and restores mute after an interrupted transfer. Media cards discard old seek positions when the track or player changes.
+- Remote settings follow their own pop-up across dashboard rebuilds. Chat history preserves messages sent from multiple devices.
+- The setup wizard selects the registered dashboard as default and reports missing card resources. Demo resets keep test fixtures and report failed startup or regeneration.
+- Energy totals follow local midnight. EV cards distinguish missing tariffs from free charging and label shared charger costs. Net power graphs use overlapping readings.
+
+- Room settings preserve changes from other editors and report conflicts on the same field. Dashboard edits are committed before Save reports success.
+- A room reset keeps custom appliance cards and their settings unless you choose to remove custom cards.
+- Charge now stops the charger if its previous mode disappears. EV cards pick up sensors that come online late.
+- Net power graphs show gaps when import or export readings are missing. Master switch graphs refresh even when the displayed power stays the same.
+
 - Appliance settings reject stale saves, missing running sensors and duplicates. The card editor blocks invalid Tiles, and canceling a custom card picker no longer adds a Back step.
 - Similar group names fold independently. Search reveals matches in collapsed groups and restores them on clear. Keyboard users can open rooms, reset appliance visibility and clear search. Settings opens with a name and focus.
 - Graphs discard late results from previous sensors. Master switches ignore unavailable devices and clear old power graphs.

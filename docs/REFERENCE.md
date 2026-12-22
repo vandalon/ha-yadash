@@ -286,6 +286,8 @@ A car's pop-up can show controls from [EV Smart Charging](https://github.com/jon
 - EV Smart Charging: status, start and stop, the charger switch, **EV connected**, **Continuous**, **Keep powered** and the charging plan with the price per time slot.
 - SEM: status, charge mode, the targets **At least** and **Up to**, **Charge by**, pause, charging power, session energy, solar share and the charging plan with the price per time slot. The **Charge now** button sets the charge mode to now and switches the charger on. The mode from before comes back when charging is done, when you pause, when you unplug the car, or when you tap the button again.
 
+If SEM no longer offers the previous mode, YADASH turns the charger off. When a cost total covers multiple chargers, the card labels it **All chargers**. A dash means the cost is unavailable.
+
 YADASH picks the setup that reads the battery sensor of the car. With one car, it picks the only setup, EV Smart Charging first. If more than one setup exists, **Electric cars** in edit mode has a **Charging control** choice per car.
 
 If both EV Smart Charging and SEM can serve a car, its pop-up has an **EVSC | SEM** switch next to the **Charging** heading. Each user can change it. The switch only selects which controls show. It does not change EV Smart Charging or SEM, so both can still operate the charger.

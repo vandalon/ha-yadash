@@ -43,7 +43,12 @@ class ChargeNow:
 
     async def load(self) -> None:
         for mode, run in ((await self.store.async_load() or {}).get("runs") or {}).items():
-            self.runs[mode] = run; self._watch(mode)
+            current = self.hass.states.get(mode)
+            if current and current.state not in (*BAD, "now"):
+                self._save()
+                continue
+            self.runs[mode] = run
+            self._watch(mode)
 
     def _save(self) -> None:
         self.store.async_delay_save(lambda: {"runs": self.runs}, 1)
@@ -52,7 +57,9 @@ class ChargeNow:
         d = dict(call.data); mode = d["mode"]
         async with self._locks.setdefault(mode, asyncio.Lock()):
             if mode in self.runs:
-                await self._finish(mode, True)
+                warning = await self._finish(mode, True)
+                if warning:
+                    raise HomeAssistantError(warning)
                 return
             st = self.hass.states.get(mode)
             if not st or st.state in BAD or "now" not in (st.attributes.get("options") or []):
@@ -70,20 +77,28 @@ class ChargeNow:
         async with self._locks.setdefault(mode, asyncio.Lock()):
             if self.runs.get(mode) is run: await self._finish(mode, restore)
 
-    async def _finish(self, mode: str, restore: bool) -> None:
+    async def _finish(self, mode: str, restore: bool) -> str | None:
         run = self.runs[mode]
-        if restore and run.get("prev"):
+        warning = None
+        if restore:
             run["restoring"] = True
             self._save()
             st = self.hass.states.get(mode)
-            if not st or st.state in BAD: return   # retry when the mode comes back
+            if not st or st.state in BAD: return None   # retry when the mode comes back
             if st.state == "now":
-                if run["prev"] not in (st.attributes.get("options") or []):
-                    raise HomeAssistantError(f"YADASH: previous charge mode unavailable for {mode}")
-                await self.hass.services.async_call("select", "select_option", {"entity_id": mode, "option": run["prev"]}, blocking=True)
+                previous = run.get("prev")
+                if previous and previous in (st.attributes.get("options") or []):
+                    await self.hass.services.async_call("select", "select_option", {"entity_id": mode, "option": previous}, blocking=True)
+                else:
+                    if switch := run.get("switch"):
+                        await self.hass.services.async_call(switch.split(".")[0], "turn_off", {"entity_id": switch}, blocking=True)
+                    if previous:
+                        warning = f"YADASH: the previous charge mode is no longer available for {mode}. Choose a charge mode."
+                        _LOGGER.warning("%s", warning)
         self._unwatch(mode)
         self.runs.pop(mode)
         self._save()
+        return warning
 
     def _unwatch(self, mode: str) -> None:
         for u in self.unsub.pop(mode, []): u()

@@ -7,31 +7,12 @@
              tap_action?, hold_action? (standard actions, e.g. { action: navigate, navigation_path: "#room" }),
              grid_options?: { columns, rows } }
    Auto-loaded by custom_components/camera_tools (no dashboard resource). */
-// Browser-side memory of the last picture per camera (small JPEG in localStorage, at most once a minute), so a tile that is
-// (re)built, e.g. on app start or a dashboard switch, paints the last picture instantly instead of an empty placeholder.
-const MEM = new Map(), KEY = "cameraSnapshotCard:";
-const remembered = (entity) => {
-  if (MEM.has(entity)) return MEM.get(entity).url;
-  try { const u = localStorage.getItem(KEY + entity); if (u) { MEM.set(entity, { url: u, at: 0 }); return u; } } catch (e) {}
-  return null;
-};
-const remember = (entity, img) => {
-  const m = MEM.get(entity);
-  if (m && Date.now() - m.at < 60000) return;
-  try {
-    const w = Math.min(480, img.naturalWidth), h = Math.round(img.naturalHeight * w / img.naturalWidth);
-    if (!w || !h) return;
-    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
-    cv.getContext("2d").drawImage(img, 0, 0, w, h);
-    const url = cv.toDataURL("image/jpeg", 0.7);
-    MEM.set(entity, { url, at: Date.now() });
-    localStorage.setItem(KEY + entity, url);
-  } catch (e) {}   // storage full or blocked: memory only
-};
 class CameraSnapshotCard extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity || !String(c.entity).startsWith("camera.")) throw new Error("camera-snapshot-card: entity (a camera) is required");
-    this._c = c; this.toggleAttribute("fixed", typeof (c.grid_options || {}).rows === "number");
+    this._stop();
+    try { localStorage.removeItem("cameraSnapshotCard:" + c.entity); } catch (e) {}
+    this._c = { ...c }; this.toggleAttribute("fixed", typeof (c.grid_options || {}).rows === "number");
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;height:100%}
@@ -49,8 +30,6 @@ class CameraSnapshotCard extends HTMLElement {
     this._a = this.shadowRoot.getElementById("a"); this._b = this.shadowRoot.getElementById("b");
     this._ph = this.shadowRoot.querySelector("ha-icon");
     this._seen = null; this._first = true;
-    const last = remembered(c.entity);   // last picture this browser saw: on screen at once, no empty tile while the first fetch runs
-    if (last) { this._a.src = last; this._a.hidden = false; this._ph.classList.add("hide"); }
     const card = this.shadowRoot.querySelector("ha-card");
     let st = null, timer = null;
     const act = (action) => this.dispatchEvent(new CustomEvent("hass-action", { bubbles: true, composed: true, detail: { config: { entity: c.entity, tap_action: c.tap_action || { action: "more-info" }, hold_action: c.hold_action || { action: "more-info" } }, action } }));
@@ -60,7 +39,11 @@ class CameraSnapshotCard extends HTMLElement {
     card.addEventListener("pointercancel", () => { clearTimeout(timer); st = null; });
     this._start();
   }
-  set hass(h) { this._hass = h; if (!this._started) this._start(); }
+  set hass(h) {
+    if (h?.user?.id !== this._hass?.user?.id) this._stop();
+    this._hass = h;
+    if (!this._started) this._start();
+  }
   connectedCallback() { this._start(); }
   disconnectedCallback() { this._stop(); }
   _start() {
@@ -74,45 +57,57 @@ class CameraSnapshotCard extends HTMLElement {
   }
   _stop() {
     this._started = false;
+    this._request?.abort();
+    this._request = null;
+    clearTimeout(this._fade);
+    for (const url of [this._old, this._next]) if (url) URL.revokeObjectURL(url);
+    this._old = this._next = null;
+    for (const img of [this._a, this._b]) if (img) { img.removeAttribute("src"); img.classList.remove("on"); img.hidden = true; }
+    this._ph?.classList.remove("hide");
+    this._first = true; this._seen = null; this._at = 0;
     clearInterval(this._timer); if (this._io) this._io.disconnect();
     if (this._vis) document.removeEventListener("visibilitychange", this._vis);
   }
   _tick(force) {   // refresh when due, only while the tile is on screen and the page is visible
-    if (this._busy || !this._inView || document.visibilityState !== "visible") return;
+    if (this._request || !this._inView || document.visibilityState !== "visible") return;
     const every = Math.max(5, +this._c.interval || 30) * 1000, now = Date.now();
     if (!force && this._at && now - this._at < every) return;
     if (force && this._at && now - this._at < 2000) return;
     this._load();
   }
   async _load() {
-    this._busy = true;
+    const request = this._request = new AbortController();
+    const config = this._c;
     try {
       // first load of this card: the stored picture at once (instant paint), then the fresh one over it
-      const url = "/api/camera_tools/snapshot/" + encodeURIComponent(this._c.entity) + (this._first ? "?cached=1" : "");
+      const url = "/api/camera_tools/snapshot/" + encodeURIComponent(config.entity) + (this._first ? "?cached=1" : "");
       const wasFirst = this._first; this._first = false;
-      const r = await this._hass.fetchWithAuth(url);
+      const r = await this._hass.fetchWithAuth(url, { signal: request.signal });
       if (!r.ok) throw new Error(String(r.status));
       const blob = await r.blob(), stamp = r.headers.get("X-Snapshot-Time") || "";
+      if (this._request !== request) return;
       this._at = Date.now();
       if (blob.size > 0 && stamp !== this._seen) {
         const obj = URL.createObjectURL(blob);
         const probe = new Image(); probe.src = obj;
         try { await probe.decode(); } catch (e) { URL.revokeObjectURL(obj); throw e; }   // fully decoded before it is shown
+        if (this._request !== request) { URL.revokeObjectURL(obj); return; }
         this._show(obj); this._seen = stamp;
-        remember(this._c.entity, probe);
       }
       if (wasFirst && r.headers.get("X-Snapshot-Source") === "cached") this._at = 0;   // fetch the fresh one right away
     } catch (e) {
+      if (this._request !== request) return;
       this._at = Date.now() - Math.max(0, (Math.max(5, +this._c.interval || 30) - 10) * 1000);   // keep what is on screen, retry in ~10 s
-    } finally { this._busy = false; }
+    } finally { if (this._request === request) this._request = null; }
   }
   _show(obj) {   // new picture on the top layer, fade it in, then it becomes the base layer
     const a = this._a, b = this._b;
     this._ph.classList.add("hide");
     if (a.hidden) { a.src = obj; a.hidden = false; this._old = obj; return; }
+    this._next = obj;
     b.hidden = false; b.onload = null; b.src = obj;
-    const done = () => { a.src = obj; b.classList.remove("on"); b.hidden = true; if (this._old) URL.revokeObjectURL(this._old); this._old = obj; };
-    b.decode().catch(() => {}).then(() => { b.classList.add("on"); setTimeout(done, 400); });
+    const done = () => { a.src = obj; b.classList.remove("on"); b.hidden = true; if (this._old) URL.revokeObjectURL(this._old); this._old = obj; this._next = null; };
+    b.decode().catch(() => {}).then(() => { if (this._next !== obj) return; b.classList.add("on"); this._fade = setTimeout(done, 400); });
   }
   static getConfigElement() { return document.createElement("camera-snapshot-card-editor"); }
   static getStubConfig(hass) { return { entity: Object.keys(hass.states).find(e => e.startsWith("camera.")) || "" }; }

@@ -63,3 +63,31 @@ def test_existing_dashboard_moves_over_with_its_content(monkeypatch):
 def test_a_failed_move_keeps_the_old_dashboard(monkeypatch):
     disk, col, entry, got = _run(monkeypatch, fail=True)
     assert entry.data == {} and col.items == {} and got.config["id"] == "yadash_e" and disk["lovelace.yadash_e"] == {"config": {"views": [1]}}
+
+
+def test_default_uses_registered_address_when_requested_address_is_occupied(monkeypatch):
+    names = []
+    entry = NS(data={"make_default": True})
+    mgr = Y.Manager.__new__(Y.Manager)
+    mgr.entry = entry
+    mgr.hass = NS(config_entries=NS(async_update_entry=lambda e, data: setattr(e, "data", data)))
+
+    async def register(general):
+        assert general["url_path"] == "home-dashboard"
+        mgr.url = "home-dashboard-2"
+        async def load(force): return {}
+        async def save(config): assert config["views"]
+        return NS(async_load=load, async_save=save)
+
+    async def set_default(hass, address):
+        names.append(address)
+
+    async def job(fn, *args):
+        return fn(*args)
+
+    mgr.hass.async_add_executor_job = job
+    mgr._async_register = register
+    monkeypatch.setattr(Y.native, "async_set_default", set_default)
+    asyncio.run(mgr._async_write({"profile": {"general": {"url_path": "home-dashboard"}}, "config": {"views": [{}]}}))
+    assert names == ["home-dashboard-2"]
+    assert entry.data == {}

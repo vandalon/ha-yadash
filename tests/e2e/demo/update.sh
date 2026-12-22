@@ -22,19 +22,8 @@ rm -rf "$DEMO_DIR/config/themes"; [ -d "$FROM/themes" ] && cp -R "$FROM/themes" 
 if [ -n "$T" ]; then rm -rf "$T"; fi
 find "$DEMO_DIR/config/custom_components" -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
 if docker ps -q -f name=^$NAME$ | grep -q .; then
-  docker restart $NAME >/dev/null; wait_ready
-  docker exec -i $NAME python3 - <<'PY'
-import asyncio, aiohttp, re
-B="http://localhost:8123"; C=B+"/"
-async def main():
-    async with aiohttp.ClientSession() as s:
-        async def j(u,b):
-            async with s.post(B+u,json=b) as r: return await r.json()
-        f=await j("/auth/login_flow",{"client_id":C,"handler":["homeassistant",None],"redirect_uri":C})
-        r=await j("/auth/login_flow/"+f["flow_id"],{"username":"demo","password":"demo-demo-1234","client_id":C})
-        async with s.post(B+"/auth/token",data={"grant_type":"authorization_code","code":r["result"],"client_id":C}) as r: t=(await r.json())["access_token"]
-        async with s.post(B+"/api/services/yadash/regenerate",json={},headers={"Authorization":"Bearer "+t}) as r: print("regenerate:",r.status)
-asyncio.run(main())
-PY
+  docker restart "$NAME" >/dev/null
+  wait_ready ha-only
+  docker exec -i "$NAME" python3 - --regenerate < "$SRC_DIR/scripts/dashboard_ready.py"
 fi
 echo "updated from $SRC"

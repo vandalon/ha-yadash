@@ -2180,7 +2180,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             cw = 6 if "connected_switch" in E else 12
             if "mode" in E and "start_stop" in E:   # in place of "Plugged in" (owner 2026-12-11): mode "now" + the charger on; the mode before comes back when done (charge_now.py)
                 data = {"mode": E["mode"], "switch": E["start_stop"], **{k: E[r] for k, r in (("pause", "pause"), ("connected", "connected"), ("power", "power")) if r in E}}
-                now = "is_state('%s','now')" % E["mode"]   # lit while the mode is "now"; the card is the charger switch: the Charge mode list below is the card of the mode (one card per entity: edit keys)
+                now = "is_state('%s','now') and is_state(entity,'on')" % E["mode"]   # also check the charger switch: the previous mode may have disappeared
                 out.append(dict(BB.button(E["start_stop"], "{{ 'Charging now' if " + now + " else 'Charge now' }}", "mdi:lightning-bolt", None, "{{ 'amber' if " + now + " else 'grey' }}",
                                           {"action": "perform-action", "perform_action": "yadash.charge_now", "data": data}, extra_css=".bubble-icon-container { border-radius: 50% !important; width: 36px !important; height: 36px !important; min-width: 36px !important; }\n.bubble-name { font-weight: 500 !important; }\n"), grid_options={"columns": cw}))
             elif "connected" in E:   # one line: "Plugged in" or "Not plugged in" (the plug at any charger; the house is the switch next to it)
@@ -2231,7 +2231,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                         if ch.get(k): tl.append({"type": "tile", "entity": ch[k], "name": nm})
             GR = ((E.get("groups") or {}).get(b) or {}); CSW = (E.get("connected_switch") or {}).get(b)   # entities added to a group in edit mode; the Connected switch picked there
             tl += [entity_card(e) for e in GR.get("car") or [] if e in st]
-            cards = [{"type": "custom:yadash-ev-card", "battery": b, **({"name": name} if (E.get("names") or {}).get(b) else {}), **({"cost": EVC} if EVC else {}), "grid_options": {"columns": 12}}]
+            cards = [{"type": "custom:yadash-ev-card", "battery": b, **({"name": name} if (E.get("names") or {}).get(b) else {}), **({"cost": EVC, **({"cost_total": True} if len(cars) > 1 or len(EV_COST["energy"]) > 1 else {})} if EVC else {}), "grid_options": {"columns": 12}}]
             if tl: cards.append({"type": "grid", "columns": 2, "square": False, "cards": tl, "grid_options": {"columns": 12}, "yadash_group": {"battery": b, "group": "car", "name": "Car", "entities": GR.get("car") or []}})
             if CC.get(b): cards.append({"type": "tile", "entity": CC[b], "name": "Climate", "features": [{"type": "climate-hvac-modes"}, {"type": "target-temperature"}], "features_position": "bottom", "grid_options": {"columns": 12}})   # the car's air conditioning: on / off and target temperature
             if c.get("limit"): cards.append({"type": "tile", "entity": c["limit"], "name": "Charge limit", "features": [{"type": "numeric-input", "style": "slider"}], "features_position": "bottom", "grid_options": {"columns": 12}})

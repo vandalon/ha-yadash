@@ -98,9 +98,12 @@ async def _wait(hass: HomeAssistant, pred, timeout: float) -> bool:
 
 
 async def _svc(hass: HomeAssistant, domain: str, service: str, data: dict) -> None:
-    try: await hass.services.async_call(domain, service, data, blocking=True)
-    except Exception as x:  # noqa: BLE001 - a step that fails must not strand the rest (the old script used continue_on_error too)
-        _LOGGER.debug("takeover: %s.%s failed: %s", domain, service, type(x).__name__)
+    await hass.services.async_call(domain, service, data, blocking=True)
+
+
+def _queue_size(hass: HomeAssistant, entity: str) -> int:
+    state = hass.states.get(entity)
+    return int((state.attributes.get("queue_size") if state else 0) or 0)
 
 
 async def async_takeover(hass: HomeAssistant, ma: str) -> int:
@@ -122,7 +125,17 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
     if not twins or any(t is None for t in twins): return 0   # not Sonos speakers only
     qid = queue_id(hass, ma, a)
     if not qid: return 0
-    first = hass.states.get(twins[0]); coord = (first.attributes.get("group_members") or [twins[0]])[0] if first else twins[0]
+    targets = set(twins)
+
+    def members_of(entity):
+        state = hass.states.get(entity)
+        return list(state.attributes.get("group_members") or [entity]) if state else []
+
+    # A queue belongs to the Sonos group, including speakers outside this transfer.
+    groups = [members_of(t) for t in twins]
+    if any(not group or not set(group) <= targets for group in groups):
+        raise RuntimeError("The target Sonos speakers are unavailable or share a group with other speakers")
+    coord = groups[0][0]
     cs = hass.states.get(coord); cid = str((cs.attributes.get("media_content_id") if cs else "") or "")
     await ma_stream(hass)   # the real stream port, read once
     if cs and is_native(cs.state, cs.attributes, stream_port(hass)): return 0   # already playing on the Sonos itself
@@ -141,46 +154,92 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
     ids = apple_ids(await ma_call(hass, "player_queues/items", {"queue_id": qid, "limit": 100, "offset": ci}))
     if not ids: return 0
 
-    if len(twins) > 1:   # the same speakers as a Sonos group (MA may have grouped them its own way)
-        await _svc(hass, "media_player", "join", {"entity_id": coord, "group_members": twins[1:]})
-    await _svc(hass, "media_player", "clear_playlist", {"entity_id": coord})
-    await _svc(hass, "media_player", "play_media", {"entity_id": coord, "media_content_id": APPLE_URL.format(ids[0]), "media_content_type": "music", "enqueue": "add"})
-    # muted while the song starts at 0:00 and seeks (only speakers that were not muted already; restored after)
+    def target_group():
+        group = members_of(coord)
+        return bool(group) and group[0] == coord and set(group) == targets
+
+    if not target_group():
+        await _svc(hass, "media_player", "join", {
+            "entity_id": coord, "group_members": [t for t in twins if t != coord],
+        })
+        if not await _wait(hass, target_group, 10):
+            raise RuntimeError("Sonos did not confirm the requested group. The queue was not changed")
+
+    def require_target_group():
+        if not target_group():
+            raise RuntimeError("The Sonos group changed during the transfer")
+
+    async def add(track: str) -> None:
+        require_target_group()
+        size = _queue_size(hass, coord)
+        await _svc(hass, "media_player", "play_media", {
+            "entity_id": coord, "media_content_id": APPLE_URL.format(track),
+            "media_content_type": "music", "enqueue": "add",
+        })
+        if not await _wait(hass, lambda: _queue_size(hass, coord) > size, 10):
+            raise RuntimeError("Sonos did not confirm the track was queued")
+
+    # Stage the first track in the existing queue. The original items stay until playback is confirmed.
+    old_size = _queue_size(hass, coord)
+    await add(ids[0])
     to_mute = [t for t in twins if MUTE_ON_MOVE and pos > 3 and (hass.states.get(t) and hass.states.get(t).attributes.get("is_volume_muted") is not True)]
-    if to_mute: await _svc(hass, "media_player", "volume_mute", {"entity_id": to_mute, "is_volume_muted": True})
-    spot = int(round(pos + ((time.time() - t0) if was_playing else 0)))   # MA's sound stops here: only the time until now was heard
-    await _svc(hass, "sonos", "play_queue", {"entity_id": coord, "queue_position": 0})
+    spot = int(round(pos + ((time.time() - t0) if was_playing else 0)))
 
     def started() -> bool:
-        s = hass.states.get(coord)
-        return bool(s and s.state == "playing" and ("song%3a" + ids[0]).lower() in str(s.attributes.get("media_content_id") or "").lower())
-    await _wait(hass, started, 10)
-    if pos > 3:
-        seek = hass.async_create_task(_svc(hass, "media_player", "media_seek", {"entity_id": coord, "seek_position": spot}))   # one seek only: a second one pauses the Sonos audibly (a failed seek plays from the start instead)
-        if to_mute: await seek   # muted: unmute when the seek call returns (the Sonos does not report its new position in time)
-    for t, v in vols.items():   # volumes back where they were
-        s = hass.states.get(t)
-        cur = s.attributes.get("volume_level") if s else None
-        if cur is None or abs(float(cur) - v) > 0.005: await _svc(hass, "media_player", "volume_set", {"entity_id": t, "volume_level": v})
-    if to_mute: await _svc(hass, "media_player", "volume_mute", {"entity_id": to_mute, "is_volume_muted": False})
-    if not was_playing: await _svc(hass, "media_player", "media_pause", {"entity_id": coord})
-    busy = hass.data.setdefault("sonos_cards_filling", set())   # keep-the-music-going waits while the queue fills
-    busy.add(coord)
-    async def _rest(rest):
-        try:
-            for i in rest: await _add(i)
-        finally: busy.discard(coord)
-    async def _add(i):   # an add right after the seek can be dropped by the Sonos: look at the queue size and try again
-        for _ in range(3):
-            s0 = hass.states.get(coord); n0 = int((s0.attributes.get("queue_size") if s0 else 0) or 0)
-            await _svc(hass, "media_player", "play_media", {"entity_id": coord, "media_content_id": APPLE_URL.format(i), "media_content_type": "music", "enqueue": "add"})
-            if await _wait(hass, lambda: int((hass.states.get(coord).attributes.get("queue_size") or 0)) > n0, 3): return
-    for i in ids[1:6]:   # the next few at once, so Up next is not empty; the rest follows in the background (one add takes a second or more)
-        await _add(i)
-    if len(ids) > 6: hass.async_create_background_task(_rest(ids[6:]), "sonos_cards_takeover_rest")
-    else: busy.discard(coord)
-    return len(ids)
+        state = hass.states.get(coord)
+        return bool(state and state.state == "playing" and
+                    ("song%3a" + ids[0]).lower() in str(state.attributes.get("media_content_id") or "").lower())
 
+    try:
+        if to_mute:
+            await _svc(hass, "media_player", "volume_mute", {"entity_id": to_mute, "is_volume_muted": True})
+        require_target_group()
+        await _svc(hass, "sonos", "play_queue", {"entity_id": coord, "queue_position": old_size})
+        if not await _wait(hass, started, 10):
+            raise RuntimeError("Sonos did not confirm playback. The original queue was kept")
+        if pos > 3:
+            try: await _svc(hass, "media_player", "media_seek", {"entity_id": coord, "seek_position": spot})
+            except Exception: _LOGGER.warning("Sonos started the track but could not seek", exc_info=True)
+        for t, v in vols.items():
+            state = hass.states.get(t)
+            cur = state.attributes.get("volume_level") if state else None
+            if cur is None or abs(float(cur) - v) > 0.005:
+                await _svc(hass, "media_player", "volume_set", {"entity_id": t, "volume_level": v})
+        if not was_playing:
+            await _svc(hass, "media_player", "media_pause", {"entity_id": coord})
+    finally:
+        if to_mute:
+            try: await _svc(hass, "media_player", "volume_mute", {"entity_id": to_mute, "is_volume_muted": False})
+            except Exception: _LOGGER.warning("Could not restore Sonos mute state", exc_info=True)
+
+    for _ in range(old_size):
+        require_target_group()
+        await _svc(hass, "sonos", "remove_from_queue", {"entity_id": coord, "queue_position": 0})
+
+    busy = hass.data.setdefault("sonos_cards_filling", set())
+    busy.add(coord)
+    first, rest = ids[1:6], ids[6:]
+
+    async def fill_tail() -> None:
+        try:
+            for track in rest:
+                await add(track)
+        except Exception:
+            _LOGGER.warning("Sonos started playback but could not finish filling its queue", exc_info=True)
+        finally:
+            busy.discard(coord)
+
+    filling_tail = False
+    try:
+        for track in first:
+            await add(track)
+        if rest:
+            hass.async_create_background_task(fill_tail(), "sonos_cards_takeover_rest")
+            filling_tail = True
+    finally:
+        if not filling_tail:
+            busy.discard(coord)
+    return 1 + len(first)
 
 def _at(hass: HomeAssistant, coord: str, want: float) -> bool:
     s = hass.states.get(coord)

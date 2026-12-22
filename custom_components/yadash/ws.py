@@ -48,6 +48,11 @@ def _mgr(hass: HomeAssistant):
     raise vol.Invalid("YADASH is not set up yet. Add it in Settings, Devices and services.")
 
 
+def _field_value(field):
+    value = field.description.get("suggested_value") if isinstance(field.description, dict) else None
+    return field.default() if value is None and field.default is not vol.UNDEFINED else value
+
+
 def _form(fields: dict, auto: dict | None = None) -> dict:
     """Serialized schema (as ha-form reads it) + the current values. `auto`: the automatic value per field (for Back to automatic);
     `meta`: fields that are empty because nothing is used automatically ("None"), so no field stays unexplained."""
@@ -55,8 +60,7 @@ def _form(fields: dict, auto: dict | None = None) -> dict:
     import re
     data, meta = {}, {}
     for k in fields:
-        d = k.description.get("suggested_value") if isinstance(k.description, dict) else None
-        if d is None and k.default is not vol.UNDEFINED: d = k.default()
+        d = _field_value(k)
         if d is not None: data[k.schema] = d
         base = re.sub(r"^group_\d+_", "", str(k.schema))
         if d in (None, "", [], {}) and (base in AUTO_FIELDS or base in NO_DEFAULT or base in NOT_SHOWN): meta[k.schema] = "None"
@@ -101,11 +105,10 @@ async def _energy_auto(hass) -> dict:
 
 
 def _raw(mgr) -> dict:
-    """The options as the edit mode last wrote them: a write not yet stored (see _put) already counts."""
+    """The stored options, or the working copy inside an edit batch."""
     b = getattr(mgr, "_batch", None)
     if b is not None: return b["opts"]   # inside yadash/edit/batch: the working copy (each op sees the earlier ones)
-    p = getattr(mgr, "_pending_opts", None)
-    return p if p is not None else mgr.entry.options
+    return mgr.entry.options
 
 
 def _popup_width(mgr) -> str:
@@ -119,7 +122,7 @@ def _opts(mgr) -> dict:
 
 
 def _rev(mgr) -> str:
-    """The revision of the stored options (a write not yet stored counts): restore refuses a base revision that is not this one."""
+    """Revision of the stored options or the current batch's working copy."""
     raw = _raw(mgr)
     stored = raw is getattr(getattr(mgr, "entry", None), "options", None) and type(raw).__name__ == "mappingproxy"   # the stored options are never changed in place: their revision is kept
     c = mgr.__dict__.get("_revc") if stored else None
@@ -170,7 +173,7 @@ def _may_edit(mgr, connection) -> bool:
     return not ((_raw(mgr).get("general") or {}).get("admin_edit", True))
 
 
-ADMIN_ONLY = frozenset({"restore", "reset_all", "settings/set", "home_cards/set", "room_cards/set", "color_presets/set", "doors_group/set", "doors_group/create", "top_tiles/set"})   # administrators only, whatever admin_edit says
+ADMIN_ONLY = frozenset({"remote/set", "restore", "reset_all", "settings/set", "home_cards/set", "room_cards/set", "color_presets/set", "doors_group/set", "doors_group/create", "top_tiles/set"})   # administrators only, whatever admin_edit says
 
 
 def _admin_needed(t: str, msg: dict) -> bool:
@@ -200,35 +203,16 @@ def _replying(h):
     return callback(run)
 
 
-FLUSH_DELAY = 0.15   # s from an edit's write to the entry update (which regenerates the dashboard)
-
-
 def _put(hass: HomeAssistant, mgr, o: dict) -> None:
-    """Store new options: the next edit call reads them at once (_raw); the entry update, which regenerates the dashboard, runs on the next
-    loop turn, after the handler sent its reply. Edits that arrive before it ran are written once (one regeneration)."""
+    """Commit before replying. The entry listener handles regeneration separately."""
     if getattr(mgr, "_batch", None) is not None: mgr._batch["opts"] = o; return   # a batch op: only the working copy changes (one write at the end)
-    # Capture after any awaits in the command. The writer sends its reply on this same loop turn.
-    mgr._last_write = (_rev(mgr), _raw(mgr))
-    if getattr(mgr, "_pending_opts", None) is None: mgr._pending_base = mgr.entry.options   # what this edit started from (see _flush)
-    mgr._pending_opts = o; mgr._writes = getattr(mgr, "_writes", 0) + 1
-    loop = getattr(hass, "loop", None)
-    if loop is None: _flush(hass, mgr); return   # no event loop (tests): at once
-    if not getattr(mgr, "_flush_soon", False):   # a timer, not call_soon: the replies already queued (also this command's, sent after its write) leave
-        mgr._flush_soon = True                     # before the regeneration starts on the loop, and the two writes of a swap become one regeneration
-        loop.call_later(FLUSH_DELAY, _flush, hass, mgr)
-
-
-def _flush(hass: HomeAssistant, mgr) -> None:
-    mgr._flush_soon = False
-    o = getattr(mgr, "_pending_opts", None)
-    if o is None: return
-    base = getattr(mgr, "_pending_base", None)
-    mgr._pending_opts = None
+    before = (_rev(mgr), _raw(mgr))
     get = getattr(hass.config_entries, "async_get_entry", None)
-    if get is not None and get(mgr.entry.entry_id) is None: return   # the entry was removed meanwhile
-    if base is not None and mgr.entry.options is not base:   # saved elsewhere (the options form) since this edit started: that save stays, this edit is not written over it
-        _LOGGER.warning("YADASH: an edit was dropped because the settings were saved elsewhere at the same time"); return
+    if get is not None and get(mgr.entry.entry_id) is None:
+        raise vol.Invalid("YADASH was removed. Nothing was saved.")
     hass.config_entries.async_update_entry(mgr.entry, options=o)
+    mgr._last_write = before
+    mgr._writes = getattr(mgr, "_writes", 0) + 1
 
 
 def _write_all(hass: HomeAssistant, mgr, o: dict) -> None:
@@ -546,6 +530,7 @@ async def ws_room_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
     connection.send_result(msg["id"], {"name": area_name(snap, rid), **forms, **({"lazy": {k: v for k, v in lazy.items() if v}} if msg.get("lazy") else {}),
                                        "layout": _form(room_layout_fields(r, _popup_width(mgr)), {"popup_width": _popup_width(mgr), "popup_columns": "auto"}), "order": section_order_view(r), "order_default": SECTION_DEFAULT,
                                        "cards": r.get("extra_cards") or [], "customised": bool(r),
+                                       "appliance_card_count": len(r.get("appliance_cards") or {}), "room_patch": True,
                                        "groups": {k: list(v) for k, v in room_entities(snap, rid, r0).items()},
                                        "parts": ((mgr.result or {}).get("room_parts") or {}).get(rid) or [],
                                        "sliders": _sliders(hass, mgr, rid, r0, snap), "devices": _devices(hass, mgr, rid, r0), "openings": _openings(hass, mgr, rid, r0, snap) if getattr(hass, "states", None) else []})   # the generated cards of each kind in the room's order (drag and drop stays inside one)
@@ -623,28 +608,53 @@ async def ws_list_place(hass: HomeAssistant, connection, msg: dict[str, Any]) ->
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/room/set", vol.Required("area_id"): str,
-                                  vol.Optional("room"): dict, vol.Optional("details"): dict, vol.Optional("layout"): dict, vol.Optional("tile"): dict, vol.Optional("reset", default=False): bool, vol.Optional("remove_cards", default=False): bool})
+                                  vol.Optional("room"): dict, vol.Optional("details"): dict, vol.Optional("layout"): dict, vol.Optional("tile"): dict,
+                                  vol.Optional("room_base"): {vol.In(["room", "details", "layout", "tile"]): dict},
+                                  vol.Optional("reset", default=False): bool, vol.Optional("remove_cards", default=False): bool})
 @websocket_api.async_response
 async def ws_room_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     from .config_flow import room_apply, room_details_apply, room_details_fields, room_fields, room_layout_fields, tile_apply, tile_defaults, tile_fields
     mgr = _mgr(hass); rid = msg["area_id"]; snap = _snap(hass, rid); r = _room(mgr, rid)
-    undo = _opts(mgr) if msg.get("reset") else None
+    opts = _opts(mgr); undo = opts if msg.get("reset") else None
     if msg.get("reset"):
         from .config_flow import reset_room
         r = reset_room(r, bool(msg.get("remove_cards")))   # legacy / personal keys stay; own cards stay unless asked
     else:
-        if "room" in msg:
-            keys = [k.schema for k in room_fields(snap, rid, r, _opts(mgr))]
-            r = room_apply(snap, rid, r, {k: msg["room"].get(k) for k in keys}, _opts(mgr))
-        if "details" in msg:
-            keys = [k.schema for k in room_details_fields(r)]
-            r = room_details_apply(r, {k: msg["details"].get(k) for k in keys})
-        if "layout" in msg:
-            from .config_flow import room_layout_unauto
-            wd = _popup_width(mgr)
-            r = room_details_apply(r, room_layout_unauto({k: msg["layout"].get(k) for k in [x.schema for x in room_layout_fields(r, wd)] + (["section_order"] if "section_order" in msg["layout"] else [])}, wd))
-        if "tile" in msg:
-            r = tile_apply(r, {k.schema: msg["tile"].get(k.schema) for k in tile_fields(r) if k.schema != "appliances" or "appliances" in msg["tile"]}, tile_defaults(snap, rid, r))   # the appliances have their own section (appliances/set)
+        from .config_flow import room_layout_unauto, section_order_view
+        width = _popup_width(mgr)
+        tile_auto = tile_defaults(snap, rid, r)
+        fields = {
+            "room": lambda: room_fields(snap, rid, r, opts),
+            "details": lambda: room_details_fields(r),
+            "layout": lambda: room_layout_fields(r, width),
+            "tile": lambda: tile_fields(r, tile_auto, rid),
+        }
+        updates = {}
+        for section, schema in fields.items():
+            if section not in msg:
+                continue
+            values = msg[section]
+            current = {f.schema: _field_value(f) for f in schema()}
+            if section == "layout" and "section_order" in values:
+                current["section_order"] = [part["key"] for part in section_order_view(r)]
+            if section == "tile" and "appliances" not in values:
+                current.pop("appliances", None)
+            if "room_base" in msg:
+                base = msg["room_base"].get(section, {})
+                if any(k not in current or k not in base or current[k] not in (base[k], v) for k, v in values.items()):
+                    connection.send_error(msg["id"], "stale", "Room settings changed. Reopen the settings and try again.")
+                    return
+                updates[section] = {k: v for k, v in values.items() if v != current[k]}
+            else:
+                updates[section] = {k: values.get(k) for k in current}
+        if updates.get("room"):
+            r = room_apply(snap, rid, r, updates["room"], opts)
+        if updates.get("details"):
+            r = room_details_apply(r, updates["details"])
+        if updates.get("layout"):
+            r = room_details_apply(r, room_layout_unauto(updates["layout"], width))
+        if updates.get("tile"):
+            r = tile_apply(r, updates["tile"], tile_defaults(snap, rid, r))
     await _write(hass, mgr, rid, r)
     connection.send_result(msg["id"], {"ok": True, **({"undo": undo} if undo is not None else {})})
 
@@ -1494,6 +1504,35 @@ async def ws_home_section_show(hass: HomeAssistant, connection, msg: dict[str, A
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): "yadash/edit/opening/hide",
+    vol.Required("entity_id"): cv.entity_id,
+})
+@websocket_api.async_response
+async def ws_opening_hide(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Hide one opening while preserving the other door and alert settings."""
+    from .config_flow import picks
+
+    entity = msg["entity_id"]
+    mgr = _mgr(hass)
+    snap = _bs(hass)
+    if not entity.startswith("binary_sensor.") or entity not in snap["states"]:
+        connection.send_error(msg["id"], "not_found", "This opening is unavailable.")
+        return
+    _seed_picks(hass, snap)
+    opts = _opts(mgr)
+    home = opts.setdefault("home", {})
+    alerts = dict(home.get("alerts") or {})
+    hidden = alerts.get("openings_hidden")
+    if hidden is None:
+        hidden = picks(snap)["home"].get("openings_hidden") or []
+    if entity not in hidden:
+        alerts["openings_hidden"] = [*hidden, entity]
+        home["alerts"] = alerts
+        _write_all(hass, mgr, opts)
+    connection.send_result(msg["id"], {"ok": True})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/home_section/set", vol.Required("section"): str,
                                   vol.Optional("card_owners"): {str: [cv.entity_id]},
                                   vol.Optional("data"): dict, vol.Optional("reset", default=False): bool})
@@ -1623,7 +1662,7 @@ async def ws_reset_all(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     from .config_flow import RESET_LIST, reset_all
     mgr = _mgr(hass); o = _opts(mgr)
     if msg["preview"]:
-        cards = sum(len(r.get("extra_cards") or []) for r in (o.get("rooms") or {}).values()) + sum(len(p.get("cards") or []) for p in ((o.get("home") or {}).get("popups") or {}).values()) + len((o.get("home") or {}).get("extra_cards") or [])
+        cards = sum(len(r.get("extra_cards") or []) + len(r.get("appliance_cards") or {}) for r in (o.get("rooms") or {}).values()) + sum(len(p.get("cards") or []) for p in ((o.get("home") or {}).get("popups") or {}).values()) + len((o.get("home") or {}).get("extra_cards") or [])
         connection.send_result(msg["id"], {"resets": RESET_LIST, "cards": cards}); return
     undo = copy.deepcopy(o)
     _write_all(hass, mgr, reset_all(o, bool(msg["remove_cards"])))
@@ -1799,6 +1838,41 @@ async def ws_batch(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
     connection.send_result(msg["id"], {"ok": True, "results": results, "changed": changed, **({"undo": start} if changed else {})})   # changed false: no regeneration follows, so the editor waits for none (and there is nothing to undo)
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): "yadash/edit/remote/set",
+    vol.Required("url_path"): str,
+    vol.Required("remote_id"): str,
+    vol.Required("before"): dict,
+    vol.Required("card"): dict,
+})
+@websocket_api.async_response
+async def ws_remote_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+    from .engine.remote_keep import MARK, REMOTE_ID, remote_cards
+
+    mgr = _mgr(hass)
+    async with mgr.lock:
+        if mgr.url != msg["url_path"]:
+            connection.send_error(msg["id"], "not_found", "This remote is on a different dashboard.")
+            return
+        data = hass.data.get(LOVELACE_DATA)
+        dashboard = data.dashboards.get(mgr.url) if data else None
+        if not dashboard:
+            connection.send_error(msg["id"], "not_found", "Dashboard is unavailable.")
+            return
+        config = copy.deepcopy(await dashboard.async_load(False))
+        hits = [card for card, _ in remote_cards(config) if card.get(REMOTE_ID) == msg["remote_id"]]
+        if len(hits) != 1 or hits[0] != msg["before"]:
+            connection.send_error(msg["id"], "stale", "The remote changed. Reopen the remote and try again.")
+            return
+        card = hits[0]
+        updated = {**msg["card"], **{k: card[k] for k in ("type", "entity", REMOTE_ID, MARK) if k in card}}
+        card.clear()
+        card.update(updated)
+        await dashboard.async_save(config)
+    connection.send_result(msg["id"], {"card": updated})
+
+
 def async_register(hass: HomeAssistant) -> None:
     from . import _WATCH, _registry_filter
     @callback
@@ -1806,7 +1880,7 @@ def async_register(hass: HomeAssistant) -> None:
         for k, c in list(_SNAP_CACHE.items()): _SNAP_CACHE[k] = (0.0, c[1], c[2])
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
-    for h in (ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_ev_group, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_room_own_place, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_top_tiles_set, ws_home_section_show, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
+    for h in (ws_remote_set, ws_opening_hide, ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_ev_group, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_room_own_place, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_top_tiles_set, ws_home_section_show, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
               ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_color_presets_set, ws_popup_get, ws_popup_set,
               ws_doors_group_get, ws_doors_group_set, ws_doors_group_create, ws_revert):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))

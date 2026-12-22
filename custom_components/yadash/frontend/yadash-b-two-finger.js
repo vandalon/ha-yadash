@@ -288,7 +288,11 @@ export function start(api) {
   const eat = ev => { if (ev.cancelable) ev.preventDefault(); api.stopAll(ev); };
   const onEnd = ev => {
     const was = !!g || busy;
-    endGesture(ev);
+    if (ev.type === "touchcancel") {
+      g = null;
+      clearTimeout(pend); pend = null;
+      unlockScroll(); hideHud(); cancelSliderDrag();
+    } else endGesture(ev);
     if (!was) return;
     busy = ev.touches.length > 0;
     if (!busy) quietUntil = performance.now() + 100;

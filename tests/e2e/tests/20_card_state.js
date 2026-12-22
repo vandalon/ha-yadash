@@ -30,16 +30,64 @@ module.exports = { name: "card-state", viewports: ["desktop"], async run(t, brow
     });
     t.ok(graph.before === "34" && graph.after === "34" && graph.label, "late history cannot replace a new sensor's readings", JSON.stringify(graph));
 
+    const net = await p.evaluate(async () => {
+      const card = document.createElement("yadash-graph-card");
+      const imp = "sensor.grid_import", exp = "sensor.grid_export";
+      const state = value => ({ state: value, attributes: { unit_of_measurement: "W" } });
+      let offline = true;
+      card.setConfig({ source: "history", series: [{ entity: imp, minus: exp }] });
+      card.hass = { states: { [imp]: state("100"), [exp]: state("25") }, async callWS(req) {
+        const id = req.entity_ids[0];
+        if (id === exp && offline) throw new Error("Export history unavailable");
+        return { [id]: [{ lu: Date.parse(req.start_time) / 1000, s: id === exp ? "25" : "100" }] };
+      } };
+      await card._load();
+      const gap = card._data.vals[0].every(v => v == null);
+      offline = false;
+      await card._load();
+      return { gap, recovered: card._data.vals[0].some(v => v === 75) };
+    });
+    t.ok(net.gap && net.recovered, "net history shows a gap until export history recovers", JSON.stringify(net));
+
+    const disjoint = await p.evaluate(async () => {
+      const c = document.createElement("yadash-graph-card");
+      const imp = "sensor.disjoint_import", exp = "sensor.disjoint_export";
+      const attr = { unit_of_measurement: "W" };
+      c.setConfig({ source: "history", hours: 2, step: 60, series: [{ entity: imp, minus: exp }] });
+      c.hass = { states: { [imp]: { attributes: attr, state: "unavailable" }, [exp]: { attributes: attr, state: "unavailable" } },
+        async callWS(req) {
+          const id = req.entity_ids[0], hour = Math.ceil(Date.parse(req.start_time) / 3600000) * 3600;
+          return { [id]: id === imp ? [{ lu: hour, s: "500" }, { lu: hour + 1800, s: "unavailable" }]
+            : [{ lu: hour + 1800, s: "100" }] };
+        },
+      };
+      await c._load();
+      return c._data.vals[0].every(v => v == null);
+    });
+    t.ok(disjoint, "net power does not combine readings from disjoint intervals");
+
     const master = await p.evaluate(async () => {
       const c = document.createElement("yadash-master-card"), calls = [];
+      let reads = 0;
       const h = { states: { "switch.a": { state: "unavailable" }, "switch.b": { state: "unknown" }, "sensor.w": { state: "80", attributes: { unit_of_measurement: "W" } } },
         callService: (_, service, data) => calls.push([service, ...data.entity_id]),
-        callWS: async req => ({ "sensor.w": [{ s: "80", lu: Date.parse(req.start_time) / 1000 }] }) };
+        callWS: async req => {
+          reads++;
+          return { "sensor.w": [{ s: "80", lu: Date.parse(req.start_time) / 1000 }] };
+        } };
       c.setConfig({ entities: ["switch.a"], power: ["sensor.w"] }); c.hass = h; document.body.append(c);
       const q = sel => c.shadowRoot.querySelector(sel), path = () => q("path").getAttribute("d");
       const end = performance.now() + 3000;
       while (!path() && performance.now() < end) await new Promise(requestAnimationFrame);
       const drawn = !!path();
+      const now = Date.now, later = now() + 300001;
+      try {
+        Date.now = () => later;
+        c.hass = h;
+        const until = performance.now() + 3000;
+        while (reads < 2 && performance.now() < until) await new Promise(requestAnimationFrame);
+      } finally { Date.now = now; }
+      const refreshed = reads === 2;
       c.setConfig({ entities: ["switch.a"] });
       const cleared = drawn && !path(), label = q(".s").textContent;
       c.setConfig({ entities: ["switch.a", "switch.b"] });
@@ -47,9 +95,11 @@ module.exports = { name: "card-state", viewports: ["desktop"], async run(t, brow
       sw.click();
       h.states["switch.b"] = { state: "off" }; c.hass = h;
       sw.click();
-      return { label, disabled, calls, cleared };
+      c.remove();
+      return { label, disabled, calls, cleared, refreshed };
     });
     t.ok(master.cleared, "removing the power source clears a drawn master graph");
+    t.ok(master.refreshed, "master reloads history with the same power reading");
     t.ok(master.label === "Unavailable" && master.disabled && JSON.stringify(master.calls) === '[["turn_on","switch.b"]]',
       "master only toggles available devices, including after recovery", JSON.stringify(master));
 
@@ -69,6 +119,17 @@ module.exports = { name: "card-state", viewports: ["desktop"], async run(t, brow
     t.ok(ev.km.includes("100 km") && ev.mi.includes("100 mi"), "EV range refreshes on a unit-only change");
     t.ok(/Unavailable/.test(ev.missing) && !/0%|Not plugged in/.test(ev.missing) && /0%/.test(ev.empty) && /Not plugged in/.test(ev.empty),
       "EV distinguishes missing readings from empty and unplugged");
+
+    const lateRange = await p.evaluate(() => {
+      const c = document.createElement("yadash-ev-card"), battery = "sensor.ev_battery", range = "sensor.ev_range";
+      const entities = { [battery]: { device_id: "car" }, [range]: { device_id: "car" } };
+      const states = { [battery]: { state: "55", attributes: { unit_of_measurement: "%" } } };
+      c.setConfig({ battery });
+      c.hass = { entities, states };
+      c.hass = { entities, states: { ...states, [range]: { state: "100", attributes: { device_class: "distance", unit_of_measurement: "km" } } } };
+      return c.shadowRoot.textContent.includes("100 km");
+    });
+    t.ok(lateRange, "EV detects a range sensor that comes online after the registry loads");
 
     const media = await p.evaluate(async () => {
       let favorite = false;
@@ -97,10 +158,16 @@ module.exports = { name: "card-state", viewports: ["desktop"], async run(t, brow
       const max = a._rg.getAttribute("aria-valuemax"), text = a._rg.getAttribute("aria-valuetext");
       const h = hass(); h.states[entity] = player(entity, "playing", 180, 5); h.states[ctl] = player(ctl, "paused", 180, 30, 30);
       const split = make({ entity, ctl }, h);
-      return { added, removed, max, text, pos: split._rg.getAttribute("aria-valuenow") };
+      const pos = split._rg.getAttribute("aria-valuenow");
+      const time = h.states[ctl].attributes.media_position_updated_at;
+      split._hold = { f: .8, t: Date.now(), u: time, item: split._seekItem() };
+      const next = { ...h.states[ctl], attributes: { ...h.states[ctl].attributes, media_title: "Another song", media_position: 5 } };
+      split.hass = { ...h, states: { ...h.states, [ctl]: next } };
+      return { added, removed, max, text, pos, next: split._rg.getAttribute("aria-valuenow") };
     });
     t.ok(media.added && media.removed, "both media cards follow successful favorite changes");
     t.ok(media.max === "245" && media.text === "0:00 of 4:05", "seek duration updates while position stays at zero");
     t.ok(media.pos === "30", "paused seek target does not gain elapsed time", media.pos);
+    t.ok(media.next === "5", "seek hold clears when a new track has the same position timestamp", media.next);
   } finally { await p.close(); }
 } };

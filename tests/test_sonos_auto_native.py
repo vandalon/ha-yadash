@@ -32,3 +32,76 @@ def test_a_speaker_that_only_dropped_out():
 
 def test_modes():
     assert A.MODES == ("ask", "auto", "off")
+
+
+@pytest.mark.parametrize("fail_at", ["add", "play", "cancel", "success"])
+def test_takeover_preserves_queue_until_playback_and_unmutes_on_failure(monkeypatch, fail_at):
+    import asyncio
+    from types import SimpleNamespace as NS
+
+    mod = ha_stub.load("custom_components.yadash.cards.sonos_cards.takeover")
+    ma, speaker = "media_player.ma", "media_player.sonos"
+    states = {
+        ma: NS(state="playing", attributes={}),
+        speaker: NS(state="idle", attributes={"queue_size": 1}),
+    }
+    calls = []
+
+    async def service(hass, domain, name, data):
+        calls.append((domain, name, data))
+        if name == "play_media":
+            if fail_at == "add":
+                raise RuntimeError("could not queue first track")
+            states[speaker].attributes["queue_size"] += 1
+        if name == "play_queue" and fail_at == "play":
+            raise RuntimeError("playback failed")
+        if name == "play_queue" and fail_at == "cancel":
+            raise asyncio.CancelledError
+        if name == "play_queue":
+            assert data["queue_position"] == 1
+            states[speaker].state = "playing"
+            states[speaker].attributes["media_content_id"] = "song%3a123"
+
+    async def wait(hass, predicate, timeout): return predicate()
+    async def noop(hass): return None
+    async def ma_call(hass, command, *args): return {}
+
+    monkeypatch.setattr(mod, "sonos_twins", lambda h, members: [speaker])
+    monkeypatch.setattr(mod, "queue_id", lambda *args: "queue")
+    monkeypatch.setattr(mod, "position", lambda *args: 10)
+    monkeypatch.setattr(mod, "apple_ids", lambda items: ["123", "456"])
+    monkeypatch.setattr(mod, "ma_call", ma_call)
+    monkeypatch.setattr(mod, "ma_stream", noop)
+    monkeypatch.setattr(mod, "MUTE_ON_MOVE", True)
+    monkeypatch.setattr(mod, "_svc", service)
+    monkeypatch.setattr(mod, "_wait", wait)
+    coro = mod._takeover(NS(states=states, data={}), ma)
+    if fail_at == "success":
+        assert asyncio.run(coro) == 2
+        assert [x[1] for x in calls].index("remove_from_queue") > [x[1] for x in calls].index("play_queue")
+    else:
+        with pytest.raises(asyncio.CancelledError if fail_at == "cancel" else RuntimeError):
+            asyncio.run(coro)
+        assert not any(name in ("clear_playlist", "remove_from_queue") for _, name, _ in calls)
+    if fail_at in ("play", "cancel", "success"):
+        assert [data["is_volume_muted"] for _, name, data in calls if name == "volume_mute"] == [True, False]
+
+
+def test_takeover_rejects_a_group_with_a_foreign_coordinator(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock
+
+    mod = ha_stub.load("custom_components.yadash.cards.sonos_cards.takeover")
+    ma, speaker, foreign = "media_player.ma", "media_player.sonos", "media_player.other"
+    hass = NS(states={
+        ma: NS(state="playing", attributes={}),
+        speaker: NS(state="playing", attributes={"group_members": [foreign, speaker]}),
+    })
+    monkeypatch.setattr(mod, "sonos_twins", lambda h, members: [speaker])
+    monkeypatch.setattr(mod, "queue_id", lambda *args: "ma")
+    service = AsyncMock()
+    monkeypatch.setattr(mod, "_svc", service)
+    with pytest.raises(RuntimeError, match="share a group"):
+        asyncio.run(mod._takeover(hass, ma))
+    service.assert_not_awaited()

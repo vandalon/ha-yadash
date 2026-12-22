@@ -29,12 +29,15 @@ NO_FETCH="${NO_FETCH:-0}" "$SRC_DIR/update.sh" "${YADASH_REF:-origin/main}"
 run_ha; start_ma
 for i in $(seq 1 90); do curl -sf -m3 -o /dev/null "http://localhost:$PORT/api/onboarding" && break; sleep 3; done
 seed
-docker restart $NAME >/dev/null; wait_ready; seed
+docker restart $NAME >/dev/null; wait_ready ha-only; seed
 ma_seed
 docker restart $NAME >/dev/null; wait_ready
-"$SRC_DIR/snapshot.sh"
 # The main demo and fresh beta workers need the cars, climates and energy prices.
 if [ -z "${YADASH_INSTANCE:-}" ] || [ "${YADASH_BETA_FIXTURES:-0}" = 1 ]; then
   docker exec -i $NAME python3 - < "$SRC_DIR/scripts/demo_extras.py"
+fi
+"$SRC_DIR/snapshot.sh"
+if [ -z "${YADASH_INSTANCE:-}" ] || [ "${YADASH_BETA_FIXTURES:-0}" = 1 ]; then
+  touch "$DEMO_DIR/snapshot/includes-demo-extras"
 fi
 echo "ready: http://localhost:$PORT  (demo / demo-demo-1234)"

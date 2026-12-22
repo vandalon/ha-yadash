@@ -895,3 +895,14 @@ def test_belongs_to_shows_a_room_for_its_owner_admins_and_see_all_users():
     assert dict(t)["bedroom"] is None   # a shared room
     t = tiles({"floors": [{"name": "Ground", "icon": "mdi:home", "floors": ["ground"], "owners": ["person.alex"]}, {"name": "First", "floors": ["first"]}]})
     assert [U(v) for r, v in t if r == "living"] == [["u_alex"], ["u_admin"]]   # the group's Belongs to counts for its rooms
+
+
+def test_literal_heading_and_duplicate_heading_have_distinct_group_keys():
+    heads = [{"type": "heading", "heading": title} for title in ("Koffie", "Koffie", "Koffie#2")]
+    groups = options.group_keys(heads)
+    keys = [key for key, _ in groups]
+    assert len(set(keys)) == 3 and keys[-1] == "grp:Koffie#2"
+    assert [title for _, title in groups] == ["Koffie", "Koffie", "Koffie#2"]
+    room = {"extra_cards": heads, "hidden_parts": [keys[1]]}
+    out = gen({"rooms": {"living": room}})
+    assert keys[2] in {part["key"] for part in out["room_parts"]["living"]}

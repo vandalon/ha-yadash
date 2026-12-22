@@ -211,6 +211,16 @@ def test_reset_clears_ui_overrides_but_never_legacy_keys():
     assert "popups" not in cf.reset_all(o, True)["home"]
 
 
+def test_reset_preserves_appliance_card_and_its_binding_until_removal_is_selected():
+    cf = _load()
+    custom = {"appliances": [{"entity": "sensor.washer", "card": "custom"}],
+              "appliance_cards": {"sensor.washer": {"type": "tile", "entity": "sensor.status"}}}
+    room = {**custom, "name": "Laundry"}
+    assert cf.reset_room(room) == custom
+    assert cf.reset_room(room, remove_cards=True) == {}
+    assert cf.reset_all({"rooms": {"laundry": room}})["rooms"]["laundry"] == custom
+
+
 def test_group_pickers_are_chip_selects_with_floor_labels():
     cf = _load()
     S = {"states": {}, "entities": [], "devices": [], "floors": [{"floor_id": "g", "name": "Ground", "level": 0}, {"floor_id": "f", "name": "First", "level": 1}],
@@ -442,19 +452,31 @@ def test_options_save_refuses_an_older_copy():
     asyncio.run(go())
 
 
+def test_options_save_rechecks_after_generation():
+    cf = _load()
+    c = cf.YadashOptionsFlow()
+    c.o = {"general": {"title": "Wizard"}}
+    c._base = {}
+    c.config_entry = types.SimpleNamespace(options=c._base)
+    async def generate():
+        c.config_entry.options = {"rooms": {"living": {"name": "Living room"}}}
+        return 1, None
+    c._try_generate = generate
+    result = asyncio.run(c.async_step_save())
+    assert result["type"] == "abort" and result["reason"] == "options_changed"
+
+
 def test_new_install_asks_before_it_becomes_the_default_dashboard():
     cf = _load()
     from test_yadash import snap
     async def run(answer):
-        c = cf.YadashConfigFlow(); c.hass = _hass(); c.snap = snap(); urls = []
-        async def set_default(url): urls.append(url)
-        c._set_default = set_default
+        c = cf.YadashConfigFlow(); c.hass = _hass(); c.snap = snap()
         r = await c.async_step_quick()
-        assert r["type"] == "form" and r["step_id"] == "default_dashboard" and urls == []
+        assert r["type"] == "form" and r["step_id"] == "default_dashboard"
         assert _values(r) == {"make_default": False}
         r = await c.async_step_default_dashboard({"make_default": answer})
         assert r["type"] == "create_entry" and "setup" not in r["options"]
-        assert urls == ([r["options"]["general"]["url_path"]] if answer else [])
+        assert bool(r["data"].get("make_default")) is answer
     asyncio.run(run(False)); asyncio.run(run(True))
 
 

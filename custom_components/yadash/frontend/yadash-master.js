@@ -33,13 +33,19 @@
     set hass(h) { this._hass = h; this._render(); }
     getCardSize() { return 1; }
     getGridOptions() { return { columns: 12, rows: 1, min_columns: 3 }; }
+    connectedCallback() {
+      this._graphTimer = setInterval(() => { if (this.shadowRoot) this._graph(); }, 60000);
+    }
+    disconnectedCallback() { clearInterval(this._graphTimer); }
     _render() {
       const h = this._hass, c = this._c; if (!h || !c) return;
       const ents = actionable(h, c.entities);
       const on = ents.filter((e) => h.states[e].state === "on").length;
       let w = null; for (const p of c.power || []) { const s = h.states[p]; const v = s ? parseFloat(s.state) : NaN; if (Number.isFinite(v)) w = (w || 0) + (s.attributes.unit_of_measurement === "kW" ? v * 1000 : v); }
       const pw = w === null ? "" : " · " + (w >= 1000 ? (w / 1000).toFixed(1) + " kW" : Math.round(w) + " W");
-      const key = on + "/" + ents.length + pw; if (key === this._key) return; this._key = key;
+      const key = on + "/" + ents.length + pw;
+      if (key === this._key) { this._graph(); return; }
+      this._key = key;
       if (!this.shadowRoot) {
         this.attachShadow({ mode: "open" }).innerHTML = `<style>
           ha-card{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;padding:0 12px;height:100%;min-height:56px;box-sizing:border-box;cursor:pointer}

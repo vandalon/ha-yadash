@@ -193,6 +193,11 @@ class TemplateSensor(SensorEntity):
         if self._pending: self._pending()
 
 
+def _local_day_end(start):
+    from datetime import timedelta
+    return (start + timedelta(days=1)).timestamp()
+
+
 class EnergyTodaySensor(RestoreEntity, SensorEntity):
     """Today's electricity (import - export compensation) and gas cost from the Energy dashboard preferences, with the day's kWh as attributes.
     Computed from recorder statistics off the event loop (engine/energy_today.py): every few minutes, shortly after the grid totals change and at midnight.
@@ -292,7 +297,7 @@ class EnergyTodaySensor(RestoreEntity, SensorEntity):
         rec = get_instance(self.hass)
         stats = await rec.async_add_executor_job(_stats, self.hass, start, w["energy"] + w["cost"])
         pts = await rec.async_add_executor_job(_history, self.hass, start, w["price"]) if w["price"] else {}
-        end = st + 86400
+        end = _local_day_end(start)
         prices = {e: E.hourly_prices(v, st, end) for e, v in pts.items()}
         now_price, units = {}, {}
         for e in w["price"]:
@@ -374,11 +379,11 @@ class EvChargeCostSensor(EnergyTodaySensor):
         day = day0.date().isoformat()
         md = V.month_days(self._attrs.get("month_days"), day, sm["cost"], y0.date().isoformat(), sm["before"])
         st = sm["session_start"]
-        self._attr_native_value = round(sm["cost"], 2)
+        self._attr_native_value = round(sm["cost"], 2) if sm["cost"] is not None else None
         self._attrs = {"day": day, "kwh_today": round(sm["kwh"], 2), "solar_kwh_today": round(sm["solar_kwh"], 2),
-                       "session_cost": round(sm["session_cost"], 2), "session_kwh": round(sm["session_kwh"], 2),
+                       "session_cost": round(sm["session_cost"], 2) if sm["session_cost"] is not None else None, "session_kwh": round(sm["session_kwh"], 2),
                        "session_start": dt_util.as_local(dt_util.utc_from_timestamp(st)).isoformat() if st else None, "session_active": sm["session_active"],
-                       "month": day[:7], "month_cost": round(sum(md.values()), 2), "month_days": md, "price_entity": pe, "period_minutes": V.step_of(price) // 60}
+                       "month": day[:7], "month_cost": round(sum(md.values()), 2) if sm["cost"] is not None and sm["before"] is not None else None, "month_days": md, "price_entity": pe, "period_minutes": V.step_of(price) // 60}
         self.async_write_ha_state()
 
 
@@ -402,7 +407,8 @@ def _history(hass, start, ents) -> dict[str, list]:
         pts = []
         for r in rows:
             try:
-                v = float(r["state"] if isinstance(r, dict) else r.state)
+                try: v = float(r["state"] if isinstance(r, dict) else r.state)
+                except (TypeError, ValueError): v = None
                 t = r.get("last_changed") if isinstance(r, dict) else r.last_changed
                 if isinstance(t, str): t = dt_util.parse_datetime(t)
                 pts.append((max(t.timestamp(), start.timestamp()) if t else start.timestamp(), v))   # the start state is stamped before midnight: it holds from midnight
@@ -432,6 +438,7 @@ class PlaceSensor(SensorEntity):
         self._attr_name = "YADASH places"
         self._places: dict[str, str] = {}; self._cache: dict[tuple, str] = {}
         self._busy: set[str] = set()
+        self._place_retry: dict[str, Any] = {}
         # A helper reload can overlap the last request from the previous sensor.
         self._rate = hass.data.setdefault(f"{DOMAIN}_place_rate", {"lock": asyncio.Lock(), "next": 0.0, "last": {}})
         self._last = self._rate["last"]
@@ -454,6 +461,8 @@ class PlaceSensor(SensorEntity):
 
     async def async_will_remove_from_hass(self) -> None:
         self._removed = True
+        for cancel in self._place_retry.values(): cancel()
+        self._place_retry.clear()
         if self._untrack: self._untrack()
 
     @callback
@@ -503,16 +512,36 @@ class PlaceSensor(SensorEntity):
         if distance < 0.5 and last[3]:
             self._set(p, last[3])
             return False
-        return time.monotonic() - last[2] >= 300   # also after a failed request
+        if distance >= 0.5 and self._places.pop(p, None) is not None:
+            self.async_write_ha_state()
+        delay = 300 - (time.monotonic() - last[2])
+        if delay > 0:
+            self._retry_place(p, delay)
+            return False
+        return True
+
+    def _retry_place(self, p, delay):
+        if self._removed or p in self._place_retry:
+            return
+
+        @callback
+        def retry(_now):
+            self._place_retry.pop(p, None)
+            self.hass.async_create_task(self._check(p))
+
+        self._place_retry[p] = async_call_later(self.hass, delay, retry)
 
     async def _check(self, p: str) -> None:
         if self._removed: return
+        cancel = self._place_retry.pop(p, None)
+        if cancel: cancel()
         pos = self._position(p)
         if pos is None:
             if self._places.pop(p, None) is not None: self.async_write_ha_state()
             return
-        if not self._needs_lookup(p, *pos) or p in self._busy: return
+        if p in self._busy or not self._needs_lookup(p, *pos): return
         self._busy.add(p)
+        queried = current = None
         try:
             async with self._rate["lock"]:
                 wait = self._rate["next"] - time.monotonic()
@@ -523,6 +552,7 @@ class PlaceSensor(SensorEntity):
                 lat, lon = pos
                 k = (round(lat, 3), round(lon, 3))
                 self._rate["next"] = time.monotonic() + 1.1
+                queried = pos
                 town = await self._lookup(lat, lon)
                 self._last[p] = (lat, lon, time.monotonic(), town)
                 current = self._position(p)
@@ -530,6 +560,10 @@ class PlaceSensor(SensorEntity):
                     self._cache[k] = town; self._set(p, town)
         finally:
             self._busy.discard(p)
+            if queried is not None and current is not None and current != queried:
+                # A position update arrived while the request was in flight.
+                # Re-evaluate the latest position, still subject to the per-person interval.
+                self._retry_place(p, 0)
 
     def _set(self, p: str, town: str) -> None:
         if self._places.get(p) != town: self._places[p] = town; self.async_write_ha_state()

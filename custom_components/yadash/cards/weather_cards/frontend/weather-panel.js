@@ -44,7 +44,8 @@ const wpGet = (e, t) => { try { const k = wpKey(e, t), raw = localStorage.getIte
 class WeatherPanel extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity) throw new Error("weather-panel: entity is required");
-    this._c = c; this._f = {}; this._u = {};
+    this._unsubF();
+    this._c = c; this._f = {}; this._hk = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = WP_DEFS + `<style>
       :host{display:block;min-width:0;max-width:100%;box-sizing:border-box}   /* never wider than its cell: the forecast strip scrolls inside (a pop-up was 430 px in a 390 px screen) */
@@ -57,23 +58,34 @@ class WeatherPanel extends HTMLElement {
       .i svg.wi{width:34px;height:34px;display:block;margin:6px auto}.i ha-icon{--mdc-icon-size:28px;display:block;margin:6px auto}.i .d{font-weight:600}.i .l{opacity:.55}.i .p{font-size:11px;color:#60a5fa;min-height:14px}.i .s{font-size:11px;opacity:.55}.i .w{font-size:12px;line-height:14px;margin-top:4px;white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:3px}.i .w ha-icon{--mdc-icon-size:13px;display:flex;margin:0;color:#93c5fd}.i .wc{font-size:10px;opacity:.55}
     </style><div class="top"></div><div class="at"></div><div class="fc"></div>`;
     this._ty = null; this._day = null; this._sub();
+    if (this._wired) return;
+    this._wired = true;
     this.shadowRoot.addEventListener("click", e => { const i = e.target.closest && e.target.closest(".i[data-day]"); if (!i) return; this._day = i.dataset.day; this._goDay(true); });
     this.shadowRoot.addEventListener("scroll", e => { const h = e.target; if (h && h.matches && h.matches('.st[data-t="daily"]')) { if (!this._dprog) this._du = Date.now(); return; } if (!h || !h.matches || !h.matches('.st[data-t="hourly"]')) return; if (this._prog) { clearTimeout(this._pt); this._pt = setTimeout(() => { this._prog = false; }, 150); return; } if (this._rt) return; this._rt = setTimeout(() => { this._rt = 0; this._follow(h); }, 120); }, { capture: true, passive: true });
     const touch = e => { if (e.target.closest && e.target.closest('.st[data-t="daily"]')) this._du = Date.now(); }; this.shadowRoot.addEventListener("touchstart", touch, { passive: true }); this.shadowRoot.addEventListener("wheel", touch, { passive: true });
   }
-  set hass(h) { const first = !this._hass; this._hass = h; if (first) this._sub(); this._head(); }
+  set hass(h) { const first = !this._hass; this._hass = h; if (first || this._types().join() !== this._ty || (this._retryAt && Date.now() >= this._retryAt)) this._sub(); this._head(); }
   connectedCallback() { this._sub(); }
   disconnectedCallback() { this._unsubF(); }
   _unsubF() { for (const t in this._u) this._u[t].then(u => u()).catch(() => {}); this._u = {}; }
-  _types() { const s = this._hass && this._hass.states[this._c.entity], f = (s && s.attributes.supported_features) || 0, t = []; if (f & 1) t.push("daily"); if (f & 2) t.push("hourly"); if (!t.length && f & 4) t.push("twice_daily"); return t.length ? t : ["daily"]; }
+  _types() { const s = this._hass?.states[this._c?.entity], f = (s && s.attributes.supported_features) || 0, t = []; if (f & 1) t.push("daily"); if (f & 2) t.push("hourly"); if (!t.length && f & 4) t.push("twice_daily"); return t.length ? t : ["daily"]; }
   _sub() {
     const h = this._hass; if (!this._c || !h || !this.isConnected) return;
-    const ty = this._types(), k = ty.join(); if (this._ty !== k) { this._ty = k; this._build(ty); }
+    const ty = this._types(), k = ty.join();
+    if (this._ty !== k) { this._unsubF(); this._ty = k; this._build(ty); }
+    this._retryAt = 0;
     for (const t of ty) {
       if (this._u[t]) continue;
       if (!this._f[t]) this._f[t] = wpGet(this._c.entity, t);
-      this._u[t] = h.connection.subscribeMessage(m => { this._f[t] = (m && m.forecast) || []; try { localStorage.setItem(wpKey(this._c.entity, t), JSON.stringify({ t: Date.now(), f: this._f[t] })); } catch (x) {} this._draw(t); }, { type: "weather/subscribe_forecast", forecast_type: t, entity_id: this._c.entity });
-      this._u[t].catch(() => { delete this._u[t]; });
+      const entity = this._c.entity;
+      const sub = h.connection.subscribeMessage(m => {
+        if (this._u[t] !== sub || this._c.entity !== entity) return;
+        this._f[t] = m?.forecast || [];
+        try { localStorage.setItem(wpKey(entity, t), JSON.stringify({ t: Date.now(), f: this._f[t] })); } catch (x) {}
+        this._draw(t);
+      }, { type: "weather/subscribe_forecast", forecast_type: t, entity_id: entity });
+      this._u[t] = sub;
+      sub.catch(() => { if (this._u[t] === sub) { delete this._u[t]; this._retryAt = Date.now() + 15000; } });
       this._draw(t);
     }
   }
@@ -102,7 +114,7 @@ class WeatherPanel extends HTMLElement {
     this.shadowRoot.querySelector(".fc").innerHTML = ty.map(t => `<div class="lb" data-l="${t}">${L[t]}</div><div class="st" data-t="${t}"></div>${t === "hourly" ? `<div class="gr"></div>` : ""}`).join("");
   }
   _head() {
-    const s = this._hass && this._hass.states[this._c.entity]; if (!s) return; const a = s.attributes, r = this.shadowRoot, u = this._hass.config.unit_system || {};
+    const s = this._hass?.states[this._c?.entity]; if (!s) return; const a = s.attributes, r = this.shadowRoot, u = this._hass.config.unit_system || {};
     const key = [s.state, a.temperature, a.humidity, a.pressure, a.wind_speed].join("|"); if (key === this._hk) return; this._hk = key;
     const st = this._hass.formatEntityState ? this._hass.formatEntityState(s) : s.state, tu = a.temperature_unit || u.temperature || "°C";
     r.querySelector(".top").innerHTML = `${wpIcon(s.state, ((this._f.hourly || [])[0] || {}).precipitation)}<div><div class="tm">${a.temperature != null ? Math.round(a.temperature * 10) / 10 + tu : ""}</div><small>${st}</small></div>`;

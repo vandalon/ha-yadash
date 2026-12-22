@@ -116,3 +116,77 @@ def test_listeners_are_callbacks_and_a_run_writes_the_state():
         loop.close()
     finally:
         _cleanup(saved)
+
+
+def test_local_day_end_handles_23_and_25_hour_days():
+    from zoneinfo import ZoneInfo
+
+    mod, saved = _load()
+    try:
+        amsterdam = ZoneInfo("Europe/Amsterdam")
+        for month, day, hours in [(3, 29, 23), (10, 25, 25)]:
+            start = datetime(2026, month, day, tzinfo=amsterdam)
+            assert mod._local_day_end(start) - start.timestamp() == hours * 3600
+    finally:
+        _cleanup(saved)
+
+
+def test_town_lookup_rechecks_latest_position_after_inflight_request(monkeypatch):
+    mod, saved = _load()
+    try:
+        person = "person.a"
+        state = SimpleNamespace(entity_id=person, state="not_home",
+                                attributes={"latitude": 51.5, "longitude": 4.0})
+        scheduled, tasks = [], []
+        clock = [1000.0]
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+        def schedule(hass, delay, fn):
+            scheduled.append((delay, fn))
+            return lambda: None
+
+        def create_task(coro):
+            task = asyncio.create_task(coro)
+            tasks.append(task)
+            return task
+
+        monkeypatch.setattr(mod, "async_call_later", schedule)
+        hass = SimpleNamespace(data={}, states={person: state}, async_create_task=create_task)
+        mgr = SimpleNamespace(entry=SimpleNamespace(entry_id="e"),
+                              result={"profile": {"home": {"people": [person], "place_lookup": True}}})
+        sensor = mod.PlaceSensor(hass, mgr)
+        sensor.async_write_ha_state = lambda: None
+        sensor._places[person] = "Previous town"
+
+        async def run():
+            started, release = asyncio.Event(), asyncio.Event()
+            seen = []
+
+            async def lookup(lat, lon):
+                seen.append(lat)
+                if len(seen) == 1:
+                    started.set()
+                    await release.wait()
+                return "New town" if lat == 52 else "Old town"
+
+            sensor._lookup = lookup
+            first = asyncio.create_task(sensor._check(person))
+            await started.wait()
+            state.attributes["latitude"] = 52.0
+            await sensor._check(person)
+            release.set()
+            await first
+            delay, retry = scheduled.pop()
+            assert delay == 0
+            retry(None)
+            await tasks.pop()
+            delay, retry = scheduled.pop()
+            assert delay == 300 and sensor.extra_state_attributes["places"] == {}
+            clock[0] += delay
+            retry(None)
+            await tasks.pop()
+            assert seen == [51.5, 52.0] and sensor.extra_state_attributes["places"][person] == "New town"
+
+        asyncio.run(run())
+    finally:
+        _cleanup(saved)

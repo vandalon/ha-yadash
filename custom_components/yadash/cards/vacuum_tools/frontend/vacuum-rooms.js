@@ -14,6 +14,7 @@ const hassTrack = (el, h, cfg) => {
 class VacuumRooms extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity) throw new Error("vacuum-rooms: entity is required");
+    clearTimeout(this._retry); this._loadError = false; this._request = null; this._auto = undefined;
     this._c = c; this._sel = new Set(); this._seg = null; this._map = null; this._k = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>
@@ -32,23 +33,33 @@ class VacuumRooms extends HTMLElement {
     this.shadowRoot.querySelector(".go").onclick = () => { if (!this._sel.size) return; this._hass.callService("vacuum", "clean_area", { cleaning_area_id: [...this._sel] }, { entity_id: this._c.entity }); this._sel.clear(); this._draw(); };
     this._load();
   }
+  connectedCallback() { this._load(); }
   set hass(h) { const first = !this._hass; if (!first) { const t = hassTrack(this, h, this._c); if (!t) return; h = t; } this._hass = h; if (first) this._load(); this._draw(); }   // redraw only when what it shows changed
   async _load() {   // rooms ("segments", with their floor) and which HA area each one is mapped to
-    const h = this._hass; if (!h || !this._c || this._busy || this._seg) return; this._busy = true;
+    const h = this._hass, config = this._c;
+    if (!h || !config || !this.isConnected || this._request || this._seg) return;
+    const request = this._request = {};
     try {
       let s, r;   // vacuum_tools/rooms works for every user who may see the vacuum; Home Assistant's own vacuum/get_segments is admin-only
-      try { s = r = await h.callWS({ type: "vacuum_tools/rooms", entity_id: this._c.entity }); }
-      catch (e) { [s, r] = await Promise.all([h.callWS({ type: "vacuum/get_segments", entity_id: this._c.entity }), h.callWS({ type: "config/entity_registry/get", entity_id: this._c.entity })]); }
+      try { s = r = await h.callWS({ type: "vacuum_tools/rooms", entity_id: config.entity }); }
+      catch (e) { [s, r] = await Promise.all([h.callWS({ type: "vacuum/get_segments", entity_id: config.entity }), h.callWS({ type: "config/entity_registry/get", entity_id: config.entity })]); }
+      if (this._request !== request) return;
+      this._loadError = false;
       const o = (r.options && r.options.vacuum) || {}, map = o.area_mapping || o, area = {};   // options.vacuum.area_mapping: { area_id: [segment ids] }
       for (const a of Object.keys(map)) for (const id of map[a]) area[id] = a;
       this._seg = (s.segments || []).filter(x => area[x.id]).map(x => ({ id: x.id, name: x.name, group: (x.group || "").trim(), area: area[x.id] }));
-    } catch (e) { this._seg = []; }
-    this._busy = false; this._draw();
+    } catch (e) {
+      if (this._request !== request) return;
+      this._loadError = true;
+      this._retry = setTimeout(() => this._load(), 10000);
+    } finally {
+      if (this._request === request) { this._request = null; this._draw(); }
+    }
   }
   _draw() {
     const r = this.shadowRoot; if (!r || !this._hass) return;
     const w = r.querySelector(".w"), go = r.querySelector(".go"), h = this._hass, c = this._c;
-    if (!this._seg) { w.innerHTML = `<div class="ld">Loading rooms…</div>`; return; }
+    if (!this._seg) { w.innerHTML = `<div class="ld">${this._loadError ? "Could not load rooms. Retrying…" : "Loading rooms…"}</div>`; return; }
     const ms = c.map_entity && h.states[c.map_entity], real = ms ? ms.state.trim() : null;
     if (this._want && (this._want.trim() === real || Date.now() - this._wantT > 20000)) this._want = null;   // the integration needs a few seconds: show the wanted floor at once
     const map = this._want ? this._want.trim() : real; this._lock(!!this._want);
@@ -71,7 +82,10 @@ class VacuumRooms extends HTMLElement {
     if (!this._shield) { this._shield = document.createElement("div"); this._shield.style.cssText = "position:fixed;z-index:2147482000;cursor:progress;touch-action:none;background:rgba(0,0,0,.12)"; ["click", "pointerdown", "touchstart", "touchmove", "wheel"].forEach(e => this._shield.addEventListener(e, ev => { ev.stopPropagation(); if (ev.cancelable) ev.preventDefault(); }, { passive: false })); document.body.appendChild(this._shield); }
     Object.assign(this._shield.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
   }
-  disconnectedCallback() { this._lock(false); }
+  disconnectedCallback() {
+    clearTimeout(this._retry); clearTimeout(this._wt);
+    this._request = null; this._want = null; this._lock(false);
+  }
   getCardSize() { return 2; }
   getGridOptions() { return { columns: 12, rows: "auto" }; }
 }

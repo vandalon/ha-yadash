@@ -210,7 +210,33 @@ def ws_config(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
 
 
 @callback
+@websocket_api.websocket_command({
+    vol.Required("type"): "chat_assistant/save",
+    vol.Required("key"): vol.All(str, vol.Length(min=1, max=200)),
+    vol.Required("before"): vol.Any(dict, None),
+    vol.Required("value"): dict,
+})
+@websocket_api.async_response
+async def ws_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Compare and save one user's chat history without a read/write race."""
+    from homeassistant.components.frontend.storage import async_user_store
+
+    locks = hass.data.setdefault(f"{DOMAIN}_save_locks", {})
+    user_id = connection.user.id
+    async with locks.setdefault(user_id, asyncio.Lock()):
+        store = await async_user_store(hass, user_id)
+        current = store.data.get(msg["key"])
+        if not isinstance(current, dict) or current.get("v") != 1:
+            current = None
+        if current != msg["before"]:
+            connection.send_result(msg["id"], {"saved": False, "value": current})
+            return
+        await store.async_set_item(msg["key"], msg["value"])
+    connection.send_result(msg["id"], {"saved": True})
+
+
 def async_register_commands(hass: HomeAssistant) -> None:
+    websocket_api.async_register_command(hass, ws_save)
     websocket_api.async_register_command(hass, ws_send)
     websocket_api.async_register_command(hass, ws_job)
     websocket_api.async_register_command(hass, ws_cancel)

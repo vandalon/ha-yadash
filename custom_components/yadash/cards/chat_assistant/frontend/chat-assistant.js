@@ -140,13 +140,27 @@
         return r && r.value && r.value.v === 1 ? r.value : null;
       } catch (e) { return null; }
     }
+    _mergeChat(a, b) {
+      const newer = a.updated > b.updated ? a : b;
+      const removed = new Set([...(a.removed || []), ...(b.removed || [])]);
+      const by = new Map();
+      for (const msg of [...a.m, ...b.m]) {
+        const id = this._messageId(msg);
+        const cur = by.get(id);
+        if (!removed.has(id) && (!cur || (!cur.t && (msg.t || msg.jid || !cur.jid)))) by.set(id, msg);
+      }
+      const m = [...by.values()].sort((x, y) => x.ts - y.ts || String(x.turn || "").localeCompare(String(y.turn || "")) || (x.r === y.r ? 0 : x.r === "u" ? -1 : 1));
+      return { ...newer, removed: [...removed], m: m.slice(-this._c.max_messages) };
+    }
+    _messageId(msg) { return msg.id || JSON.stringify([msg.ts, msg.r]); }
     _merge(remote, follow) {   // follow: adopt the chat that is open on the other device (first load only)
       if (!remote) return;
-      const del = { ...(remote.deleted || {}), ...this._data.deleted };
+      const del = { ...(remote.deleted || {}) };
+      for (const [id, at] of Object.entries(this._data.deleted)) del[id] = Math.max(del[id] || 0, at);
       const by = new Map();
       for (const ch of [...(remote.chats || []), ...this._data.chats]) {
         const cur = by.get(ch.id);
-        if (!cur || ch.updated > cur.updated) by.set(ch.id, ch);
+        by.set(ch.id, cur ? Object.assign(ch, this._mergeChat(cur, ch)) : ch);
       }
       this._data.chats = [...by.values()].filter(ch => !(del[ch.id] >= ch.updated))
         .sort((a, b) => b.updated - a.updated).slice(0, this._c.max_chats);
@@ -170,10 +184,23 @@
     }
     async _flush() {
       if (!this._hass) return;
-      this._merge(await this._remote());   // read-modify-write: do not drop chats another device just wrote
-      try { await this._hass.callWS({ type: "frontend/set_user_data", key: this._c.storage_key, value: this._payload() }); }
-      catch (e) { console.warn("chat-assistant: could not save chats", e); }
-      this._cache();
+      if (this._savingChats) { this._saveSoon(); return; }
+      this._savingChats = true;
+      const key = this._c.storage_key;
+      try {
+        let before = await this._remote();
+        for (let attempt = 0; attempt < 4; attempt++) {
+          this._merge(before);
+          const r = await this._hass.callWS({ type: "chat_assistant/save", key, before, value: this._payload() });
+          if (r.saved) { this._cache(); return; }
+          before = r.value;
+        }
+        this._saveSoon();
+      } catch (e) {
+        if (e?.code === "unknown_command") {
+          await this._hass.callWS({ type: "frontend/set_user_data", key, value: this._payload() }).catch(console.warn);
+        } else console.warn("chat-assistant: could not save chats", e);
+      } finally { this._savingChats = false; }
     }
     async _sync() {
       if (Date.now() - (this._lastSync || 0) < 4000) return;
@@ -265,15 +292,20 @@
         this._renderMessages(true); this._renderBusy();
         return;
       }
-      if (retry) { while (ch.m.length && ch.m[ch.m.length - 1].r !== "u") ch.m.pop(); ch.m.pop(); }
-      const now = Date.now();
-      ch.m.push({ r: "u", t: text, ts: now });
-      const msg = { r: "a", t: "", ts: now };
+      if (retry) {
+        const removed = ch.removed ||= [];
+        while (ch.m.length && ch.m[ch.m.length - 1].r !== "u") removed.push(this._messageId(ch.m.pop()));
+        if (ch.m.length) removed.push(this._messageId(ch.m.pop()));
+      }
+      const now = Date.now(), turn = uid();
+      ch.m.push({ id: uid(), turn, r: "u", t: text, ts: now });
+      const msg = { id: uid(), turn, r: "a", t: "", ts: now };
       ch.m.push(msg);
       if (!ch.title) ch.title = text.replace(/\s+/g, " ").slice(0, 48);
       ch.updated = now;
       const server = this._c.background !== false;
-      if (!server) this._live.add(ch.id);
+      this._live.add(ch.id);
+      if (server) this._aborts.set(ch.id, () => { msg.stopped = true; });
       this._renderMessages(true); this._renderBusy(); this._renderDrawer();
       try {
         if (server) { await this._startJob(ch, msg, text); return; }   // the reply arrives through _watch, also after a reload
@@ -327,8 +359,15 @@
           ...(this._c.agent_id ? { agent_id: this._c.agent_id, language: this._c.language || this._hass.language } : (pid ? { pipeline: pid } : {})),
           ...(ch.cid ? { conversation_id: ch.cid } : {}),
         });
-      } catch (e) { msg.e = true; msg.t = (e && e.message) || this._s.error; this._settle(ch); return; }
+      } catch (e) {
+        this._live.delete(ch.id); this._aborts.delete(ch.id);
+        msg.e = true; msg.t = msg.stopped ? this._s.stopped : (e && e.message) || this._s.error;
+        this._settle(this._data.chats.find(x => x.id === ch.id) || ch);
+        return;
+      }
+      this._live.delete(ch.id); this._aborts.delete(ch.id);
       msg.jid = r.job_id;
+      if (msg.stopped) this._hass.callWS({ type: "chat_assistant/cancel", job_id: r.job_id }).catch(() => {});
       this._renderBusy();
       this._saveSoon(); this._flush();   // persist right away: other devices / a reopened window see the pending reply
       this._watch(ch.id, r.job_id);

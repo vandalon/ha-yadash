@@ -78,5 +78,7 @@ async def main():
             battery = {"type": "battery", "stat_energy_from": "sensor.home_battery_energy_discharged", "stat_energy_to": "sensor.home_battery_energy_charged"}
             r = await call("energy/save_prefs", energy_sources=src + [grid, solar, battery])
             print("energy prefs (price %s):" % ("on" if price_on else "off"), r.get("success"), r.get("error", ""))
-        async with s.post(B + "/api/services/yadash/regenerate", json={}, headers=h) as r: print("regenerate:", r.status)
+        async with s.post(B + "/api/services/yadash/regenerate", json={}, headers=h) as r:
+            r.raise_for_status()
+            print("regenerate:", r.status)
 asyncio.run(main())

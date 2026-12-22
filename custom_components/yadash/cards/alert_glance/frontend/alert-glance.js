@@ -169,8 +169,7 @@ class YadashHideOpening extends HTMLElement {
     if (!b.classList.contains("arm")) { b.classList.add("arm"); lbl("Tap again to hide"); clearTimeout(b._t); b._t = setTimeout(reset, 2000); return; }   // first tap: the icon turns orange with "Tap again to hide" for 2 s
     clearTimeout(b._t); b.disabled = true;
     try {
-      const d = await this._hass.callWS({ type: "yadash/edit/home_section/get", section: "doors" }); const hid = d.data.openings_hidden || [];
-      if (!hid.includes(id)) await this._hass.callWS({ type: "yadash/edit/home_section/set", section: "doors", data: { ...d.data, openings_hidden: [...hid, id] } });
+      await this._hass.callWS({ type: "yadash/edit/opening/hide", entity_id: id });
       let n = this; while (n && n.localName !== "hui-conditional-card" && n.localName !== "popup-card") n = n.parentNode || n.host;   // gone at once (the rebuilt dashboard leaves it out)
       if (n && n.localName === "hui-conditional-card") { const hc = n.parentNode && n.parentNode.localName === "hui-card" ? n.parentNode : n; hc.style.display = "none"; }
     } catch (e) { reset(); window.alert("Could not hide: " + ((e && e.message) || e)); }

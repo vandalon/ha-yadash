@@ -15,12 +15,25 @@ export REPO="${YADASH_REPO:-$(cd "$SRC_DIR/../../.." && pwd)}"
 export COMPONENTS="yadash popup_card media_carousel card_styles glass_theme sonos_cards tts_pill tv_remote apple_tv_remote vacuum_tools weather_cards alert_glance chat_assistant"
 export NODE_PATH="${NODE_PATH:-${YADASH_NODE_MODULES:-$HOME/yadash-pw/node_modules}}"
 cfg_sh() { docker run --rm --entrypoint sh -v "$DEMO_DIR/config:/config" -v "$DEMO_DIR:/demo" "$HA_IMAGE" -c "$1"; }
-wait_ready() {  # wait until HA answers and the YADASH dashboard exists
-  for i in $(seq 1 90); do
-    curl -sf -m3 -o /dev/null "http://localhost:$PORT/manifest.json" && break; sleep 3
+wait_ready() {
+  local mode=${1:-dashboard} ready=0
+  for ((i=0; i<${YADASH_READY_ATTEMPTS:-90}; i++)); do
+    if curl -sf -m3 -o /dev/null "http://localhost:$PORT/manifest.json"; then
+      ready=1
+      break
+    fi
+    sleep "${YADASH_READY_DELAY:-3}"
   done
-  sleep 8
-  [ "$NO_MA" = 1 ] || docker exec -i $NAME python3 - < "$SRC_DIR/scripts/wait_ma.py" 2>/dev/null || true
+  if [ "$ready" != 1 ]; then
+    echo "Home Assistant did not respond on port $PORT" >&2
+    return 1
+  fi
+  if [ "$mode" != ha-only ]; then
+    docker exec -i "$NAME" python3 - < "$SRC_DIR/scripts/dashboard_ready.py" || return 1
+  fi
+  if [ "$NO_MA" != 1 ]; then
+    docker exec -i "$NAME" python3 - < "$SRC_DIR/scripts/wait_ma.py" 2>/dev/null || true
+  fi
 }
 seed() { docker exec -i -e YADASH_BETA_FIXTURES="${YADASH_BETA_FIXTURES:-0}" $NAME python3 - < "$SRC_DIR/scripts/seed.py"; }
 

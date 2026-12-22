@@ -172,28 +172,40 @@ async def async_install(hass: HomeAssistant, names: list[str], call=ws_call, pre
                     out[n] += ". " + _failure(f"Checking {label} again", check_err).removeprefix("failed: ")
             _LOGGER.exception("YADASH: %s for %s failed after %.1fs", cmd, target, elapsed)
     if any(v == "installed" for v in out.values()):
-        await _ensure_resources(hass, prefix, [n for n, v in out.items() if v == "installed"], call)
+        out.update(await _ensure_resources(hass, prefix, [n for n, v in out.items() if v == "installed"], call))
     return out
 
 
-async def _ensure_resources(hass: HomeAssistant, prefix: str, names: list[str], call) -> None:
-    """The stores add the dashboard resource on install; add it here only when it is missing (no duplicates)."""
+async def _ensure_resources(hass: HomeAssistant, prefix: str, names: list[str], call) -> dict[str, str]:
+    """Report installed cards whose frontend resources still need attention."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    res = getattr(hass.data.get(LOVELACE_DATA), "resources", None)
+    if res is None:
+        return dict.fromkeys(names, "installed: dashboard resources are not available yet")
     try:
-        from homeassistant.components.lovelace.const import LOVELACE_DATA
-        res = getattr(hass.data.get(LOVELACE_DATA), "resources", None)
-        if res is None or not hasattr(res, "async_create_item"):
-            return   # YAML resources: the user adds them
         await res.async_get_info()
-        have = [str(i.get("url", "")).split("?")[0].lower() for i in res.async_items()]
+        have = {str(i.get("url", "")).split("?")[0].lower() for i in res.async_items()}
         repos = {(r.get("full_name") or "").lower(): r for r in await call(hass, f"{prefix}/repositories/list", categories=["plugin"]) or []}
-        for n in names:
-            r = repos.get(REPOS[n][0].lower()) or {}
-            url = resource_url(r.get("local_path", ""), r.get("file_name", ""))
-            if url and url.lower() not in have:
-                await res.async_create_item({"res_type": "module", "url": url + "?v=" + str(r.get("installed_version") or "1")})
-                have.append(url.lower())
-    except Exception:  # noqa: BLE001
-        _LOGGER.exception("YADASH: could not check or register dashboard resources for %s via %s", names, prefix)
+    except Exception as err:
+        _LOGGER.exception("YADASH: could not check dashboard resources via %s", prefix)
+        return dict.fromkeys(names, f"installed: {_failure('Checking the dashboard resource', err)}")
+    pending = {}
+    for n in names:
+        repo = repos.get(REPOS[n][0].lower()) or {}
+        url = resource_url(repo.get("local_path", ""), repo.get("file_name", ""))
+        if url and url.lower() in have:
+            continue
+        if not url or not hasattr(res, "async_create_item"):
+            pending[n] = "installed: add the dashboard resource manually"
+            continue
+        try:
+            await res.async_create_item({"res_type": "module", "url": url + "?v=" + str(repo.get("installed_version") or "1")})
+            have.add(url.lower())
+        except Exception as err:
+            _LOGGER.exception("YADASH: could not register the dashboard resource for %s", n)
+            pending[n] = f"installed: {_failure('Registering the dashboard resource', err)}"
+    return pending
 
 
 class CardsFlowMixin:
@@ -247,6 +259,8 @@ class CardsFlowMixin:
         for n, v in (self.cards_result or {}).items():
             if v == "installed":
                 lines.append(f"- {n}: installed")
+            elif v.startswith("installed: "):
+                lines.append(f"- {n}: downloaded. {v.removeprefix('installed: ')}.")
             else:
                 reason = v.removeprefix("failed: ").removeprefix("not installed: ")
                 lines.append(f"- {n}: could not confirm installation. {reason}. Check the store and install it if missing: {my_link(n)}")

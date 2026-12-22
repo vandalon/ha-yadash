@@ -25,7 +25,7 @@ def _mocked(k):
     return k.split(".")[0] in _MOCKED
 
 
-def load(name="custom_components.yadash"):
+def load(name="custom_components.yadash", *, websocket_handlers=False):
     """The yadash package (or a submodule) with Home Assistant mocked. The mocks and the imported modules are removed from sys.modules
     again (and the stubs of other tests put back), so those are not disturbed; the returned module keeps working."""
     if importlib.machinery.PathFinder.find_spec("homeassistant") is not None:   # a real one installed: use it
@@ -34,6 +34,10 @@ def load(name="custom_components.yadash"):
     finder = _Finder(); sys.meta_path.insert(0, finder)
     try:
         importlib.import_module("homeassistant.core").callback = lambda f: f
+        if websocket_handlers:
+            websocket = importlib.import_module("homeassistant.components.websocket_api")
+            websocket.websocket_command = lambda schema: lambda handler: handler
+            websocket.async_response = lambda handler: handler
         return importlib.import_module(name)
     finally:
         sys.meta_path.remove(finder)

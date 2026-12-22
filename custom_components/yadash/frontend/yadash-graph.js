@@ -63,6 +63,17 @@
     }
     return out;
   }
+  function netPoints(imp, exp) {
+    const out = [];
+    let i = 0, j = 0, a = NaN, b = NaN;
+    while (i < imp.length || j < exp.length) {
+      const t = Math.min(imp[i]?.[0] ?? Infinity, exp[j]?.[0] ?? Infinity);
+      while (i < imp.length && imp[i][0] === t) a = imp[i++][1];
+      while (j < exp.length && exp[j][0] === t) b = exp[j++][1];
+      out.push([t, a - b]);
+    }
+    return out;
+  }
   const nice = (span) => { const p = Math.pow(10, Math.floor(Math.log10(span))), f = span / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; };
 
   class YadashGraphCard extends HTMLElement {
@@ -132,8 +143,8 @@
       const tot = this._c.total ? this._c.series.reduce((t, s) => { const st = this._hass.states[s.entity], v = st ? parseFloat(st.state) : NaN; return Number.isFinite(v) ? (t || 0) + v * (pw ? this._scale(s.entity) : 1) : t; }, null) : null;
       const html = this._c.total ? `<span><i style="background:${this._color(0)}"></i><em>${esc(this._c.total)}${tot != null ? ` <b>${esc(this._fmt(tot))}</b>` : ""}</em></span>` : this._c.series.map((s, i) => {
         const st = this._hass.states[s.entity], v0 = st ? parseFloat(st.state) : NaN, ms = s.minus && this._hass.states[s.minus], mv = ms ? parseFloat(ms.state) : NaN;
-        const v = Number.isFinite(v0) && s.minus ? (v0 * (pw ? this._scale(s.entity) : 1) - (Number.isFinite(mv) ? mv * (pw ? this._scale(s.minus) : 1) : 0)) / (pw ? this._scale(s.entity) : 1) : v0;   // a net value: import minus export
-        const val = Number.isFinite(v) ? this._fmt(v * (pw ? this._scale(s.entity) : 1)) : st ? st.state : "";
+        const v = v0 * (pw ? this._scale(s.entity) : 1) - (s.minus ? mv * (pw ? this._scale(s.minus) : 1) : 0);
+        const val = Number.isFinite(v) ? this._fmt(v) : s.minus ? "Unavailable" : st ? st.state : "";
         return `<span data-e="${esc(s.entity)}"><i style="background:${this._color(i)}"></i><em>${esc(this._name(i))}${val ? ` <b>${esc(val)}</b>` : ""}</em></span>`;
       }).join("");
       if (html !== this._leg) { this._leg = html; lg.innerHTML = html; }
@@ -154,15 +165,17 @@
         const live = h.states[e], lv = live ? parseFloat(live.state) : NaN;
         if (Number.isFinite(lv)) pts = pts.concat([[now - 1, lv]]);   // up to now: the current state
         const k = pw ? this._scale(e) : 1;
-        return buckets(pts, start, n, step, now).map((v) => (v == null ? null : v * k));
+        return pts.filter(([t]) => Number.isFinite(t)).map(([t, v]) => [t, v * k]).sort((a, b) => a[0] - b[0]);
       };
       const all = await Promise.all(c.series.map(async (s) => {
-        const a = await one(s.entity); if (!a || !s.minus) return a;
-        const b = (await one(s.minus)) || [];
-        return a.map((v, i) => (v == null && b[i] == null ? null : (v || 0) - (b[i] || 0)));   // import minus export: below zero when the house sends power back
+        const a = await one(s.entity);
+        if (!a) return null;
+        const b = s.minus ? await one(s.minus) : null;
+        if (s.minus && !b) return null;
+        return buckets(s.minus ? netPoints(a, b) : a, start, n, step, now);
       }));
       if (c !== this._c) return;   // setConfig replaced this series while history was loading
-      if (all.every((x) => x === null)) { this._at = 0; return; }   // failed: try again at the next update
+      if (all.some((x) => x === null)) this._at = Date.now() - TTL + 15000;   // retry failed requests after 15 seconds
       let vals = all.map((x) => x || new Array(n).fill(null));
       if (c.total) vals = [Array.from({ length: n }, (_, i) => vals.reduce((t, x) => (x[i] == null ? t : (t || 0) + x[i]), null))];   // total: one line, the sum of the series
       this._data = { start, step, n, vals };

@@ -471,6 +471,14 @@ class Manager:
             _LOGGER.info("YADASH: saved /%s", url)
         else:   # no lovelace_updated follows: the editor waits for this one instead of its 12 s timeout (a setting that leaves the dashboard the same)
             self.hass.bus.async_fire(EVENT_UNCHANGED, {"url_path": url})
+        if self.entry.data.get("make_default") and url:
+            try: await native.async_set_default(self.hass, url)
+            except Exception:
+                _LOGGER.warning("YADASH could not set /%s as the default dashboard", url, exc_info=True)
+            else:
+                self.hass.config_entries.async_update_entry(
+                    self.entry, data={k: v for k, v in self.entry.data.items() if k != "make_default"}
+                )
         if T.on:
             t = time.perf_counter(); n = len(json.dumps(res["config"])); T.t += time.perf_counter() - t   # the size check is not counted
             T.note("json %d kB, %s" % (n // 1024, "saved" if changed else "unchanged, not saved"))

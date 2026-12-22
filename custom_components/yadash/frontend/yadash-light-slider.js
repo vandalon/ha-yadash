@@ -40,6 +40,8 @@
   class YadashLightSlider extends HTMLElement {
     setConfig(c) {
       if (!c || !c.entity) throw new Error("entity is required");
+      this._cancel();
+      this._clearHold();
       this._config = { tap_action: { action: "more-info" }, power: true, ...c };
       this._built = false; if (this._hass) this._render();
     }
@@ -126,12 +128,32 @@
       const g = this._g; if (!g) return;
       this._g = null; clearTimeout(g.timer); this._card.classList.remove("drag"); this._holdUntil = 0; this._show(this._pctOf(this._st()));
     }
+    _clearHold() {
+      clearTimeout(this._holdTimer);
+      this._holdUntil = 0;
+      this._pendingSend = null;
+      this._ls = undefined;
+    }
+    disconnectedCallback() {
+      this._cancel();
+      this._clearHold();
+    }
     _send(p) {
       if (this._g) this._g.sent = performance.now();
-      this._holdUntil = performance.now() + HOLD_STATE_MS;   // the light reports its new state a moment later: keep the dragged value meanwhile
-      const id = this._config.entity;
-      if (p <= 0) this._hass.callService("light", "turn_off", { entity_id: id });
-      else this._hass.callService("light", "turn_on", { entity_id: id, brightness_pct: p });
+      const pending = this._pendingSend = {};
+      const settle = () => {
+        if (this._pendingSend !== pending) return;
+        this._clearHold();
+        this._render();
+      };
+      this._holdUntil = performance.now() + HOLD_STATE_MS;
+      clearTimeout(this._holdTimer);
+      this._holdTimer = setTimeout(settle, HOLD_STATE_MS);
+      const data = { entity_id: this._config.entity };
+      const service = p <= 0 ? "turn_off" : "turn_on";
+      if (p > 0) data.brightness_pct = p;
+      try { Promise.resolve(this._hass.callService("light", service, data)).catch(settle); }
+      catch (err) { settle(); }
     }
   }
   customElements.define("yadash-light-slider", YadashLightSlider);

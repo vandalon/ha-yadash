@@ -145,3 +145,18 @@ def test_installer_user():
     assert run([_u("sys", system=True), _u("plain", admin=False)] + [_u("adm")]).id == "adm"
     try: run([_u("plain", admin=False)]); assert False
     except RuntimeError as e: assert "administrator" in str(e)
+
+
+def test_install_reports_a_missing_lovelace_resource(monkeypatch):
+    class BrokenResources(FakeResources):
+        async def async_create_item(self, item):
+            raise RuntimeError("Resource storage is unavailable")
+
+    monkeypatch.setitem(sys.modules, "homeassistant.components.lovelace.const", types.SimpleNamespace(LOVELACE_DATA="lovelace"))
+    hass = types.SimpleNamespace(data={"lovelace": types.SimpleNamespace(resources=BrokenResources([]))})
+
+    async def call(hass, command, **kwargs):
+        return store_list(("Bubble Card",))
+
+    out = asyncio.run(ci.async_install(hass, ["Bubble Card"], call=call, prefix="marketplace"))
+    assert out["Bubble Card"].startswith("installed: failed: Registering the dashboard resource")

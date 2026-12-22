@@ -595,14 +595,24 @@ class WebosTouchpad extends HTMLElement {
     if (!this._isAdmin()) { this._say("Only an administrator can change the card's settings"); return; }
     const conn = this._hass.connection, seg = (location.pathname.split("/")[1] || "").trim(), url = !seg || seg === "lovelace" ? null : seg;
     try {
+      if (this._raw.yadash_remote_id && url) {
+        const result = await conn.sendMessagePromise({
+          type: "yadash/edit/remote/set", url_path: url, remote_id: this._raw.yadash_remote_id,
+          before: this._saved, card: this._raw,
+        });
+        this._saved = result.card;
+        return;
+      }
       const conf = await conn.sendMessagePromise({ type: "lovelace/config", url_path: url, force: false });
-      const want = stableJson(this._saved || {}), hits = [];
+      const before = stableJson(conf), want = stableJson(this._saved || {}), hits = [];
       const walk = o => { if (Array.isArray(o)) { o.forEach(walk); return; } if (!o || typeof o !== "object") return;
         if (o.type === "custom:webos-touchpad" && o.entity === this._raw.entity) hits.push(o); Object.values(o).forEach(walk); };
       walk(conf);
-      const same = hits.filter(h => stableJson(h) === want), target = same.length ? same : hits.length === 1 ? hits : [];
+      const same = hits.filter(h => stableJson(h) === want), target = same.length === 1 ? same : [];
       if (!target.length) { this._say("Could not find this card in the dashboard to save"); return; }
       target.forEach(h => { Object.keys(h).forEach(k => delete h[k]); Object.assign(h, JSON.parse(JSON.stringify(this._raw))); });
+      const current = await conn.sendMessagePromise({ type: "lovelace/config", url_path: url, force: false });
+      if (stableJson(current) !== before) { this._say("The dashboard changed. Reopen the remote and try again."); return; }
       await conn.sendMessagePromise({ type: "lovelace/config/save", url_path: url, config: conf });
       this._saved = JSON.parse(JSON.stringify(this._raw));
     } catch (e) { this._say("Saving the card's settings failed: " + (e && e.message || e)); }

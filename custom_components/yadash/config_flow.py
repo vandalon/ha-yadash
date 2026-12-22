@@ -298,12 +298,14 @@ def room_apply(snap, rid, r, u, o=None) -> dict:
         if sorted(hidden) == sorted(defh): r.pop("hidden", None)
         else: r["hidden"] = hidden
         if shown != [e for e in cand if e in shown] or r.get("order"): r["order"] = shown + [e for e in u.get("extra") or [] if e not in shown]
-    r = apply_devices(snap, rid, r, u.pop("devices", None) or [], before=ticked0)
+    if "devices" in u:
+        r = apply_devices(snap, rid, r, u.pop("devices") or [], before=ticked0)
     A = room_auto(snap, rid, o)
     lg_none = "light_group" in u and u["light_group"] in EMPTY and (bool(A["light_group"]) or r.get("light_group") == "")   # cleared while a group is found = no main light group on purpose ("")
     for k in ("name", "icon", "light_group", "dial_player"):   # the shown automatic value stored nothing; the same value again = automatic
-        if u.get(k) == A[k]: u[k] = None
+        if k in u and u[k] == A[k]: u[k] = None
     for k in ("temperature", "humidity"):   # the found sensor = automatic; cleared when one was found = none on purpose ("")
+        if k not in u: continue
         if A[k] and u.get(k) == A[k]: u[k] = None; r.pop(k, None)
         elif A[k] and u.get(k) in (None, ""): u[k] = ""
         elif u.get(k) in (None, "") and r.get(k) == "": u[k] = ""
@@ -843,6 +845,8 @@ RESET_LIST = ["Rooms: devices, names, tile and layout settings, extra rooms", "R
 
 def reset_room(r: dict, remove_cards: bool = False) -> dict:
     keep = list(ROOM_KEEP) + ([] if remove_cards else ["extra_cards"])
+    if not remove_cards and r.get("appliance_cards"):
+        keep.extend(("appliances", "appliance_cards"))
     return {k: v for k, v in (r or {}).items() if k in keep}
 
 
@@ -1429,11 +1433,6 @@ class _Base(CardsFlowMixin):
             return await self.async_step_wiz_summary()
         return await self._wizard_done()
 
-    async def _set_default(self, url: str) -> None:
-        """The system default dashboard (Settings > Dashboards). A user's own choice in the profile still wins."""
-        from homeassistant.components.frontend.storage import async_system_store
-        store = await async_system_store(self.hass)
-        await store.async_set_item("core", {**(store.data.get("core") or {}), "default_panel": url})
 
     async def async_step_wiz_force(self, user_input=None):   # save the settings although the dashboard cannot be made yet (it is tried again on every change)
         self.force = True; self.to_summary = False
@@ -1616,15 +1615,8 @@ class YadashConfigFlow(_Base, ConfigFlow, domain=DOMAIN):
         if not self.named: self.o["general"].setdefault("title", NEW_TITLE)
         self.o.setdefault("general", {}).setdefault("resume_blur", False)   # new installs start without the loading cover; existing installs keep theirs
         if self.make_default is None: return await self.async_step_default_dashboard()
-        return await self._created(await self._finish(lambda kw: self.async_create_entry(title="YADASH", data={}, options=_clean(self.o), **kw)))
-
-    async def async_step_wiz_force(self, user_input=None):
-        return await self._created(await super().async_step_wiz_force(user_input))
-
-    async def _created(self, result):
-        """The default is set only when the entry is really made (not when the generation failed and the user went back)."""
-        if result.get("type") == "create_entry" and self.make_default: await self._set_default((self.o.get("general") or {}).get("url_path") or NEW_URL)
-        return result
+        data = {"make_default": True} if self.make_default else {}
+        return await self._finish(lambda kw: self.async_create_entry(title="YADASH", data=data, options=_clean(self.o), **kw))
 
     @staticmethod
     @callback
@@ -1637,11 +1629,8 @@ class YadashOptionsFlow(_Base, OptionsFlow):
         self.o = None
 
     async def _wizard_done(self):
-        url = (self.o.get("general") or {}).get("url_path") or GENERAL["url_path"]
         if await self._needs_default_question(): return await self.async_step_default_dashboard()
-        result = await self.async_step_save()
-        if result.get("type") == "create_entry" and self.make_default: await self._set_default(url)
-        return result
+        return await self.async_step_save()
 
     async def _needs_default_question(self) -> bool:   # not asked when it already is the default
         url = (self.o.get("general") or {}).get("url_path") or GENERAL["url_path"]
@@ -1664,9 +1653,21 @@ class YadashOptionsFlow(_Base, OptionsFlow):
         return self.async_show_form(step_id="behaviour", data_schema=vol.Schema(settings_fields(self.o, "behaviour")))
 
     async def async_step_save(self, user_input=None) -> ConfigFlowResult:
-        if getattr(self, "_base", None) is not None and self.config_entry.options is not self._base:   # edit mode (or another window) saved meanwhile: this copy is older
+        def changed():
+            return getattr(self, "_base", None) is not None and self.config_entry.options is not self._base
+
+        if changed():
             return self.async_abort(reason="options_changed")
-        return await self._finish(lambda kw: self.async_create_entry(data=_clean(self.o), **kw))
+
+        def save(kw):
+            # Dashboard generation awaits. Check again before the flow can commit its snapshot.
+            if changed():
+                return self.async_abort(reason="options_changed")
+            if self.make_default:
+                self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, "make_default": True})
+            return self.async_create_entry(data=_clean(self.o), **kw)
+
+        return await self._finish(save)
 
     async def async_step_wizard(self, user_input=None):   # the setup questions again, pre-filled; answers merge into the current options (rooms, moved / hidden items and player settings stay)
         self.single = False

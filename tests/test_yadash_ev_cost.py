@@ -40,6 +40,28 @@ def test_charge_now_uses_watts_and_keeps_previous_mode_until_restored(monkeypatc
     asyncio.run(finish())
 
 
+def test_charge_now_stops_the_charger_if_the_previous_mode_disappears(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock, MagicMock
+    import pytest
+    import ha_stub
+
+    mod = ha_stub.load("custom_components.yadash.charge_now")
+    if not isinstance(mod.HomeAssistantError, type):
+        monkeypatch.setattr(mod, "HomeAssistantError", RuntimeError)
+    monkeypatch.setattr(mod, "Store", MagicMock())
+    mode, switch = "select.mode", "switch.charger"
+    service = AsyncMock()
+    charger = mod.ChargeNow(NS(states={mode: NS(state="now", attributes={"options": ["now", "solar"]})},
+                               services=NS(async_call=service)))
+    charger.runs[mode] = {"prev": "auto", "switch": switch}
+    with pytest.raises(mod.HomeAssistantError, match="previous charge mode is no longer available"):
+        asyncio.run(charger.toggle(NS(data={"mode": mode, "switch": switch})))
+    service.assert_awaited_once_with("switch", "turn_off", {"entity_id": switch}, blocking=True)
+    assert mode not in charger.runs
+
+
 def test_charge_now_timer_and_manual_override_after_restart(monkeypatch):
     import asyncio
     from copy import deepcopy
@@ -184,3 +206,30 @@ def test_generator_names_the_meters_and_the_price():
     out = T.gen({"home": {"power": {"price": "sensor.price"}}}, s)
     assert out["ev_cost"] == {"energy": ["sensor.wallbox_energy"], "price": "sensor.price"}
     assert T.gen({}, s)["ev_cost"]["price"] in (None, "")   # no price sensor: no cost sensor (sensor.py makes none)
+
+
+def test_unknown_tariff_does_not_turn_into_free_charging_or_replace_month_cost():
+    ps = V.periods(0, 3600, ["ev"], SRC, rows({"ev": {0: 1}}), [])
+    assert ps[0]["cost"] is None
+    sm = V.summary(ps, 0, 3600)
+    assert sm["cost"] is None and sm["session_cost"] is None and sm["kwh"] == 1
+    assert V.month_days({"2026-12-22": 3.5}, "2026-12-22", sm["cost"]) == {"2026-12-22": 3.5}
+    assert V.price_at([(0, .3), (900, None), (1800, .4)], 1000) is None
+
+
+def test_restart_does_not_restore_charge_override_after_manual_mode_change(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock, Mock
+    import ha_stub
+
+    mod = ha_stub.load("custom_components.yadash.charge_now")
+    mode = "select.mode"
+    checkout = NS(async_load=AsyncMock(return_value={"runs": {mode: {"prev": "auto"}}}), async_delay_save=Mock())
+    monkeypatch.setattr(mod, "Store", Mock(return_value=checkout))
+    charger = mod.ChargeNow(NS(states={mode: NS(state="solar")}))
+    charger._watch = Mock()
+    asyncio.run(charger.load())
+    assert charger.runs == {}
+    charger._watch.assert_not_called()
+    assert checkout.async_delay_save.call_args.args[0]() == {"runs": {}}

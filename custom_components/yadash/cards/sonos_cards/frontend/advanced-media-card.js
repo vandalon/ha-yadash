@@ -768,7 +768,7 @@ class AdvancedMediaCard extends HTMLElement {
       const a = this._ctlAttrs(), dur = +a.media_duration || 0; if (!dur || this._rg.classList.contains("ro")) return;
       const b = this._rg.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - b.left - 0) / b.width));
       this._fill.style.transform = "scaleX(" + f + ")"; this._seeking = true;
-      this._sf = f; if (commit) { this._seeking = false; this._hold = { f, t: Date.now(), u: this._ctlAttrs().media_position_updated_at }; this._call("media_player", "media_seek", { entity_id: this._sk(), seek_position: Math.round(f * dur) }); }
+      this._sf = f; if (commit) { this._seeking = false; this._hold = { f, t: Date.now(), u: this._ctlAttrs().media_position_updated_at, item: this._seekItem() }; this._call("media_player", "media_seek", { entity_id: this._sk(), seek_position: Math.round(f * dur) }); }
     };
     // touch: press and hold the bar still for seek_hold ms (default 350) to grab it (buzz + thicker bar), then slide to scrub, release = seek.
     // Moving before that = a scroll / pop-up swipe, never a seek; a plain tap does nothing (tap_to_seek: true = a tap seeks). Mouse: press = seek, as before.
@@ -778,8 +778,8 @@ class AdvancedMediaCard extends HTMLElement {
       const d = { ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10 }[e.key]; if (!d) return;
       const a = this._ctlAttrs(), dur = +a.media_duration || 0; if (!dur || rg.classList.contains("ro")) return; e.preventDefault(); e.stopPropagation();
       const s = this._hass.states[this._config.entity]; let pos = +a.media_position || 0; if (s && s.state === "playing" && a.media_position_updated_at) pos += (Date.now() - Date.parse(a.media_position_updated_at)) / 1000;
-      if (this._hold && Date.now() - this._hold.t < 5000) pos = this._hold.f * dur;   // a step right after a step: from the new spot
-      const t = Math.min(dur, Math.max(0, pos + d)); this._fill.style.transform = "scaleX(" + t / dur + ")"; this._hold = { f: t / dur, t: Date.now(), u: a.media_position_updated_at };
+      if (this._hold && this._hold.item === this._seekItem() && Date.now() - this._hold.t < 5000) pos = this._hold.f * dur;   // a step right after a step: from the new spot
+      const t = Math.min(dur, Math.max(0, pos + d)); this._fill.style.transform = "scaleX(" + t / dur + ")"; this._hold = { f: t / dur, t: Date.now(), u: a.media_position_updated_at, item: this._seekItem() };
       this._call("media_player", "media_seek", { entity_id: this._sk(), seek_position: Math.round(t) });
     });
     const grab = e => { this._g = null; try { rg.setPointerCapture(e.pointerId); } catch (x) {} this._drag = true; rg.classList.add("grab"); seek(e, false); };
@@ -1218,6 +1218,10 @@ class AdvancedMediaCard extends HTMLElement {
     } else if (a.action === "url" && a.url_path) window.open(a.url_path, "_blank", "noopener");
     else if (a.action !== "none") this.dispatchEvent(new CustomEvent("hass-action", { bubbles: true, composed: true, detail: { config: { entity: c.entity, tap_action: c.tap_action, hold_action: c.hold_action }, action: key === "hold_action" ? "hold" : "tap" } }));   // anything else (assist ...): Home Assistant's own handler
   }
+  _seekItem() {
+    const s = this._positionPlayer(), a = s?.attributes || {};
+    return JSON.stringify([this._sk(), s?.entity_id, a.media_content_id, a.media_title, a.media_artist, a.media_album_name, a.media_track]);
+  }
   _prog() {
     if (!this._hass || !this._fill) return;
     const s = this._positionPlayer(), a = s?.attributes || {}, dur = +a.media_duration || 0;
@@ -1228,7 +1232,7 @@ class AdvancedMediaCard extends HTMLElement {
     const tab = dur && !this._rg.classList.contains("ro") ? 0 : -1; if (this._rg.tabIndex !== tab) this._rg.tabIndex = tab;
     if (!dur) return;
     const H = this._hold;   // after a seek keep the dropped position until the player reports a new one (or 5 s), so the bar doesn't snap back
-    if (H) { if (Date.now() - H.t < 5000 && a.media_position_updated_at === H.u) { this._fill.style.transform = "scaleX(" + H.f + ")"; return; } this._hold = null; }
+    if (H) { if (Date.now() - H.t < 5000 && H.item === this._seekItem() && a.media_position_updated_at === H.u) { this._fill.style.transform = "scaleX(" + H.f + ")"; return; } this._hold = null; }
     let pos = +a.media_position || 0;
     if (s && s.state === "playing" && a.media_position_updated_at) pos += (Date.now() - Date.parse(a.media_position_updated_at)) / 1000;
     this._fill.style.transform = "scaleX(" + Math.min(1, Math.max(0, pos / dur)) + ")";

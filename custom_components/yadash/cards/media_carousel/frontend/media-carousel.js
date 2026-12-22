@@ -94,6 +94,7 @@
       this._c = c;
       if (c.gap !== undefined) this.style.setProperty("--media-carousel-gap", typeof c.gap === "number" ? c.gap + "px" : c.gap); else this.style.removeProperty("--media-carousel-gap");
       if (!same) this._build();
+      this._watchScreens();
     }
     set hass(h) {
       this._hass = h; if (!this._c) return;
@@ -113,11 +114,33 @@
       this._lk = key; if (r) this._onLoad();
     }
     connectedCallback() {   // on_load: once per page load (or card mount) and when the app comes back after a while
+      this._watchScreens();
       if (!this._llc) { this._llc = e => { const o = e.detail && e.detail.media_carousel; if (o === undefined) return; e.stopPropagation(); const i = this._slides ? this._slides.findIndex(x => String(x.option) === String(o)) : -1; if (i >= 0) { this._pend = { i, until: Date.now() + 4000 }; this._slideTo(i, i > this._cur ? 1 : -1, 0, () => this._select(o)); } }; this.addEventListener("ll-custom", this._llc); }   // a chip in a slide (tap_action fire-dom-event, media_carousel: option) jumps to that slide
       if (!this._loaded) { this._loaded = true; this._loadPending = true; }
       if (!this._vis) { this._vis = () => { if (document.hidden) this._hiddenAt = Date.now(); else if (this._hiddenAt && Date.now() - this._hiddenAt > 60000) { this._hiddenAt = 0; this._loadPending = true; if (this._hass) { this._loadPending = false; this._onLoad(); } } }; document.addEventListener("visibilitychange", this._vis); }
     }
-    disconnectedCallback() { if (this._vis) { document.removeEventListener("visibilitychange", this._vis); this._vis = null; } }
+    disconnectedCallback() { this._clearScreens(); if (this._vis) { document.removeEventListener("visibilitychange", this._vis); this._vis = null; } }
+    _clearScreens() {
+      for (const query of this._screens || []) query.removeEventListener("change", this._screenChanged);
+      this._screens = [];
+    }
+    _watchScreens() {
+      this._clearScreens();
+      if (!this.isConnected || !this._c) return;
+      const queries = new Set();
+      const visit = value => {
+        if (!value || typeof value !== "object") return;
+        if (value.condition === "screen" && value.media_query) queries.add(value.media_query);
+        for (const child of Object.values(value)) visit(child);
+      };
+      visit(this._c);
+      this._screenChanged = () => { if (this._hass) this.hass = this._hass; };
+      for (const query of queries) {
+        const media = matchMedia(query);
+        media.addEventListener("change", this._screenChanged);
+        this._screens.push(media);
+      }
+    }
     _onLoad() {   // the first on_load rule that applies picks the slide (sets the select), e.g. the player that is active
       const rules = list(this._c.on_load); if (!rules.length || !this.isConnected) return;
       const r = rules.find(x => x && x.option !== undefined && allMet(x.when, this._hass)); this._lk = r ? String(r.option) : ""; if (!r) return;

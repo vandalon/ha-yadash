@@ -10,8 +10,8 @@ Precedence rule (per key, per card):
     A key missing in the stored card then stays missing: the card deleted it on purpose (back to its default). Without a marker the generated value stays.
   * A stored key that YADASH does not generate is kept (card-saved keys, card_mod, ...), unless the marker shows YADASH generated it before
     (the owner cleared the option): then it goes.
-Consequence: with no marker (first run after the upgrade) the card's stored values win once. Cards are matched by type + entity, then by order of
-appearance (a card that exists twice, in the two pop-ups of one player, keeps each copy's own settings). A new, renamed or removed entity gets nothing.
+With no marker the stored values win once. A remote is matched by its own card ID
+or by the pop-up and entity that contain it. Ambiguous copies without IDs are left alone.
 """
 from __future__ import annotations
 
@@ -20,15 +20,33 @@ from typing import Any
 
 TYPES = ("custom:webos-touchpad", "custom:atv-touchpad")
 MARK = "yadash_gen"
-_FIXED = ("type", "entity", MARK)
+REMOTE_ID = "yadash_remote_id"
+_FIXED = ("type", "entity", MARK, REMOTE_ID)
 
 
-def _cards(node: Any, out: list[dict]) -> list[dict]:
+def remote_cards(node: Any, popup: str = ""):
     if isinstance(node, dict):
-        if node.get("type") in TYPES and isinstance(node.get("entity"), str): out.append(node)
-        for v in node.values(): _cards(v, out)
+        if isinstance(node.get("hash"), str):
+            popup = node["hash"]
+        if node.get("type") in TYPES and isinstance(node.get("entity"), str):
+            layout = node.get("view_layout")
+            identity = str((layout.get("yadash_id") if isinstance(layout, dict) else None) or node.get("yadash_id") or node.get("card_id") or "")
+            yield node, (popup, node["type"], node["entity"], identity)
+        for key, value in node.items():
+            if key != MARK:
+                yield from remote_cards(value, popup)
     elif isinstance(node, list):
-        for v in node: _cards(v, out)
+        active = popup
+        for value in node:
+            if isinstance(value, dict) and isinstance(value.get("hash"), str):
+                active = value["hash"]
+            yield from remote_cards(value, active)
+
+
+def _index(node):
+    out = {}
+    for card, path in remote_cards(node):
+        out.setdefault(path, []).append(card)
     return out
 
 
@@ -50,19 +68,15 @@ def _merge(old: dict, new: dict) -> dict:
 
 
 def merge_remote_cards(stored: Any, new: Any) -> Any:
-    """Write the card-saved keys of the stored dashboard onto the remote cards of the new one (in place). Never raises on odd stored data."""
-    try:
-        mine = _cards(new, [])
-        if not mine: return new
-        old_by: dict[tuple, list[dict]] = {}
-        for c in _cards(stored, []) if stored else []:
-            old_by.setdefault((c["type"], c["entity"]), []).append(c)
-        seen: dict[tuple, int] = {}
-        for c in mine:
-            key = (c["type"], c["entity"]); i = seen.get(key, 0); seen[key] = i + 1
-            olds = old_by.get(key, [])
-            merged = _merge(olds[i] if i < len(olds) else {}, c)
-            c.clear(); c.update(merged)
-    except Exception:  # noqa: BLE001 - odd stored data: the generated dashboard is written as it is
-        return new
+    """Preserve settings without transferring them to another copy of a remote."""
+    old_by = _index(stored)
+    for path, cards in _index(new).items():
+        old = old_by.get(path, [])
+        for card in cards:
+            if len(cards) != 1 or len(old) > 1:
+                continue
+            card[REMOTE_ID] = "|".join(path)
+            merged = _merge(old[0] if old else {}, card)
+            card.clear()
+            card.update(merged)
     return new

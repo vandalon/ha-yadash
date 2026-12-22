@@ -68,12 +68,17 @@ def test_new_removed_and_renamed_entities():
     assert merge_remote_cards(stored, {"views": []}) == {"views": []}
 
 
-def test_duplicates_match_by_order():
-    stored = merge_remote_cards(None, dash(lg(), lg())); a, b = cards(stored); a["button_rows"] = [["a"]]; b["button_rows"] = [["b"]]
-    n = cards(merge_remote_cards(stored, dash(lg(), lg())))
-    assert n[0]["button_rows"] == [["a"]] and n[1]["button_rows"] == [["b"]]
-    n = cards(merge_remote_cards(stored, dash(lg(), lg(), lg())))
-    assert "button_rows" not in n[2]
+def test_duplicates_follow_their_popup_after_reordering_or_removal():
+    def layout(*names):
+        return {"views": [{"cards": [{"type": "custom:popup-card", "hash": "#" + n, "cards": [lg()]} for n in names]}]}
+    stored = merge_remote_cards(None, layout("a", "b"))
+    a, b = cards(stored)
+    a["button_rows"] = [["a"]]
+    b["button_rows"] = [["b"]]
+    reordered = cards(merge_remote_cards(stored, layout("b", "a")))
+    assert [c["button_rows"] for c in reordered] == [[["b"]], [["a"]]]
+    removed = cards(merge_remote_cards(stored, layout("b")))
+    assert removed[0]["button_rows"] == [["b"]]
 
 
 def test_types_do_not_mix():

@@ -996,14 +996,28 @@ def set_card_shown(snap, area_id, room, entity, shown: bool) -> dict:
 
 
 def group_keys(cards) -> list[tuple[str, str]]:
-    """The groups a user made in a room pop-up: each heading card in extra_cards starts one (key "grp:<heading text>", a repeated text gets "#2"...), with the heading text as its label."""
-    seen: dict[str, int] = {}; out = []
-    for c in cards or []:
-        if isinstance(c, dict) and c.get("type") == "heading":
-            t = str(c.get("heading") or "").strip() or "Group"; seen[t] = seen.get(t, 0) + 1
-            out.append(("grp:" + t + ("#%d" % seen[t] if seen[t] > 1 else ""), t))
+    """Each heading starts a group. Keep old keys unless a duplicate collides with a literal heading."""
+    headings = [c for c in cards or [] if isinstance(c, dict) and c.get("type") == "heading"]
+    titles = [str(c.get("heading") or "").strip() or "Group" for c in headings]
+    reserved = {"grp:" + title for title in titles}
+    seen: dict[str, int] = {}
+    used: set[str] = set()
+    out = []
+    for c, title in zip(headings, titles):
+        n = seen[title] = seen.get(title, 0) + 1
+        stem = "grp:" + title
+        key = stem if n == 1 else f"{stem}#{n}"
+        if key in used or (n > 1 and key in reserved):
+            layout = c.get("view_layout")
+            card_id = layout.get("yadash_id") if isinstance(layout, dict) else None
+            if card_id:
+                key = f"grp:@{card_id}"
+            while key in reserved or key in used:
+                n += 1
+                key = f"{stem}#{n}"
+        used.add(key)
+        out.append((key, title))
     return out
-
 
 def set_room_cards(room, cards) -> dict:
     """The cards added to a room pop-up in edit mode (stored as the room's extra_cards, inserted by the generator)."""

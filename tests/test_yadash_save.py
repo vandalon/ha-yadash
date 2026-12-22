@@ -1,4 +1,4 @@
-"""Edit saves: the reply goes first, the next read sees the new options at once, and back-to-back edits are stored once (one regeneration)."""
+"""Edit saves commit options before reporting success."""
 import sys
 import types
 from pathlib import Path
@@ -7,29 +7,23 @@ sys.path.insert(0, str(Path(__file__).parent))
 import test_yadash_edit as E  # noqa: E402
 
 
-class Loop:
-    def __init__(self): self.q = []
-    def call_soon(self, f, *a): self.q.append((f, a))
-    def call_later(self, d, f, *a): self.q.append((f, a))
-    def run(self):
-        while self.q:
-            f, a = self.q.pop(0); f(*a)
-
-
-def test_write_is_deferred_coalesced_and_read_back():
+def test_write_commits_before_reply_even_when_running_on_the_event_loop():
     ws = E._load_ws()
     entry = types.SimpleNamespace(options={"rooms": {}})
     writes = []
     def update(e, options): writes.append(options); e.options = options
-    loop = Loop()
-    hass = types.SimpleNamespace(loop=loop, config_entries=types.SimpleNamespace(async_update_entry=update))
-    mgr = types.SimpleNamespace(entry=entry)
-    ws._write_all(hass, mgr, {"rooms": {"a": {"name": "A"}}})
-    assert writes == [] and ws._opts(mgr)["rooms"]["a"]["name"] == "A"   # not stored yet, but the next edit call sees it
-    ws._write_all(hass, mgr, dict(ws._opts(mgr), general={"title": "T"}))
-    loop.run()
-    assert len(writes) == 1 and writes[0]["rooms"]["a"]["name"] == "A" and writes[0]["general"]["title"] == "T"   # both edits, one entry update
-    assert ws._raw(mgr) is entry.options
+    mgr = types.SimpleNamespace(entry=entry, result={}, url="x")
+    hass = types.SimpleNamespace(data={"yadash": {"x": mgr}}, config_entries=types.SimpleNamespace(async_update_entry=update))
+    conn = _Admin(True)
+    async def save(h, c, msg):
+        ws._write_all(h, mgr, {"rooms": {"a": {"name": "A"}}})
+        assert writes == [{"rooms": {"a": {"name": "A"}}}]
+        c.send_result(msg["id"], {"ok": True})
+    async def edit():
+        hass.loop = asyncio.get_running_loop()
+        await ws._replying(save)(hass, conn, {"id": 1})
+    asyncio.run(edit())
+    assert conn.results[0]["changed"] and conn.results[0]["revision"] == ws._rev(mgr)
 
 
 def test_lazy_room_dialog_rebuilds_the_full_forms():   # room/get lazy + options: the same schemas and values as the full reply, the long lists later
@@ -85,8 +79,8 @@ def test_revision_is_kept_for_stored_options_only():
     stored = MappingProxyType({"a": 1})
     mgr = types.SimpleNamespace(entry=types.SimpleNamespace(options=stored))
     r = ws._rev(mgr); assert mgr._revc[0] is stored and ws._rev(mgr) == r
-    mgr._pending_opts = {"a": 2}
-    assert ws._rev(mgr) != r   # a write not yet stored counts
+    mgr.entry.options = MappingProxyType({"a": 2})
+    assert ws._rev(mgr) != r
 
 
 class _Admin:
@@ -119,25 +113,94 @@ def test_admin_only_commands_stay_admin_only_when_admin_edit_is_off():
     assert u.errors == []
 
 
-def test_flush_does_not_overwrite_a_save_made_elsewhere():
+def test_room_patch_combines_disjoint_fields_and_flags_a_same_field_conflict(monkeypatch):
     ws = E._load_ws()
-    from types import MappingProxyType
-    entry = types.SimpleNamespace(entry_id="e", options=MappingProxyType({"a": 1}))
-    writes = []
-    def update(e, options): writes.append(options); e.options = MappingProxyType(options)
-    hass = types.SimpleNamespace(config_entries=types.SimpleNamespace(async_update_entry=update, async_get_entry=lambda i: entry))
+    entry = types.SimpleNamespace(options={"rooms": {"living": {"temperature": "sensor.old_t", "humidity": "sensor.old_h"}}})
     mgr = types.SimpleNamespace(entry=entry)
-    ws._put(hass, mgr, {"a": 2})   # no loop: written at once
-    assert writes == [{"a": 2}]
-    ws._put(hass, mgr, {"a": 3}); mgr._pending_opts = {"a": 4}; mgr._pending_base = MappingProxyType({"a": 0})   # the options form saved in between
-    ws._flush(hass, mgr)
-    assert writes == [{"a": 2}, {"a": 3}]   # the stale edit {a: 4} is not written
+    hass = types.SimpleNamespace(config_entries=types.SimpleNamespace(async_update_entry=lambda e, options: setattr(e, "options", options)))
+    monkeypatch.setattr(ws, "_mgr", lambda h: mgr)
+    monkeypatch.setattr(ws, "_snap", lambda h, r: E.snap())
+    def save(values, base):
+        conn = _Admin(True)
+        asyncio.run(ws.ws_room_set(hass, conn, {"id": 1, "area_id": "living", "room": values, "room_base": {"room": base}}))
+        return conn
+    assert save({"temperature": "sensor.new_t"}, {"temperature": "sensor.old_t"}).results
+    assert save({"humidity": "sensor.new_h"}, {"humidity": "sensor.old_h"}).results
+    assert save({"temperature": "sensor.other_t", "humidity": None},
+                {"temperature": "sensor.old_t", "humidity": "sensor.new_h"}).errors == ["stale"]
+    assert entry.options["rooms"]["living"] == {"temperature": "sensor.new_t", "humidity": "sensor.new_h"}
 
 
 def test_a_removed_entry_is_not_written():
+    import pytest
     ws = E._load_ws()
     entry = types.SimpleNamespace(entry_id="e", options={})
     writes = []
     hass = types.SimpleNamespace(config_entries=types.SimpleNamespace(async_update_entry=lambda e, options: writes.append(1), async_get_entry=lambda i: None))
-    mgr = types.SimpleNamespace(entry=entry, _pending_opts={"a": 1})
-    ws._flush(hass, mgr); assert writes == []
+    mgr = types.SimpleNamespace(entry=entry)
+    with pytest.raises(ws.vol.Invalid, match="Nothing was saved"):
+        ws._put(hass, mgr, {"a": 1})
+    assert writes == []
+
+
+def test_reset_preview_counts_appliance_cards(monkeypatch):
+    ws = E._load_ws()
+    room = {"appliance_cards": {"sensor.washer": {"type": "tile"}}}
+    mgr = types.SimpleNamespace(entry=types.SimpleNamespace(options={"rooms": {"a": room}}))
+    monkeypatch.setattr(ws, "_mgr", lambda hass: mgr)
+    conn = _Admin(True)
+    asyncio.run(ws.ws_reset_all(None, conn, {"id": 1, "preview": True}))
+    assert conn.results[0]["cards"] == 1
+
+
+def test_remote_save_changes_only_the_matching_card(monkeypatch):
+    import sys
+
+    ws = E._load_ws()
+    remote = {"type": "custom:webos-touchpad", "entity": "media_player.tv", "yadash_remote_id": "first"}
+    peer = {**remote, "yadash_remote_id": "peer", "pointer_speed": 5}
+    saved = {"title": "Changed in another editor", "cards": [remote, peer]}
+    async def load(_):
+        return saved
+    async def save(config):
+        saved.update(config)
+    dash = types.SimpleNamespace(async_load=load, async_save=save)
+    mgr = types.SimpleNamespace(url="home-dashboard", lock=asyncio.Lock())
+    monkeypatch.setattr(ws, "_mgr", lambda hass: mgr)
+    monkeypatch.setitem(sys.modules, "homeassistant.components.lovelace.const", types.SimpleNamespace(LOVELACE_DATA="lovelace"))
+    hass = types.SimpleNamespace(data={"lovelace": types.SimpleNamespace(dashboards={mgr.url: dash})})
+    command = {"id": 1, "url_path": mgr.url, "remote_id": "first", "before": dict(remote), "card": {"pointer_speed": 2}}
+    conn = _Admin(True)
+    asyncio.run(ws.ws_remote_set(hass, conn, command))
+    assert saved["title"] == "Changed in another editor"
+    assert saved["cards"] == [{**remote, "pointer_speed": 2}, peer]
+    assert conn.results[0]["card"] == saved["cards"][0]
+    asyncio.run(ws.ws_remote_set(hass, conn, command))
+    assert conn.errors == ["stale"]
+
+
+def test_hiding_two_openings_keeps_both_and_preserves_alert_settings(monkeypatch):
+    ws = E._load_ws()
+    states = {"binary_sensor.front": {}, "binary_sensor.back": {}}
+    entry = types.SimpleNamespace(options={"home": {"alerts": {
+        "openings_hidden": ["binary_sensor.printer"], "openings_show_closed": True,
+    }}})
+    mgr = types.SimpleNamespace(entry=entry)
+    monkeypatch.setattr(ws, "_mgr", lambda h: mgr)
+    monkeypatch.setattr(ws, "_bs", lambda h: {"states": states})
+    monkeypatch.setattr(ws, "_seed_picks", lambda h, snap: None)
+    hass = types.SimpleNamespace(config_entries=types.SimpleNamespace(
+        async_update_entry=lambda e, options: setattr(e, "options", options),
+    ))
+    conn = _Admin(True)
+
+    async def hide():
+        await asyncio.gather(*(ws.ws_opening_hide(hass, conn, {"id": 1, "entity_id": e}) for e in states))
+        await ws.ws_opening_hide(hass, conn, {"id": 2, "entity_id": "binary_sensor.front"})
+
+    asyncio.run(hide())
+    assert conn.errors == []
+    assert entry.options["home"]["alerts"] == {
+        "openings_hidden": ["binary_sensor.printer", "binary_sensor.front", "binary_sensor.back"],
+        "openings_show_closed": True,
+    }
