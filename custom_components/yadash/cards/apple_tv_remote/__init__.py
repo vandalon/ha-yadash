@@ -263,7 +263,7 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
         from .icons import wanted
         todo = [b for b in ids.values() if wanted(b, msg["apple"]) and b not in icon_index]   # stored before: no lookup at Apple
         found = await lookup_icons(session, todo, (hass_.config.country or "us").lower(), icon_cache, msg["apple"]) if todo else {}
-        local = await store_icons(hass_, session, {b: found.get(b) for b in todo}, icon_dir, icon_index)
+        local = await store_icons(hass_, session, found, icon_dir, icon_index)
         now = time.time()
         if todo:
             icon_checked.update({b: now for b in todo if b in icon_index})

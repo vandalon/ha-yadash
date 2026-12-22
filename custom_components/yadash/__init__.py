@@ -332,17 +332,20 @@ class Manager:
                 self.last = {"ok": False, "reason": (str(e) or type(e).__name__)[:300]}
                 return
             if res is None or self.hass.is_stopping: return   # the same inputs as the written dashboard, or Home Assistant stops
-            self.templates = res.pop("templates"); key = res.pop("inputs"); self.inputs = None
+            templates = res.pop("templates"); key = res.pop("inputs")
             helpers_changed = self.platforms and _helpers(self.result) != _helpers(res)
-            self.result = res; self.last = {"ok": True, "rooms": len(res.get("room_sensors") or {})}
-            async_dispatcher_send(self.hass, SIGNAL_GENERATED.format(self.entry.entry_id)); T("dispatch")
             try:
                 await self._async_write(res, T)
-                ir.async_delete_issue(self.hass, DOMAIN, "dashboard_not_saved")
-                self.inputs = key
-            except Exception:  # noqa: BLE001 - Home Assistant's dashboard storage changed: the dashboard as it was stays, and the user is told
+            except Exception as e:  # noqa: BLE001 - report the failure to the service caller and in Repairs
+                self.last = {"ok": False, "reason": (str(e) or type(e).__name__)[:300]}
+                self.inputs = None   # retry on the next change, even if the inputs match the last build
                 _LOGGER.exception("YADASH: saving the dashboard failed")
                 ir.async_create_issue(self.hass, DOMAIN, "dashboard_not_saved", is_fixable=False, severity=ir.IssueSeverity.ERROR, translation_key="dashboard_not_saved")
+                return
+            self.result = res; self.templates = templates; self.inputs = key
+            self.last = {"ok": True, "rooms": len(res.get("room_sensors") or {})}
+            ir.async_delete_issue(self.hass, DOMAIN, "dashboard_not_saved")
+            async_dispatcher_send(self.hass, SIGNAL_GENERATED.format(self.entry.entry_id)); T("dispatch")
             self._check_cards(); T("check cards")
             from .cards_install import REPOS
             miss = [n for n in await missing_cards(self.hass, config=res["config"]) if REPOS.get(n, ("", True))[1]]   # optional ones: wizard summary only
@@ -457,7 +460,7 @@ class Manager:
     async def _async_write(self, res: dict[str, Any], T: Laps | None = None) -> None:
         T = T or Laps("write", False)
         existing = await self._async_register(res["profile"]["general"]); T("register")
-        if existing is None: return
+        if existing is None: raise HomeAssistantError("Dashboard storage is unavailable")
         url = self.url
         try:
             cur = await existing.async_load(False)
@@ -749,10 +752,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     cur: Manager | None = hass.data.get(DOMAIN, {}).get(entry.entry_id)
     ok = True   # unloaded before the first generation after a start: there is no platform to unload (Home Assistant would refuse)
     if cur is None or cur.platforms: ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not ok:
+        return False
     reloading = entry.entry_id in hass.data.get(RELOADING, ())
     mgr: Manager | None = (hass.data.get(DOMAIN, {}).get if reloading else hass.data.get(DOMAIN, {}).pop)(entry.entry_id, None)   # a reload: setup replaces it
     if mgr: await mgr.async_unload(keep_panel=reloading)   # no gap in the sidebar: a browser would jump to Home
-    if ok and not reloading and not hass.data.get(DOMAIN):
+    if not reloading and not hass.data.get(DOMAIN):
         hass.services.async_remove(DOMAIN, "regenerate")
     return ok
 

@@ -37,6 +37,41 @@ def _cleanup(saved):
     sys.modules.update(saved)
 
 
+def test_ev_charge_cost_leaves_today_unknown_until_the_recorder_reports(monkeypatch):
+    mod, saved = _load()
+    try:
+        ev = "sensor.wallbox_energy"
+
+        async def executor(fn, *args):
+            return fn(*args)
+
+        async def prefs():
+            return {}
+
+        recorder = sys.modules["homeassistant.components.recorder"]
+        monkeypatch.setattr(recorder, "get_instance", lambda _: SimpleNamespace(async_add_executor_job=executor))
+        monkeypatch.setattr(mod, "dt_util", SimpleNamespace(start_of_local_day=lambda: MID))
+        monkeypatch.setattr(mod, "time", SimpleNamespace(time=lambda: ST + 600))
+        stats = {ev: [(ST - 300, 0)]}
+        monkeypatch.setattr(mod, "_stats", lambda *args: stats)
+        monkeypatch.setattr(mod, "_history", lambda *args: {})
+        hass = SimpleNamespace(states={})
+        manager = SimpleNamespace(entry=SimpleNamespace(entry_id="e"), result={"ev_cost": {"energy": [ev], "price": "sensor.rate"}})
+        sensor = mod.EvChargeCostSensor(hass, manager)
+        sensor.hass = hass
+        sensor._prefs = prefs
+        sensor.async_write_ha_state = lambda: None
+        asyncio.run(sensor._refresh())
+        assert sensor._attr_native_value is None
+        assert MID.date().isoformat() not in sensor._attrs["month_days"]
+        stats[ev].append((ST, 0))
+        asyncio.run(sensor._refresh())
+        assert sensor._attr_native_value == 0
+        assert sensor._attrs["month_days"][MID.date().isoformat()] == 0
+    finally:
+        _cleanup(saved)
+
+
 def test_town_lookup_serializes_people_and_rechecks_local_data():
     mod, saved = _load()
     try:

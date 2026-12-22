@@ -22,6 +22,8 @@ class TtsPill extends HTMLElement {
   }
   setConfig(c) {
     if (!c || !Array.isArray(c.players) || !c.players.length) throw new Error("tts-pill: players is required");
+    this._cancelMicStart?.();
+    this._micEnd?.(true);
     this._c = c;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     const hint = c.placeholder || "Say something…";
@@ -65,19 +67,33 @@ class TtsPill extends HTMLElement {
     // while there is text: the Presets chip makes room for a send button (same as Enter)
     const sbtn = this.shadowRoot.querySelector(".sbtn"), pb = this.shadowRoot.querySelector(".pbtn:not(.cbtn)");
     const sync = () => { const has = !!inp.value.trim(), rec = this._micOn; sbtn.hidden = !has || rec; if (pb) pb.style.display = has || rec ? "none" : ""; };   // while the mic runs only Cancel shows
-    inp.addEventListener("input", sync);
-    const send = msg => {
+    let draftRevision = 0, sendRevision = 0;
+    inp.addEventListener("input", () => { draftRevision++; sync(); });
+    const send = async (msg, draft) => {
+      const request = ++sendRevision;
       // the server speaks (tts_pill/speak = Home Assistant's tts.speak, played as an announcement), so it keeps going when the phone locks
-      inp.placeholder = "Sent"; setTimeout(() => { inp.placeholder = hint; }, 2000);
+      inp.placeholder = "Sending…";
       window.dispatchEvent(new CustomEvent("sonos-loading", { detail: { entities: c.players, tts: true } }));   // spinner in the player card until it has finished
-      return window.ttsPillSpeak(this._hass, c, c.players, msg)
-        .catch((e) => { console.warn("tts-pill:", e); inp.placeholder = "Not sent"; inp.value = msg; sync(); })
-        .finally(() => window.dispatchEvent(new CustomEvent("sonos-loading", { detail: { entities: c.players, tts: true, done: true } })));
+      try {
+        await window.ttsPillSpeak(this._hass, c, c.players, msg);
+        if (request === sendRevision) {
+          inp.placeholder = "Sent";
+          setTimeout(() => { if (request === sendRevision) inp.placeholder = hint; }, 2000);
+        }
+      } catch (e) {
+        console.warn("tts-pill:", e);
+        if (request === sendRevision) {
+          inp.placeholder = "Not sent";
+          if (draft === draftRevision && !inp.value) { inp.value = msg; sync(); }
+        }
+      } finally {
+        window.dispatchEvent(new CustomEvent("sonos-loading", { detail: { entities: c.players, tts: true, done: true } }));
+      }
     };
     const go = () => {
       const msg = inp.value.trim();
       if (!msg || !this._hass) return;
-      inp.value = ""; sync(); inp.blur(); send(msg);
+      inp.value = ""; sync(); inp.blur(); send(msg, ++draftRevision);
     };
     inp.addEventListener("keydown", e => {
       e.stopPropagation();   // keep dashboard / pop-up shortcuts away from typing
@@ -107,7 +123,7 @@ class TtsPill extends HTMLElement {
   // the server announces it on the players and answers when done
   _micSetup(inp, hint, sync) {
     const mic = this.shadowRoot.querySelector(".mic"), c = this._c;
-    if (this._rec) this._micEnd(true);
+    this._cancelMicStart = this._micEnd = null;
     if (!mic) return;
     const buzz = d => { try { window.dispatchEvent(new CustomEvent("haptic", { detail: d })); } catch (e) {} };
     const say = (t, ms) => { clearTimeout(this._sayT); inp.placeholder = t; if (ms) this._sayT = setTimeout(() => { inp.placeholder = hint; }, ms); };
@@ -161,15 +177,35 @@ class TtsPill extends HTMLElement {
       } catch (e) { console.warn("tts-pill intercom:", e); say(e.shown ? "Intercom: " + e.shown : "Intercom failed", e.shown ? 6000 : 3000); buzz("failure"); }   // the server's reason (e.g. which player is unknown), else the generic text
       mic.classList.remove("busy");
     };
-    const start = async () => {
+    let down = 0, pending = null;
+    const release = attempt => {
+      attempt.stream?.getTracks().forEach(t => t.stop());
+      if (attempt.ctx && attempt.ctx.state !== "closed") attempt.ctx.close().catch(() => {});
+    };
+    const resetStart = () => { mic.classList.remove("arm"); cancelChip(false); };
+    this._cancelMicStart = () => {
+      if (!pending) return;
+      const attempt = pending; pending = null; down = 0;
+      release(attempt); resetStart(); say(hint);
+    };
+    const start = async (attempt) => {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AC) { mic.classList.remove("arm"); say("No microphone here", 3000); return; }
-      const ctx = new AC(); ctx.resume().catch(() => {});   // created inside the tap: iOS only starts audio from a gesture
-      let stream;
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-      catch (e) { ctx.close().catch(() => {}); mic.classList.remove("arm"); say("Microphone blocked", 3000); return; }
-      if (ctx.state !== "running") await ctx.resume().catch(() => {});
-      const src = ctx.createMediaStreamSource(stream), node = ctx.createScriptProcessor(4096, 1, 1);
+      if (!navigator.mediaDevices?.getUserMedia || !AC) { say("No microphone here", 3000); return; }
+      let ctx, stream, src, node;
+      try {
+        ctx = attempt.ctx = new AC();
+        ctx.resume().catch(() => {});   // start audio from the pointer gesture on iOS
+        stream = attempt.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        if (pending !== attempt || !this.isConnected) { release(attempt); return; }
+        if (ctx.state !== "running") await ctx.resume().catch(() => {});
+        if (pending !== attempt || !this.isConnected) { release(attempt); return; }
+        src = ctx.createMediaStreamSource(stream); node = ctx.createScriptProcessor(4096, 1, 1);
+        src.connect(node); node.connect(ctx.destination);   // a script processor needs a connection, even with no audio output
+      } catch (e) {
+        release(attempt);
+        if (pending === attempt) say("Microphone blocked", 3000);
+        return;
+      }
       const r = this._rec = { ctx, stream, src, node, bufs: [], rate: ctx.sampleRate, peak: 0, t0: Date.now(), vRun: 0, noise: 0.003, maxRms: 0, voiced: 0 };
       node.onaudioprocess = e => {
         if (this._rec !== r) return;
@@ -193,7 +229,6 @@ class TtsPill extends HTMLElement {
         icon.style.transform = `scale(${1 + Math.min(.6, pk * 2)})`;   // live level: the mic grows while it hears you
       };
       ctx.onstatechange = () => { if (this._rec === r && ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(() => {}); };   // iOS can pause the context when the mic engages
-      src.connect(node); node.connect(ctx.destination);   // a script processor only runs when connected (its output stays silent)
       inp.disabled = true; inp.value = "";
       const lim = (c.intercom_max || 60) * 1000;
       const quiet = (c.intercom_auto_send ?? 1.5) * 1000;   // 0 / false = off
@@ -206,21 +241,23 @@ class TtsPill extends HTMLElement {
       };
       show(); r.tick = setInterval(show, 250); r.max = setTimeout(() => this._micEnd(false), lim);
     };
-    let down = 0, starting = false, aborted = false;
     mic.addEventListener("pointerdown", async e => {
       e.preventDefault(); e.stopPropagation();
-      if (mic.classList.contains("busy") || starting) return;
+      if (mic.classList.contains("busy") || pending) return;
       if (this._rec) { this._micEnd(false); buzz("light"); down = 0; return; }   // second tap = send
       buzz("light"); mic.classList.add("arm"); say("Starting mic…"); cancelChip(true);   // instant feedback: the mic takes up to a second to open
-      down = Date.now(); starting = true; aborted = false; await start(); starting = false;   // let go before the mic was ready (e.g. permission prompt) = tap mode
-      if (aborted && this._rec) this._micEnd(true);   // Cancel was tapped while the mic was starting
-      if (!this._rec) { mic.classList.remove("arm"); cancelChip(false); }
+      down = Date.now();
+      const attempt = pending = {};
+      await start(attempt);
+      if (pending !== attempt) return;
+      pending = null;
+      if (!this._rec) resetStart();
     });
     const up = e => {
       e.stopPropagation();
       if (!down) return;
       const held = Date.now() - down; down = 0;
-      if (this._rec && !starting && held > 600) { this._micEnd(false); buzz("light"); }   // held while talking: let go = send
+      if (this._rec && !pending && held > 600) { this._micEnd(false); buzz("light"); }   // held while talking: let go = send
     };
     // iOS cancels a long-held touch (pointercancel) while the finger is still down: that is not a release.
     // The real release then only arrives as touchend.
@@ -232,11 +269,11 @@ class TtsPill extends HTMLElement {
     cbtn.addEventListener("pointerdown", e => e.preventDefault());
     cbtn.addEventListener("click", e => {
       e.stopPropagation(); buzz("light");
-      if (starting) { aborted = true; say(hint); return; }
+      if (pending) { this._cancelMicStart(); return; }
       this._micEnd(true);
     });
   }
-  disconnectedCallback() { window.removeEventListener("sonos-search", this._es); if (this._rec) this._micEnd(true); }
+  disconnectedCallback() { window.removeEventListener("sonos-search", this._es); this._cancelMicStart?.(); this._micEnd?.(true); }
   set hass(h) { this._hass = h; }
   static getConfigElement() { return document.createElement("tts-pill-editor"); }
   static getStubConfig() { return { players: [] }; }

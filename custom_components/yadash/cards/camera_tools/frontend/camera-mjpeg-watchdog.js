@@ -26,19 +26,24 @@
     return base + (base.includes("?") ? "&" : "?") + "_r=" + Date.now();
   };
   const restart = (img, why) => {
-    const s = imgs.get(img); if (!s || !img.isConnected) return;
+    const s = imgs.get(img); if (!s || !img.isConnected || RE.exec(img.src)?.[1] !== s.entity) return;
     s.sig = null; s.since = Date.now(); s.started = Date.now();
     img.src = url(img, s);
     if (window.CAMERA_MJPEG_WATCHDOG_DEBUG) console.info("camera-mjpeg-watchdog: restart", s.entity, why);
   };
   const track = img => {
     const m = img && img.src && RE.exec(img.src); if (!m) return;
-    const s = imgs.get(img); if (s) { s.entity = m[1]; return; }
+    const s = imgs.get(img);
+    if (s) {
+      if (s.entity !== m[1]) Object.assign(s, { entity: m[1], sig: null, since: Date.now(), fails: 0, noChange: 0, started: Date.now() });
+      return;
+    }
     const n = { entity: m[1], sig: null, since: Date.now(), fails: 0, noChange: 0, started: Date.now() }; imgs.set(img, n);
     img.addEventListener("error", () => {   // failed to load: try again, waiting longer each time (2, 4, 8 ... 30 s)
       if (!RE.test(img.src)) return;
       n.started = Date.now() + 30000;   // the retry below owns it (no "no picture" restart meanwhile)
-      const t = Math.min(30000, 2000 * 2 ** Math.min(n.fails++, 4)); setTimeout(() => restart(img, "error"), t);
+      const source = img.src, t = Math.min(30000, 2000 * 2 ** Math.min(n.fails++, 4));
+      setTimeout(() => { if (imgs.get(img) === n && img.src === source) restart(img, "error"); }, t);
     });
     img.addEventListener("load", () => { n.fails = 0; });
   };

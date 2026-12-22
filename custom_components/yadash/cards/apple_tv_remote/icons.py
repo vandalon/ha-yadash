@@ -35,7 +35,7 @@ def wanted(bundle_id: str, apple: bool = False) -> bool:
 
 
 async def lookup_icons(session, bundle_ids: list[str], country: str, cache: dict[str, str | None], apple: bool = False) -> dict[str, str | None]:
-    """Icon URL per bundle ID (None = no icon); asks Apple only for IDs not in `cache` (a few at a time)."""
+    """Successful lookups only. None means Apple reported no icon."""
     sem = asyncio.Semaphore(4)
 
     async def one(bid: str) -> None:
@@ -44,14 +44,18 @@ async def lookup_icons(session, bundle_ids: list[str], country: str, cache: dict
                 ios = APPLE_IOS.get(bid)
                 params = {"bundleId": ios, "country": country} if ios else {"bundleId": bid, "entity": "tvSoftware", "country": country}
                 async with session.get(LOOKUP, params=params, timeout=10) as resp:
+                    if resp.status != 200:
+                        return
                     data: Any = await resp.json(content_type=None)
+                if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+                    return
                 res = (data or {}).get("results") or []
                 cache[bid] = icon_url(res[0], SQUARE_SIZE if ios else ICON_SIZE) if res else None
             except Exception as err:   # no network, Apple busy: no icon this time, try again next run
                 _LOGGER.debug("icon lookup %s failed: %s", bid, err)
 
     await asyncio.gather(*(one(b) for b in bundle_ids if wanted(b, apple) and b not in cache))
-    return {b: cache.get(b) if wanted(b, apple) else None for b in bundle_ids}
+    return {b: cache[b] for b in bundle_ids if wanted(b, apple) and b in cache}
 
 
 # Local copies: the icons are kept on the Home Assistant server (config/apple_tv_remote_icons, outside any repository) and served from there,
@@ -195,7 +199,7 @@ async def refresh_icons(hass, session, bundle_ids: list[str], country: str, fold
     found = await lookup_icons(session, bundle_ids, country, fresh, apple)
     changed = {}
     for b in bundle_ids:
-        if b not in fresh:   # the lookup failed (no network ...): try again next time
+        if b not in found:   # the lookup failed (no network ...): try again next time
             continue
         url = found.get(b)
         if url is None or (index.get(b) and index[b] == file_name(url) and os.path.isfile(os.path.join(folder, index[b]))):

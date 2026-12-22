@@ -188,6 +188,23 @@ def test_quarter_hour_prices_and_sessions():
     assert sm["cost"] == 1.0 and sm["before"] == 1.5 and sm["session_cost"] == 2.0 and sm["session_active"] is True
 
 
+def test_delayed_quarter_hour_tariffs_apply_within_each_meter_interval():
+    from pytest import approx
+
+    price = [(0, .20), (902, .50), (1802, .30)]
+    readings = rows({"ev": {600: 1, 900: 2, 1200: 1}})
+    assert V.step_of(price) == 900
+    periods = V.periods(0, 3600, ["ev"], SRC, readings, price)
+    assert [p["cost"] for p in periods] == approx([.20, 2 * (.20 * 2 + .50 * 298) / 300 + .50])
+
+
+def test_measured_zero_requires_readings_from_each_charger():
+    meters = ["first", "second"]
+    assert not V.has_meter_data({}, meters, 0, 3600)
+    assert not V.has_meter_data(rows({"first": {0: 0}, "second": {0: None, -300: 0}}), meters, 0, 3600)
+    assert V.has_meter_data(rows({"first": {0: 0}, "second": {0: 0}}), meters, 0, 3600)
+
+
 def test_month_days_and_sources():
     md = V.month_days({"2026-11-30": 3.0, "2026-12-01": 1.0}, "2026-12-07", 2.0, "2026-12-06", 4.0)
     assert md == {"2026-12-01": 1.0, "2026-12-06": 4.0, "2026-12-07": 2.0}
@@ -214,7 +231,8 @@ def test_unknown_tariff_does_not_turn_into_free_charging_or_replace_month_cost()
     sm = V.summary(ps, 0, 3600)
     assert sm["cost"] is None and sm["session_cost"] is None and sm["kwh"] == 1
     assert V.month_days({"2026-12-22": 3.5}, "2026-12-22", sm["cost"]) == {"2026-12-22": 3.5}
-    assert V.price_at([(0, .3), (900, None), (1800, .4)], 1000) is None
+    crossing = V.periods(0, 3600, ["ev"], SRC, rows({"ev": {900: 1}}), [(0, .3), (950, None), (1100, .4)])
+    assert crossing[0]["cost"] is None
 
 
 def test_restart_does_not_restore_charge_override_after_manual_mode_change(monkeypatch):

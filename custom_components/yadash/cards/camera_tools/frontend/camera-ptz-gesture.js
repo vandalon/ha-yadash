@@ -21,41 +21,59 @@
   const POS = { up: "top:8px;left:50%;transform:translateX(-50%)", down: "bottom:8px;left:50%;transform:translateX(-50%)",
                 left: "left:8px;top:50%;transform:translateY(-50%)", right: "right:8px;top:50%;transform:translateY(-50%)" };
   const attach = (card) => {
+    card.__ptzCleanup?.();
     const cfg = card._config && card._config.ptz;
-    if (!cfg || card.__ptzOn) return;
-    card.__ptzOn = true;
+    if (!cfg || !card.isConnected) return;
+    const listeners = new AbortController(), options = { signal: listeners.signal };
+    const touchAction = card.style.touchAction, ptzOn = card.__ptzOn;
+    card.__ptzOn = true;   // popup-card and media-carousel keep these swipes on the camera
     card.style.touchAction = "none";
-    let st = null, stopTimer = null;
+    let st = null, stopTimer = null, moving = false, wrap, poll, observer;
     const clearStop = () => { if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; } };
+    const stop = () => { clearStop(); moving = false; press(cfg.stop); };
+    const move = id => { if (!id) return; clearStop(); moving = true; press(id); };
+    card.__ptzCleanup = () => {
+      listeners.abort(); clearInterval(poll); observer?.disconnect(); wrap?.remove();
+      if (moving) stop();
+      card.__ptzOn = ptzOn;
+      card.style.touchAction = touchAction; card.__ptzCleanup = null;
+    };
     // swipe = start moving (until stopped), tap on the video = stop
     card.addEventListener("pointerdown", (e) => {
-      if (e.composedPath().some((n) => n.tagName === "BUTTON" || n.tagName === "A")) { st = null; return; }
-      clearStop();
+      if (e.composedPath().some((n) => n.tagName === "BUTTON" || n.tagName === "A")) return;
+      if (st) return;
       try { card.setPointerCapture(e.pointerId); } catch (_) {}
-      st = { x: e.clientX, y: e.clientY, t: Date.now(), done: false };
-    });
+      st = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), done: false };
+    }, options);
     card.addEventListener("pointermove", (e) => {
-      if (!st || st.done) return;
+      if (!st || st.id !== e.pointerId || st.done) return;
       const dx = e.clientX - st.x, dy = e.clientY - st.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) < (cfg.threshold || 30)) return;
       st.done = true;
       const sx = (cfg.invert_x === undefined ? cfg.invert : cfg.invert_x) ? -1 : 1, sy = (cfg.invert_y === undefined ? cfg.invert : cfg.invert_y) ? -1 : 1;
-      press(Math.abs(dx) > Math.abs(dy) ? (dx * sx > 0 ? cfg.right : cfg.left) : (dy * sy > 0 ? cfg.down : cfg.up));
-    });
-    const end = () => { if (st && !st.done && Date.now() - st.t < 400) press(cfg.stop); st = null; };
-    card.addEventListener("pointerup", end);
-    card.addEventListener("pointercancel", () => { st = null; });
+      move(Math.abs(dx) > Math.abs(dy) ? (dx * sx > 0 ? cfg.right : cfg.left) : (dy * sy > 0 ? cfg.down : cfg.up));
+    }, options);
+    card.addEventListener("pointerup", e => {
+      if (st?.id !== e.pointerId) return;
+      if (!st.done && Date.now() - st.t < 400) stop();
+      st = null;
+    }, options);
+    const cancel = e => { if (st?.id === e.pointerId) { if (st.done && moving) stop(); st = null; } };
+    card.addEventListener("pointercancel", cancel, options);
+    card.addEventListener("lostpointercapture", cancel, options);
     // subtle arrow buttons: tap = short nudge
     if (cfg.buttons === false) return;
     // auto: touch screens swipe, so the arrows only show where there is no touch at all (mouse/trackpad only)
     if (cfg.buttons === "auto" && (navigator.maxTouchPoints > 0 || matchMedia("(any-pointer: coarse)").matches)) return;
     const mount = () => {
       const v = card._video, host = v && v.parentElement;
-      if (!host || (card.__ptzWrap && card.__ptzWrap.isConnected)) return !!host;
+      if (!host || wrap?.parentElement === host) return !!host;
+      wrap?.remove();
       if (getComputedStyle(host).position === "static") host.style.position = "relative";
-      const wrap = document.createElement("div");
+      wrap = document.createElement("div");
       wrap.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3";
       ["up", "down", "left", "right"].forEach((d) => {
+        if (!cfg[d]) return;
         const b = document.createElement("button");
         b.setAttribute("aria-label", "Move camera " + d);
         b.style.cssText = "position:absolute;pointer-events:auto;width:40px;height:40px;padding:0;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;"
@@ -63,27 +81,29 @@
         b.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="' + ARROW[d] + '"/></svg>';
         b.addEventListener("click", (e) => {
           e.stopPropagation();
-          clearStop();
-          press(cfg[d]);
-          stopTimer = setTimeout(() => { stopTimer = null; press(cfg.stop); }, cfg.pulse || 400);
+          move(cfg[d]);
+          stopTimer = setTimeout(stop, cfg.pulse || 400);
           b.style.opacity = "1"; b.style.background = "rgba(255,255,255,.35)";
           setTimeout(() => { b.style.opacity = ".8"; b.style.background = "rgba(0,0,0,.38)"; }, 220);
         });
         wrap.appendChild(b);
       });
       host.appendChild(wrap);
-      card.__ptzWrap = wrap;
       return true;
     };
     // the video element appears once the stream connects, and the card may rebuild its DOM: (re)mount while it is on screen
-    let n = 0; const poll = setInterval(() => { if (!card.isConnected || ++n > 120 || mount()) clearInterval(poll); }, 500);
-    if ("IntersectionObserver" in window) new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) mount(); }, { threshold: [0, 0.5] }).observe(card);
+    let n = 0;
+    poll = setInterval(() => { if (++n > 120 || mount()) clearInterval(poll); }, 500);
+    observer = new MutationObserver(mount);
+    if (card.shadowRoot) observer.observe(card.shadowRoot, { childList: true, subtree: true });
+    mount();
   };
   customElements.whenDefined(TAG).then(() => {
     const P = customElements.get(TAG).prototype;
-    const sc = P.setConfig, cc = P.connectedCallback;
+    const sc = P.setConfig, cc = P.connectedCallback, dc = P.disconnectedCallback;
     P.setConfig = function (...a) { const r = sc && sc.apply(this, a); attach(this); return r; };
     P.connectedCallback = function (...a) { const r = cc && cc.apply(this, a); attach(this); return r; };
+    P.disconnectedCallback = function (...a) { this.__ptzCleanup?.(); return dc && dc.apply(this, a); };
     document.querySelectorAll(TAG).forEach(attach);
   });
 })();

@@ -24,19 +24,23 @@ def sort_by_number(channels: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [c for _, _, c in keyed]
 
 
-async def zap_scan(step, read, *, max_steps: int = 400, should_stop=lambda: False, dup_limit: int = 4, on_found=None, until: str | None = None):
+def same_channel(a: tuple[str, str], b: tuple[str, str]) -> bool:
+    if a[1] and b[1]:
+        return a[1] == b[1]
+    return bool(a[0]) and a[0].casefold() == b[0].casefold()
+
+
+async def zap_scan(step, read, *, max_steps: int = 400, should_stop=lambda: False, dup_limit: int = 4, on_found=None, until: tuple[str, str] | None = None):
     """Zap through the channels with `step()` (channel up) and collect what `read()` reports afterwards.
 
     read() returns (name, number) of the channel now on screen (it waits for the TV to switch). The scan ends when the first channel
     comes round again, when `dup_limit` already-seen channels in a row show up (the TV did not switch), or after `max_steps`. With `until`
-    (the name of the last channel, found by stepping back from the first) the scan runs up to and including that channel.
+    (the last channel, found by stepping back from the first) the scan runs up to and including that channel.
     """
     first = await read()
     found: list[tuple[str, str]] = []
-    seen: set[str] = set()
     if first and first[0]:
         found.append(first)
-        seen.add(first[0].lower())
         if on_found:
             on_found(first)
     dups = 0
@@ -47,17 +51,16 @@ async def zap_scan(step, read, *, max_steps: int = 400, should_stop=lambda: Fals
         cur = await read()
         if not cur or not cur[0]:
             dups += 1
-        elif first and first[0] and cur[0].lower() == first[0].lower():
+        elif first and same_channel(cur, first):
             break   # the loop is complete
-        elif cur[0].lower() in seen:
+        elif any(same_channel(cur, channel) for channel in found):
             dups += 1
         else:
             dups = 0
-            seen.add(cur[0].lower())
             found.append(cur)
             if on_found:
                 on_found(cur)
-            if until and cur[0].lower() == until.lower():
+            if until and same_channel(cur, until):
                 break   # that was the last channel
             continue
         if dups >= dup_limit:

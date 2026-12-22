@@ -26,7 +26,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .frontend_serve import async_serve
-from .channels import sort_by_number, zap_scan
+from .channels import same_channel, sort_by_number, zap_scan
 
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "webos_pointer"
@@ -360,6 +360,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         start = ("", "")
         orig = ("", "")   # the channel you were watching: the scan returns there
         orig_app = ""   # the app/input you were on when the scan had to switch to Live TV
+        switched = False
         try:
             st = hass.states.get(entity_id)
             if not tv_is_on(entity_id):
@@ -372,6 +373,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
             if not listed and st.attributes.get("app_id") != LIVE_TV_APP_ID:
                 # the TV only keeps its channel list loaded while it is on Live TV: switch there first, then look again
                 await hass.services.async_call("webostv", "command", {"entity_id": entity_id, "command": "system.launcher/launch", "payload": {"id": LIVE_TV_APP_ID}}, blocking=True)
+                switched = True
                 for _ in range(40):
                     await asyncio.sleep(0.2)
                     cur = hass.states.get(entity_id)
@@ -390,7 +392,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
             start = now_channel(entity_id)
             if not start[0]:
                 raise HomeAssistantError("The TV shows no channel (no signal or no channels)")
-            last = {"title": ""}
+            last = start
 
             async def press(button: str) -> None:
                 await hass.services.async_call("webostv", "button", {"entity_id": entity_id, "button": button}, blocking=True)
@@ -399,16 +401,17 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
                 await press("CHANNELUP")
 
             async def read() -> tuple[str, str]:
-                for _ in range(20):   # wait up to 4 s for the picture/title to change
+                nonlocal last
+                for _ in range(20):   # wait up to 4 s for the TV to report the new channel
                     await asyncio.sleep(0.2)
                     cur = now_channel(entity_id)
-                    if cur[0] and cur[0] != last["title"]:
+                    if cur[0] and not same_channel(cur, last):
                         await asyncio.sleep(0.3)   # let the number settle
                         cur = now_channel(entity_id)
                         break
                 else:
                     cur = now_channel(entity_id)
-                last["title"] = cur[0]
+                last = cur
                 return cur
 
             def found(cur: tuple[str, str]) -> None:
@@ -416,13 +419,12 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
 
             # find the LAST channel first: one step back from channel 1 wraps around to it. The scan then runs until it reaches that channel,
             # instead of guessing the end from repeated or missing names
-            last["title"] = start[0]
             await press("CHANNELDOWN")
             end = await read()
             await go_to_first(entity_id)
             start = now_channel(entity_id)
-            last["title"] = start[0]
-            until = end[0] if end[0] and end[0].lower() != start[0].lower() else None
+            last = start
+            until = end if end[0] and not same_channel(end, start) else None
             await zap_scan(step, _first(start, read), should_stop=lambda: scan["stop"], on_found=found, until=until, dup_limit=25 if until else 4, max_steps=1500)
         except HomeAssistantError as err:
             scan["error"] = str(err)
@@ -430,7 +432,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
             _LOGGER.exception("channel scan failed")
             scan["error"] = str(err)
         finally:
-            if orig_app and not orig[0] and scan.get("error") == "":   # the scan switched to Live TV: go back to where you were
+            if switched and orig_app:   # restore the previous source even if the scan failed
                 try:
                     await hass.services.async_call("webostv", "command", {"entity_id": entity_id, "command": "system.launcher/launch", "payload": {"id": orig_app}}, blocking=True)
                 except Exception:  # noqa: BLE001

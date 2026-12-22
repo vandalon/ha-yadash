@@ -17,32 +17,35 @@
     } catch (_) {}
   };
   const attach = (card) => {
+    card.__fsCleanup?.();
     const mode = card._config && card._config.fullscreen;
-    if (!mode || card.__fsOn) return;
-    card.__fsOn = true;
+    if (!mode || !card.isConnected) return;
+    const listeners = new AbortController(), options = { signal: listeners.signal };
     let st = null, timer = null;
     const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    card.__fsCleanup = () => { clear(); listeners.abort(); card.__fsCleanup = null; };
     card.addEventListener("pointerdown", (e) => {
       clear();
       if (e.composedPath().some((n) => n.tagName === "BUTTON" || n.tagName === "A")) { st = null; return; }
       st = { x: e.clientX, y: e.clientY, t: Date.now(), moved: false };
       if (mode === "hold") timer = setTimeout(() => { timer = null; if (st && !st.moved) { st.fired = true; go(card); } }, card._config.fullscreen_hold || 500);
-    });
+    }, options);
     card.addEventListener("pointermove", (e) => {
       if (st && !st.moved && Math.hypot(e.clientX - st.x, e.clientY - st.y) > 10) { st.moved = true; clear(); }
-    });
+    }, options);
     card.addEventListener("pointerup", () => {
       clear();
       if (st && mode === "tap" && !st.moved && Date.now() - st.t < 350) go(card);
       st = null;
-    });
-    card.addEventListener("pointercancel", () => { clear(); st = null; });
+    }, options);
+    card.addEventListener("pointercancel", () => { clear(); st = null; }, options);
   };
   customElements.whenDefined(TAG).then(() => {
     const P = customElements.get(TAG).prototype;
-    const sc = P.setConfig, cc = P.connectedCallback;
+    const sc = P.setConfig, cc = P.connectedCallback, dc = P.disconnectedCallback;
     P.setConfig = function (...a) { const r = sc && sc.apply(this, a); attach(this); return r; };
     P.connectedCallback = function (...a) { const r = cc && cc.apply(this, a); attach(this); return r; };
+    P.disconnectedCallback = function (...a) { this.__fsCleanup?.(); return dc && dc.apply(this, a); };
     document.querySelectorAll(TAG).forEach(attach);
   });
 })();

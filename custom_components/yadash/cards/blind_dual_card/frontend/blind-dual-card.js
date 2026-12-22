@@ -18,6 +18,7 @@ class BlindDualCard extends HTMLElement {
     if (!c.entity_top || !c.entity_bottom) throw new Error("entity_top and entity_bottom are required");
     this._c = c;
     this._drag = null;
+    this._over = null;
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.innerHTML = `<style>
@@ -90,10 +91,12 @@ class BlindDualCard extends HTMLElement {
       ["ht", "hb"].forEach(id => {
         const h = r.getElementById(id);
         h.addEventListener("click", ev => ev.stopPropagation());
-        h.addEventListener("pointerdown", ev => { this._drag = id; h.setPointerCapture(ev.pointerId); ev.preventDefault(); });
+        h.addEventListener("pointerdown", ev => { this._over = null; this._drag = id; h.setPointerCapture(ev.pointerId); ev.preventDefault(); });
         h.addEventListener("pointermove", ev => { if (this._drag === id) this._move(ev); });
         h.addEventListener("pointerup", ev => { if (this._drag === id) this._end(ev); });
-        h.addEventListener("pointercancel", () => { this._drag = null; this._draw(); });
+        const cancel = () => { if (this._drag === id) { this._drag = this._over = null; this._draw(); } };
+        h.addEventListener("pointercancel", cancel);
+        h.addEventListener("lostpointercapture", cancel);
       });
     }
     const card = this.shadowRoot.querySelector("ha-card");

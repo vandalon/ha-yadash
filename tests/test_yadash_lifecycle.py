@@ -82,6 +82,18 @@ def test_unload_before_the_first_generation_unloads_no_platform():
         assert asyncio.run(Y.async_unload_entry(hass, NS(entry_id="e"))) is True and len(unloaded) == expected
 
 
+def test_failed_platform_unload_preserves_the_manager_and_room_hub():
+    from unittest.mock import AsyncMock
+
+    entry = NS(entry_id="e")
+    mgr = NS(platforms=True, async_unload=AsyncMock())
+    hass = NS(data={"yadash": {"e": mgr}}, config_entries=NS(async_unload_platforms=AsyncMock(return_value=False)), services=MagicMock())
+    assert asyncio.run(Y.async_unload_entry(hass, entry)) is False
+    assert hass.data["yadash"]["e"] is mgr
+    mgr.async_unload.assert_not_awaited()
+    hass.services.async_remove.assert_not_called()
+
+
 def _manager(monkeypatch, states, stopping=False):
     """A Manager whose build is a stand-in; returns (manager, what it did)."""
     done = []
@@ -127,27 +139,32 @@ def test_registry_event_with_the_same_inputs_builds_nothing(monkeypatch):
     states = {"light.a": {"state": "on", "attributes": {"friendly_name": "A", "brightness": 10}}}
     mgr, done = _manager(monkeypatch, states)
     asyncio.run(mgr.async_regenerate())
-    assert done == ["build", "signal", "write"]
+    assert done == ["build", "write", "signal"]
     done.clear(); states["light.a"].update(state="off", attributes={"friendly_name": "A", "brightness": 200})   # values only
     asyncio.run(mgr._async_changed())
     assert done == []
     asyncio.run(mgr.async_regenerate())   # an options change, the service or the setup: always built
-    assert done == ["build", "signal", "write"]
+    assert done == ["build", "write", "signal"]
     done.clear(); mgr.async_schedule()   # YADASH asks itself (no event): the next debounced build runs
     asyncio.run(mgr._async_changed())
-    assert done == ["build", "signal", "write"] and mgr.force is False
+    assert done == ["build", "write", "signal"] and mgr.force is False
     done.clear(); states["light.a"]["attributes"]["friendly_name"] = "B"
     asyncio.run(mgr._async_changed())
-    assert done == ["build", "signal", "write"]
+    assert done == ["build", "write", "signal"]
 
 
 def test_a_failed_write_is_tried_again_at_the_next_registry_event(monkeypatch):
     mgr, done = _manager(monkeypatch, {})
+    asyncio.run(mgr.async_regenerate())
+    saved, templates = mgr.result, mgr.templates
+    done.clear()
     async def fail(res, T=None): raise OSError("disk")
     mgr._async_write = fail
     asyncio.run(mgr.async_regenerate())
     done.clear(); asyncio.run(mgr._async_changed())
-    assert done == ["build", "signal"]
+    assert done == ["build"]
+    assert mgr.last == {"ok": False, "reason": "disk"}
+    assert mgr.result is saved and mgr.templates is templates
 
 
 def test_ev_cost_sensor_follows_price_and_meter_availability(monkeypatch):

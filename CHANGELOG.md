@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Camera controls follow configuration changes and report failed door commands. Closing the intercom cancels pending microphone access, and failed announcements preserve new drafts.
+- Dashboard regeneration reports storage failures. EV charging costs account for tariff changes within a meter reading and stay unavailable when readings are missing.
+- LG scans distinguish channels that share a name and restore the previous app on failure. Apple TV retries temporary icon lookup failures.
+- TV remote buttons stop repeating when a card closes or rebuilds. Volume sliders resume live updates after a quick release, and cancelled blind gestures discard their preview.
+- Late camera stream retries leave replacement images alone. Turning off the resume cover also cancels its pending reconnect.
+
 - Sonos checks the target group before changing its queue. Hiding an opening preserves other door settings, and custom groups with numbered names stay separate.
 - Light sliders and vacuum cards recover their current state. Template chips reconnect when their settings change, and cancelled two-finger gestures drop pending changes.
 - Price bars follow quarter-hour tariffs, preserve the scale for negative prices, and discard history from a previously selected sensor. Place lookup remembers a newer location while a request is running.

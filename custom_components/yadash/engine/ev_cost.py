@@ -1,13 +1,15 @@
 """EV charge cost (pure Python: the sensor in sensor.py feeds it recorder data).
 
-Per period (15 minutes when the price changes on the quarter hour, else one hour):
-    cost = EV energy x (1 - solar share) x the price of that period
+Within each recorder interval, weight the price by how long each tariff was active.
+Group the result in quarter-hour or hourly periods to calculate solar share:
+    cost = EV energy x (1 - solar share) x the energy-weighted price
 Solar share (fair share: the car gets the same share of solar power as the whole house in that period):
     solar used = solar production - export (at least 0); house use = grid import + solar production - export (+ battery out - battery in)
     share = solar used / house use, clamped to 0..1. No solar sensor: share 0. Solar power is free.
 A session: periods with charging, with gaps of at most one hour between them."""
 from __future__ import annotations
 
+from bisect import bisect_right
 from typing import Any
 
 ENTITY = "sensor.yadash_ev_charge_cost"
@@ -31,17 +33,12 @@ def sources(prefs: dict | None) -> dict[str, list[str]]:
 
 
 def step_of(price: list[tuple[float, float | None]]) -> int:
-    """900 when a price change falls on a quarter past / half past / quarter to the hour (15-minute prices), else 3600."""
-    return 900 if any(int(t) % 3600 and int(t) % 900 == 0 for t, _ in price or []) else 3600
-
-
-def price_at(price: list[tuple[float, float | None]], t: float) -> float | None:
-    """The price that holds at time t (the last change at or before t)."""
-    v = None
-    for ts, p in sorted(price or [], key=lambda point: point[0]):
-        if ts > t: break
-        v = p
-    return v
+    """Display quarter-hour periods for quarter-hour tariffs, allowing for delayed reports."""
+    for t, _ in price or []:
+        quarter = round(t / 900)
+        if quarter % 4 and abs(t - quarter * 900) <= 60:
+            return 900
+    return 3600
 
 
 def _sum(rows: dict[str, list], ids: list[str], start: float, step: int) -> dict[float, float]:
@@ -49,24 +46,59 @@ def _sum(rows: dict[str, list], ids: list[str], start: float, step: int) -> dict
     out: dict[float, float] = {}
     for i in ids:
         for t, ch in rows.get(i) or []:
-            if ch is None or not (0 <= ch < 100): continue   # a glitch (an imported or reset sum), never real use
+            if not _valid_change(ch): continue
             k = start + (t - start) // step * step
             out[k] = out.get(k, 0.0) + ch
     return out
 
 
+def _valid_change(change: float | None) -> bool:
+    return change is not None and 0 <= change < 100
+
+
+def has_meter_data(rows: dict[str, list], meters: list[str], start: float, end: float) -> bool:
+    """Every configured meter has reported at least one usable value in this window."""
+    return bool(meters) and all(any(start <= t < end and _valid_change(ch) for t, ch in rows.get(meter, [])) for meter in meters)
+
+
+def _tariff_average(times: tuple[float, ...], values: tuple[float | None, ...], start: float, end: float) -> float | None:
+    """Apply each tariff only to the part of the recorder interval where it was active."""
+    index = bisect_right(times, start)
+    if not index:
+        return None
+    pos, weighted = start, 0.0
+    while pos < end:
+        price = values[index - 1]
+        if price is None:
+            return None
+        edge = min(end, times[index]) if index < len(times) else end
+        weighted += (edge - pos) * price
+        pos = edge
+        index += 1
+    return weighted / (end - start)
+
+
 def periods(start: float, end: float, ev: list[str], src: dict[str, list[str]], rows: dict[str, list], price: list[tuple[float, float | None]], factor: float = 1.0) -> list[dict[str, Any]]:
     """Every period with EV energy: {t, kwh, share, price, cost}. factor: price unit -> per kWh."""
     step = step_of(price)
-    E = _sum(rows, ev, start, step); S = {k: _sum(rows, src.get(k) or [], start, step) for k in ("import", "export", "solar", "battery_out", "battery_in")}
+    E = _sum(rows, ev, start, 300)
+    S = {k: _sum(rows, src.get(k) or [], start, step) for k in ("import", "export", "solar", "battery_out", "battery_in")}
+    times, values = zip(*sorted(dict(price).items())) if price else ((), ())
+    rates = {}
+    for t, kwh in sorted(E.items()):
+        if kwh <= 0 or not start <= t < end:
+            continue
+        key = start + (t - start) // step * step
+        total, weighted = rates.get(key, (0.0, 0.0))
+        p = _tariff_average(times, values, t, min(t + 300, end))
+        rates[key] = (total + kwh, None if p is None or weighted is None else weighted + kwh * p)
     out = []
-    for t in sorted(E):
-        kwh = E[t]
-        if kwh < MIN_KWH or not (start <= t < end): continue
+    for t, (kwh, weighted) in rates.items():
+        if kwh < MIN_KWH: continue
         g = lambda k: S[k].get(t, 0.0)   # noqa: E731
         used = max(0.0, g("solar") - g("export")); house = g("import") + g("solar") - g("export") + g("battery_out") - g("battery_in")
         share = min(1.0, max(0.0, used / house)) if house > 0 else (1.0 if used > 0 else 0.0)
-        p = price_at(price, t + step / 2)
+        p = weighted / kwh if weighted is not None else None
         grid = kwh * (1 - share)
         cost = grid * p * factor if p is not None else (0.0 if grid == 0 else None)
         out.append({"t": t, "kwh": kwh, "share": share, "price": p, "cost": cost})

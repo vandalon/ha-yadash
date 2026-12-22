@@ -376,14 +376,20 @@ class EvChargeCostSensor(EnergyTodaySensor):
         x = self.hass.states.get(pe); now = time.time()
         ps = V.periods(y0.timestamp(), now + 1, ev, src, stats, price, _unit_factor(x.attributes.get("unit_of_measurement") if x else None))
         sm = V.summary(ps, day0.timestamp(), now)
+        if not V.has_meter_data(stats, ev, day0.timestamp(), now + 1):
+            sm["cost"] = None
+        if not V.has_meter_data(stats, ev, y0.timestamp(), day0.timestamp()):
+            sm["before"] = None
         day = day0.date().isoformat()
-        md = V.month_days(self._attrs.get("month_days"), day, sm["cost"], y0.date().isoformat(), sm["before"])
+        yesterday = y0.date().isoformat()
+        md = V.month_days(self._attrs.get("month_days"), day, sm["cost"], yesterday, sm["before"])
         st = sm["session_start"]
         self._attr_native_value = round(sm["cost"], 2) if sm["cost"] is not None else None
         self._attrs = {"day": day, "kwh_today": round(sm["kwh"], 2), "solar_kwh_today": round(sm["solar_kwh"], 2),
                        "session_cost": round(sm["session_cost"], 2) if sm["session_cost"] is not None else None, "session_kwh": round(sm["session_kwh"], 2),
                        "session_start": dt_util.as_local(dt_util.utc_from_timestamp(st)).isoformat() if st else None, "session_active": sm["session_active"],
-                       "month": day[:7], "month_cost": round(sum(md.values()), 2) if sm["cost"] is not None and sm["before"] is not None else None, "month_days": md, "price_entity": pe, "period_minutes": V.step_of(price) // 60}
+                       "month": day[:7], "month_cost": round(sum(md.values()), 2) if sm["cost"] is not None and (yesterday in md or yesterday[:7] != day[:7]) else None,
+                       "month_days": md, "price_entity": pe, "period_minutes": V.step_of(price) // 60}
         self.async_write_ha_state()
 
 

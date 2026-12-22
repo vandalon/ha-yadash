@@ -49,7 +49,7 @@ class TvRemoteCard extends HTMLElement {
       || Object.keys(hass?.states || {}).find((k) => k.startsWith("media_player."));
     return { entity: e || "media_player.tv" };
   }
-  constructor() { super(); this.attachShadow({ mode: "open" }); this._sig = ""; }
+  constructor() { super(); this.attachShadow({ mode: "open" }); this._sig = ""; this._held = new Set(); }
   setConfig(c) {
     if (!c || !c.entity) throw new Error("entity is required");
     this._cfg = { ...DEFAULTS, ...c };
@@ -58,7 +58,7 @@ class TvRemoteCard extends HTMLElement {
   getCardSize() { return 6; }
   set hass(h) { this._hass = h; this._render(); }
   connectedCallback() { this._gearWatch(true); }
-  disconnectedCallback() { this._gearWatch(false); }
+  disconnectedCallback() { this._gearWatch(false); this._stopInput(); }
   // While a remote is on screen the dashboard's floating settings gear (YADASH) steps aside, so the remote needs no empty room under it: body class
   // hd-remote, set while at least one remote card is visible (window.__hdRemotes is shared by the remote cards; a closed, hidden or faded-out pop-up does not count)
   _gearSeen(io) {
@@ -81,8 +81,12 @@ class TvRemoteCard extends HTMLElement {
     if (!on || typeof IntersectionObserver !== "function") { this._gearSeen(false); return; }
     const io = new IntersectionObserver((es) => this._gearSeen(es[es.length - 1].isIntersecting)); io.observe(this);
     let t = 0; const ev = () => { this._gearSeen(); clearTimeout(t); t = setTimeout(() => this._gearSeen(), 450); };   // a pop-up fading in or out: once now, once after its animation
+    const closed = e => {
+      for (let n = this; n; n = n.parentNode || n.host) if (n.localName === "popup-card" && (n._config || n.config)?.hash === e.detail?.hash) { this._stopInput(); break; }
+    };
     const evs = ["popup-card-opened", "popup-card-closed", "hashchange", "location-changed", "popstate", "resize"]; evs.forEach((k) => window.addEventListener(k, ev));
-    this._gearOff = () => { io.disconnect(); clearTimeout(t); evs.forEach((k) => window.removeEventListener(k, ev)); };
+    window.addEventListener("popup-card-closed", closed);
+    this._gearOff = () => { io.disconnect(); clearTimeout(t); evs.forEach((k) => window.removeEventListener(k, ev)); window.removeEventListener("popup-card-closed", closed); };
   }
 
   /* ---- resolve what this TV can do ---- */
@@ -137,11 +141,22 @@ class TvRemoteCard extends HTMLElement {
   _digit(m, n) { const cmd = m.t.digit(n); this._svc("remote", "send_command", { entity_id: m.remote, command: cmd }); }
 
   /* press (and hold = repeat) handler for a button */
+  _stopVolume() { clearTimeout(this._volT); this._volT = null; this._drag = false; }
+  _stopInput() { this._held.forEach(stop => stop()); this._stopVolume(); }
   _bind(el, fn, repeat) {
     let t1, t2;
-    const stop = () => { clearTimeout(t1); clearInterval(t2); };
-    el.addEventListener("pointerdown", (e) => { if (e.button) return; fn(); if (repeat) { t1 = setTimeout(() => { t2 = setInterval(fn, 130); }, 450); } });
-    ["pointerup", "pointerleave", "pointercancel"].forEach((n) => el.addEventListener(n, stop));
+    const stop = () => { clearTimeout(t1); clearInterval(t2); this._held.delete(stop); };
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button || !e.isPrimary || this._held.has(stop)) return;
+      fn();
+      if (repeat) {
+        this._held.add(stop);
+        t1 = setTimeout(() => { t2 = setInterval(() => {
+          if (!el.isConnected || el.disabled) stop(); else fn();
+        }, 130); }, 450);
+      }
+    });
+    ["pointerup", "pointerleave", "pointercancel", "lostpointercapture"].forEach((n) => el.addEventListener(n, stop));
     el.addEventListener("click", (e) => { if (e.detail === 0) fn(); }); /* keyboard activation only */
   }
 
@@ -150,10 +165,10 @@ class TvRemoteCard extends HTMLElement {
     if (!this._cfg || !this._hass) return;
     const m = this._model();
     const root = this.shadowRoot;
-    if (!m) { root.innerHTML = `<style>${css}</style><ha-card><div class="off-note">${esc(this._cfg.entity)}: entity not found</div></ha-card>`; this._sig = ""; return; }
+    if (!m) { this._stopInput(); root.innerHTML = `<style>${css}</style><ha-card><div class="off-note">${esc(this._cfg.entity)}: entity not found</div></ha-card>`; this._sig = ""; return; }
     const c = this._cfg;
     const sig = JSON.stringify([c, m.f, m.remote, m.platform, m.sources, m.nav, m.chRemote, m.chMedia, m.digits]);
-    if (sig !== this._sig) { this._sig = sig; this._build(m); }
+    if (sig !== this._sig) { this._stopInput(); this._sig = sig; this._build(m); }
     this._update(m);
   }
   _btn(id, icon, label, cls = "") { return `<button data-k="${id}" class="${cls}" title="${esc(label)}"><ha-icon icon="${icon}"></ha-icon></button>`; }
@@ -198,7 +213,7 @@ class TvRemoteCard extends HTMLElement {
     on("playpause", () => this._mp("media_play_pause")); on("stop", () => this._mp("media_stop"));
     on("prev", () => this._mp("media_previous_track")); on("next", () => this._mp("media_next_track"));
     const sl = q("vol_slider");
-    if (sl) { sl.addEventListener("pointerdown", () => (this._drag = true)); sl.addEventListener("change", () => { this._drag = false; clearTimeout(this._volT); this._mp("volume_set", { volume_level: sl.value / 100 }); });
+    if (sl) { sl.addEventListener("pointerdown", () => (this._drag = true)); sl.addEventListener("pointerup", () => { this._drag = false; }); sl.addEventListener("pointercancel", () => this._stopVolume()); sl.addEventListener("change", () => { this._stopVolume(); this._mp("volume_set", { volume_level: sl.value / 100 }); });
       sl.addEventListener("input", () => { if (this._volT) return; this._volT = setTimeout(() => { this._volT = null; this._mp("volume_set", { volume_level: sl.value / 100 }); }, 250); }); }   // while dragging: the volume follows (at most 4 calls a second), the final value on release
     const sel = q("source"); if (sel) sel.addEventListener("change", () => this._mp("select_source", { source: sel.value }));
     this.shadowRoot.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => this._mp("select_source", { source: b.dataset.src })));
