@@ -558,7 +558,7 @@
       if (i >= 0) return { kind: "custom", key: "c" + i, hash: pop, index: i, node: n };
       if (pop === "#openings" && c.type !== "custom:popup-card") return { kind: "home", key: "xopenings-pop", section: "doors", whole: true, label: (cfgOf(findPopup("openings")) || {}).name || "Doors and windows", node: n };   // the doors pop-up is one card: one frame round all its doors, windows and headings (the first one claims it), tap = its settings; hide one sensor with Hidden there
       const k = pkey(c);
-      const keys = new Set((P.cards || []).map((x) => x.key));
+      const keys = new Set((P?.cards || []).map((x) => x.key));
       const holds = (x) => !!x && typeof x === "object" && ((x !== c && keys.has(pkey(x))) || (Array.isArray(x.cards) && x.cards.some(holds)) || holds(x.card));   // a layout stack around the pop-up's cards (columns on wide screens) is not a card
       if (keys.has(k) && !(c.cards || []).some(holds)) return { kind: "card", key: "q" + k, hash: pop, pkey: k, node: n };
       return null;
@@ -939,7 +939,11 @@
         if (type === "pointercancel") { if (g.state === "drag") g.drag.cancel(); endGesture(); S.tappedAt = Date.now() + 1500; return; }
         S.tappedAt = Date.now();
         if (g.state === "drag" && g.still && Math.hypot(x - g.x0, y - g.y0) <= 6) { try { g.drag.cancel(); } catch (e) { /* gone */ } g.state = "lifted"; g.drag = null; endGesture(); S.tappedAt = Date.now() + 1500; ev.stopImmediatePropagation(); return; }   // held, never moved: the item goes back, nothing opens (a short tap opens it)
-        if (g.state === "drag") { dbgMark("pointerup"); g.drag.up(x, y); dbgMark("up() returned"); endGesture(); dbgMark("endGesture"); }
+        if (g.state === "drag") {
+          try { dbgMark("pointerup"); g.drag.up(x, y); }
+          catch (e) { try { g.drag.cancel(); } finally { fail("Could not move it. Try again.", e); } }
+          finally { endGesture(); }
+        }
         else if (g.state === "lifted") { endGesture(); if (g.via) return ev.stopImmediatePropagation(); const nav = navOf(g.t); if (nav) location.hash = nav; else openAt(g.t, x, y, true); }   // a tile that opens a room or pop-up opens it; its settings are in that pop-up's bar (or a right-click)
         else { endGesture(); if (!g.via && Math.hypot(x - g.x0, y - g.y0) < 12) { const nav = navOf(g.t); if (nav) location.hash = nav; else openAt(g.t, x, y); } }
         ev.stopImmediatePropagation(); return;
@@ -994,7 +998,7 @@
         const inG = new Set(); let g = false; for (const c of op.cards || []) { if (c && c.type === "heading") { g = true; continue; } if (g && c) inG.add(c.type === "custom:yadash-unit" ? String(c.unit || "") : "home:" + uidOf(c)); }
         for (let i = d.length - 1; i >= 0; i--) if (d[i].type === "yadash/edit/home_place" && (inG.has(d[i].item) || inG.has(d[i].ref))) d.splice(i, 1);
       }
-      if (JSON.stringify(op.cards) === B[bk]) { delete B[bk]; draftSave(); return; }
+      if (JSON.stringify(op.cards) === B[bk] && !S.flushing) { delete B[bk]; draftSave(); return; }
       if (i0 >= 0) { d.splice(Math.min(i0, d.length), 0, op); draftSave(); return; }   // at the place of the first one: a later Home order that needs it (out of a group) stays after it
     }
     else if (nm === "popup/set") {   // fields of the same pop-up are merged (a later value wins)
@@ -1032,7 +1036,15 @@
       const ops = dr().slice(); let base = S.rev || S.snapRev; await watchUpdates();
       if (!base) base = (await hass().callWS({ type: "yadash/edit/options/get" })).revision;
       const upd = nextUpdate(); doneMark("batch sent"); const res = await hass().callWS({ type: "yadash/edit/batch", base_revision: base, ops });
-      S.draft = dr().slice(ops.length); S.dBase = {}; draftSave(); if (res && res.revision) S.rev = res.revision; doneMark("batch reply"); rep(res); if (onReply) onReply(res);
+      const sent = new Set(ops);
+      S.draft = dr().filter(op => !sent.has(op));
+      for (const op of ops) {
+        const key = op.type === "yadash/edit/home_cards/set" ? "home" : op.type === "yadash/edit/room_cards/set" ? op.area_id : null;
+        if (key && S.dBase) {
+          if (S.draft.some(next => next.type === op.type && next.area_id === op.area_id)) S.dBase[key] = JSON.stringify(op.cards);
+          else delete S.dBase[key];
+        }
+      } draftSave(); if (res && res.revision) S.rev = res.revision; doneMark("batch reply"); rep(res); if (onReply) onReply(res);
       if (!res || res.changed !== false) await refreshSoon(upd);
       doneMark("refresh done"); S.flushing = null;   // loadRoomCards waits for a running flush: it must not wait for this one
       S.roomCards = {}; S.pops = {}; await loadRoomCards().catch(() => {});
@@ -1057,7 +1069,13 @@
     const wait = { remove: () => busyOff("save") };
     try {
       const first = new Promise((ok, no) => { const f = flushDraft(S.ph ? null : ok); (f || Promise.resolve(null)).then(ok, no); });   // with placeholders: wait for the new page, leaving now would draw the old sizes first; else the batch reply is enough (the page shows the draft)
-      const res = await first; wait.remove(); setEdit(false); doneMark("edit mode left");
+      const res = await first;
+      if (dr().length) {
+        wait.remove();
+        notice("New changes are waiting. Tap Done to save them.");
+        return;
+      }
+      wait.remove(); setEdit(false); doneMark("edit mode left");
       if (res && res.undo) undoToast(res.undo, "Saved.");
     }
     catch (e) {
@@ -1538,6 +1556,17 @@
     return { move(nx, ny) { x = nx; y = ny; }, up(nx, ny) { x = nx; y = ny; update(); finish(true); }, cancel() { finish(false); } };
   }
 
+  function dropPreview(parents, infoKeys = []) {
+    const order = [...new Set(parents)].map(parent => [parent, [...parent.childNodes]]);
+    const state = Object.fromEntries(infoKeys.map(key => [key, structuredClone(S.info[key])]));
+    return (saved) => {
+      if (saved) return;
+      for (const [parent, children] of order) if (parent.isConnected && children.every(child => child.isConnected)) parent.append(...children);
+      Object.assign(S.info, state);
+      if (S.edit) draw();
+    };
+  }
+
   function startDrag(t, g0) {   // the lifted item: a ghost follows the pointer, the others shift out of the way, a dashed slot shows where it lands
     const grp0 = groupOf(t); if (!grp0) return null; const grp = { ...grp0, list: grp0.list.slice() };   // the drag sorts and swaps its own copy
     const uOf = (i) => { const hu = homeUnit(i); return hu && hu.kind === "items" && !i.home ? hu.id : null; };   // a Home unit that may have several cards (the media players around the carousel)
@@ -1877,13 +1906,13 @@
         const tb = gridCell(t.node), rb = gridCell(ref.t.node);
         if (!(tb && rb && tb !== rb && tb.parentNode === rb.parentNode)) dbgMark("tile place skipped: cells " + !!tb + "/" + !!rb + " same parent " + !!(tb && rb && tb.parentNode === rb.parentNode));
         if (tb && rb && tb !== rb && tb.parentNode === rb.parentNode) {
-          const gr = S.info.group_rooms || [], snap = gr.map((l) => l.slice()), ts = String(t.key).replace(/^#/, ""), rs = String(ref.t.key).replace(/^#/, "");
+          const rollback = dropPreview([tb.parentNode], ["group_rooms"]), gr = S.info.group_rooms || [], ts = String(t.key).replace(/^#/, ""), rs = String(ref.t.key).replace(/^#/, "");
           try {
             if (ref.swap) { const ma = document.createComment(""), mb = document.createComment(""); tb.before(ma); rb.before(mb); mb.before(tb); ma.before(rb); ma.remove(); mb.remove(); }
             else rb.parentNode.insertBefore(tb, ref.after ? rb.nextSibling : rb);
             for (const l of gr) { const i = l.indexOf(ts), j = l.indexOf(rs); if (i < 0 || j < 0) continue; if (ref.swap) { l[i] = rs; l[j] = ts; } else { l.splice(i, 1); l.splice(l.indexOf(rs) + (ref.after ? 1 : 0), 0, ts); } }
             document.body.classList.remove("hd-lifted"); restore(); dbgMark("restore done (tile placed)");
-            Promise.resolve(commitMove(t, ref.t, ref.after, ref.swap, undefined, true)).catch(() => { gr.forEach((l, k) => l.splice(0, l.length, ...snap[k])); refetch().then(() => S.edit && !G && draw()); }); return;
+            commitMove(t, ref.t, ref.after, ref.swap, undefined, true).then(rollback, () => rollback(false)); return;
           } catch (e) { dbgMark("tile place failed: " + (e && e.message)); /* the ghost below stands in */ }
         }
       }
@@ -1906,6 +1935,7 @@
           const kd = ha && hb && ha.kind === hb.kind && ha.kind !== "bar" ? ha.kind : "items", same = (arr, a0, b0) => { if (!Array.isArray(arr) || arr.indexOf(a0) < 0 || arr.indexOf(b0) < 0) return false; const c = arr.filter((x) => x !== a0); c.splice(c.indexOf(b0) + (ref.after ? 1 : 0), 0, a0); return JSON.stringify(c) === JSON.stringify(arr); };
           if (!ref.swap && (ia && ib ? same(hu.items, ia, ib) : ha && hb ? same(hu[kd], ha.id, hb.id) : false)) { dbgMark("cells: order unchanged, nothing moves"); document.body.classList.remove("hd-lifted"); restore(); return; }   // New b: the drop leaves the stored order as it is (e.g. the last Home card before the first room group, dropped at the top of the room column): the card stays, as the draft does (it showed there, uncounted and not saved)
           try {
+            const rollback = dropPreview([par, tpar], ["home_units", "groups", "group_names", "group_rooms"]);
             dbgMark("cells " + mine.length + "/" + theirs.length + " same parent " + (par === tpar));
             if (ref.swap) { const ma = document.createComment(""), mb = document.createComment(""); mine[0].before(ma); theirs[0].before(mb); for (const c of mine) mb.before(c); for (const c of theirs) ma.before(c); ma.remove(); mb.remove(); }   // a swap: the two sets of cells exchange places
             else for (const c of mine) tpar.insertBefore(c, b);
@@ -1919,7 +1949,7 @@
             else if (ia && ib) { mv(hu.items, ia, ib); if (t.kind === "floors" && ref.t.kind === "floors") { const gn = (S.info.group_names || []).slice(), gi = gn.indexOf(t.floor); if (gi >= 0) { gn.splice(gi, 1); const at = gn.indexOf(ref.t.floor) + (ref.after ? 1 : 0); if (at >= (ref.after ? 1 : 0)) for (const k of ["group_names", "group_rooms"]) { const l = S.info[k]; if (Array.isArray(l)) { const [m] = l.splice(gi, 1); l.splice(at, 0, m); } } } mv(S.info.groups, t.floor, ref.t.floor); } }
             else if (ha && hb) mv(hu[ha.kind], ha.id, hb.id);
             else if (t.kind === "floors" && ref.t.kind === "floors") { mv(S.info.groups, t.floor, ref.t.floor); }
-            document.body.classList.remove("hd-lifted"); restore(); dbgMark("restore done (cells placed)"); pr.catch(() => {}); for (const ms of [250, 900, 2000]) setTimeout(() => { if (S.edit && !G) { const n0 = (S.layer || { children: [] }).children.length; draw(); dbgMark("redraw +" + ms + " layer " + n0 + " -> " + (S.layer || { children: [] }).children.length); } }, ms);   // the moved cards may be re-rendered by their stack: the outlines are drawn again from the page as it is then
+            document.body.classList.remove("hd-lifted"); restore(); dbgMark("restore done (cells placed)"); pr.then(rollback, () => rollback(false)); for (const ms of [250, 900, 2000]) setTimeout(() => { if (S.edit && !G) { const n0 = (S.layer || { children: [] }).children.length; draw(); dbgMark("redraw +" + ms + " layer " + n0 + " -> " + (S.layer || { children: [] }).children.length); } }, ms);   // the moved cards may be re-rendered by their stack: the outlines are drawn again from the page as it is then
             return;
           } catch (e) { dbgMark("home cells failed: " + (e && e.message)); /* the ghost below stands in */ }
         } else dbgMark("home cells skipped: par " + !!par + " mine " + mine.length + " theirs " + theirs.length + " sameParent " + !!(par && mine.every((c) => c.parentNode === par) && theirs.every((c) => c.parentNode === par)));
@@ -1929,12 +1959,13 @@
         const mine = cellsP(t), theirs = cellsP(ref.t), par = mine[0] && mine[0].parentNode;
         if (par && theirs.length && mine.concat(theirs).every((c) => c.parentNode === par) && !mine.some((c) => theirs.includes(c))) {
           try {
+            const rollback = dropPreview([par]);
             let b = ref.after ? theirs[theirs.length - 1].nextSibling : theirs[0]; while (b && mine.includes(b)) b = b.nextSibling;
             if (ref.swap) { const ma = document.createComment(""), mb = document.createComment(""); mine[0].before(ma); theirs[0].before(mb); for (const c of mine) mb.before(c); for (const c of theirs) ma.before(c); ma.remove(); mb.remove(); }
             else for (const c of mine) par.insertBefore(c, b);
             const pr = Promise.resolve(commitMove(t, ref.t, ref.after, ref.swap, undefined, true));
             document.body.classList.remove("hd-lifted"); restore(); dbgMark("restore done (pop-up cells placed)");
-            pr.catch(() => refetch().then(() => S.edit && !G && draw()).catch(() => {})); for (const ms of [250, 900]) setTimeout(() => { if (S.edit && !G) draw(); }, ms);
+            pr.then(rollback, () => rollback(false)); for (const ms of [250, 900]) setTimeout(() => { if (S.edit && !G) draw(); }, ms);
             return;
           } catch (e) { dbgMark("pop-up cells failed: " + (e && e.message)); /* the ghost below stands in */ }
         } else dbgMark("pop-up cells skipped: mine " + mine.length + " theirs " + theirs.length);
@@ -1951,7 +1982,7 @@
     loop();
     return { move(nx, ny) { x = nx; y = ny; }, up(nx, ny) { x = nx; y = ny; update(); finish(true); }, cancel() { finish(false); } };
   }
-  async function commitMove(t, ref, after, swap, onShown, draft) {   // draft: its saves join the draft (a __draft marker in each message, no global flag)
+  async function commitMove(t, ref, after, swap, onShown, draft, keyboard = false) {   // draft: its saves join the draft (a __draft marker in each message, no global flag)
       // onShown: called as soon as the regenerated dashboard is there (the drag leftovers can go then, before the slower tail)   // one save at the drop (a swap of two apart items: two saves, one Undo), then the dashboard regenerates
     const room = openRoom(); const pop = !room && openPop();
     const A = (k) => ((S.info.rooms || {})[String(k).replace(/^#/, "")] || {}).area_id;
@@ -1971,13 +2002,13 @@
     const place = (len, from, refIdx) => { let to = refIdx + (after ? 1 : 0); if (from < to) to -= 1; return Math.max(0, Math.min(len - 1, to)); };
     let calls = [], done = null, local = null;   // local: a pop-up list as the draft holds it now (the next move builds on it)
     if (dbgOn()) dbgSet("commit", { t: t.key, ref: ref && (ref.key || (ref.hg ? "hg" : ref.xg ? "xg" : "?")), after: !!after, swap: !!swap });
-    if (room && (t.kind === "custom" || t.kind === "card") && S.ptrXY) {   // your card and the room's cards: the card under the pointer is the reference, its left half = before, right half = after (the grid's landing slot can name a card elsewhere)
+    if (!keyboard && room && (t.kind === "custom" || t.kind === "card") && S.ptrXY) {   // your card and the room's cards: the card under the pointer is the reference, its left half = before, right half = after (the grid's landing slot can name a card elsewhere)
       const scN = (popScroller(findPopup((location.hash || "").slice(1))) || { scrollTop: 0 }).scrollTop, [px, py0] = S.ptrXY, py = py0 + scN;   // page positions at the lift, the pointer in the same frame
       const rr = (x) => { const q = S.liftRects && S.liftRects.get(x); return q ? { left: q.left, top: q.top, width: q.width, height: q.height, right: q.left + q.width, bottom: q.top + q.height } : null; };
       const under = (S.items || []).map((x) => x.t).find((x) => x !== t && ((x.kind === "custom" && !x.home) || (x.kind === "card" && x.entity)) && (t.kind === "custom" || x.kind === "custom") && (() => { const r = rr(x); return r && r.width && px >= r.left && px <= r.right && py >= r.top && py <= r.bottom; })());
       if (under) { const r = rr(under); ref = under; after = px > r.left + r.width / 2; swap = false; }
     }
-    if (room && t.kind === "custom" && ref && ref.kind === "custom" && !after) {   // "before your card X" with a room card right before X on the page: the same spot is "after that room card" (it joins that card's group)
+    if (!keyboard && room && t.kind === "custom" && ref && ref.kind === "custom" && !after) {   // "before your card X" with a room card right before X on the page: the same spot is "after that room card" (it joins that card's group)
       const R = (x) => { const n = x.box && x.box.isConnected ? x.box : x.node; const r = n && n.isConnected ? n.getBoundingClientRect() : null; return r && r.width ? r : null; };
       const seq = (S.items || []).map((x) => x.t).filter((x) => x !== t && R(x) && ((x.kind === "custom" && !x.home) || (x.kind === "card" && x.entity))).sort((a, b) => { const p = R(a), q = R(b); return Math.abs(p.top - q.top) > 8 ? p.top - q.top : p.left - q.left; });
       const k = seq.indexOf(ref), pv = k > 0 ? seq[k - 1] : null; if (pv && pv.kind === "card" && (partOf(pv) || {}).part === (partOf(ref) || {}).part) { ref = pv; after = true; }
@@ -2019,8 +2050,8 @@
       dbgMark("ws send"); let changed = false; for (const c of calls) { upd = nextUpdate(); const res = await hass().callWS(draft ? { ...c, __draft: true } : c); dbgMark("ws reply"); if (!res || res.changed !== false) changed = true; if (res && res.undo && !undo) { undo = res.undo; giveUndo(undo); } }   // the update of the last save is the one to wait for
       giveUndo(undo); if (!undo) dropUndo();
       if (draft && local) local();
-      if (!changed) { clearInterval(early); wait.remove(); dropUndo(); return; }   // the saved order equals the shown one: no regeneration, nothing to wait for
-      try { await refreshSoon(upd); } finally { clearInterval(early); } dbgMark("refreshed"); show(); wait.remove(); S.roomCards = {}; S.pops = {}; await loadRoomCards(); dbgMark("all done");
+      if (!changed) { clearInterval(early); wait.remove(); dropUndo(); return !!draft; }   // the saved order equals the shown one: no regeneration, nothing to wait for
+      try { await refreshSoon(upd); } finally { clearInterval(early); } dbgMark("refreshed"); show(); wait.remove(); S.roomCards = {}; S.pops = {}; await loadRoomCards(); dbgMark("all done"); return true;
     } catch (e) { dropUndo(); wait.remove(); fail(e && e.code === "not_movable" && e.message ? e.message : "Could not move it. Try again.", e); refetch().then(() => S.edit && !G && draw()).catch(() => {}); if (ref && ref.xg) throw e; }
   }
 
@@ -2065,7 +2096,11 @@
     }
     if (!pop && t.kind === "room") { const r = (S.info.rooms || {})[String(t.key).replace(/^#/, "")]; return r ? { cur: r.columns || 3, min: 3, max: 12, step: 3 } : null; }
     if (pop && (t.kind === "card" && t.pkey || t.kind === "custom")) {
-      const cf = cfgOf(t.node) || {}; const g = cf.grid_options || {}; const c = g.columns === undefined || g.columns === "full" ? 12 : parseInt(g.columns, 10) || 12;
+      const cf = cfgOf(t.node) || {};
+      const queued = dr().findLast(op => op.type === "yadash/edit/resize" && op.hash === pop && op.key === t.pkey);
+      const own = t.kind === "custom" ? S.pops[pop]?.added?.[t.index]?.grid_options : null;
+      const g = { ...(own || cf.grid_options || {}), ...(queued && { columns: queued.columns, ...("rows" in queued && { rows: queued.rows }) }) };
+      const c = g.columns === undefined || g.columns === "full" ? 12 : parseInt(g.columns, 10) || 12;
       // a height only for cards whose height can change (features, media, stacks, text, graphs...); fixed one-line tiles and buttons have none
       const fixed = /^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-chips-card|custom:bubble-card|custom:yadash-room-tile)$/.test(cf.type || "") && !(cf.features && cf.features.length);
       return { cur: Math.max(1, Math.min(12, c)), min: 1, max: 12, step: 1, rows: !fixed, curRows: typeof g.rows === "number" ? g.rows : null };
@@ -2430,7 +2465,15 @@
         if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openAt(t, 0, 0); return; }
         const d = ev.key === "ArrowUp" || ev.key === "ArrowLeft" ? -1 : ev.key === "ArrowDown" || ev.key === "ArrowRight" ? 1 : 0; if (!d) return;
         const g = groupOf(t); if (!g) return; const j = g.index + d; if (j < 0 || j >= g.list.length) return;
-        ev.preventDefault(); commitMove(t, g.list[j], d > 0, false, undefined, true);   // joins the draft like a drag
+        ev.preventDefault();
+        if (S.keyMove) return;
+        S.keyMove = true;
+        commitMove(t, g.list[j], d > 0, false, undefined, false, true).finally(() => {
+          S.keyMove = false;
+          if (!S.edit) return;
+          draw();
+          (S.items || []).find(item => item.t.key === t.key)?.outline.focus();
+        });
       });
       return { t, outline, group: groupEl,
         mask: maskable(t) ? maskEl(t) : null, ...(() => { const ri = resizeInfo(t); return ri ? { resz: resizeBtn(t, ri.rows ? "wh" : "w") } : {}; })() };
@@ -2987,7 +3030,8 @@
     if (!phRealType(c) || Array.isArray(c)) return c;
     if (S.phPending && S.phPending.length && !phHolds(c) && S.phPending.some((x) => same(x, c))) return c;   // just added / edited: real until measured (phPend)
     if (phHolds(c)) {
-      const o = { ...c }; if (Array.isArray(c.cards)) o.cards = c.cards.map((x) => phCard(x, c.type === "horizontal-stack")); if (Array.isArray(c.cars)) o.cars = c.cars.map((k) => ({ ...k, cards: (k.cards || []).map((x) => phCard(x)) }));   // the Cars pop-up: each car's cards if (c.card && typeof c.card === "object" && !Array.isArray(c.card)) o.card = phCard(c.card, row);
+      const o = { ...c }; if (Array.isArray(c.cards)) o.cards = c.cards.map((x) => phCard(x, c.type === "horizontal-stack")); if (Array.isArray(c.cars)) o.cars = c.cars.map((k) => ({ ...k, cards: (k.cards || []).map((x) => phCard(x)) }));   // the Cars pop-up: each car's cards
+      if (c.card && typeof c.card === "object" && !Array.isArray(c.card)) o.card = phCard(c.card, row);
       return o;
     }
     let m = S.phObj && S.phObj.get(c); if (!m) { try { m = phCache()[phHash(JSON.stringify(c))]; } catch (e) { m = null; } }
@@ -3250,8 +3294,9 @@
     const inf = await info(path !== S.lastPath); S.lastPath = path;
     const show = !!inf && onDashboard() && inf.can_edit !== false; escGuard(show);   // can_edit false: only administrators can edit (YADASH settings)
     const cog = document.querySelector(".hd-cog");
-    if (show && otherTab() && S.edit && !S.tabLeave) {   // New a: you went from Home to another view tab while editing: edit mode ends there. A draft is saved as with Done (its Undo shows), so no move is lost unseen
-      S.tabLeave = true; (dr().length ? doneEdit() : Promise.resolve(setEdit(false))).catch((e) => console.warn("YADASH edit: leave on tab change", e)).finally(() => { S.tabLeave = false; if (!S.edit) check(); }); return; }
+    if (!otherTab()) S.tabLeaveFailed = false;
+    if (show && otherTab() && S.edit && !S.tabLeave && !S.tabLeaveFailed) {   // New a: you went from Home to another view tab while editing: edit mode ends there. A draft is saved as with Done (its Undo shows), so no move is lost unseen
+      S.tabLeave = true; (dr().length ? doneEdit() : Promise.resolve(setEdit(false))).catch((e) => console.warn("YADASH edit: leave on tab change", e)).finally(() => { S.tabLeave = false; S.tabLeaveFailed = !!S.edit; if (!S.edit) check(); }); return; }
     if (show && otherTab() && !S.edit) { if (cog) cog.style.display = "none"; const z = document.querySelector(".hd-cog-zone"); if (z) z.style.display = "none"; }   // the other view tabs (Lights, ...): no gear, no edit mode there
     else if (show) { const c0 = ensureUi(); const d0 = S.edit ? "none" : ""; if (c0.style.display !== d0) cogLog("check(): display '" + c0.style.display + "' -> '" + d0 + "'"); c0.style.display = d0; cogApply(c0, "check()"); const z = document.querySelector(".hd-cog-zone"); if (z) z.style.display = S.edit ? "none" : ""; }   // in edit mode the bar has Done: no cog
     else if (cog) { if (cog.style.display !== "none") cogLog("check(): hidden (not on a dashboard)"); cog.style.display = "none"; const z = document.querySelector(".hd-cog-zone"); if (z) z.style.display = "none"; }

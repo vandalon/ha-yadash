@@ -969,3 +969,20 @@ def test_literal_heading_and_duplicate_heading_have_distinct_group_keys():
     room = {"extra_cards": heads, "hidden_parts": [keys[1]]}
     out = gen({"rooms": {"living": room}})
     assert keys[2] in {part["key"] for part in out["room_parts"]["living"]}
+
+
+def test_export_only_power_is_a_binary_subtraction():
+    s = snap()
+    energy = {"energy_sources": [{"type": "grid", "power_config": {"stat_rate_inverted": "sensor.grid"}}]}
+    s["states"]["sensor.grid"] = S("125", unit_of_measurement="W")
+    out = generator.generate(s, options.resolve(s, {}, energy))
+    assert "{% set w = 0 - states('sensor.grid') | float(0) %}" in json.dumps(out["config"])
+    graph = next(c for c in _walk(popups(out)["#power"]) if c.get("type") == "custom:yadash-graph-card")
+    assert any(series.get("entity") == "sensor.grid" and series.get("invert") for series in graph["series"])
+
+
+def test_self_referencing_room_card_keeps_its_default_place():
+    custom = {"type": "markdown", "content": "Note", "view_layout": {"yadash_id": "note"}}
+    room = {"extra_cards": [custom], "own_place": {"note": {"ref": "note", "part": "other", "after": True}}}
+    out = gen({"rooms": {"living": room}})
+    assert sum(c.get("content") == "Note" for c in _walk(popups(out)["#room-living"])) == 1

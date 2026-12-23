@@ -95,22 +95,23 @@ const hassTrack = (el, h, cfg) => {
       if (this._hass) this._draw();
     }
     set hass(h) { const first = !this._hass; if (!first) { const t = hassTrack(this, h, this._c); if (!t) return; h = t; } else this.__ht = null; this._hass = h; if (first && this._c) this._build(); else if (!this._drag) this._draw(); else this.__ht = null; }   // redraw only when its blinds / scenes changed
-    _pos(e) { const s = this._hass && this._hass.states[e]; const p = s && s.attributes.current_position; return typeof p === "number" ? p : (s && s.state === "closed" ? 0 : 100); }
+    _pos(e) { const s = this._hass && this._hass.states[e]; if (!s || s.state === "unavailable" || s.state === "unknown") return null; const p = s.attributes.current_position; return Number.isFinite(p) ? p : (s.state === "closed" ? 0 : 100); }
     _tb(i) { const w = this._c.windows[i], o = this._over[i] || {}; return [o.t ?? this._pos(w.entity_top), o.b ?? this._pos(w.entity_bottom)]; }
     _draw() {
       if (!this._hass || !this._p) return;
-      let closed = 0, open = 0;
+      let closed = 0, open = 0, missing = 0;
       this._p.forEach((x, i) => {
         const [t, b] = this._tb(i), H = x.p.clientHeight || 150, k = 12 / H * 100;   // dots stay 12px inside the pane
-        x.f.style.top = t + "%"; x.f.style.bottom = b + "%";
+        x.f.style.top = (t ?? 0) + "%"; x.f.style.bottom = (b ?? 0) + "%";
+        x.dt.style.visibility = t == null ? "hidden" : ""; x.db.style.visibility = b == null ? "hidden" : "";
         x.dt.style.top = Math.min(100 - k, Math.max(k, t)) + "%";
         x.db.style.top = Math.min(100 - k, Math.max(k, 100 - b)) + "%";
         const cov = Math.max(0, 100 - t - b);
-        if (t === 0 && b === 0) closed++; else if (cov === 0) open++;
-        if (x.s) x.s.textContent = t === 0 && b === 0 ? "Closed" : cov === 0 ? "Open" : `${cov}% covered`;
+        if (t == null || b == null) missing++; else if (t === 0 && b === 0) closed++; else if (cov === 0) open++;
+        if (x.s) x.s.textContent = t == null || b == null ? "Position unavailable" : t === 0 && b === 0 ? "Closed" : cov === 0 ? "Open" : `${cov}% covered`;
       });
       const s = this.shadowRoot.querySelector(".hd .s"), n = this._p.length;
-      if (s) s.textContent = closed === n ? "All closed" : open === n ? "All open" : closed ? `${closed} of ${n} closed` : `${n - open} of ${n} partly covered`;
+      if (s) s.textContent = missing ? "Position unavailable" : closed === n ? "All closed" : open === n ? "All open" : closed ? `${closed} of ${n} closed` : `${n - open} of ${n} partly covered`;
     }
     disconnectedCallback() { this._resetGesture(); this._over = {}; }
     connectedCallback() { this._draw(); }
@@ -134,8 +135,9 @@ const hassTrack = (el, h, cfg) => {
       const start = ev => {
         try { d.setPointerCapture(ev.pointerId); } catch (e) {}
         const [t, b] = this._tb(i);
+        if ((d.dataset.r === "t" ? t : b) == null) return;
         // both rails at the same spot (fabric gathered): pick the rail on the first movement
-        this._drag = { i, id: ev.pointerId, value: null, r: Math.abs(100 - b - t) < 3 ? null : d.dataset.r, y0: ev.clientY, d };
+        this._drag = { i, id: ev.pointerId, value: null, r: t != null && b != null && Math.abs(100 - b - t) < 3 ? null : d.dataset.r, y0: ev.clientY, d };
         d.classList.add("on"); this.shadowRoot.querySelector(".wall").classList.add("drag");
       };
       // touch: hold the dot still for drag_hold ms (default 350) to grab it, so scrolling past the card never moves a blind; mouse: grab at once
@@ -158,7 +160,7 @@ const hassTrack = (el, h, cfg) => {
         const box = pane().getBoundingClientRect(), f = Math.round(Math.min(1, Math.max(0, (ev.clientY - box.top) / box.height)) * 100);
         const w = this._c.windows[i], t0 = this._pos(w.entity_top), b0 = this._pos(w.entity_bottom);
         if (!g.r) { const dy = ev.clientY - g.y0; if (Math.abs(dy) < 4) return; g.r = dy > 0 ? (b0 > 0 ? "b" : "t") : (t0 > 0 ? "t" : "b"); }
-        this._over[i] = g.value = g.r === "t" ? { t: Math.min(f, 100 - b0) } : { b: Math.min(100 - f, 100 - t0) };
+        this._over[i] = g.value = g.r === "t" ? { t: Math.min(f, 100 - (b0 ?? 0)) } : { b: Math.min(100 - f, 100 - (t0 ?? 0)) };
         this._draw();
       });
       const end = ev => {
@@ -172,6 +174,7 @@ const hassTrack = (el, h, cfg) => {
         };
         if (ev.type === "pointerup") {
           const top = value.t != null;
+          if (this._pos(top ? w.entity_top : w.entity_bottom) == null) { clear(); return; }
           this._justDragged = true; setTimeout(() => (this._justDragged = false), 300);
           setTimeout(clear, 1500);
           try {

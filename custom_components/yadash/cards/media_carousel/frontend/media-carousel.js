@@ -404,7 +404,6 @@
   }
   customElements.define("media-carousel", MediaCarousel);
   // visual editor for the simple options; the slides, on_load and debug stay in YAML (they hold other cards). Unknown keys are kept, a default is not written.
-  const DEF = { loop: true, gap: "0" };
   class MediaCarouselEditor extends HTMLElement {
     setConfig(c) { this._c = { ...c }; this._draw(); }
     set hass(h) { this._hass = h; if (this._f) this._f.hass = h; }
@@ -416,7 +415,7 @@
         f.addEventListener("value-changed", e => {
           e.stopPropagation(); const v = { ...(e.detail.value || {}) }, o = { ...this._c };
           if (v.static !== undefined) v.static = v.static === "true" ? true : v.static === "false" ? false : v.static === "auto" ? "auto" : undefined;
-          for (const x of f.schema) { const k = x.name; if (v[k] === undefined || v[k] === "" || (k === "static" && v[k] === "auto") || (k === "loop" && v[k] === true) || (k === "gap" && (v[k] === "0" || v[k] === 0))) delete o[k]; else o[k] = v[k]; }
+          for (const x of f.schema) { const k = x.name; if (v[k] === undefined || v[k] === "" || (k === "static" && v[k] === "auto") || (k === "loop" && v[k] === true)) delete o[k]; else o[k] = v[k]; }
           this._c = o; this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: o }, bubbles: true, composed: true }));
         });
         this.appendChild(f);

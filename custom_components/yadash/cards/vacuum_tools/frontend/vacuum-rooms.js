@@ -42,10 +42,18 @@ class VacuumRooms extends HTMLElement {
     this._onOpen = e => {
       for (let el = this; el; el = el.parentNode || el.host) {
         if (el.localName !== "popup-card") continue;
-        if ((el._c?.hash || el._config?.hash) === e.detail?.hash) this._load();
+        if ((el._c?.hash || el._config?.hash) === e.detail?.hash) { this._draw(); this._load(); }
         break;
       }
     };
+    this._onClose = e => {
+      for (let el = this; el; el = el.parentNode || el.host) {
+        if (el.localName !== "popup-card") continue;
+        if ((el._c?.hash || el._config?.hash) === e.detail?.hash) this._lock(false);
+        break;
+      }
+    };
+    window.addEventListener("popup-card-closed", this._onClose);
     window.addEventListener("popup-card-opened", this._onOpen);
     this._load();
   }
@@ -131,8 +139,11 @@ class VacuumRooms extends HTMLElement {
   }
   _lock(on) {   // while the floor is switching: block all input in the pop-up (buttons, drop downs, map) with a transparent shield
     if (!on) { if (this._shield) { this._shield.remove(); this._shield = null; } return; }
-    let n = this, box = null;
-    while (n && !box) { if (n.classList && n.classList.contains("popup-card-body")) box = n; n = n.parentNode || n.host || null; }
+    let box = null;
+    for (let n = this; n; n = n.parentNode || n.host) {
+      if (n.localName === "popup-card" && n._open === false) { this._lock(false); return; }
+      if (!box && n.classList?.contains("popup-card-body")) box = n;
+    }
     const r = (box || this).getBoundingClientRect();
     if (!this._shield) { this._shield = document.createElement("div"); this._shield.style.cssText = "position:fixed;z-index:2147482000;cursor:progress;touch-action:none;background:rgba(0,0,0,.12)"; ["click", "pointerdown", "touchstart", "touchmove", "wheel"].forEach(e => this._shield.addEventListener(e, ev => { ev.stopPropagation(); if (ev.cancelable) ev.preventDefault(); }, { passive: false })); document.body.appendChild(this._shield); }
     Object.assign(this._shield.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
@@ -140,6 +151,7 @@ class VacuumRooms extends HTMLElement {
   disconnectedCallback() {
     clearTimeout(this._retry); clearTimeout(this._wt);
     window.removeEventListener("popup-card-opened", this._onOpen);
+    window.removeEventListener("popup-card-closed", this._onClose);
     this._request = this._mapRequest = this._want = null; this._lock(false);
   }
   getCardSize() { return 2; }

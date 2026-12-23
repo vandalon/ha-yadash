@@ -57,7 +57,7 @@ def current(css):
 def view_background(G):
     """(views[].background, dashboard yadash_background or None) from the options: one background, or one per mode. With a dark-mode
     background that differs, the view uses a CSS variable that frontend/yadash-b-mode-bg.js sets from the current mode (the light one until it runs)."""
-    on = lambda v: v and v != "none"
+    on = lambda v: v and v not in ("none", "same")
     lt = current(G.get("background")) if on(G.get("background")) else ""
     dk = current(G.get("background_dark")) if on(G.get("background_dark")) else lt
     if G.get("background_dark") == "none": dk = ""

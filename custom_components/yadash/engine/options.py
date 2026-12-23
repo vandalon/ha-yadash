@@ -82,6 +82,9 @@ def migrate_options(opts: dict[str, Any] | None) -> dict[str, Any]:
     if "listen_users" in asi:
         A["assist_users"] = asi.pop("listen_users")
         if not asi: h.pop("assistant", None)
+    if isinstance(m.get("players"), list):
+        m["players"] = [p for p in m["players"] if isinstance(p, dict) and isinstance(p.get("entity"), str)
+                        and "." in p["entity"]]
     for p in m.get("players") or []:
         if isinstance(p, dict) and p.pop("kiosk_player", False): A.setdefault("kiosk_player", p.get("entity"))   # a stored value that is no dict (restore takes free data) is skipped
     _migrate_carousel(m)
@@ -142,9 +145,9 @@ def _migrate_carousel(m: dict) -> None:
     if m.get("main_player"): C.setdefault("main", m["main_player"])
     if m.get("select_entity"): C.setdefault("select_entity", m["select_entity"])
     if m.get("slide_order") == "players" and "players" not in C:
-        pl = m.get("players") or []
-        main = C.get("main") or next((p["entity"] for p in pl if p["type"] == "music"), None)
-        keep = {main} | {next((p["entity"] for p in pl if p["type"] == t), None) for t in ("tv", "apple_tv")}
+        pl = [p for p in (m.get("players") or []) if isinstance(p, dict) and p.get("entity")]
+        main = C.get("main") or next((p["entity"] for p in pl if p.get("type") == "music"), None)
+        keep = {main} | {next((p["entity"] for p in pl if p.get("type") == t), None) for t in ("tv", "apple_tv")}
         C["players"] = [p["entity"] for p in pl if p["entity"] in keep and p["entity"]]
     for k in ("main_player", "select_entity", "slide_order"): m.pop(k, None)
     if not C: m.pop("carousel")
@@ -309,7 +312,11 @@ def energy_power(energy: dict | None) -> dict:
                 if v: out.setdefault(k, v)
             if ff.get("entity_energy_price"): out.setdefault("price", ff["entity_energy_price"])
             pc = s.get("power_config") or {}
-            out.setdefault("grid_import_power", pc.get("stat_rate_from") or pc.get("stat_rate") or s.get("stat_rate"))   # stat_rate: one net sensor (below zero on export)
+            inverted = pc.get("stat_rate_inverted") if not (pc.get("stat_rate_from") or pc.get("stat_rate_to") or pc.get("stat_rate")) else None
+            grid_power = pc.get("stat_rate_from") or pc.get("stat_rate") or inverted or s.get("stat_rate")
+            if grid_power and "grid_import_power" not in out:
+                out["grid_import_power"] = grid_power
+                if inverted: out["grid_power_inverted"] = inverted
             if pc.get("stat_rate_to"): out.setdefault("grid_export_power", pc["stat_rate_to"])
             if s.get("entity_energy_price"): out.setdefault("price", s["entity_energy_price"])
         elif t == "battery":
@@ -424,6 +431,12 @@ def _resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | N
     elif M["players"]:   # stored players are the user's layer on top of detection: a player found since (new in an area, not excluded) joins at the end. An empty list = no players at all (the forms never store one: they hide players)
         have = {p["entity"] for p in M["players"]}
         M["players"] += [{**p, "new": True} for p in found if p["entity"] not in have]
+    automatic = {p["entity"]: p for p in found}
+    for p in M["players"]:
+        if not p.get("type"): p["type"] = guess_type(snap, p["entity"])
+        for key in ("tv", "atv_source"):
+            if key in automatic.get(p["entity"], {}):
+                p.setdefault(key, automatic[p["entity"]][key])
     if A.get("switch_users"): M["switch_users"] = list(A["switch_users"])
     for p in M["players"]:   # the room is the player's area in Home Assistant (stored only for a player without one)
         if not p.get("room"):

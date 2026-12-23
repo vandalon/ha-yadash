@@ -126,7 +126,7 @@ class TvRemoteCard extends HTMLElement {
       power: { on: !!(f & F.TURN_ON), off: !!(f & F.TURN_OFF) },
       volStep: !!(f & F.VOLUME_STEP) || !!(f & F.VOLUME_SET), volSet: !!(f & F.VOLUME_SET), mute: !!(f & F.VOLUME_MUTE),
       sources: (f & F.SELECT_SOURCE) ? (a.source_list || []) : [],
-      play: !!(f & (F.PAUSE | F.PLAY)), stop: !!(f & F.STOP), prev: !chRemote ? false : !!(f & F.PREV), next: !chRemote ? false : !!(f & F.NEXT),
+      play: !!(f & (F.PAUSE | F.PLAY)), stop: !!(f & F.STOP), prev: !(c.show_channel && chMedia) && !!(f & F.PREV), next: !(c.show_channel && chMedia) && !!(f & F.NEXT),
       digits: remoteOk && !!t.digit, home: remoteOk && !!t.home, back: remoteOk && !!t.back,
     };
   }

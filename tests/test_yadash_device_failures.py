@@ -138,3 +138,33 @@ def test_apple_icon_retry_flag_only_for_transient_failures(monkeypatch, tmp_path
         assert mod.lookup_icons.await_count == 2
 
     asyncio.run(run())
+
+
+def test_intercom_limits_decoder_protocols_and_keeps_recent_clips(monkeypatch):
+    mod = ha_stub.load("custom_components.yadash.cards.tts_pill.intercom")
+    proc = NS(returncode=0, communicate=AsyncMock(return_value=(b"mp3", b"")))
+    spawn = AsyncMock(return_value=proc)
+    monkeypatch.setattr(mod, "_ffmpeg", lambda _: "ffmpeg")
+    monkeypatch.setattr(mod.asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(mod, "MAX_CLIPS", 2)
+    monkeypatch.setattr(mod, "MAX_CLIP_BYTES", 5)
+
+    async def executor(fn, *args):
+        return fn(*args)
+
+    assert asyncio.run(mod._to_mp3(NS(async_add_executor_job=executor), b"audio", "wav")) == b"mp3"
+    args = spawn.await_args.args
+    assert args[args.index("-i") - 4:args.index("-i")] == ("-f", "wav", "-protocol_whitelist", "file")
+    for name in ("one", "two", "three"):
+        mod._store_clip(name, "audio/wav", b"ab")
+    assert list(mod.CLIPS) == ["two", "three"]
+    mod._store_clip("four", "audio/wav", b"abcd")
+    assert list(mod.CLIPS) == ["four"]
+
+
+def test_webos_pointer_coordinates_are_bounded():
+    mod = ha_stub.load("custom_components.yadash.cards.webos_pointer")
+    assert mod.XY({"dx": 2000, "dy": -2000}) == {"dx": 2000, "dy": -2000}
+    assert mod._bounded_move(2100) == 2000
+    with pytest.raises(mod.vol.Invalid):
+        mod.XY({"dx": 2001, "dy": 0})

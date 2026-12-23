@@ -137,3 +137,17 @@ def test_charger_meters_before_powercalc_estimates():
         if "device_" in e["entity_id"]: e["platform"] = "powercalc"
     c = ev.detect_chargers(snap)[0]
     assert (c["energy"], c["power"]) == ("sensor.ev_charger_energy", "sensor.ev_charger_power")
+
+
+def test_selected_battery_works_without_automatic_car_detection():
+    snapshot = build({"car": ("Manual car", {"sensor.car_soc": ("70", {"device_class": "battery"})})})
+    assert not ev.detect_cars(snapshot)
+    [car] = ev.cars_of(snapshot, {"cars": ["sensor.car_soc"]})
+    assert car["battery"] == "sensor.car_soc" and car["device_id"] == "car" and car["name"] == "Manual car"
+
+
+def test_charger_uses_device_area():
+    snapshot = build({"charger": CHARGER})
+    snapshot["devices"][0]["area_id"] = "garage"
+    [charger] = ev.detect_chargers(snapshot)
+    assert charger["area_id"] == "garage"

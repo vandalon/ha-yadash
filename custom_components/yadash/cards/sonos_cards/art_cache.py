@@ -1,7 +1,7 @@
 """Album art cache: covers fetched once by Home Assistant, kept on disk and shared by every browser and phone.
 
 GET /api/yadash/art?u=<cover url>&s=<size in px>&k=<key>. The key comes from the websocket command yadash/art_key (signed-in users only),
-so the view needs no login header and works in a CSS background or an <img>. Only the art sources of the music cards are fetched
+expires, and is refreshed by signed-in clients, so the view needs no login header and works in a CSS background or an <img>. Only the art sources of the music cards are fetched
 (ALLOWED_HOSTS, Music Assistant's image proxy, Home Assistant's own media player / image proxy): never any other address.
 Files live in <config>/yadash_cache/art (not www: not public). Size limit: one value for the server, set in the music card's editor (websocket yadash/art_cache, kept in .storage/sonos_cards.art_cache; default 100 MB, 0 = off);
 when it is full, the files used longest ago go first. All disk work runs in the executor.
@@ -31,6 +31,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 _LOGGER = logging.getLogger(__name__)
 
+ART_KEY_TTL = 1800
+ART_KEY_REFRESH = 120
 DEFAULT_MB = 100
 MAX_MB = 5000
 STORE_KEY = "sonos_cards.art_cache"   # {"mb": n} in <config>/.storage
@@ -168,40 +170,45 @@ def evict(directory: str, max_bytes: int) -> int:
     return total
 
 
-def load_key(directory: str) -> str:
-    """The view key, kept in the cache folder so cover urls stay the same after a restart (the browser cache keeps working)."""
-    os.makedirs(directory, exist_ok=True)
-    p = os.path.join(directory, ".key")
-    try:
-        with open(p, encoding="utf-8") as f:
-            k = f.read().strip()
-        if re.fullmatch(r"[0-9a-f]{32}", k): return k
-    except OSError:
-        pass
-    k = secrets.token_hex(16)
-    with open(p, "w", encoding="utf-8") as f: f.write(k)
-    return k
-
-
 def _away(u: str, ma: list[str] | tuple = ()) -> web.Response:
     """Send the browser to the cover itself: only a url that passes the allow list again (never an open redirect)."""
     if allowed(u, ma) is not None: return web.Response(status=404)
     return web.Response(status=302, headers={"Location": u, "Cache-Control": "no-store"})
 
 
+class ArtKeys:
+    def __init__(self, key: str | None = None) -> None:
+        self._key = key or secrets.token_hex(16)
+        self._expires = time.monotonic() + ART_KEY_TTL
+        self._previous: tuple[str, float] | None = None
+
+    def issue_key(self) -> tuple[str, int]:
+        now = time.monotonic()
+        if self._expires - now <= ART_KEY_REFRESH:
+            self._previous = (self._key, self._expires)
+            self._key = secrets.token_hex(16)
+            self._expires = now + ART_KEY_TTL
+        return self._key, int(self._expires - now)
+
+    def valid_key(self, value: str) -> bool:
+        now = time.monotonic()
+        keys = [(self._key, self._expires), *([self._previous] if self._previous else [])]
+        return any(now < end and hmac.compare_digest(value.encode(), key.encode()) for key, end in keys)
+
 class ArtView(HomeAssistantView):
     url = "/api/yadash/art"
     name = "api:yadash:art"
     requires_auth = False   # the key (from a signed-in websocket) is the check: a CSS background cannot send a login header
 
-    def __init__(self, hass: HomeAssistant, directory: str, key: str) -> None:
-        self._hass, self._dir, self._key = hass, directory, key
+    def __init__(self, hass: HomeAssistant, directory: str, key: str | None = None) -> None:
+        self._hass, self._dir = hass, directory
+        self.keys = ArtKeys(key)
         self._locks: dict[str, asyncio.Lock] = {}
         self._total: int | None = None
 
     async def get(self, request: web.Request) -> web.StreamResponse:
         hass, q = self._hass, request.query
-        if not hmac.compare_digest(str(q.get("k", "")), self._key): return web.Response(status=403)
+        if not self.keys.valid_key(q.get("k", "")): return web.Response(status=403)
         u, size = q.get("u", ""), snap_size(q.get("s"))
         ma = ma_bases(hass); why = allowed(u, ma)
         if why: return web.Response(status=403, text=why)
@@ -251,8 +258,12 @@ class ArtView(HomeAssistantView):
 @websocket_api.websocket_command({vol.Required("type"): "yadash/art_key"})
 @websocket_api.async_response
 async def ws_art_key(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    d = hass.data.get(DATA) or {}
-    connection.send_result(msg["id"], {"key": d.get("key"), "on": bool(d.get("key")) and cache_mb(hass) > 0})
+    view = (hass.data.get(DATA) or {}).get("view")
+    if view is None or cache_mb(hass) <= 0:
+        connection.send_result(msg["id"], {"key": None, "on": False})
+        return
+    key, expires_in = view.keys.issue_key()
+    connection.send_result(msg["id"], {"key": key, "on": True, "expires_in": expires_in})
 
 
 def usage(directory: str) -> tuple[int, int]:
@@ -296,13 +307,13 @@ async def async_setup_art_cache(hass: HomeAssistant) -> None:
     if hass.data.get(DATA) is not None: return
     hass.data[DATA] = {}
     directory = hass.config.path("yadash_cache", "art")
-    key = await hass.async_add_executor_job(load_key, directory)
+    await hass.async_add_executor_job(os.makedirs, directory, 0o777, True)
     from homeassistant.helpers.storage import Store
     store = Store(hass, 1, STORE_KEY)
     mb = clean_mb(((await store.async_load()) or {}).get("mb"))
     if mb is None: mb = DEFAULT_MB
-    view = ArtView(hass, directory, key)
+    view = ArtView(hass, directory)
     hass.http.register_view(view)
     websocket_api.async_register_command(hass, ws_art_key)
     websocket_api.async_register_command(hass, ws_art_cache)
-    hass.data[DATA] = {"key": key, "dir": directory, "view": view, "store": store, "mb": mb}
+    hass.data[DATA] = {"dir": directory, "view": view, "store": store, "mb": mb}

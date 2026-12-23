@@ -113,6 +113,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = hass.data.setdefault(DOMAIN, {})
+    if not isinstance(data, dict):
+        data = hass.data[DOMAIN] = {"js": bool(data)}
     if not data.get("js"):  # the script is registered once per run (HA cannot unregister it)
         data["js"] = True
         f = HERE / "frontend" / "glass.js"
@@ -135,7 +137,7 @@ async def _reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = hass.data.get(DOMAIN, {})
     cur = hass.data.get(THEMES_KEY)
-    if isinstance(cur, dict):
+    if isinstance(cur, dict) and isinstance(data, dict):
         for name, theme in data.pop("themes", {}).items():
             if cur.get(name) is theme:
                 del cur[name]

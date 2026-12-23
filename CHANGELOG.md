@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Limit intercom uploads to their declared audio format and bound stored clips. Expire artwork access keys, bound LG pointer movements and escape text from device states before showing it.
+- Keep disabled and late-loading helpers, and stop dashboard builds cleanly during unload. Preserve room motion choices and the option to use the light background in dark mode.
+- Fix dashboard builds with export-only power, hidden SEM flow cards, custom text and cards moved next to themselves. Keep room visibility, area matching and group folding consistent.
+- Respect manually added EVs and charger choices. Label incomplete monthly charging totals, use Energy dashboard power direction and account for appliances reporting power in kW.
+- Preserve edits queued during a save, recover failed drag previews and keep conditional card previews and resize handles in sync.
+- Stop microphone, blind and remote gestures when their controls close or become unavailable. Retry missing TV channel lists and keep queued temperature changes responsive.
+- Keep Sonos queue transfers and artwork searches in order. Discard outdated station artwork and retry failed Up next lookups.
+
 - Pop-ups added from the YADASH editor stay reachable when a group on the main screen is collapsed. Each pop-up hash opens one target. Built-in pop-ups keep their hashes.
 - The pop-up preview stays inside the card editor and leaves room for the code editor.
 

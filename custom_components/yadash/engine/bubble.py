@@ -298,7 +298,6 @@ def _hide_infos(m: dict, c: dict) -> None:
     if m.get("secondary_info") == "none": c["show_state"] = False; c.pop("state_content", None)
     if m.get("icon_type") == "none": c["show_icon"] = False
 
-GEO: dict = {}   # person -> {"g": Companion app geocoded location sensor, "a": its activity sensor} (either can be missing); set by the generator per run
 
 
 def place_css(sel: str, text: str) -> str:
@@ -323,10 +322,10 @@ def geo_css(person: str, geo: dict) -> str:
              json.dumps(place_css(".bubble-state", "@@")).replace("@@", '" + String(t).replace(/[\\\\"\\\\\\\\]/g, "") + "'))
 
 
-def from_person(p: dict) -> dict:
+def from_person(p: dict, geo: dict | None = None) -> dict:
     """A Mushroom person card -> a Bubble button with the person's picture and state."""
     c = button(p.get("entity"), None, None, "state", None, p.get("tap_action"), p.get("hold_action"), p.get("double_tap_action"), picture=True)
-    if p.get("entity") in GEO: c["styles"] += geo_css(p["entity"], GEO[p["entity"]])   # owner 2026-12-15: where an away person is
+    if geo and p.get("entity") in geo: c["styles"] += geo_css(p["entity"], geo[p["entity"]])   # owner 2026-12-15: where an away person is
     _hide_infos(p, c)
     for k, v in p.items():
         if k in ("grid_options", "visibility") or k.startswith("_") or k.startswith("yadash"): c[k] = copy.deepcopy(v)
@@ -344,16 +343,21 @@ def from_entity(e: dict) -> dict:
 CONVERT = {"custom:mushroom-template-card": from_template, "custom:mushroom-person-card": from_person, "custom:mushroom-entity-card": from_entity}
 
 
-def convert(node):
+def _card(c, geo):
+    if c["type"] == "custom:mushroom-person-card": return from_person(c, geo)
+    return CONVERT[c["type"]](c)
+
+
+def convert(node, geo=None):
     """The last step of the build: every Mushroom template, person and entity card in the tree becomes its Bubble button (in place)."""
     if isinstance(node, list):
         for i, x in enumerate(node):
-            if isinstance(x, dict) and x.get("type") in CONVERT: node[i] = dict(CONVERT[x["type"]](x), yadash_type=x["type"])
-            convert(node[i])
+            if isinstance(x, dict) and x.get("type") in CONVERT: node[i] = dict(_card(x, geo), yadash_type=x["type"])
+            convert(node[i], geo)
     elif isinstance(node, dict):
         for k, v in list(node.items()):
-            if isinstance(v, dict) and v.get("type") in CONVERT: node[k] = dict(CONVERT[v["type"]](v), yadash_type=v["type"])
-            if isinstance(node[k], (list, dict)): convert(node[k])
+            if isinstance(v, dict) and v.get("type") in CONVERT: node[k] = dict(_card(v, geo), yadash_type=v["type"])
+            if isinstance(node[k], (list, dict)): convert(node[k], geo)
 
 
 # ---------- chips row on sub-buttons ----------

@@ -112,3 +112,17 @@ def test_yadash_player_dialog_shows_the_cache_part():   # YADASH edit mode opens
     js = (ROOT.parent.parent / "frontend/yadash-b-edit-dialogs.js").read_text()
     assert "window.__amcArtCache(hass())" in js
     assert "this._ab = window.__amcArtCache(this._hass)" in (ROOT / "frontend/advanced-media-card.js").read_text()
+
+
+def test_art_access_keys_expire_and_refresh(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(A.time, "monotonic", lambda: now[0])
+    keys = A.ArtKeys()
+    first, ttl = keys.issue_key()
+    assert keys.valid_key(first) and ttl == A.ART_KEY_TTL
+    assert not keys.valid_key("é")
+    now[0] += ttl - 30
+    second, _ = keys.issue_key()
+    assert first != second and keys.valid_key(first) and keys.valid_key(second)
+    now[0] += 31
+    assert not keys.valid_key(first) and keys.valid_key(second)

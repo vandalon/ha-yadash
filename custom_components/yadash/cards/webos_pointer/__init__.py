@@ -41,8 +41,14 @@ JS_URL = f"/{DOMAIN}/webos-touchpad.js"
 LIVE_TV_APP_ID = "com.webos.app.livetv"
 CHANNELS_MAX = 1000   # channels kept per TV (a cable box can have 300+ including radio)
 EID = {vol.Optional("entity_id"): cv.entity_id}
-XY = vol.Schema({vol.Required("dx"): vol.Coerce(int), vol.Required("dy"): vol.Coerce(int), **EID})
+MAX_MOVE = 2000
+DELTA = vol.All(vol.Coerce(int), vol.Range(min=-MAX_MOVE, max=MAX_MOVE))
+XY = vol.Schema({vol.Required("dx"): DELTA, vol.Required("dy"): DELTA, **EID})
 CLICK = vol.Schema(EID)
+
+
+def _bounded_move(value: int) -> int:
+    return max(-MAX_MOVE, min(MAX_MOVE, value))
 
 
 def _client(hass: HomeAssistant, entity_id: str | None = None):
@@ -116,8 +122,8 @@ def _start_side_server(hass: HomeAssistant, port: int) -> None:
                     continue
                 if msg.data[:1] == "m":
                     _, dx, dy = msg.data.split(" ")
-                    acc[0] += int(dx)
-                    acc[1] += int(dy)
+                    acc[0] = _bounded_move(acc[0] + _bounded_move(int(dx)))
+                    acc[1] = _bounded_move(acc[1] + _bounded_move(int(dy)))
                 elif msg.data == "c":
                     await tv.send_str("type:click\n\n")
         except Exception as err:  # noqa: BLE001
@@ -210,13 +216,13 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         finally:
             s_["task"] = None
 
-    @websocket_api.websocket_command({vol.Required("type"): "webos_pointer/move", vol.Required("dx"): vol.Coerce(int), vol.Required("dy"): vol.Coerce(int), **EID})
+    @websocket_api.websocket_command({vol.Required("type"): "webos_pointer/move", vol.Required("dx"): DELTA, vol.Required("dy"): DELTA, **EID})
     @callback
     def ws_move(hass_, connection, msg):
         key = msg.get("entity_id")
         s_ = st.setdefault(key, {"dx": 0, "dy": 0, "task": None})
-        s_["dx"] += msg["dx"]
-        s_["dy"] += msg["dy"]
+        s_["dx"] = _bounded_move(s_["dx"] + msg["dx"])
+        s_["dy"] = _bounded_move(s_["dy"] + msg["dy"])
         if s_["task"] is None:
             s_["task"] = hass.async_create_background_task(pump(key, s_), "webos_pointer pump")
 
@@ -277,7 +283,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
     @websocket_api.async_response
     async def ws_channels(hass_, connection, msg):
         entity_id = msg.get("entity_id")
-        conf = tv(entity_id) if entity_id else {"channels": []}
+        conf = data.get(entity_id, {"channels": []})
         connection.send_result(msg["id"], {"tv_channels": tv_channels(entity_id), "list": conf["channels"]})
 
     @websocket_api.websocket_command({

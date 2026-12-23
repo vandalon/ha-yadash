@@ -7,6 +7,7 @@
  * Nothing is hardcoded: the other entities are looked up by device class on the device of the battery sensor.
  * Visual editor included; values that equal what was found are not written. */
 (() => {
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
   if (customElements.get("yadash-ev-card")) return;
   const KEYS = ["range", "charging", "plug", "limit", "time_to_full"];
   const num = (hass, e) => { const s = e && hass.states[e]; const v = s ? parseFloat(s.state) : NaN; return Number.isFinite(v) ? v : null; };
@@ -58,7 +59,7 @@
       const h = this._hass, c = this._c; if (!h || !c) return;
       if (!this._root) this._root = this.attachShadow({ mode: "open" });
       const e = this._eff(); const st = h.states[c.battery];
-      if (!st) { this._key = null; this._root.innerHTML = `<ha-card><div style="padding:16px">Not found: ${c.battery}</div></ha-card>`; return; }
+      if (!st) { this._key = null; this._root.innerHTML = `<ha-card><div style="padding:16px">Not found: ${esc(c.battery)}</div></ha-card>`; return; }
       const level = num(h, c.battery), pct = level == null ? null : Math.max(0, Math.min(100, level));
       const rng = num(h, e.range), lim = num(h, e.limit), ttf = minutes(h, e.time_to_full);
       const charging = h.states[e.charging]?.state === "on", plug = h.states[e.plug]?.state;
@@ -69,7 +70,7 @@
       const cost = cs ? [
         ...(!c.cost_total ? [[ca.session_active ? "This session" : "Last session", ca.session_cost]] : []),
         [c.cost_total ? "All chargers · today" : "Today", cv],
-        [c.cost_total ? "All chargers · this month" : "This month", ca.month_cost]
+        [(c.cost_total ? "All chargers · this month" : "This month") + (ca.month_complete === false && ca.month_cost != null ? " (partial)" : ""), ca.month_cost]
       ] : null;
       const status = charging ? "Charging" + (ttf != null ? " · " + (ttf >= 60 ? Math.floor(ttf / 60) + " h " + ttf % 60 + " min" : ttf + " min") + " to full" : "")
         : plug === "on" ? "Plugged in" : plug === "off" ? "Not plugged in"
@@ -86,9 +87,9 @@
         .cost{flex-basis:100%;display:flex;gap:8px;border-top:1px solid var(--divider-color);padding-top:10px}.cost div{flex:1;min-width:0;text-align:center}.cost b{display:block;font-size:1.05em;font-weight:600;font-variant-numeric:tabular-nums}.cost span{font-size:.8em;color:var(--secondary-text-color)}</style>
         <ha-card><div class="ring"><svg width="128" height="128" viewBox="0 0 128 128"><circle cx="64" cy="64" r="${R}" fill="none" stroke="var(--divider-color)" stroke-width="10"/><circle cx="64" cy="64" r="${R}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - (pct ?? 0) / 100)}"/></svg>
         <div class="t"><span class="p">${pct == null ? "–" : Math.round(pct) + "%"}</span><span class="u">${pct == null ? "Unavailable" : charging ? "⚡ charging" : "battery"}</span></div></div>
-        <div class="info"><div class="n">${name}</div>${rng != null ? `<div class="r">${Math.round(rng)} ${rangeUnit}</div>` : ""}<div class="s">${status}</div>
+        <div class="info"><div class="n">${esc(name)}</div>${rng != null ? `<div class="r">${Math.round(rng)} ${esc(rangeUnit)}</div>` : ""}<div class="s">${status}</div>
         ${lim != null ? `<div><div class="bar"><i style="width:${pct ?? 0}%"></i><b style="left:calc(${Math.max(0, Math.min(100, lim))}% - 1px)"></b></div><div class="l">Charge limit ${Math.round(lim)}%</div></div>` : ""}</div>
-        ${cost ? `<div class="cost" title="Charge cost: solar power counts as free">${cost.map(([k, v]) => `<div><b>${money(v)}</b><span>${k}</span></div>`).join("")}</div>` : ""}</ha-card>`;
+        ${cost ? `<div class="cost" title="Charge cost: solar power counts as free">${cost.map(([k, v]) => `<div><b>${esc(money(v))}</b><span>${k}</span></div>`).join("")}</div>` : ""}</ha-card>`;
       const cb = this._root.querySelector(".cost"); if (cb) { cb.style.cursor = "pointer"; cb.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: c.cost } }))); }   // a tap: the cost sensor (its history)
     }
   }
@@ -157,7 +158,7 @@
         this._f.addEventListener("value-changed", (e) => {
           const v = e.detail.value, battery = v.battery; const auto = this._hass && battery ? found(this._hass, battery) : {};
           const cfg = { ...this._c, battery, name: v.name };
-          for (const k of KEYS) { if (v[k] && v[k] !== auto[k]) cfg[k] = v[k]; else delete cfg[k]; }   // what was found is not written
+          for (const k of KEYS) { if (v[k] && v[k] !== auto[k] && (battery === this._c.battery || this._c[k] || v[k] !== this._auto[k])) cfg[k] = v[k]; else delete cfg[k]; }   // what was found is not written
           for (const k of Object.keys(cfg)) if (cfg[k] === "" || cfg[k] == null) delete cfg[k];
           this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: cfg }, bubbles: true, composed: true }));
         });

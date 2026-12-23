@@ -689,7 +689,7 @@ window.__yadashDialogs = function (X) {
         call = { type: "yadash/edit/carousel/set", ...(t.area ? { area_id: t.area } : {}), data: { ...cg.data, hidden_players: hp.includes(t.entity) ? hp : [...hp, t.entity] } };
       }
       else if (t.home && t.kind === "custom" && t.index !== undefined) { const l = homeCards().filter((_, j) => j !== t.index); call = { type: "yadash/edit/home_cards/set", cards: l, undo: true }; }   // a card added to the Home column: removed from home.extra_cards, Undo puts it back
-      else if (t.kind === "custom") { const l = (S.roomCards[t.area] || []).filter((_, j) => j !== t.index); call = { type: "yadash/edit/room_cards/set", area_id: t.area, cards: l, undo: true }; }   // an own card of a room pop-up (also the camera card): removed from the room's extra cards, Undo puts it back
+      else if (t.kind === "custom") { const l = (await roomCardsOf(t.area)).filter((_, j) => j !== t.index); call = { type: "yadash/edit/room_cards/set", area_id: t.area, cards: l, undo: true }; }   // an own card of a room pop-up (also the camera card): removed from the room's extra cards, Undo puts it back
       else if (t.kind === "talk") { const d1 = await hass().callWS({ type: "yadash/edit/talk/get", area_id: t.area }); call = { type: "yadash/edit/talk/set", area_id: t.area, data: { ...d1.data, show_tts: false } }; }   // as the talk dialog's Show switch (room option show_tts)
       else if (t.opening) { prev = await optionsAfterDraft(); const d1 = await hass().callWS({ type: "yadash/edit/home_section/get", section: "doors" }); const hid = d1.data.openings_hidden || []; call = { type: "yadash/edit/home_section/set", section: "doors", data: { ...d1.data, openings_hidden: hid.includes(t.opening) ? hid : [...hid, t.opening] } }; }   // a door or window of the doors pop-up: into Hidden (out of the tile and the pop-up)
       else if (t.kind === "carousel") { prev = await optionsAfterDraft(); const media = await hass().callWS({ type: "yadash/edit/home_section/get", section: "media" }); call = { type: "yadash/edit/home_section/set", section: "media", data: { ...media.data, shown: false } }; }   // the main screen carousel: off on the main screen only (Home section "media"), listed in Hidden items
@@ -774,10 +774,12 @@ window.__yadashDialogs = function (X) {
         const shownCh = ownerCh || f.data.shown !== me.shown, secCh = sf && JSON.stringify(sf.data) !== s0;
         const on = top ? [...top.on] : [], tops = on.length ? [{ type: "yadash/edit/top_power", entity_id: on[0].entity, ignored: false, auto: on[0].auto, also: on.slice(1).map((x) => ({ entity_id: x.entity, auto: x.auto })) }] : [];   // Show: saved at once, as the eye-off on a row; every ticked sensor in one call (one undo step)
         const gcs = gforms.filter((x) => JSON.stringify(x.gf.data) !== x.g0).map(({ grp: g, gf }) => ({ type: "yadash/edit/ev_group", battery: g.battery, group: g.group, entities: (gf.data.entities || []).filter(Boolean), ...(g.group === "charging" ? { connected_switch: gf.data.connected_switch || "" } : {}) }));
-        if (gcs.length && !tops.length && !shownCh && !secCh) { for (const c of gcs.slice(0, -1)) await hass().callWS(c); return save(gcs[gcs.length - 1], panel); }
-        for (const c of gcs) await hass().callWS(c);
-        if (tops.length && !shownCh && !secCh) return save(tops[0], panel);
-        for (const c of tops) await hass().callWS(c);
+        try {
+          if (gcs.length && !tops.length && !shownCh && !secCh) { for (const c of gcs.slice(0, -1)) await hass().callWS(c); return save(gcs[gcs.length - 1], panel); }
+          for (const c of gcs) await hass().callWS(c);
+          if (tops.length && !shownCh && !secCh) return save(tops[0], panel);
+          for (const c of tops) await hass().callWS(c);
+        } catch (e) { fail("Could not save all changes. Try again.", e); return; }
         if (!shownCh && !secCh) return closeDialog();
         const pop = { type: "yadash/edit/popup/set", hash: t.hash, hidden: list.filter((c) => (c.key === me.key ? !f.data.shown : !c.shown)).map((c) => c.key) };
         if (ownerCh) pop.card_owners = { [me.key]: f.data.owners || [] };
@@ -1081,7 +1083,7 @@ window.__yadashDialogs = function (X) {
         if (ttMsg && !Object.keys(data).length) { save(ttMsg, panel); return; }
         Object.keys(data).length ? (S.setCache = null, save({ type: "yadash/edit/settings/set", data }, panel, ttMsg).then((ok) => { if (ok) hass().callWS({ type: "yadash/edit/settings/get" }).then((x) => { S.setCache = x; }).catch(() => {}); return ok; })) : closeDialog();
       } }, "Save")]);    sMark("shown");
-    if (cached) pD.then((fresh) => { if (JSON.stringify(fresh) === JSON.stringify(cached)) { sMark("refreshed (unchanged)"); return; } for (const sec of fresh.sections || []) { const f = forms[sec.key]; if (f && JSON.stringify(f.data) === starts[sec.key]) { f.schema = sec.schema; f.data = { ...sec.data }; starts[sec.key] = JSON.stringify(f.data); } } sMark("refreshed"); }).catch(() => {});
+    if (cached) pD.then((fresh) => { if (JSON.stringify(fresh) === JSON.stringify(cached)) { sMark("refreshed (unchanged)"); return; } for (const sec of fresh.sections || []) { const f = forms[sec.key]; if (f && JSON.stringify(f.data) === starts[sec.key]) { const skip = sec.key === "style" ? (hass()?.themes?.darkMode ? "background_preset" : "background_dark_preset") : sec.key === "tabs" ? "tab_domains" : null; f.schema = sec.schema.filter(sc => sc.name !== skip); f.data = { ...sec.data }; starts[sec.key] = JSON.stringify(f.data); } } sMark("refreshed"); }).catch(() => {});
   }
 
   const maUsed = () => Object.values(hass().entities || {}).some((e) => e && e.platform === "music_assistant");   // Detect speakers only exists with Music Assistant (as the server's ma_in_use)

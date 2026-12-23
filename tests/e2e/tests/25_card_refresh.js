@@ -13,7 +13,7 @@ async function fixture(browser, scripts, run) {
       : route.abort());
     await page.goto("http://yadash.test/");
     for (const [folder, name] of scripts) {
-      await page.addScriptTag({ path: path.join(root, "cards", folder, "frontend", name + ".js") });
+      await page.addScriptTag({ path: path.join(root, ...(folder ? ["cards", folder] : []), "frontend", name + ".js") });
     }
     const result = await run(page);
     if (errors.length) throw new Error(errors.join("; "));
@@ -42,7 +42,7 @@ module.exports = { name: "card-refresh", viewports: ["desktop"], async run(t, br
 
   const vacuum = await fixture(browser, [["vacuum_tools", "vacuum-rooms"]], page => page.evaluate(async () => {
     const popup = document.createElement("popup-card"), card = document.createElement("vacuum-rooms");
-    popup._c = { hash: "#clean" }; popup.append(card); document.body.append(popup);
+    popup._c = { hash: "#clean" }; popup._open = true; popup.append(card); document.body.append(popup);
     card.setConfig({ entity: "vacuum.test", map_entity: "select.map", floors: true });
     const data = (id, name) => ({ id, name, group: "Down" });
     let segments = [data(1, "Kitchen"), data(2, "Hall"), { id: 3, name: "Bedroom", group: "Up" }];
@@ -72,12 +72,21 @@ module.exports = { name: "card-refresh", viewports: ["desktop"], async run(t, br
     await settle();
     const reopened = reads === 2 && r.querySelector('[data-a="office"]') &&
       !r.querySelector('[data-a="hall"]') && !r.querySelector('[data-a="office"]').classList.contains("on");
-    card.remove();
-    segments = [data(2, "Hall")]; popup.append(card);
+    r.querySelector('[data-o="Up"]').click();
+    const locking = !!card._shield;
+    popup._open = false;
+    window.dispatchEvent(new CustomEvent("popup-card-closed", { detail: { hash: "#clean" } }));
+    const closed = locking && !card._shield;
+    rejectMap(new Error("Switch failed"));
     await settle();
-    return { rollback, reopened: reopened && reads === 3 && !!r.querySelector('[data-a="hall"]') };
+    const staysClosed = closed && !card._shield;
+    card.remove();
+    popup._open = true; segments = [data(2, "Hall")]; popup.append(card);
+    await settle();
+    return { rollback, staysClosed, reopened: reopened && reads === 3 && !!r.querySelector('[data-a="hall"]') };
   }));
   t.ok(vacuum.rollback, "a rejected vacuum map switch promptly unlocks the popup and restores selection");
+  t.ok(vacuum.staysClosed, "closing a vacuum popup removes its map-switch shield");
   t.ok(vacuum.reopened, "vacuum room mappings refresh on popup reopen and reconnect");
 
   const styles = await fixture(browser, [["card_styles", "card-styles"]], page => page.evaluate(async () => {
@@ -171,6 +180,34 @@ module.exports = { name: "card-refresh", viewports: ["desktop"], async run(t, br
   }));
   t.ok(alerts["alert-glance"], "alert counters unsubscribe and ignore old template results after reconfiguration");
   t.ok(alerts["alert-list"], "alert lists unsubscribe and ignore old template results after reconfiguration");
+
+  const display = await fixture(browser, [[null, "yadash-ev-card"], [null, "yadash-vacuum-card"]], page => page.evaluate(() => {
+    const name = "Car <East> & West";
+    const vacuum = document.createElement("yadash-vacuum-card");
+    vacuum.setConfig({entity:"vacuum.test"});
+    vacuum.hass = {states:{"vacuum.test":{state:"idle", attributes:{friendly_name:name, supported_features:32, fan_speed_list:['Quiet "A" & B']}}}};
+    const ev = document.createElement("yadash-ev-card");
+    ev.setConfig({battery:"sensor.car_battery", range:"sensor.range"});
+    ev.hass = {states:{"sensor.car_battery":{state:"58", attributes:{friendly_name:name}}, "sensor.range":{state:"260",attributes:{unit_of_measurement:"km & mi"}}}};
+    return vacuum.shadowRoot.querySelector(".n").textContent === name &&
+      vacuum.shadowRoot.querySelector("[data-fan]").dataset.fan === 'Quiet "A" & B' &&
+      ev.shadowRoot.querySelector(".n").textContent === name &&
+      ev.shadowRoot.querySelector(".r").textContent.includes("km & mi");
+  }));
+  t.ok(display, "EV and vacuum labels preserve punctuation as text and fan speed values");
+
+  const alertStates = await fixture(browser, [["alert_glance", "alert-glance"]], page => page.evaluate(() => {
+    const list = document.createElement("alert-list"), glance = document.createElement("alert-glance");
+    list.setConfig({entities:["sensor.errors", "sensor.warnings"]});
+    glance.setConfig({errors:"sensor.errors",warnings:"sensor.warnings"});
+    const errors = {state:"0",attributes:{items:[]}};
+    list.hass = glance.hass = {states:{"sensor.errors":errors}};
+    const unavailable = list.shadowRoot.textContent.includes("Some alert data is unavailable") &&
+      glance.shadowRoot.querySelector(".i").textContent.endsWith("–");
+    list.hass = glance.hass = {states:{"sensor.errors":errors, "sensor.warnings":{...errors}}};
+    return unavailable && list.shadowRoot.textContent.includes("All OK") && glance.shadowRoot.querySelector(".i").textContent === "0000";
+  }));
+  t.ok(alertStates, "alert cards distinguish missing sensor data from zero alerts");
 
   const weather = await fixture(browser, [["weather_cards", "weather-panel"], ["weather_cards", "weather-chart-card"]], page => page.evaluate(async () => {
     const handlers = [], connection = {

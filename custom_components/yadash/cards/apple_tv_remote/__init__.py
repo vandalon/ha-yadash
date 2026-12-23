@@ -89,6 +89,7 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
 
     @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/reconnect", vol.Required("entity_id"): cv.entity_id})
     @websocket_api.async_response
+    @websocket_api.require_admin
     async def ws_reconnect(hass_, connection, msg):
         """The core Apple TV integration can stay "not connected" (e.g. the Apple TV slept through a Home Assistant restart): then every
         command fails, turn_on included. When that is the case, reload its config entry (at most once every 30 s) so it connects again."""
@@ -112,6 +113,7 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
             await asyncio.sleep(0.5)
         connection.send_result(msg["id"], {"connected": _atv(hass_, msg["entity_id"]) is not None, "reloaded": True})
 
+    icon_lock = asyncio.Lock()
     muted_at: dict[str, float] = {}   # volume before mute, per Apple TV
     sessions: dict[str, TouchSession] = {}   # one running touch per Apple TV
 
@@ -133,6 +135,7 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
         ring = axis == "ring"   # round the rim: x is the distance along it, y is not used
         along = clamp_virtual(msg["x"], TOUCH_RING_RANGE) if ring or axis == "sweep" else clamp_virtual(msg["y"] if axis == "y" else msg["x"])   # ring and sweep (a circle that keeps going) may run far
         _LOGGER.debug("card %s %s=%s x=%s y=%s t=%.3f", action, axis, along, x, y, time.monotonic())   # what the card sent (debug log)
+        sess = None
         try:
             if action == "press":
                 old = sessions.get(eid)   # also a released touch that is still catching up: two streams at once would make the Apple TV jump
@@ -156,7 +159,8 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
                 else:
                     await sess.finish(along)   # stays registered until it has let go (a new press waits for that)
         except Exception as err:   # NotSupportedError (no Companion link), a lost connection, an older pyatv ...
-            sessions.pop(eid, None)
+            if sessions.get(eid) is sess:
+                sessions.pop(eid, None)
             connection.send_error(msg["id"], "not_supported" if type(err).__name__ == "NotSupportedError" else "failed", str(err) or type(err).__name__)
             return
         connection.send_result(msg["id"], {})
@@ -263,17 +267,19 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
         from .icons import wanted
         todo = [b for b in ids.values() if wanted(b, msg["apple"]) and b not in icon_index]   # stored before: no lookup at Apple
         found = await lookup_icons(session, todo, (hass_.config.country or "us").lower(), icon_cache, msg["apple"]) if todo else {}
-        local = await store_icons(hass_, session, found, icon_dir, icon_index)
-        now = time.time()
-        if todo:
-            icon_checked.update({b: now for b in todo if b in icon_index})
-            await hass_.async_add_executor_job(save_checked, icon_dir, dict(icon_checked))
+        async with icon_lock:
+            local = await store_icons(hass_, session, found, icon_dir, icon_index)
+            now = time.time()
+            if todo:
+                icon_checked.update({b: now for b in todo if b in icon_index})
+                await hass_.async_add_executor_job(save_checked, icon_dir, dict(icon_checked))
         old = [b for b in stale([b for b in ids.values() if wanted(b, msg["apple"])], icon_index, icon_checked, now) if b not in icon_refreshing]
         if old:   # weekly: check these at Apple again in the background (the card gets the stored copies right away)
             icon_refreshing.update(old)
             async def _refresh(old=old):
                 try:
-                    await refresh_icons(hass_, session, old, (hass_.config.country or "us").lower(), icon_dir, icon_index, icon_checked, msg["apple"], now)
+                    async with icon_lock:
+                        await refresh_icons(hass_, session, old, (hass_.config.country or "us").lower(), icon_dir, icon_index, icon_checked, msg["apple"], now)
                 finally:
                     icon_refreshing.difference_update(old)
             hass_.async_create_background_task(_refresh(), "apple_tv_remote icon refresh")

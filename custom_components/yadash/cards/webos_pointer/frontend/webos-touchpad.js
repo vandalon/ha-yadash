@@ -436,14 +436,23 @@ class WebosTouchpad extends HTMLElement {
     if (typeof IntersectionObserver === "function") { this._io && this._io.disconnect(); this._io = new IntersectionObserver(es => { const on = es.some(e => e.isIntersecting); if (on) { run(); this._poll(true, run); } else { this._poll(false); this._wakeOff(); this._dropSide(); } }); this._io.observe(this); }
     else this._poll(true, run);
     // app suspended (iOS): the side-channel socket dies silently but still reads OPEN, so pointer moves vanish until the card is rebuilt -> drop it on every hide/resume
-    if (!this._onHide) this._onHide = () => { if (document.visibilityState === "hidden") this._saveNow(); this._dropSide(); };
+    this._popupClosed = e => {
+      for (let n = this; n; n = n.parentNode || n.host) if (n.localName === "popup-card") {
+        if ((n._config || n._c)?.hash === e.detail?.hash) {
+          this._stopHolds(); this._volClose(); this._dropSide(); this._setAir(false);
+        }
+        break;
+      }
+    };
+    window.addEventListener("popup-card-closed", this._popupClosed);
+    if (!this._onHide) this._onHide = () => { if (document.visibilityState === "hidden") { this._stopHolds(); this._saveNow(); } this._dropSide(); };
     document.addEventListener("visibilitychange", this._onHide); window.addEventListener("pageshow", this._onHide); }
   // pointer traffic prefers the optional side channel (ws(s)://<host>:<side_port>/pointer as the page is http(s), own thread on HA); falls back to the HA websocket.
   // Opened only while the card is on screen (a remote pop-up that is open), closed when it leaves: no tries at all while no remote shows.
   // A dropped or failed connection is tried again soon (1.5 s), never minutes later.
   async _side() {
     const port = this._raw && this._raw.side_port != null ? this._raw.side_port : sidePort(this._hass), auth = this._hass && this._hass.auth;   // a port set in the card wins; else the one the server reports
-    if (!port || !auth || this._sideBusy || document.visibilityState === "hidden" || (this._sideWs && this._sideWs.readyState <= 1) || (this._sideFail && Date.now() - this._sideFail < 1500)) return;
+    if (!port || !auth || this._sideBusy || document.visibilityState === "hidden" || (this._sideWs && this._sideWs.readyState <= 1) || (this._sideFail && Date.now() - this._sideFail < (this._sideRetry || 1500))) return;
     const r = this.getBoundingClientRect(); if (!this.isConnected || !r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight) return;   // not on screen (a closed pop-up): no socket
     this._sideBusy = true;
     try {
@@ -453,15 +462,16 @@ class WebosTouchpad extends HTMLElement {
       const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.hostname + ":" + port + "/pointer"); this._sideWs = ws; this._sideReady = false;
       ws.onopen = () => ws.send(JSON.stringify({ auth: token, entity_id: this._c.entity }));
       let done = false;
-      ws.onmessage = e => { if (e.data === "ready" && this._sideWs === ws) { this._sideReady = true; this._sideFail = 0; this._sideMark(); } };
-      ws.onclose = ws.onerror = () => { if (done) return; done = true; if (!ws._dropped) this._sideFail = Date.now(); if (this._sideWs === ws) { this._sideReady = false; this._sideWs = null; this._sideMark(); } };
-    } catch (e) { this._sideFail = Date.now(); }
+      ws.onmessage = e => { if (e.data === "ready" && this._sideWs === ws) { this._sideReady = true; this._sideFail = this._sideRetry = 0; this._sideMark(); } };
+      ws.onclose = ws.onerror = () => { if (done) return; done = true; if (!ws._dropped) this._sideFailure(); if (this._sideWs === ws) { this._sideReady = false; this._sideWs = null; this._sideMark(); } };
+    } catch (e) { this._sideFailure(); }
     finally { this._sideBusy = false; }
   }
+  _sideFailure() { this._sideFail = Date.now(); this._sideRetry = this._sideRetry ? Math.min(30000, 2 * this._sideRetry) : 1500; }
   _dropSide() { const w = this._sideWs; this._sideWs = null; this._sideReady = false; if (w) { if (w.readyState === 0) { w._dropped = true; w.onopen = () => w.close(); } else { w.onclose = w.onerror = null; try { w.close(); } catch (e) {} } } this._sideMark(); }   // a socket still connecting closes once open (closing it now logs "closed before the connection is established")
   _sideMark() { const i = this.shadowRoot && this.shadowRoot.querySelector("#sidei"); if (i) i.classList.toggle("on", !!this._sideReady); }   // lightning bolt: only while the side channel is connected
   _poll(on, fn) { clearInterval(this._cornT); this._cornT = on ? setInterval(fn, 600) : 0; }
-  disconnectedCallback() { this._gearWatch(false); this._poll(false); if (this._io) { this._io.disconnect(); this._io = null; } this._wakeOff(); this._volClose(); if (this._air) this._setAir(false); document.removeEventListener("visibilitychange", this._onHide); window.removeEventListener("pageshow", this._onHide); this._dropSide(); this._saveNow(); }
+  disconnectedCallback() { this._stopHolds(); window.removeEventListener("popup-card-closed", this._popupClosed); this._gearWatch(false); this._poll(false); if (this._io) { this._io.disconnect(); this._io = null; } this._wakeOff(); this._volClose(); if (this._air) this._setAir(false); document.removeEventListener("visibilitychange", this._onHide); window.removeEventListener("pageshow", this._onHide); this._dropSide(); this._saveNow(); }
   // Quick settings (the cogwheel on the pad, settings_button): they change the card's own options in the dashboard, saved when the panel
   // closes (saving redraws the dashboard, which would close the panel). Needs an administrator. pointer / air / swipe = pointer_speed,
   // air_speed, swipe_step; rows = source_rows; the tiles shown and their order = source_order (and hide_sources).
@@ -612,10 +622,10 @@ class WebosTouchpad extends HTMLElement {
       if (!target.length) { this._say("Could not find this card in the dashboard to save"); return; }
       target.forEach(h => { Object.keys(h).forEach(k => delete h[k]); Object.assign(h, JSON.parse(JSON.stringify(this._raw))); });
       const current = await conn.sendMessagePromise({ type: "lovelace/config", url_path: url, force: false });
-      if (stableJson(current) !== before) { this._say("The dashboard changed. Reopen the remote and try again."); return; }
+      if (stableJson(current) !== before) { this._unsaved = true; this._say("The dashboard changed. Reopen the remote and try again."); return; }
       await conn.sendMessagePromise({ type: "lovelace/config/save", url_path: url, config: conf });
       this._saved = JSON.parse(JSON.stringify(this._raw));
-    } catch (e) { this._say("Saving the card's settings failed: " + (e && e.message || e)); }
+    } catch (e) { this._unsaved = true; this._say("Saving the card's settings failed: " + (e && e.message || e)); }
   }
   _prefsOpen(open) {
     const box = this.shadowRoot.querySelector("#prefs"); box.classList.toggle("on", open); this.classList.toggle("pedit", open); if (!open) { this._saveNow(); return; }
@@ -686,7 +696,10 @@ class WebosTouchpad extends HTMLElement {
     if (!this._isAdmin()) box.querySelectorAll("input, .pdrag").forEach(x => { x.disabled = true; x.style.pointerEvents = "none"; x.style.opacity = ".5"; });
   }
 
+  _stopHolds() { for (const stop of this._holdStops || []) stop(); }
   _build() {
+    this._stopHolds(); this._holdStops = [];
+    this._volClose(); this._vp = null;
     this.classList.remove("pedit");   // a rebuild closes the settings panel: the edit-mode look (x on the tiles) goes with it
     const c = this._c;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
@@ -790,14 +803,15 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
       const k = b.dataset.k;
       if (k !== "vup" && k !== "vdown") { b.onclick = () => { this._buzz(); this._send(k); }; return; }
       let t1, t2; const stop = () => { clearTimeout(t1); clearInterval(t2); t1 = t2 = null; };   // volume: hold = repeat (volume_repeat, _delay, _ms, _steps)
+      this._holdStops.push(stop);
       const num = (v, d, lo, hi) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
       b.onpointerdown = e => {
-        if (e.button) return; this._buzz(); this._send(k); stop();
+        if (e.button || !e.isPrimary) return; this._buzz(); this._send(k); stop();
         const c = this._c || {}; if (c.volume_repeat === false) return;
         const steps = Math.round(num(c.volume_repeat_steps, 1, 1, 10)), ms = num(c.volume_repeat_ms, 200, 50, 2000);
         t1 = setTimeout(() => { t2 = setInterval(() => { for (let i = 0; i < steps; i++) this._send(k); }, ms); }, num(c.volume_repeat_delay, 400, 100, 3000));
       };
-      ["pointerup", "pointerleave", "pointercancel"].forEach(ev => b.addEventListener(ev, stop));
+      ["pointerup", "pointerleave", "pointercancel"].forEach(ev => b.addEventListener(ev, e => { if (e.isPrimary) stop(); }));
       b.onclick = e => { if (e.detail === 0) { this._buzz(); this._send(k); } };   // keyboard (Enter / Space): one step; a pointer press was already sent on pointerdown
       b.oncontextmenu = e => e.preventDefault();
     });
@@ -871,7 +885,13 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     const t0 = Date.now();
     this._onWait = setInterval(() => { if (on()) { clearInterval(this._onWait); setTimeout(fn, 1500); } else if (Date.now() - t0 > 20000) clearInterval(this._onWait); }, 500);
   }
-  _svc(d, s, data = {}) { if (this._hass) this._hass.callService(d, s, { entity_id: this._c.entity, ...data }); }
+  _svc(d, s, data = {}) {
+    this._hass?.callService(d, s, { entity_id: this._c.entity, ...data }).catch(e => {
+      if (Date.now() - (this._serviceErrorAt || 0) < 3000) return;
+      this._serviceErrorAt = Date.now();
+      this._say("LG TV: " + (e?.message || "command failed"));
+    });
+  }
   _buzz() {
     if (!this._c.haptics) return;
     try { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); } catch (e) {}
@@ -907,7 +927,8 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     $("#air").style.display = show && c.air_pointer ? "flex" : "none";
     if (!show && this._air) this._setAir(false);
     const want = show && this._ptrPref;
-    if (want !== !!this._ptr) this._setPtr(want, false);
+    this._setPtr(want, false);
+    $("#air").classList.toggle("on", !!this._air);
     $("#pwr").classList.toggle("off", !!st && st.state === "off");
     { const lvl = this._volLevel(), vs = this._sliderOn() && lvl !== null;   // volume slider button instead of volume - / +
     if (this._dyn && this._vsLast !== vs) { this._vsLast = vs; this._applyRows(); }   // button_rows: the layout follows the slider / volume - + choice
@@ -930,7 +951,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     $("#chn").textContent = live && st.attributes.media_title ? st.attributes.media_title : "";
     $("#chn").style.display = $("#chn").textContent ? "" : "none";   // _sizePad gives its space to the touchpad while it is hidden
     // zap buttons: the configured channels first (pinned), then your channel list
-    if (!this._srvT) this._fetchSrv();   // your channel list lives on the server (shared by all devices; filled by the scan, edited in the editor)
+    if (!this._srv) this._fetchSrv();   // your channel list lives on the server (shared by all devices; filled by the scan, edited in the editor)
     const pinned = (Array.isArray(c.channels) ? c.channels : []).map(x => typeof x === "string" || typeof x === "number" ? { name: String(x) } : x).filter(x => x && (x.name || x.number));
     const have = new Set(pinned.map(x => String(x.name || "").toLowerCase()));
     const mine = ((this._srv && this._srv.list) || []).filter(x => x.name && x.enabled !== false && !have.has(x.name.toLowerCase())).map(x => ({ name: x.name, number: x.number || "", own: true }));

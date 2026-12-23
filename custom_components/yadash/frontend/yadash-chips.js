@@ -205,7 +205,7 @@ ha-card { box-sizing: border-box; height: var(--chip-height); min-width: var(--c
 .cloud-back { fill: var(--weather-icon-cloud-back-color, #d4d4d4); } .cloud-front { fill: var(--weather-icon-cloud-front-color, #f9f9f9); }`;
   const TPL_CSS = `yadash-chip { cursor: pointer; } ha-state-icon { color: var(--color); } ha-state-icon.inactive { color: inherit; }`;
   const B_ = new Set(["partlycloudy","cloudy","fog","windy","windy-variant","hail","rainy","snowy","snowy-rainy","pouring","lightning","lightning-rainy"]), Y_ = new Set(["hail","rainy","pouring"]), W_ = new Set(["windy","windy-variant"]), K_ = new Set(["snowy","snowy-rainy"]), C_ = new Set(["lightning","lightning-rainy"]);
-const weatherSvg = t => `
+const weatherSvg = (t, night = false) => `
   <svg
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 17 17"
@@ -222,7 +222,7 @@ const weatherSvg = t => `
             d="m 13.502891,11.382935 c -1.011285,1.859223 -2.976664,3.121381 -5.2405751,3.121381 -3.289929,0 -5.953329,-2.663833 -5.953329,-5.9537625 0,-2.263911 1.261724,-4.228856 3.120948,-5.240575 -0.452782,0.842738 -0.712753,1.806363 -0.712753,2.832381 0,3.289928 2.663833,5.9533275 5.9533291,5.9533275 1.026017,0 1.989641,-0.259969 2.83238,-0.712752"
           />
         `:""}
-  ${"partlycloudy"===t&&e?`
+  ${"partlycloudy"===t&&night?`
           <path
             class="moon"
             d="m14.981 4.2112c0 1.9244-1.56 3.4844-3.484 3.4844-1.9244 0-3.4844-1.56-3.4844-3.4844s1.56-3.484 3.4844-3.484c1.924 0 3.484 1.5596 3.484 3.484"

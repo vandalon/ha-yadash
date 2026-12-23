@@ -75,14 +75,17 @@ class BlindDualCard extends HTMLElement {
         else [this._c.entity_top, this._c.entity_bottom].forEach(e => this._hass.callService("cover", "stop_cover", { entity_id: e }));
       }));
       const num = (id, which) => r.getElementById(id).addEventListener("change", ev => {
+        const entity = which === "t" ? this._c.entity_top : this._c.entity_bottom;
+        if (!ev.target.value.trim() || this._pos(entity) == null) { this._draw(); return; }
         let v = Math.round(Number(ev.target.value)); if (isNaN(v)) return; v = Math.min(100, Math.max(0, v));
         const other = this._pos(which === "t" ? this._c.entity_bottom : this._c.entity_top);
-        v = Math.min(v, 100 - other);
-        this._hass.callService("cover", "set_cover_position", { entity_id: which === "t" ? this._c.entity_top : this._c.entity_bottom, position: v });
+        v = Math.min(v, 100 - (other ?? 0));
+        this._hass.callService("cover", "set_cover_position", { entity_id: entity, position: v });
       });
       num("it", "t"); num("ib", "b");
       r.getElementById("all").addEventListener("click", () => {
         const pt = this._pos(this._c.entity_top), pb = this._pos(this._c.entity_bottom);
+        if (pt == null || pb == null) return;
         (this._c.group || []).forEach(g => {
           this._hass.callService("cover", "set_cover_position", { entity_id: g.entity_top, position: pt });
           this._hass.callService("cover", "set_cover_position", { entity_id: g.entity_bottom, position: pb });
@@ -91,7 +94,7 @@ class BlindDualCard extends HTMLElement {
       ["ht", "hb"].forEach(id => {
         const h = r.getElementById(id);
         h.addEventListener("click", ev => ev.stopPropagation());
-        h.addEventListener("pointerdown", ev => { this._over = null; this._drag = id; h.setPointerCapture(ev.pointerId); ev.preventDefault(); });
+        h.addEventListener("pointerdown", ev => { if (!ev.isPrimary || ev.button !== 0 || this._pos(id === "ht" ? this._c.entity_top : this._c.entity_bottom) == null) return; this._over = null; this._drag = id; h.setPointerCapture(ev.pointerId); ev.preventDefault(); });
         h.addEventListener("pointermove", ev => { if (this._drag === id) this._move(ev); });
         h.addEventListener("pointerup", ev => { if (this._drag === id) this._end(ev); });
         const cancel = () => { if (this._drag === id) { this._drag = this._over = null; this._draw(); } };
@@ -113,35 +116,36 @@ class BlindDualCard extends HTMLElement {
     this.shadowRoot.getElementById("n").textContent = c.name || "Blind";
   }
   set hass(h) { const t = hassTrack(this, h, this._c); if (!t) return; this._hass = t; if (!this._drag) this._draw(); else this.__ht = null; }   // redraw only when its blinds changed
-  _pos(e) { const s = this._hass && this._hass.states[e]; const p = s && s.attributes.current_position; return typeof p === "number" ? p : (s && s.state === "closed" ? 0 : 100); }
+  _pos(e) { const s = this._hass && this._hass.states[e]; if (!s || s.state === "unavailable" || s.state === "unknown") return null; const p = s.attributes.current_position; return Number.isFinite(p) ? p : (s.state === "closed" ? 0 : 100); }
   _draw(over) {
     if (!this._hass || !this.shadowRoot) return;
     const r = this.shadowRoot, c = this._c;
     const pt = over && over.t != null ? over.t : this._pos(c.entity_top);
     const pb = over && over.b != null ? over.b : this._pos(c.entity_bottom);
     // top rail sits just inside the window's top edge, bottom rail inside the bottom edge; fabric hangs between them
-    r.getElementById("ft").style.cssText = `top:calc(${pt}% + 5px);bottom:calc(${pb}% + 5px)`;
-    r.getElementById("ht").style.cssText = `top:${pt}%`;
-    r.getElementById("hb").style.cssText = `bottom:${pb}%`;
+    r.getElementById("ft").style.cssText = `top:calc(${pt ?? 0}% + 5px);bottom:calc(${pb ?? 0}% + 5px)`;
+    r.getElementById("ht").style.cssText = pt == null ? "visibility:hidden" : `top:${pt}%`;
+    r.getElementById("hb").style.cssText = pb == null ? "visibility:hidden" : `bottom:${pb}%`;
     const it = r.getElementById("it"), ib = r.getElementById("ib");
-    if (r.activeElement !== it) it.value = pt;
-    if (r.activeElement !== ib) ib.value = pb;
+    it.disabled = pt == null; ib.disabled = pb == null;
+    if (r.activeElement !== it) it.value = pt ?? "";
+    if (r.activeElement !== ib) ib.value = pb ?? "";
     const closed = pt === 0 && pb === 0;
-    r.getElementById("s").textContent = closed ? "Closed" : c.compact ? "Open" : `Open · ${pt}% / ${pb}%`;
+    r.getElementById("s").textContent = pt == null || pb == null ? "Position unavailable" : closed ? "Closed" : c.compact ? "Open" : `Open · ${pt}% / ${pb}%`;
     r.getElementById("ico").setAttribute("icon", closed ? "mdi:blinds" : "mdi:blinds-open");
     r.getElementById("all").style.display = (this._c.group || []).length ? "" : "none";
   }
   _frac(ev) { const b = this.shadowRoot.getElementById("w").getBoundingClientRect(); return Math.min(1, Math.max(0, (ev.clientY - b.top) / b.height)); }
   _move(ev) {
     const f = Math.round(this._frac(ev) * 100), o = {};
-    if (this._drag === "ht") o.t = Math.min(f, 100 - this._pos(this._c.entity_bottom));
-    else o.b = Math.min(100 - f, 100 - this._pos(this._c.entity_top));
+    if (this._drag === "ht") o.t = Math.min(f, 100 - (this._pos(this._c.entity_bottom) ?? 0));
+    else o.b = Math.min(100 - f, 100 - (this._pos(this._c.entity_top) ?? 0));
     this._over = o; this._draw(o);
   }
   _end() {
     const o = this._over || {}, d = this._drag; this._drag = null;
-    if (d === "ht" && o.t != null) this._hass.callService("cover", "set_cover_position", { entity_id: this._c.entity_top, position: o.t });
-    if (d === "hb" && o.b != null) this._hass.callService("cover", "set_cover_position", { entity_id: this._c.entity_bottom, position: o.b });
+    if (d === "ht" && o.t != null && this._pos(this._c.entity_top) != null) this._hass.callService("cover", "set_cover_position", { entity_id: this._c.entity_top, position: o.t });
+    if (d === "hb" && o.b != null && this._pos(this._c.entity_bottom) != null) this._hass.callService("cover", "set_cover_position", { entity_id: this._c.entity_bottom, position: o.b });
     this._over = null;
   }
   getCardSize() { return this._c && this._c.compact ? 3 : 4; }

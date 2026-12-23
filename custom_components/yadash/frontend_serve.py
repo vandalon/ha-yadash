@@ -34,8 +34,13 @@ def _view(url: str, path: Path) -> HomeAssistantView:
 
         async def get(self, request: web.Request) -> web.StreamResponse:
             v = request.query.get("v") if request is not None else None
-            if v and v == await asyncio.get_running_loop().run_in_executor(None, current):
-                return web.FileResponse(path, headers={"Cache-Control": _IMMUTABLE})
+            if v:
+                try:
+                    current_version = await asyncio.get_running_loop().run_in_executor(None, current)
+                except FileNotFoundError:
+                    return web.Response(status=404, headers={"Cache-Control": "no-store"})
+                if v == current_version:
+                    return web.FileResponse(path, headers={"Cache-Control": _IMMUTABLE})
             return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
 
     _File.url = url

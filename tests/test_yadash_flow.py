@@ -490,3 +490,21 @@ def test_bad_stored_list_values_never_fail_a_regenerate():
     rooms = {r: {"hidden": True} for r in ("living", "kitchen", "bedroom")}
     assert T.gen({"rooms": rooms, "home": {"hidden": True}})["config"]   # the regenerate survives
     assert T.gen({"rooms": rooms, "home": {"hidden": ["people"]}})["config"]
+
+
+def test_motion_change_keeps_its_value_with_default_alert_exceptions():
+    cf = _load()
+    room = {"motion": ["binary_sensor.old"]}
+    defaults = {"motion": ["binary_sensor.found"], "alert_exclude": []}
+    edited = cf.tile_apply(room, {"motion": ["binary_sensor.new"], "alert_exclude": []}, defaults)
+    assert edited["motion"] == ["binary_sensor.new"]
+    assert cf.tile_apply({"motion": []}, {"name": "Hall"}, defaults)["motion"] == []
+
+
+def test_dark_background_can_follow_light():
+    cf = _load()
+    from hdflow.engine.backgrounds import view_background
+    saved = cf.settings_apply({}, "style", {"background_dark_preset": "same"})
+    options = {**cf.GENERAL, **saved["general"]}
+    assert view_background(options) == (options["background"], None)
+    assert _shown(next(k for k in cf.settings_fields(saved, "style") if k.schema == "background_dark_preset")) == "same"

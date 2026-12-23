@@ -92,7 +92,8 @@
       this._live = this._live || new Set();
       this._queue = this._queue || new Map();   // chat id -> texts waiting for the pending reply
       this._aborts = this._aborts || new Map();
-      this._watching = this._watching || new Set();
+      this._cancelVoice();
+      this._watching = this._watching || new Map();
       this._build();
       this._booted = false;
       if (this._hass) this._boot();
@@ -100,10 +101,20 @@
     set hass(h) {
       const first = !this._hass;
       this._hass = h;
+      if (this.isConnected) this._bindReady();
       if (first && this._c) this._boot();
     }
 
     connectedCallback() {
+      this._bindReady();
+      this._popClosed = e => {
+        for (let node = this; node; node = node.parentNode || node.host) {
+          if (node.localName !== "popup-card") continue;
+          if ((node._config || node._c)?.hash === e.detail?.hash) this._cancelVoice();
+          break;
+        }
+      };
+      window.addEventListener("popup-card-closed", this._popClosed);
       this._vis = () => { if (document.visibilityState === "visible" && this._booted) this._sync(); };
       document.addEventListener("visibilitychange", this._vis);
       window.addEventListener("focus", this._vis);
@@ -113,7 +124,7 @@
         this._io = new IntersectionObserver(es => {
           const e = es[es.length - 1], now = e.isIntersecting && e.intersectionRect.height > 50;
           if (now && !shown) { if (listen) this.startListening(); else this.focusInput(); }
-          else if (!now && shown && this._rec) this._recDone(this._rec);
+          else if (!now && shown) this._cancelVoice();
           shown = now;
         });
         this._io.observe(this);
@@ -121,12 +132,15 @@
     }
     startListening() {   // open the mic once the chats are loaded (used for the Assist button with start_listening)
       const t0 = Date.now();
-      const go = () => { if (this._booted) { if (!this._rec) this._micToggle(); } else if (Date.now() - t0 < 4000) setTimeout(go, 150); };
+      const token = this._voiceStart = {};
+      const go = () => { if (this._voiceStart !== token || !this.isConnected) return; if (this._booted) { if (!this._rec) this._micToggle(); } else if (Date.now() - t0 < 4000) setTimeout(go, 150); };
       go();
     }
     focusInput() { const ta = this._q("textarea"); if (ta) ta.focus({ preventScroll: true }); }
     disconnectedCallback() {
-      if (this._rec) this._recDone(this._rec);
+      this._cancelVoice();
+      this._bindReady(null);
+      window.removeEventListener("popup-card-closed", this._popClosed);
       document.removeEventListener("visibilitychange", this._vis);
       window.removeEventListener("focus", this._vis);
       if (this._io) { this._io.disconnect(); this._io = null; }
@@ -372,15 +386,33 @@
       this._saveSoon(); this._flush();   // persist right away: other devices / a reopened window see the pending reply
       this._watch(ch.id, r.job_id);
     }
+    _bindReady(connection = this._hass?.connection) {
+      if (connection === this._jobConnection) return;
+      this._jobConnection?.removeEventListener("ready", this._onReady);
+      this._watching?.forEach(end => end());
+      this._jobConnection = connection;
+      if (!connection) return;
+      this._onReady = () => {
+        this._watching?.forEach(end => end());
+        if (this._data) this._resume();
+      };
+      connection.addEventListener("ready", this._onReady);
+      if (this._data) this._resume();
+    }
     _resume() { for (const ch of this._data.chats) for (const m of ch.m) if (m.jid) this._watch(ch.id, m.jid); }
     _watch(chId, jid) {
       if (this._watching.has(jid) || !this._hass) return;
-      this._watching.add(jid);
       let unsub = null, ended = false;
-      const end = () => { ended = true; this._watching.delete(jid); if (unsub) unsub(); };
+      const end = () => {
+        if (ended) return;
+        ended = true;
+        this._watching.delete(jid);
+        if (unsub) unsub();
+      };
+      this._watching.set(jid, end);
       const find = () => { const ch = this._data.chats.find(c => c.id === chId); return ch && { ch, msg: ch.m.find(m => m.jid === jid) }; };
       this._hass.connection.subscribeMessage(ev => {
-        if (!ev || ev.status === "running") return;
+        if (ended || !ev || ev.status === "running") return;
         end();
         const f = find();
         if (!f || !f.msg) return;
@@ -392,7 +424,8 @@
           f.ch.cid = ev.conversation_id || f.ch.cid;
         } else { f.msg.e = true; f.msg.t = ev.error || this._s.error; }
         this._settle(f.ch);
-      }, { type: "chat_assistant/job", job_id: jid }).then(u => { unsub = u; if (ended) u(); }, async () => {
+      }, { type: "chat_assistant/job", job_id: jid }, { resubscribe: false }).then(u => { unsub = u; if (ended) u(); }, async () => {
+        if (ended) return;
         end();
         this._merge(await this._remote());   // another device may already have stored the finished reply
         const f = find();
@@ -477,15 +510,26 @@
       clearTimeout(this._ft);
       this._ft = setTimeout(() => this._renderMic(), 3000);
     }
+    _cancelVoice() {
+      this._voiceStart = this._opening = null;
+      if (this._rec) this._recDone(this._rec, null, true);
+    }
     async _micToggle() {
       if (this._rec) { this._recEnd(this._rec); return; }
       if (!this._canSpeak() || !this._hass || this._opening) return;
       const pid = this._pipelineOf(this._chat);
       let stream;
-      this._opening = true;   // start_listening and the Assist button can both ask at once
+      const request = this._opening = {};   // start_listening and the Assist button can both ask at once
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
-      catch (e) { this._flash(this._s.mic_denied); return; }
-      finally { this._opening = false; }
+      catch (e) {
+        if (this._opening === request) { this._opening = null; this._flash(this._s.mic_denied); }
+        return;
+      }
+      if (this._opening !== request || !this.isConnected) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      this._opening = null;
       const Ctx = window.AudioContext || window.webkitAudioContext;
       const ctx = new Ctx();
       if (ctx.state === "suspended") ctx.resume().catch(() => {});   // opened without a tap (start_listening)
@@ -513,10 +557,12 @@
         try {
           const code = "class R extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('ca-rec',R)";
           const url = URL.createObjectURL(new Blob([code], { type: "application/javascript" }));
-          await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+          try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+          if (rec.finished) return;
           node = new AudioWorkletNode(ctx, "ca-rec");
           node.port.onmessage = e => onChunk(e.data);
         } catch (e) {   // older browsers: ScriptProcessor
+          if (rec.finished) return;
           node = ctx.createScriptProcessor(4096, 1, 1);
           node.onaudioprocess = e => onChunk(new Float32Array(e.inputBuffer.getChannelData(0)));
         }
@@ -561,7 +607,7 @@
       this._q(".mic").classList.remove("rec");
       this._q("textarea").placeholder = "…";
     }
-    _recDone(rec, err) {
+    _recDone(rec, err, cancelled = false) {
       if (rec.finished) return;
       rec.finished = true;
       clearTimeout(rec.guard); clearTimeout(rec.kill);
@@ -571,6 +617,7 @@
       if (rec.unsub) rec.unsub();
       if (this._rec === rec) this._rec = null;
       this._renderMic();
+      if (cancelled) return;
       if (err) { this._flash(String(err)); return; }
       if (!rec.text) { this._flash(this._s.no_speech); return; }
       if (this._c.voice_auto_send !== false) this._send(rec.text);

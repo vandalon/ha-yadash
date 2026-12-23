@@ -190,10 +190,19 @@ const sfOpen = (it, domains) => it && it.ma && !it.sonos_fav && /^library:\/\//.
 const sfQ = x => String(x == null ? "" : x).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));   // the one escape helper for text and attribute values
 window.__sfu = window.__sfu || (u => { u = String(u || ""); return /^(https?:\/\/|\/(?!\/))/i.test(u) ? u : ""; });   // a cover URL: http(s) or a path on this server, nothing else
 window.yadashArt = window.yadashArt || (() => {   // album art through Home Assistant's art cache (/api/yadash/art, cards/sonos_cards/art_cache.py): fetched once, shared by every browser. Until the key is known, or with the cache off: the cover's own url
-  const A = { k: null, on: false, p: null }, Z = [100, 200, 300, 600, 1000];
+  const A = { k: null, on: false, p: null, expires: 0, refresh: 0 }, Z = [100, 200, 300, 600, 1000];
   const ok = /^(\/api\/(media_player_proxy|image_proxy)\/|https?:\/\/[\w.-]+(:\d+)?\/imageproxy|https:\/\/([\w-]+\.)*(mzstatic\.com|scdn\.co|spotifycdn\.com|tidal\.com|dzcdn\.net|ytimg\.com|ggpht\.com|googleusercontent\.com|lastfm\.freetls\.fastly\.net|theaudiodb\.com|fanart\.tv|coverartarchive\.org|archive\.org)\/)/i;   // the same hosts as the server's allow list, and Music Assistant's image proxy (the server checks it is Music Assistant's own address)
-  const f = (u, px) => { u = String(u || ""); if (!A.on || !ok.test(u)) return u; const s = px ? Z.find(z => z >= px) || 1000 : 0; return "/api/yadash/art?s=" + s + "&k=" + A.k + "&u=" + encodeURIComponent(u); };
-  f.init = h => { if (A.p || !h || !h.connection) return A.p; A.p = h.connection.sendMessagePromise({ type: "yadash/art_key" }).then(r => { A.k = r && r.key; A.on = !!(r && r.on && r.key); return A.on; }).catch(() => false); return A.p; };   // resolves true once the cache is usable
+  const f = (u, px) => { u = String(u || ""); if (!A.on || Date.now() >= A.expires || !ok.test(u)) return u; const s = px ? Z.find(z => z >= px) || 1000 : 0; return "/api/yadash/art?s=" + s + "&k=" + A.k + "&u=" + encodeURIComponent(u); };
+  f.init = h => {
+    if (A.p || !h?.connection || Date.now() < A.refresh) return A.p;
+    A.p = h.connection.sendMessagePromise({ type: "yadash/art_key" }).then(r => {
+      A.k = r?.key; A.on = !!(r?.on && r.key);
+      A.expires = Date.now() + (Number(r?.expires_in) || 1800) * 1000;
+      A.refresh = Date.now() + (A.on ? Math.max(10_000, A.expires - Date.now() - 60_000) : 60_000);
+      return A.on;
+    }).catch(() => { A.refresh = Date.now() + 30_000; return false; }).finally(() => { A.p = null; });
+    return A.p;
+  };
   return f;
 })();
 const sfTag = (it, c, domains) => {   // the chip carries its MA domain (data-d) or, for a library item not looked up yet, its uri (data-u): the text is redone once the names / services are known
@@ -246,7 +255,7 @@ class SonosFavorites extends HTMLElement {
     }
     if (top <= 0 || top > lim - 100) return; g.style.maxHeight = Math.max(120, lim - top - gap) + "px"; }; this._fitE = () => { cancelAnimationFrame(this._fitR); this._fitR = requestAnimationFrame(() => this._fit()); };   // no polling: the card resizing (opened, re-rendered, grid fitted), the window resizing and the pop-up's own event re-fit it
     this._fitO = typeof ResizeObserver === "function" ? new ResizeObserver(this._fitE) : null; if (this._fitO) this._fitO.observe(this); window.addEventListener("popup-card-room", this._fitE); window.addEventListener("resize", this._fitE); this._fitE(); }
-  disconnectedCallback() { cancelAnimationFrame(this._fitR); if (this._fitO) this._fitO.disconnect(); window.removeEventListener("popup-card-room", this._fitE); window.removeEventListener("resize", this._fitE); if (SonosFavorites._all) SonosFavorites._all.delete(this); }
+  disconnectedCallback() { this._dsw?.(); this._dsw = null; cancelAnimationFrame(this._fitR); if (this._fitO) this._fitO.disconnect(); window.removeEventListener("popup-card-room", this._fitE); window.removeEventListener("resize", this._fitE); if (SonosFavorites._all) SonosFavorites._all.delete(this); }
   set hass(h) {
     window.yadashArt.init(h);   // the album art cache key, once per page
     const previous = this._h;
@@ -773,7 +782,11 @@ class SonosFavorites extends HTMLElement {
     const big = u => u.replace("100x100bb", "600x600bb");
     const put = (it, u) => { u = window.__sfu(window.yadashArt(u, 300)); if (!u) return; const P = SonosFavorites._pend || (SonosFavorites._pend = []); P.push(() => { const i = list.indexOf(it), t = g.isConnected && g.querySelector(`.t[data-i="${i}"]`), ph = t && t.querySelector(".ph"); if (ph) ph.outerHTML = `<img src="${sfQ(u)}" alt="" style="${window.__sfbg(it.title)}" decoding="async" onerror="__sfie(this)">`; });
       if (!SonosFavorites._pt) { const fl = () => { if (Date.now() - (SonosFavorites._scr || 0) < 300) { SonosFavorites._pt = setTimeout(fl, 300); return; } SonosFavorites._pt = 0; const w = SonosFavorites._pend.splice(0); requestAnimationFrame(() => w.forEach(f => f())); }; SonosFavorites._pt = setTimeout(fl, 300); } };   // covers are applied in one batch, never while the list is being scrolled
-    const q = SonosFavorites._aq || (SonosFavorites._aq = Promise.resolve());   // serial queue shared by all renders
+    const enqueue = fetchArt => {
+      const job = (SonosFavorites._aq || Promise.resolve()).then(fetchArt);
+      SonosFavorites._aq = job.catch(() => {});
+      return job;
+    };
     const cc = String((this._h && this._h.config && this._h.config.country) || "us").toLowerCase();   // the store of the HA home country
     const J = u => fetch(u + "&country=" + cc).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
     const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -783,7 +796,7 @@ class SonosFavorites extends HTMLElement {
       const k = "A|" + n(artist);
       if (C[k] && !force) return Promise.resolve(C[k]);
       if (I[k]) return I[k];
-      return (I[k] = q.then(async () => {
+      return (I[k] = enqueue(async () => {
         if (!live() && !force) return C[k] || {};   // stale: do not spend an iTunes call on something no longer shown
         const s = (await J("https://itunes.apple.com/search?media=music&entity=musicArtist&limit=5&term=" + encodeURIComponent(artist))).results || [];
         const a = s.find(x => n(x.artistName) === n(artist)); if (!a) return (C[k] = {});
@@ -795,7 +808,7 @@ class SonosFavorites extends HTMLElement {
     const album1 = (artist, it) => {   // one album the artist lookup did not list: a single search (compilations, regional releases); cached, also the misses
       const k = "B|" + n(artist) + "|" + n(it.title);
       if (k in C) return Promise.resolve(C[k]);
-      return q.then(async () => {
+      return enqueue(async () => {
         if (!live()) return "";
         const r = ((await J("https://itunes.apple.com/search?media=music&entity=album&limit=8&term=" + encodeURIComponent(artist + " " + it.title))).results || []).find(x => x.artworkUrl100 && n(x.collectionName) === n(it.title) && n(x.artistName).includes(n(artist).slice(0, 6)));
         C[k] = r ? big(r.artworkUrl100) : ""; save(); return C[k];
@@ -822,7 +835,7 @@ class SonosFavorites extends HTMLElement {
     list.filter(it => !it.thumbnail && it.kind === "track").slice(0, 12).forEach(it => {   // songs in mixed lists: single search, matched on track name
       const artist = String(it.sub || "").split(" · ")[0], k = "T|" + n(it.title) + "|" + n(artist);
       if (C[k]) return put(it, C[k]);
-      q.then(() => J("https://itunes.apple.com/search?media=music&limit=8&entity=song&term=" + encodeURIComponent(it.title + " " + artist)).then(j => { const r = (j.results || []).find(x => n(x.trackName) === n(it.title) && n(x.artistName).includes(n(artist).slice(0, 6))); C[k] = r ? big(r.artworkUrl100) : ""; save(); put(it, C[k]); }).catch(() => { /* offline */ }));
+      enqueue(() => live() && J("https://itunes.apple.com/search?media=music&limit=8&entity=song&term=" + encodeURIComponent(it.title + " " + artist)).then(j => { const r = (j.results || []).find(x => n(x.trackName) === n(it.title) && n(x.artistName).includes(n(artist).slice(0, 6))); C[k] = r ? big(r.artworkUrl100) : ""; save(); put(it, C[k]); }).catch(() => { /* offline */ }));
     });
   }
   _prefetch() {   // once the first chip shows: the covers of the other chips load in the background, so switching chips is instant
@@ -943,9 +956,9 @@ class SonosFavorites extends HTMLElement {
       const set = (dx, ms) => { card.style.transition = ms ? `transform ${ms}ms ease-out, opacity ${ms}ms ease-out` : "none"; card.style.transform = dx ? `translateX(${dx}px)` : ""; card.style.opacity = dx ? String(Math.max(.25, 1 - Math.abs(dx) / 320)) : ""; };
       const reset = () => { if (drag) set(0, 180); drag = false; x0 = null; };
       const o = { capture: true, passive: true };
-      const fn = [e => { x0 = !this._s || e.touches.length !== 1 || skip(e.composedPath()) ? null : e.touches[0].clientX; y0 = e.touches[0].clientY; drag = false; },
+      const fn = [e => { x0 = !this._s || !sfShown(this) || e.touches.length !== 1 || skip(e.composedPath()) ? null : e.touches[0].clientX; y0 = e.touches[0].clientY; drag = false; },
         e => { if (x0 == null) return; const t = e.touches[0], dx = t.clientX - x0, dy = t.clientY - y0; if (!drag && Math.abs(dx) > 12 && Math.abs(dx) > 1.5 * Math.abs(dy)) drag = true; if (drag) set(dx * .85, 0); },
-        e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = Math.abs(e.changedTouches[0].clientY - y0), go = drag && this._s && Math.abs(dx) > 70 && dy < 60; x0 = null; if (!go) return reset(); drag = false; haptic(); const dir = dx < 0 ? -1 : 1; set(dir * innerWidth * .7, 140); setTimeout(() => { goBack(); set(-dir * 36, 0); requestAnimationFrame(() => requestAnimationFrame(() => set(0, 200))); }, 140); },
+        e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = Math.abs(e.changedTouches[0].clientY - y0), go = drag && this._s && Math.abs(dx) > 70 && dy < 60; x0 = null; if (!go) return reset(); drag = false; haptic(); const dir = dx < 0 ? -1 : 1; set(dir * innerWidth * .7, 140); setTimeout(() => { if (!sfShown(this) || !card.isConnected) return; goBack(); set(-dir * 36, 0); requestAnimationFrame(() => requestAnimationFrame(() => set(0, 200))); }, 140); },
         reset];
       ["touchstart", "touchmove", "touchend", "touchcancel"].forEach((n, i) => host.addEventListener(n, fn[i], o));
       return () => ["touchstart", "touchmove", "touchend", "touchcancel"].forEach((n, i) => host.removeEventListener(n, fn[i], o));
@@ -1286,7 +1299,7 @@ class SonosFavorites extends HTMLElement {
     if ((this._groups || []).length && !this._groups.includes(this._f)) this._f = this._groups[0];   // a remembered chip that is not there (any more): the first one, not an empty list
     if ((this._groups || []).length > 1 && !items.some((i) => i.group === this._f)) this._f = this._groups.find((g) => items.some((i) => i.group === g)) || this._f;   // the chip has nothing: the first one that has
     const shown = this._f === "all" ? items : items.filter(i => i.group === this._f);
-    const chips = (this._groups || []).map(g => `<button class="chip ${g === this._f ? "on" : ""}" data-g="${g}">${g.replace(/^MA /, "")}</button>`).join("");
+    const chips = (this._groups || []).map(g => `<button class="chip ${g === this._f ? "on" : ""}" data-g="${sfQ(g)}">${sfQ(g.replace(/^MA /, ""))}</button>`).join("");
     const sq = this._me() ? `<button class="sbar" data-search><ha-icon icon="mdi:magnify"></ha-icon><span class="${(this._q || "").trim() ? "" : "ph0"}">${String((this._q || "").trim() || "Search").replace(/[<&]/g, c => c === "<" ? "&lt;" : "&amp;")}</span></button>` : "";   // shows the latest query, opens the full search
     const cont = it => !!it.sonos_list || (it.ma || (it = it.ma_it)) && it.ma && /^[^:]+:\/\/(album|playlist)\/(?!ra\.)/.test(it.media_content_id || "");   // opens a view; everything else plays on tap and gets a big play button
     const pm = it => it.ma && ["track", "station", "album", "playlist"].includes(it.kind);   // Music Assistant items with the play options menu
@@ -1396,8 +1409,13 @@ class SonosRadioBanner extends HTMLElement {
     const on = st && ps && (ps.state === "playing" || ps.state === "paused") && (inp || radio || (!a.entity_picture && a.media_content_id));
     if (!on) { this.style.display = "none"; this._key = null; return; }
     const lt = !!(h.themes && h.themes.darkMode === false);   // light theme: light backgrounds (the player card on top switches to dark text)
-    const gl = !!getComputedStyle(this).getPropertyValue("--glass-player-idle-bg").trim();   // the glass theme can arrive after the first draw: part of the key, so it draws again
-    if (!gl && !this._glT) { this._h = h; let n = 0; const re = () => { this._glT = null; if (getComputedStyle(this).getPropertyValue("--glass-player-idle-bg").trim()) { this.hass = this._h; return; } if (++n < 20) this._glT = setTimeout(re, 250); }; this._glT = setTimeout(re, 250); }   // not there yet (page still loading): look again for 5 s, no wait for the next state change
+    const now = Date.now();
+    if (this._themes !== h.themes || !this._glassAt || now - this._glassAt >= 1000) {
+      this._themes = h.themes;
+      this._glassAt = now;
+      this._glass = !!getComputedStyle(this).getPropertyValue("--glass-player-idle-bg").trim();
+    }
+    const gl = this._glass;
     const key = (a.media_content_id || "") + "|" + src0 + "|" + (radio ? a.media_album_name : "") + "|" + lt + "|" + gl;
     if (this._key === key && (!this._radioRetry || Date.now() < this._radioRetry)) return;
     this._key = key; this._radioRetry = 0;
@@ -1427,6 +1445,7 @@ class SonosRadioBanner extends HTMLElement {
       if (Date.now() - RadioDB._time >= 864e5) this._radioRetry = Date.now() + 5000;
       const s = RadioDB.match(a.media_content_id, (radio && a.media_album_name) || a.media_title || a.media_channel);
       const draw = (img, name) => {
+        if (this._key !== key) return;
         this.style.display = ""; this.innerHTML = "";
         if (this._c.fill) {   // fill = sit behind the player card (like normal cover art): absolute, covers the stack, dark gradient for legibility
           this.style.cssText = "position:absolute;inset:var(--stack-card-gap,8px) 0;z-index:0;overflow:hidden;border-radius:var(--ha-card-border-radius,12px);pointer-events:none";
@@ -1440,8 +1459,9 @@ class SonosRadioBanner extends HTMLElement {
       // no station banner file: fall back to MA's artwork (station logo / cover) so the radio tile is not blank
       const pic = a.entity_picture_local || a.entity_picture;
       const fallback = () => {
+        if (this._key !== key) return;
         if (!pic || !this._c.fill) { this.style.display = "none"; return; }
-        const im = new Image(); im.onload = () => draw(im, ""); im.onerror = () => { this.style.display = "none"; }; im.src = pic;
+        const im = new Image(); im.onload = () => draw(im, ""); im.onerror = () => { if (this._key === key) this.style.display = "none"; }; im.src = pic;
       };
       if (!s) { fallback(); return; }
       const img = new Image();
@@ -1466,6 +1486,7 @@ class SonosStation extends HTMLElement {
     const rm = this._c.room === false ? "" : this._c.room || String(a.friendly_name || "").replace(/^(MA|Music Assistant|Sonos)\s+/i, ""), k = en + "|" + play + "|" + id + "|" + rm + "|" + (a.media_album_name || "") + "|" + (a.media_title || ""); if (k === this._k) return; this._k = k;
     if (!play) { this.style.display = "none"; return; }
     RadioDB.load().then(() => {
+      if (this._k !== k) return;
       const s = RadioDB.match(id, (radio && a.media_album_name) || a.media_title || a.media_channel);
       const lab = (radio && a.media_album_name) || (s && s.name) || "";
       const t = [lab, rm].filter(Boolean).join(" - "); this.textContent = t; this.style.display = t ? "block" : "none";

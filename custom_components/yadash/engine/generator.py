@@ -158,7 +158,7 @@ DOT_DECIMAL_LANGS = {"en", "ja", "zh", "ko", "he", "th", "hi", "ga", "mt", "cy",
 CURRENCY = {"EUR": "€", "USD": "$", "GBP": "£", "JPY": "¥", "CNY": "¥", "INR": "₹", "KRW": "₩", "RUB": "₽", "TRY": "₺", "PLN": "zł", "BRL": "R$", "AUD": "A$", "CAD": "C$", "NZD": "NZ$", "ZAR": "R", "ILS": "₪", "UAH": "₴"}
 
 
-def lst(x): return "[" + ",".join("'%s'" % i for i in x) + "]"
+def lst(x): return "[" + ",".join("'" + str(i).replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r") + "'" for i in x) + "]"
 
 
 # An air conditioner tile: its mode buttons only when the tile spans the full row. card-styles.js sets [data-full-row] on the card while it is >= 90% of its row's width
@@ -441,7 +441,10 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def run_cond(a):   # when an appliance counts as running: its sensor is on / in a running state / above its power threshold
         e = a["entity"]; m = a.get("mode", "on")
         if m == "states": return "states('%s') | lower in %s" % (e, lst(a.get("on_states") or []))
-        if m == "power": return "states('%s') | float(0) > %s" % (e, a.get("threshold", 5))
+        if m == "power":
+            unit = str(st.get(e, {}).get("attributes", {}).get("unit_of_measurement") or "")
+            scale = {"mW": 0.001, "kW": 1000, "MW": 1_000_000, "GW": 1_000_000_000}.get(unit, 1)
+            return "states('%s') | float(0) * %s > %s" % (e, scale, a.get("threshold", 5))
         return "is_state('%s','on')" % e
     def running_list(AP):   # template: the running appliance entities (the plain on/off form is kept as it was)
         if all(a.get("mode", "on") == "on" for a in AP): return lst([a["entity"] for a in AP]) + " | select('is_state','on') | list"
@@ -635,7 +638,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def person_cards(people):   # front door camera snapshot tile + one people icon with the number of people at home
         out = []
         if H.get("snapshot_camera"):
-            out.append({"type": "custom:camera-snapshot-card", "entity": H["snapshot_camera"], "tap_action": {"action": "navigate", "navigation_path": "#cameras" if H.get("cameras_popup") else "#" + slug(H["camera_room"]) if H.get("camera_room") else "none"}, **{k: H[o] for k, o in (("interval", "snapshot_interval"), ("fit", "snapshot_fit")) if H.get(o)}, "grid_options": {"columns": 2, "rows": 1}})
+            destination = "#cameras" if H.get("cameras_popup") else "#" + slug(H["camera_room"]) if H.get("camera_room") else None
+            tap = {"action": "navigate", "navigation_path": destination} if destination else {"action": "more-info"}
+            out.append({"type": "custom:camera-snapshot-card", "entity": H["snapshot_camera"], "tap_action": tap, **{k: H[o] for k, o in (("interval", "snapshot_interval"), ("fit", "snapshot_fit")) if H.get(o)}, "grid_options": {"columns": 2, "rows": 1}})
         if people:
             n = "{{ " + lst(people) + " | select('is_state','home') | list | count }}"
             out.append({"type": "custom:mushroom-template-card", "entity": people[0], "layout": "vertical", "fill_container": True, "icon": "mdi:account-multiple", "icon_color": "{{ 'green' if " + n[3:-3] + " > 0 else 'grey' }}",
@@ -652,7 +657,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if (x.endswith(end) or u.endswith(end)) and k not in out: out[k] = x
         return out
     geo = {p: geo_sensors(p) for p in PEOPLE}
-    BB.GEO.clear(); BB.GEO.update(geo)   # also for Bubble person buttons (bubble.from_person)
 
     def people_popup():
         return {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#people", "name": G["text_people"], "icon": "mdi:account-multiple", "full_width_on_mobile": True,
@@ -836,6 +840,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             keys[g] = base if counts[base] == 1 else f"{base}--{counts[base]}"
         return keys
 
+    category_folds = group_folds("", set(CATN.values()) | {title for title, _, _ in floors})
+
     def foldwrap(key, card):   # the card hides with its group: display follows the variable the heading tap sets (no entities, no switches)
         return {"type": "vertical-stack", "cards": [card], "styles": FOLD_CSS % key, **({"grid_options": card["grid_options"]} if "grid_options" in card else {})}
 
@@ -843,13 +849,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         c = CAT.get(t)
         if c is None:
             c = FLOORC[len(FLOOR_SEEN) % len(FLOORC)]; CAT[t] = c; FLOOR_SEEN.append(t)
-        return fold_head(fkey(t), ic, c, label or t, n, t if label else None)
+        return fold_head(category_folds[t], ic, c, label or t, n, t if label else None)
 
     def fold(t, cards, extra=None):
-        return list(cards) if t == CATN["home"] else [foldwrap(fkey(t), c) for c in cards]   # Home has no collapsible heading
+        return list(cards) if t == CATN["home"] else [foldwrap(category_folds[t], c) for c in cards]   # Home has no collapsible heading
 
     def room_cond(title, rid, card):
-        return foldwrap(fkey(title), card)
+        return foldwrap(category_folds[title], card)
 
     def fold_heading(h, k, n):   # a heading card of a group of your own (Home, room pop-up) folds its group (key k): tap = fold, chevron, count n while collapsed
         h["yadash_fold_head"] = k
@@ -946,7 +952,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if not inp.get("source"): return []
         x = inp["source"]; tw = twin(c)
         return [{"type": "custom:mushroom-chips-card", "alignment": "end", "chips": [
-            {"type": "template", "icon": inp.get("icon") or "mdi:import", "content": "", "icon_color": "{{ 'blue' if is_state_attr('%s','source','%s') and is_state('%s','playing') else '' }}" % (tw, x, tw),
+            {"type": "template", "icon": inp.get("icon") or "mdi:import", "content": "", "icon_color": "{{ 'blue' if is_state_attr('%s','source',%s) and is_state('%s','playing') else '' }}" % (tw, jstr(x), tw),
              "tap_action": {"action": "perform-action", "perform_action": "media_player.select_source", "target": {"entity_id": c}, "data": {"source": x}}}],
             "card_mod": {"style": ":host{position:absolute !important;" + pos + CHIP_POS_CSS}}]
 
@@ -1203,7 +1209,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         return [car]
 
     def user_conds():   # (inW, uOK): Auto picks TV / Apple TV only in the carousel's room (or without own location); uOK = users that get the TV / Apple TV switch
-        rm = rname(proom(MAIN)) if proom(MAIN) in R else None
+        rm = areas.get(proom(MAIN), {}).get("name")
         inW = ({"condition": "or", "conditions": [{"condition": "state", "entity": DEV_AREA, "state": rm}, {"condition": "state", "entity": DEV_AREA, "state": NO_AREA}]}
                if DEV_AREA and rm else {"condition": "screen", "media_query": "(min-width: 0px)"})
         su = M.get("switch_users") or []
@@ -1215,7 +1221,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if DEV_AREA:
             for p in MUSIC:
                 if p["entity"] == MAIN or not p.get("location_areas"): continue
-                cond = [{"condition": "state", "entity": DEV_AREA, "state": [rname(a) if a in R else areas.get(a, {}).get("name", a) for a in p["location_areas"]]}]
+                cond = [{"condition": "state", "entity": DEV_AREA, "state": [areas.get(a, {}).get("name", a) for a in p["location_areas"]]}]
                 eet.append({"condition": "and", "conditions": cond})
                 out += sonos_home(p["entity"], cond, **sonos_kw(p["entity"]))
         takes = []   # players on Home that take the carousel's place while they play and nothing of the Home carousel plays or is on; the first one playing wins
@@ -1320,7 +1326,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         L = r["light"]; Gs = r["light_group"]; master = master_of(rid)
         FEAT = [l for l in RO.get("featured_lights") or [] if l in st]
         def feat_cards(l): return [{"type": "custom:mushroom-template-card", "entity": l, "icon": "{{ 'mdi:lightbulb-on' if is_state(entity,'on') else 'mdi:lightbulb-off-outline' }}", "icon_color": "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", "layout": "vertical", "fill_container": True, "tap_action": {"action": "toggle"}, "grid_options": {"columns": 2, "rows": 1}}, {"type": "custom:mushroom-light-card", "entity": l, "primary_info": "none", "secondary_info": "none", "show_brightness_control": True, "use_light_color": True, "collapsible_controls": False, "layout": "horizontal", "fill_container": True, **({"tap_action": {"action": "more-info"}} if isinstance((st.get(l) or {}).get("attributes", {}).get("entity_id"), list) else {}), "grid_options": {"columns": 10, "rows": 1}}]   # a featured light group: its icon shows the members (more-info), a single light toggles
-        SO = [e for e in (RO.get("slider_order") or []) if e == master or e in FEAT]   # the light sliders (main + featured) in an order of their own (edit mode drag); unset = main first, featured after
+        SO = [e for e in dict.fromkeys(RO.get("slider_order") or []) if e == master or e in FEAT]   # the light sliders (main + featured) in an order of their own (edit mode drag); unset = main first, featured after
         if master:
             mc = []
             mc.append({"type": "custom:mushroom-template-card", "entity": master, "icon": "{{ 'mdi:lightbulb-on' if is_state(entity,'on') else 'mdi:lightbulb-off-outline' }}", "icon_color": "{{ 'amber' if is_state(entity,'on') else 'disabled' }}", "layout": "vertical", "fill_container": True, "tap_action": {"action": "toggle"}, "grid_options": {"columns": 2, "rows": 1}})
@@ -1335,7 +1341,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 for e in SO + [x for x in [master] + FEAT if x not in SO]: cards += blocks[e]
             else: cards += mc
         else:
-            LO = [e for e in (RO.get("slider_order") or []) if e in L]   # no main group: the sliders in the order of an edit mode drag too (owner 2026-12-11: a drag lifted the whole Lights group)
+            LO = [e for e in dict.fromkeys(RO.get("slider_order") or []) if e in L]   # no main group: the sliders in the order of an edit mode drag too (owner 2026-12-11: a drag lifted the whole Lights group)
             L = LO + [l for l in L if l not in LO]
             if len(L) > 1: ROOM_LISTS.setdefault(rid, {})["sliders"] = list(L)
             for l in L: cards += feat_cards(l)   # no main group: each light gets its own YADASH light slider (the pair becomes one slider in room_popups)
@@ -1363,16 +1369,16 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             return [tts_pill(pl, RO.get("tts_hint") or hint, "margin-top:0;margin-bottom:0")] if pl else []
         def car_cards():
             c = car["main"]; p = players.get(c, {})
-            hint = G["text_say_in"].format(room=rname(rid).lower())
+            hint = G["text_say_in"].replace("{room}", rname(rid).lower())
             body = carousel([], ALWAYS, ALWAYS, cfg=car)
             if p.get("type") == "homepod": return rtts(c, G["text_say_to"].format(name=pname_(c))) + body
             if p.get("type") == "music": return body + rtts(c, hint)
             alt = next(iter(tts_players_of(snap, [x for x in car["players"] if players.get(x, {}).get("type") in ("music", "homepod")])), None)   # main is a TV: the first speaker of the carousel
-            return body + (rtts(alt, G["text_say_in"].format(room=rname(rid).lower())) if alt else [])
+            return body + (rtts(alt, G["text_say_in"].replace("{room}", rname(rid).lower())) if alt else [])
         _own = [e for e in ((RO.get("carousel") or {}).get("players") or []) if e and e not in HID]   # the room's stored player list (its Media players dialog): also one player, also from another room
         for c in (_own if _own and not car else sorted(r["media_player"], key=lambda m: rank.get(m, 99))):
             p = players.get(c, {})
-            hint = G["text_say_in"].format(room=rname(rid).lower())
+            hint = G["text_say_in"].replace("{room}", rname(rid).lower())
             if car and c in car["players"]:
                 if not done: cards += car_cards(); done = True
                 continue
@@ -1538,7 +1544,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 out[-1]["cards"] = sorted(out[-1]["cards"], key=KEY)
         elif grs: out.append({"type": "grid", "columns": 2, "square": False, "cards": grs, "card_mod": {"style": MOD2}})   # graphs without sensor tiles: a grid of their own
         APL = [a for a in appliances(rid) if a["entity"] in st] if G.get("detect_appliances") else []   # compact appliance rows: only with Detect appliances on (off = as before)
-        AO = [e for e in (RO.get("appliances_order") or []) if any(a["entity"] == e for a in APL)]   # the rows in an order of their own (edit mode drag, owner 2026-12-11); unset = as found
+        AO = [e for e in dict.fromkeys(RO.get("appliances_order") or []) if any(a["entity"] == e for a in APL)]   # the rows in an order of their own (edit mode drag, owner 2026-12-11); unset = as found
         APL = [a for e in AO for a in APL if a["entity"] == e] + [a for a in APL if a["entity"] not in AO]
         if len(APL) > 1: ROOM_LISTS.setdefault(rid, {})["appliances"] = [a["entity"] for a in APL]
         if APL:
@@ -1562,9 +1568,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if "binary_sensor." in j and c.get("type") == "grid" and any(x.get("color") == "blue" or (BB.is_bubble(x) and str(x.get("entity", "")).startswith("binary_sensor.")) for x in c.get("cards", [])): return "motion"
             if "blind-dual-card" in j or "cover." in j: return "curtains"
             return "other"
-        ORDER = RO.get("section_order") or ["header", "tts", "scenes", "media", "light", "fans", "other", "cameras", "motion", "curtains", "openings", "climate", "sensors", "switches"]
-        if "climate" not in ORDER: ORDER = list(ORDER); ORDER.insert(ORDER.index("sensors") if "sensors" in ORDER else len(ORDER), "climate")   # a stored order from before the Climate part: right above the sensors
-        if "fans" not in ORDER: ORDER = list(ORDER); ORDER.insert(ORDER.index("light") + 1 if "light" in ORDER else len(ORDER), "fans")   # a stored order from before the Fans part: right after the lights
+        ORDER = list(dict.fromkeys(RO.get("section_order") or ["header", "tts", "scenes", "media", "light", "fans", "other", "cameras", "motion", "curtains", "openings", "climate", "sensors", "switches"]))
+        if "climate" not in ORDER: ORDER.insert(ORDER.index("sensors") if "sensors" in ORDER else len(ORDER), "climate")   # a stored order from before the Climate part: right above the sensors
+        if "fans" not in ORDER: ORDER.insert(ORDER.index("light") + 1 if "light" in ORDER else len(ORDER), "fans")   # a stored order from before the Fans part: right after the lights
         if "cameras" not in ORDER: ORDER.insert(ORDER.index("other") + 1 if "other" in ORDER else len(ORDER), "cameras")   # a stored order from before the Cameras part: right after the devices, where the cameras stood
         ORDER = [k for k in ORDER if k != "tts"]; ORDER.insert(ORDER.index("header") + 1 if "header" in ORDER else 0, "tts")   # the talk field is fixed: first (after the header), whatever a stored order says
         if APL and "appliances" not in ORDER:   # the appliance rows: above the sensors and switches (last when neither is in the order)
@@ -1574,13 +1580,19 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         at_ = ORDER.index("openings") if "openings" in ORDER else len(ORDER); ORDER[at_:at_] = [k for k in GRPS if k not in ORDER]   # a group not placed yet: before the doors / windows (where the added cards stood), else last
         yid_ = lambda x: (x.get("view_layout") or {}).get("yadash_id") if isinstance(x, dict) else None
         for oid, pl in OP.items():   # own_place: take the card out of where it landed, put it before / after the card it was dropped on (also inside that card's grid)
-            ref = pl.get("ref"); hit = lambda x: isinstance(x, dict) and ref in (x.get("entity"), yid_(x))
+            ref = pl.get("ref"); hit = lambda x: isinstance(x, dict) and yid_(x) != oid and ref in (x.get("entity"), yid_(x))
             src = next(((None, k) for k, x in enumerate(out) if yid_(x) == oid), None) or next(((g, k) for g in out if g.get("type") == "grid" for k, x in enumerate(g.get("cards") or []) if yid_(x) == oid), None)
             dst = next(((None, k) for k, x in enumerate(out) if hit(x) or (x.get("type") == "vertical-stack" and any(hit(y) for y in x.get("cards") or []))), None) or next(((g, k) for g in out if g.get("type") == "grid" for k, x in enumerate(g.get("cards") or []) if hit(x)), None)
             if not src or not dst or not ref: continue   # the card it stood by is gone: its default place
             lst = src[0]["cards"] if src[0] else out; c = lst.pop(src[1])
-            if src[0] is not None and not src[0]["cards"]: out.remove(src[0])
             dst = next(((None, k) for k, x in enumerate(out) if hit(x) or (x.get("type") == "vertical-stack" and any(hit(y) for y in x.get("cards") or []))), None) or next(((g, k) for g in out if g.get("type") == "grid" for k, x in enumerate(g.get("cards") or []) if hit(x)), None)
+            if dst is None:
+                lst.insert(src[1], c)
+                continue
+            if src[0] is not None and not src[0]["cards"]:
+                empty_source = next(i for i, card in enumerate(out) if card is src[0])
+                out.pop(empty_source)
+                if dst[0] is None and empty_source < dst[1]: dst = (None, dst[1] - 1)
             if dst[0] is not None: c.pop("_place", None); c.pop("grid_options", None) if not c.get("_own_cols") else None; dst[0]["cards"].insert(dst[1] + (1 if pl.get("after") else 0), c)   # a cell of that card's grid
             else:   # beside a card of its own: the size you gave the card (default half width, as added)
                 c["_place"] = pl.get("part") or None
@@ -1624,7 +1636,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if "sliders" not in ROOM_LISTS[rid]:   # the Lights part with no slider list of its own (a light and a fan): its cards in one order too (owner 2026-12-11: a drag lifted the whole group)
                 LE = list(dict.fromkeys(e for k, c in seq if k == "light" for e in leaves(c)))
                 if len(LE) > 1:
-                    SO2 = [e for e in (RO.get("slider_order") or []) if e in LE]; LE = SO2 + [e for e in LE if e not in SO2]
+                    SO2 = [e for e in dict.fromkeys(RO.get("slider_order") or []) if e in LE]; LE = SO2 + [e for e in LE if e not in SO2]
                     ROOM_LISTS[rid]["sliders"] = LE
                     if SO2:   # a grid of the part keeps its places; its cards take the stored order
                         pos_ = lambda x: next((LE.index(e) for e in leaves(x) if e in LE), len(LE))
@@ -1745,7 +1757,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 else: parts.append({"key": k, "ids": [i]})
             ROOM_PARTS[rid] = parts
         ent = master_of(rid) or (rooms[rid]["light"][0] if rooms[rid]["light"] else None)
-        if all(isinstance(c, dict) and c.get("type") == "custom:alert-list" and c.get("quiet") for c in out): EMPTY_ROOMS[rid] = G["text_nothing_in"].format(room=rname(rid))
+        if all(isinstance(c, dict) and c.get("type") == "custom:alert-list" and c.get("quiet") for c in out): EMPTY_ROOMS[rid] = G["text_nothing_in"].replace("{room}", rname(rid))
         pop = {"type": "custom:popup-card", "card_type": "pop-up", "hash": "#" + slug(rid), "name": rname(rid), "icon": icon(rid), "full_width_on_mobile": True, "cards": out, "grid_options": {"columns": 12}}
         if ent: pop["entity"] = ent
         if RO.get("popup_padding"): pop["_padding"] = RO["popup_padding"]
@@ -1782,11 +1794,13 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         # Home power not set: derive it from the Energy dashboard sources: grid import - export + solar + battery discharge - charge
         gi, ge, so = PW.get("grid_import_power"), PW.get("grid_export_power"), PW.get("solar_power")
         bd, bc, bn, bi = PW.get("battery_discharge_power"), PW.get("battery_charge_power"), PW.get("battery_power"), PW.get("battery_power_charge")   # bi: one sensor, positive = charge
-        terms = ([("+", gi)] if gi else []) + ([("-", ge)] if ge else []) + ([("+", so)] if so else []) + ([("+", bd)] if bd else []) + ([("-", bc)] if bc else []) + ([("+", bn)] if bn else []) + ([("-", bi)] if bi and not bn else [])
+        inverted_grid = gi and gi == PW.get("grid_power_inverted")
+        terms = ([("-" if inverted_grid else "+", gi)] if gi else []) + ([("-", ge)] if ge else []) + ([("+", so)] if so else []) + ([("+", bd)] if bd else []) + ([("-", bc)] if bc else []) + ([("+", bn)] if bn else []) + ([("-", bi)] if bi and not bn else [])
         if not e and not terms: return []
         derived = not e
         src = e or terms[0][1]   # tap / hold target of the headline
         expr = "".join(" %s states('%s') | float(0)" % (sg, x) for sg, x in terms).lstrip(" +") if derived else ""
+        if expr.startswith("-"): expr = "0 " + expr
         total = "{% set w = " + expr + " %}" if derived else None
         cost_parts = ["states('%s')|float(0)" % x for x in PW.get("cost_entities") or []]
         gid, gcd, ged, gpd = PW.get("grid_import_daily"), PW.get("grid_cost_daily"), PW.get("grid_export_daily"), PW.get("grid_comp_daily")
@@ -1840,7 +1854,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         gx = PW.get("grid_export_power") if PW.get("grid_export_power") != PW.get("grid_import_power") else None   # separate import and export sensors: grid = import minus export
         ser = ([(e, "Home", "#ff9f43", None)] if e and not stk else []) + ([(PW["solar_power"], "Solar", "#ffd43b", None)] if PW.get("solar_power") else []) + ([(PW["grid_import_power"], "Grid", "#4d9fff", gx)] if PW.get("grid_import_power") else [])
         gr = {"type": "custom:yadash-graph-card", "chart": "bar", "hours": int(PW.get("graph_hours") or 24), "step": 60, "height": 170, **({"stacked": True} if stk else {}),
-              "series": [{"entity": x, "name": n, "color": c, **({"minus": m} if m else {})} for x, n, c, m in ser]}   # hourly averages, stacked (solar and grid) or side by side
+              "series": [{"entity": x, "name": n, "color": c, **({"minus": m} if m else {}), **({"invert": True} if n == "Grid" and inverted_grid else {})} for x, n, c, m in ser]}   # hourly averages, stacked (solar and grid) or side by side
         def tpl(n, prim, ic, col, ent): return {"type": "custom:mushroom-template-card", "layout": "vertical", "primary": prim, "secondary": n, "icon": ic, "icon_color": col, "entity": ent, "yadash_one_line": True, "yadash_fit_min": .6, "yadash_label": {"mdi:fire": "Gas", "mdi:cash-multiple": "Total"}.get(ic) or PW.get("cost_name") or "Electricity"}   # one line each: the amount and its unit never break apart
         GAS_ = {"yadash_state_prefix": "Gas · "}   # "Gas · " before the amount, left out when the tile is too narrow for it (bubble.py PREFIX_CSS)
         cb = []
@@ -1872,7 +1886,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if pkey(gr) in hid: gr = None
         if pkey(top or {}) in hid: top = None
         own = [copy.deepcopy(c) for c in PC.get("cards") or []]
-        if SEMX: own = [c for c in own if not (isinstance(c, dict) and str(c.get("type", "")).startswith("custom:sem-") and c.get("type") != pf.get("type"))]   # SEM: its flow card is the only SEM card here (owner 2026-12-09); the rest is on the SEM tab
+        if SEMX: own = [c for c in own if not (isinstance(c, dict) and str(c.get("type", "")).startswith("custom:sem-") and c.get("type") != (pf or {}).get("type"))]   # SEM: its flow card is the only SEM card here (owner 2026-12-09); the rest is on the SEM tab
         rank = {OLDG(k): i for i, k in enumerate(PC.get("order") or [])}
         LAND = "(orientation: landscape)"; PORT = "(orientation: portrait)"
         grl = dict(gr, height=204) if gr else None
@@ -2208,7 +2222,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if H.get("car") and not E.get("cars"): return [], []
         cars = cars_of(snap, E); CC = car_climates(snap, E)
         chargers = detect_chargers(snap); setups = charge_setups(snap)
-        listed = set(E.get("chargers") or [])
+        listed = set(E["chargers"]) if E.get("chargers") is not None else None
         tiles, pops = [], []
         for c in cars:
             b = c["battery"]; name = (E.get("names") or {}).get(b) or c["name"]; h = "#ev-" + (re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "car")
@@ -2226,7 +2240,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             for b2 in c.get("buttons") or []:
                 tl.append({"type": "tile", "entity": b2, "name": fname(b2).replace(name, "", 1).strip() or fname(b2), "tap_action": {"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": b2}}})
             for ch in chargers:
-                if ch.get("area_id") == c.get("area_id") and (c.get("area_id") or (len(cars) == 1 and len(chargers) == 1)) or ch.get("power") in listed or ch.get("device_id") in listed:   # same area, or the only car and the only charger
+                automatic = ch.get("area_id") == c.get("area_id") and (c.get("area_id") or (len(cars) == 1 and len(chargers) == 1))
+                selected = automatic if listed is None else bool({ch.get("power"), ch.get("device_id")} & listed)
+                if selected:
                     for k, nm in (("charge_switch", ch["name"]), ("power", ch["name"] + " power"), ("energy", ch["name"] + " energy")):
                         if ch.get(k): tl.append({"type": "tile", "entity": ch[k], "name": nm})
             GR = ((E.get("groups") or {}).get(b) or {}); CSW = (E.get("connected_switch") or {}).get(b)   # entities added to a group in edit mode; the Connected switch picked there
@@ -2410,7 +2426,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if users is not None:
                 for child in [c] + (c.get("cards") or []):
                     target = (child.get("tap_action") or {}).get("navigation_path")
-                    if target: linked_users[target] = users
+                    if isinstance(target, str) and target.startswith("#") and not target.startswith("#room-"): linked_users[target] = users
     for u in _units:   # home.sizes[uid]: the width of a unit (all its cards), set by dragging its edge in the edit mode
         if (H.get("sizes") or {}).get(u[0]):
             for c in u[1]: c["grid_options"] = dict(c.get("grid_options") or {}, columns=_hsz(u[0], 12))
@@ -2548,7 +2564,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     if summaries:
         for section in secs: section["cards"] = expand_summaries(section["cards"])
     strip_short_tile_features(secs)
-    BB.convert(secs)   # the Mushroom template, person and entity cards -> Bubble buttons (the build keeps their Mushroom form inside: its checks look at those)
+    BB.convert(secs, geo)   # the Mushroom template, person and entity cards -> Bubble buttons (the build keeps their Mushroom form inside: its checks look at those)
     styles_pass(secs)
     _T("passes")
     from .domain_tabs import domain_views
@@ -2599,7 +2615,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                                              "volume": {c: speaker(c) for c in players if speaker(c) != c},   # the volume target per player (Volume control)
                                              "auto": {c: tv_auto(c) for c in players if tv_auto(c)}}   # a TV on automatic: its receiver while that plays the TV's sound
         if DEV_AREA:   # device location: on Home the two-finger light gesture uses this device's room (its biggest light group) when no light card is on screen
-            conf["yadash_behaviour"]["dial"]["location"] = {"entity": DEV_AREA, "areas": {(rname(a) if a in R else areas[a].get("name", a)): a for a in areas}}
+            conf["yadash_behaviour"]["dial"]["location"] = {"entity": DEV_AREA, "areas": {areas[a].get("name", a): a for a in areas}}
     if G.get("autohide_header"):   # read by frontend/yadash-b-autohide-header.js via the loader (empty users = everyone)
         conf["autohide_header"] = {"users": list(G["autohide_users"])} if G.get("autohide_users") else True
     if G.get("hue_icons") is False:   # hass-hue-icons not installed: its hue:* icons fall back to mdi ones
@@ -2612,7 +2628,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if u in ITEMS and u not in SEC_ITEMS.setdefault(SECS[id(c)], []): SEC_ITEMS[SECS[id(c)]].append(u)
     if OUTS and OID in ITEMS and dict(grps).get(OID) is OUTS: SEC_ITEMS["outside"] = [OID]   # the Outside group belongs to the Outside section
     _T("end"); _T.note("rooms %d" % len(rooms)); _T.log()
-    BB.convert(RAW_POPS); BB.convert(MEDIA_POPS)   # the pop-up card lists of edit mode: Bubble too (the dashboard itself was converted before styles_pass)
+    BB.convert(RAW_POPS, geo); BB.convert(MEDIA_POPS, geo)   # the pop-up card lists of edit mode: Bubble too (the dashboard itself was converted before styles_pass)
     for _x in (conf, RAW_POPS, MEDIA_POPS): own_chips_pass(_x)   # the music card chips too: no Mushroom card is left
     if OWN_NAMES:   # a tile or Bubble entry without a name of its own shows the Home Assistant name (device + entity): give the chosen entities their own name
         def _own(e):

@@ -23,10 +23,13 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 MAX_BYTES = 5_000_000  # ~5 min of compressed voice; the card stops at 60 s
+MAX_CLIPS = 24
+MAX_CLIP_BYTES = 32 * 1024 * 1024
 KEEP_S = 600  # clips are dropped after 10 minutes
 PLAY_TIMEOUT_S = 120
 TYPES = {"audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/webm": "webm",
          "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav"}
+INPUT_FORMATS = {"m4a": "mov", "aac": "aac", "webm": "matroska", "ogg": "ogg", "mp3": "mp3", "wav": "wav"}
 _LOGGER = logging.getLogger(__name__)
 CLIPS: dict[str, tuple[float, str, bytes]] = {}  # name -> (time, content type, data)
 
@@ -35,6 +38,15 @@ def _prune() -> None:
     old = time.monotonic() - KEEP_S
     for k in [k for k, v in CLIPS.items() if v[0] < old]:
         CLIPS.pop(k, None)
+
+
+def _store_clip(name: str, ctype: str, data: bytes) -> None:
+    _prune()
+    total = sum(len(clip[2]) for clip in CLIPS.values()) + len(data)
+    while CLIPS and (len(CLIPS) >= MAX_CLIPS or total > MAX_CLIP_BYTES):
+        _, _, oldest = CLIPS.pop(next(iter(CLIPS)))
+        total -= len(oldest)
+    CLIPS[name] = (time.monotonic(), ctype, data)
 
 
 def _base_url(hass: HomeAssistant) -> str:
@@ -65,11 +77,21 @@ async def _to_mp3(hass: HomeAssistant, data: bytes, ext: str) -> bytes | None:
     src = await hass.async_add_executor_job(write)
     try:
         proc = await asyncio.create_subprocess_exec(
-            _ffmpeg(hass), "-hide_banner", "-loglevel", "error", "-i", src, "-vn", "-ac", "1", "-ar", "44100",
+            _ffmpeg(hass), "-hide_banner", "-loglevel", "error", "-f", INPUT_FORMATS[ext],
+            "-protocol_whitelist", "file", "-i", src, "-vn", "-ac", "1", "-ar", "44100",
             "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-b:a", "128k", "-f", "mp3", "pipe:1",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
-        out, err = await asyncio.wait_for(proc.communicate(), 60)
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), 60)
+        except (TimeoutError, asyncio.CancelledError):
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            await proc.communicate()
+            raise
         if proc.returncode or not out:
             _LOGGER.warning("intercom: ffmpeg failed (%s): %s", proc.returncode, err.decode(errors="replace")[-500:])
             return None
@@ -123,12 +145,11 @@ class IntercomUploadView(HomeAssistantView):
             short = False
         (_LOGGER.warning if short else _LOGGER.debug)("intercom: %s clip, %s", "short" if short else "", diag)
         mp3 = await _to_mp3(hass, data, ext)
-        if mp3:
+        if mp3 and len(mp3) <= MAX_BYTES:
             data, ctype, ext = mp3, "audio/mpeg", "mp3"
-        _prune()
         name = f"{secrets.token_urlsafe(16)}.{ext}"
         _LOGGER.debug("intercom: %s (%d bytes) -> %s", name, len(data), players)
-        CLIPS[name] = (time.monotonic(), ctype, data)
+        _store_clip(name, ctype, data)
         url = _base_url(hass) + async_sign_path(hass, f"{self.url}/{name}", timedelta(seconds=KEEP_S + 60))  # signed: players cannot log in
         user = request[KEY_HASS_USER]
         try:

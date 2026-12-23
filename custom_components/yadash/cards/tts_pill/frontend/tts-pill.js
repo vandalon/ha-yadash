@@ -18,6 +18,14 @@ window.__sfPop = window.__sfPop || (el => { for (let n = el; n; n = n.parentNode
 class TtsPill extends HTMLElement {
   _fitS() { const P = window.__sfPop(this); this.style.display = P && window.__sfSearch && window.__sfSearch.has(P) ? "none" : "block"; }   // hidden while the full music search is open in this pop-up
   connectedCallback() {
+    this._closeMic = e => {
+      const popup = window.__sfPop(this);
+      if ((popup?._config || popup?._c)?.hash === e.detail?.hash) {
+        this._cancelMicStart?.();
+        this._micEnd?.(true);
+      }
+    };
+    window.addEventListener("popup-card-closed", this._closeMic);
     this._es = () => this._fitS(); window.addEventListener("sonos-search", this._es); setTimeout(() => this._fitS(), 0);
   }
   setConfig(c) {
@@ -273,7 +281,7 @@ class TtsPill extends HTMLElement {
       this._micEnd(true);
     });
   }
-  disconnectedCallback() { window.removeEventListener("sonos-search", this._es); this._cancelMicStart?.(); this._micEnd?.(true); }
+  disconnectedCallback() { window.removeEventListener("popup-card-closed", this._closeMic); window.removeEventListener("sonos-search", this._es); this._cancelMicStart?.(); this._micEnd?.(true); }
   set hass(h) { this._hass = h; }
   static getConfigElement() { return document.createElement("tts-pill-editor"); }
   static getStubConfig() { return { players: [] }; }

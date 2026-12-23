@@ -55,10 +55,19 @@ const readable = (...backs) => {   // white or dark text, whichever has the bett
 // smart crop: the art shows a wide band of a square cover, so rows fall off at the top and bottom. Per row of the cover: how much detail
 // (edges, text) it has; the band is moved so its top and bottom cut lines run through calm rows (not through a title), centre preferred.
 window.yadashArt = window.yadashArt || (() => {   // album art through Home Assistant's art cache (/api/yadash/art, cards/sonos_cards/art_cache.py): fetched once, shared by every browser. Until the key is known, or with the cache off: the cover's own url
-  const A = { k: null, on: false, p: null }, Z = [100, 200, 300, 600, 1000];
+  const A = { k: null, on: false, p: null, expires: 0, refresh: 0 }, Z = [100, 200, 300, 600, 1000];
   const ok = /^(\/api\/(media_player_proxy|image_proxy)\/|https?:\/\/[\w.-]+(:\d+)?\/imageproxy|https:\/\/([\w-]+\.)*(mzstatic\.com|scdn\.co|spotifycdn\.com|tidal\.com|dzcdn\.net|ytimg\.com|ggpht\.com|googleusercontent\.com|lastfm\.freetls\.fastly\.net|theaudiodb\.com|fanart\.tv|coverartarchive\.org|archive\.org)\/)/i;   // the same hosts as the server's allow list, and Music Assistant's image proxy (the server checks it is Music Assistant's own address)
-  const f = (u, px) => { u = String(u || ""); if (!A.on || !ok.test(u)) return u; const s = px ? Z.find(z => z >= px) || 1000 : 0; return "/api/yadash/art?s=" + s + "&k=" + A.k + "&u=" + encodeURIComponent(u); };
-  f.init = h => { if (A.p || !h || !h.connection) return A.p; A.p = h.connection.sendMessagePromise({ type: "yadash/art_key" }).then(r => { A.k = r && r.key; A.on = !!(r && r.on && r.key); return A.on; }).catch(() => false); return A.p; };   // resolves true once the cache is usable
+  const f = (u, px) => { u = String(u || ""); if (!A.on || Date.now() >= A.expires || !ok.test(u)) return u; const s = px ? Z.find(z => z >= px) || 1000 : 0; return "/api/yadash/art?s=" + s + "&k=" + A.k + "&u=" + encodeURIComponent(u); };
+  f.init = h => {
+    if (A.p || !h?.connection || Date.now() < A.refresh) return A.p;
+    A.p = h.connection.sendMessagePromise({ type: "yadash/art_key" }).then(r => {
+      A.k = r?.key; A.on = !!(r?.on && r.key);
+      A.expires = Date.now() + (Number(r?.expires_in) || 1800) * 1000;
+      A.refresh = Date.now() + (A.on ? Math.max(10_000, A.expires - Date.now() - 60_000) : 60_000);
+      return A.on;
+    }).catch(() => { A.refresh = Date.now() + 30_000; return false; }).finally(() => { A.p = null; });
+    return A.p;
+  };
   return f;
 })();
 const capSet = (M, k, v) => { M.set(k, v); if (M.size > 300) M.delete(M.keys().next().value); };   // a wall tablet runs for days: keep the newest 300 covers / stations
@@ -255,7 +264,7 @@ const nextItems = async (h, queue, title) => {
       const mi = it.media_item || {}, pic = [it.image, mi.image, mi.album && mi.album.image, ...((mi.metadata && mi.metadata.images) || []), ...((mi.album && mi.album.metadata && mi.album.metadata.images) || [])].map(m => m && m.path).find(x => /^https:/.test(x || ""));   // local files only carry a NAS path: fall back to the streaming provider's artwork in metadata
       return { title: nm(it), artist: (mi.artists && mi.artists[0] && mi.artists[0].name) || "", pic, qid: it.queue_item_id };
     });
-  } catch (e) { return []; }
+  } catch (e) { return null; }
 };
 // centred modal dialog (own <dialog> + showModal, opened last = above any open HA dialog / pop-up / group menu; dimmed, theme colours): one at a time,
 // closes itself after 30 s. It takes its taps itself at window level (whatever holds pointer capture underneath) and nothing underneath sees them,
@@ -1034,7 +1043,9 @@ class AdvancedMediaCard extends HTMLElement {
     const lead = ((((h.states[this._nat] || {}).attributes || {}).group_members) || [])[0] || this._nat, nat = h.states[lead] ? lead : this._nat;   // in a Sonos group: the group leader has the queue (Music Assistant cannot play on a member's queue)
     const ma = nat === this._nat ? me : (this._maOfSonos(nat) || me), ma_a = h.states[ma].attributes || {};
     const q = await this._maQOf(ma); if (!q) return warn("no queue found for " + ma);
-    const at = (h.states[nat] || {}).attributes || {}, r = await sonosQueue(h, nat), ids = r.items.slice(r.ci).map(x => x.am);
+    const at = (h.states[nat] || {}).attributes || {}, r = await sonosQueue(h, nat);
+    if (r.station || !Number.isInteger(r.ci) || r.ci < 0) return warn("no current queue track");
+    const ids = r.items.slice(r.ci).map(x => x.am);
     if (!ids[0]) return warn("the playing song has no Apple Music id (queue item " + r.ci + " of " + r.items.length + ")");   // nothing to find in Music Assistant
     let pos = (+at.media_position || 0) + (at.media_position_updated_at && ["playing"].includes((h.states[nat] || {}).state) ? (Date.now() - new Date(at.media_position_updated_at).getTime()) / 1000 : 0);
     if (+at.media_duration && pos > +at.media_duration - 3) { console.warn("YADASH move to Music Assistant: position " + Math.round(pos) + " s is past the song (" + at.media_duration + " s), old position of the song before: start at 0"); pos = 0; }   // a seek past the end makes Music Assistant play the next song
@@ -1065,8 +1076,8 @@ class AdvancedMediaCard extends HTMLElement {
   }
   async _toNative() {   // the yadash.sonos_takeover service; resolves to the number of songs moved (0 = not possible)
     const ma = this._maE(), k = ma, W = window.__amcNat = window.__amcNat || new Map(), o = W.get(k);   // per player: several cards / one tap = one move
-    if (o && Date.now() - o.t < 20000) return o.p;
-    const e = { t: Date.now() }; e.p = this._hass.connection.sendMessagePromise({ type: "call_service", domain: "yadash", service: "sonos_takeover", service_data: { entity_id: ma }, return_response: true }).then(r => +(((r && r.response) || {}).moved) || 0).catch(x => { if (W.get(k) === e) W.delete(k); throw x; });   // an error rejects (the caller says "Move failed") and can be tried again at once
+    if (o) return o.p;
+    const e = {}; e.p = this._hass.connection.sendMessagePromise({ type: "call_service", domain: "yadash", service: "sonos_takeover", service_data: { entity_id: ma }, return_response: true }).then(r => +(((r && r.response) || {}).moved) || 0).finally(() => { if (W.get(k) === e) W.delete(k); });
     W.set(k, e); return e.p;
   }
   _natWatch(h) {   // auto_native (off | ask | auto, default ask): the last non-Sonos speaker left a Music Assistant group that keeps playing
@@ -1100,7 +1111,9 @@ class AdvancedMediaCard extends HTMLElement {
   }
   _radioOn() {   // MA radio from the playing song (the Sonos queue has nothing after it): seed + similar songs, then skip the seed. false = not possible (no Apple Music song / no MA player)
     const h = this._hass, sa = (h.states[this._nat] || {}).attributes || {}, id = (/(?:song|librarytrack)%3a(?:a\.)?(\d+)/i.exec(sa.media_content_id || "") || [])[1];
-    if (!id || +sa.queue_position < +sa.queue_size) return false;
+    const position = sa.queue_position == null || sa.queue_position === "" ? NaN : Number(sa.queue_position);
+    const size = sa.queue_size == null || sa.queue_size === "" ? NaN : Number(sa.queue_size);
+    if (!id || !Number.isFinite(position) || !Number.isFinite(size) || size <= 0 || position < size) return false;
     const ma = this._maE(), q = ma && h.states[ma].attributes.active_queue; if (!q) return false;
     const call = (command, args) => window.maApi(h, command, args);
     this._root.classList.add("busy"); clearTimeout(this._bt); this._bt = setTimeout(() => this._root.classList.remove("busy", "wait"), 8000);
@@ -1166,7 +1179,12 @@ class AdvancedMediaCard extends HTMLElement {
     window.dispatchEvent(new CustomEvent("haptic", { detail: "light" }));
     const n = { ...f, on: !f.on, busy: true }; this._favShow(n);
     try {
-      if (f.on) await window.maApi(h, "music/favorites/remove_item", { media_type: "track", library_item_id: f.lib });
+      if (f.on) {
+        const item = f.lib == null ? await window.maApi(h, "music/item_by_uri", { uri: f.item || uri }) : null;
+        const libraryId = f.lib ?? (item?.provider === "library" ? item.item_id : null);
+        if (libraryId == null) throw new Error("Favorite is missing its library item");
+        await window.maApi(h, "music/favorites/remove_item", { media_type: "track", library_item_id: libraryId });
+      }
       else { const r = await window.maApi(h, "music/library/add_item", { item: f.item || uri }); n.lib = r.item_id; await window.maApi(h, "music/favorites/add_item", { item: r.uri }); }
       n.busy = false;
       window.dispatchEvent(new CustomEvent("yadash-track-favorite", { detail: { uri, favorite: n } }));
@@ -1188,7 +1206,10 @@ class AdvancedMediaCard extends HTMLElement {
     if (!q || !t || !this._hasApi() || this._config.nobg || /^library:\/\/radio/.test(a.media_content_id || "")) return;
     const ck = this._pfKey(q, t); this._pfk = ck; this._pft = t;
     let p = NEXTC.get(ck); if (!p) { p = nextItems(this._hass, q, t); NEXTC.set(ck, p); if (NEXTC.size > 20) NEXTC.delete(NEXTC.keys().next().value); }
-    p.then(l => { if (this._pfk === ck) { this._nx = l.length ? l : null; this._root.classList.toggle("n", !!this._nx || !!l.station); this._srA(); } });   // "n": something is queued after this track (Up next trigger / chevron only then)
+    p.then(l => {
+      if (l === null && NEXTC.get(ck) === p) NEXTC.delete(ck);
+      if (this._pfk === ck) { this._nx = l?.length ? l : null; this._root.classList.toggle("n", !!this._nx || !!l?.station); this._srA(); }
+    });   // "n": something is queued after this track (Up next trigger / chevron only then)
   }
   _eatClick() {   // the click a touch screen sends after the tap must not land on what the tap opened (a pop-up under the finger)
     const eat = ev => { ev.stopImmediatePropagation(); ev.preventDefault(); off(); }, off = () => { clearTimeout(t); window.removeEventListener("click", eat, true); }, t = setTimeout(off, 450);
@@ -1244,7 +1265,7 @@ class AdvancedMediaCard extends HTMLElement {
   }
   set hass(h) {
     const ak = window.yadashArt.init(h);   // the album art cache key, once per page
-    if (ak && !this._akw) { this._akw = 1; ak.then(on => { if (on && this._hass) { this._k = null; this.hass = this._hass; } }); }   // art shown before the key came: show it again through the cache
+    if (ak && this._akw !== ak) { this._akw = ak; ak.then(on => { if (on && this._hass) { this._k = null; this.hass = this._hass; } }); }   // art shown before the key came: show it again through the cache
     if (h.config && h.config.country) window.__amcCC = String(h.config.country).toLowerCase();
     window.maStreamPort(h);   // asks Music Assistant for its stream port once (maStream)
     this._hass = h;
@@ -1284,7 +1305,7 @@ class AdvancedMediaCard extends HTMLElement {
     const on = x => !!x && (x.state === "playing" || x.state === "paused" || x.state === "buffering");
     const play = !!cs && (cs.state === "playing" || cs.state === "buffering"), live = !!cs && (cs.state === "playing" || cs.state === "paused") && (play || tvin || cs === s || on(s));   // buttons + progress only while something plays or is paused; a paused twin (ps / ctl) whose shown entity is idle / off has nothing loaded: idle look, not the last album art
     const isRadio = /^library:\/\/radio|\/radio\//.test(String(a.media_content_id || ""));
-    const ban = !c.noart && live && isRadio ? stationArt(a, () => { this._k = null; if (this._hass) this.hass = this._hass; }) : null;   // radio: station banner as the cover (undefined = still looking: no art yet)
+    const ban = !c.noart && live && isRadio ? stationArt(a, this._stationReady || (this._stationReady = () => { this._k = null; if (this.isConnected && this._hass) this.hass = this._hass; })) : null;   // radio: station banner as the cover (undefined = still looking: no art yet)
     const pic = c.noart || !live ? "" : ban ? ban : ban === undefined && isRadio ? "" : (a.entity_picture_local || a.entity_picture || "");   // no artwork once nothing plays (idle / stopped): it would sit there without controls
     const none = !live && !tvin;   // nothing playing: the card's own name, never the last track
     const title = none ? (c.name || a.friendly_name || "") : stale ? (a.media_album_name || a.media_title) : c.keep_name ? (c.name || a.friendly_name || "") : c.name ? (a.media_title || c.name) : (a.media_title || a.media_channel || a.source || a.friendly_name || ""), sub = none ? (c.idle_text !== undefined ? c.idle_text : c.state_text ? ({ off: "Off", standby: "Off", unavailable: "" }[s.state] ?? "Nothing playing") : "") : stale ? "" : c.keep_name ? ({ idle: "Idle", off: "Off", standby: "Off" }[s.state] || a.app_name || a.source || "") : (a.media_artist || (c.sub_attrs || []).map(k => a[k]).find(Boolean) || (c.state_text ? { playing: "Playing", paused: "Paused", idle: "Nothing playing", off: "Off", standby: "Off" }[s.state] || "" : ""));

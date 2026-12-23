@@ -481,8 +481,8 @@ def tile_apply(r, u, defaults: dict | None = None) -> dict:
     out = _clean(_store(r, u, ROOM))
     out.update({k: [] for k in none})
     if explicit is not None: out["motion"] = explicit   # kept even when empty: none is not automatic
-    if xa is not None: out["alert_exclude"] = xa
     elif r.get("motion") is not None: out["motion"] = r["motion"]
+    if xa is not None: out["alert_exclude"] = xa
     return out
 
 
@@ -792,7 +792,7 @@ def settings_fields(o, sec, themes=(), edit=False, users=()) -> dict:   # edit: 
         preset = next((k for k, v in BG_CSS.items() if v == current(G.get("background"))), "custom" if G.get("background") not in ("", "none") else "none")
         bgs = BACKGROUNDS + ([("custom", "Custom")] if preset == "custom" else [])
         dk = G.get("background_dark") or ""
-        dpreset = "same" if not dk else next((k for k, v in BG_CSS.items() if v == current(dk)), "none" if dk == "none" else "custom")
+        dpreset = "same" if dk in ("", "same") else next((k for k, v in BG_CSS.items() if v == current(dk)), "none" if dk == "none" else "custom")
         return {
             _opt("theme", G["theme"]): choice([("none", "None (each user's own theme)")] + [(t, t) for t in themes], custom=True),
             vol.Optional("background_preset", default=preset): choice([b for b in bgs if b[0] not in DARK_ONLY or b[0] == preset]),   # each picker lists what suits its mode (the one in use always shows)
@@ -826,7 +826,7 @@ def settings_apply(o, sec, u, themes=()) -> dict:
         u["background"] = G.get("background") if bg == "custom" else BG_CSS.get(bg or "", "none")   # "none" is stored: an empty value would bring back the default (Light beam)
     if "background_dark_preset" in u:
         bg = u.pop("background_dark_preset")
-        u["background_dark"] = "" if bg == "same" else G.get("background_dark") if bg == "custom" else BG_CSS.get(bg or "", "none")
+        u["background_dark"] = "same" if bg == "same" else G.get("background_dark") if bg == "custom" else BG_CSS.get(bg or "", "none")
     g = _store(g, u, GENERAL)
     if g: o["general"] = g
     else: o.pop("general", None)

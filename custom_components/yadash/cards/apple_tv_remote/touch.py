@@ -106,7 +106,12 @@ class TouchSession:
             self.target += glide(self.speed)
         self.finishing = True
         if self.task:
-            await self.task
+            try:
+                await asyncio.shield(self.task)
+            except asyncio.CancelledError:
+                if not self.task.cancelled() or asyncio.current_task().cancelling():
+                    raise
+                raise RuntimeError("The touch ended before the release completed") from None
 
     async def stop(self) -> None:
         """Let go right where the touch is now (a new touch starts while this one is still catching up with a fast drag)."""

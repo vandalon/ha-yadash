@@ -3,6 +3,10 @@
              style?: css for the card element (e.g. position:absolute over a tile) }
    Auto-loaded by custom_components/alert_glance (no dashboard resource). */
 // Both the counters and the list use the same subset of the shared HA sensors.
+function alertState(state) {
+  return state && state.state !== "unavailable" && state.state !== "unknown" ? state : null;
+}
+
 function visibleAlertItems(items, audience, user) {
   if (!audience) return items;
   const { areas, entities, devices } = audience;
@@ -50,11 +54,11 @@ class AlertGlance extends HTMLElement {
     if (h && this._c?.errors) this._fromEntities(); else this._sub();
   }
   _fromEntities() {   // entity mode: plain states, nothing to evaluate per client
-    const s = this._hass.states, c = this._c, e = s[c.errors], w = c.warnings && s[c.warnings];
+    const s = this._hass.states, c = this._c, e = alertState(s[c.errors]), w = alertState(s[c.warnings]);
     const user = this._hass.user?.id;
-    const it = visibleAlertItems(e?.attributes.items || [], c.audience, user), cnt = k => it.filter(x => x.k === k).length;
+    const it = visibleAlertItems(e?.attributes.items || [], c.audience, user), cnt = k => e ? it.filter(x => x.k === k).length : null;
     const low = w && c.audience && Array.isArray(w.attributes.items)
-      ? visibleAlertItems(w.attributes.items, c.audience, user).length : w ? parseInt(w.state) || 0 : cnt("battery");
+      ? visibleAlertItems(w.attributes.items, c.audience, user).length : w ? parseInt(w.state) || 0 : c.warnings ? null : cnt("battery");
     this._n = { integration: cnt("integration"), offline: cnt("offline"), danger: cnt("danger"), low }; this._draw();
   }
   connectedCallback() { if (this._c && this._c.errors) { if (this._hass) this._fromEntities(); } else this._sub(); }
@@ -66,7 +70,8 @@ class AlertGlance extends HTMLElement {
   _draw() {
     const el = this.shadowRoot && this.shadowRoot.querySelector(".i"); if (!el) return;
     const n = this._n || {}, key = JSON.stringify(n); if (key === this._key) return; this._key = key;
-    const it = (ic, v, col, name) => `<div class="it" style="color:${v ? col : "rgba(127,127,127,.45)"}"><ha-icon icon="${ic}"></ha-icon>${this._c.wide ? `<span><b>${v || 0}</b><small>${name}</small></span>` : v || 0}</div>`;
+    const display = (v) => v === null ? "–" : v || 0;
+    const it = (ic, v, col, name) => `<div class="it" style="color:${v ? col : "rgba(127,127,127,.45)"}"><ha-icon icon="${ic}"></ha-icon>${this._c.wide ? `<span><b>${display(v)}</b><small>${name}</small></span>` : display(v)}</div>`;
     el.innerHTML = it("mdi:puzzle-remove", n.integration, "#f87171", "Integrations") + it("mdi:lan-disconnect", n.offline, "#f87171", "Offline") + it("mdi:smoke-detector-variant-alert", n.danger, "#f87171", "Sensors") + it("mdi:battery-alert-variant-outline", n.low, "#fbbf24", "Low battery");
   }
   getCardSize() { return 1; }
@@ -97,10 +102,12 @@ class AlertList extends HTMLElement {
       .v{flex:none;text-align:right;font-size:13px;font-weight:700;color:color-mix(in srgb,var(--c) 70%,var(--primary-text-color))}
       .bar{width:46px;height:5px;border-radius:3px;background:rgba(127,127,127,.22);margin-top:5px;margin-left:auto;overflow:hidden}.bar i{display:block;height:100%;background:var(--c);border-radius:3px}
       .ok{display:flex;align-items:center;justify-content:center;gap:12px;padding:14px;border-radius:14px;background:rgba(52,211,153,.14);color:color-mix(in srgb,#34d399 65%,var(--primary-text-color));font-weight:600;--mdc-icon-size:26px}
+      .ok.missing{background:rgba(127,127,127,.12);color:var(--secondary-text-color)}
       .ig{position:relative;flex:none;width:32px;height:32px;border:0;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(127,127,127,.16);color:var(--primary-text-color);opacity:.55;--mdc-icon-size:18px}.ig:hover,.ig:focus-visible{opacity:1}.ig.arm{background:var(--warning-color,#fb923c);color:#fff;opacity:1}.tip{display:none;position:absolute;right:calc(100% + 6px);top:50%;transform:translateY(-50%);white-space:nowrap;padding:3px 8px;border-radius:10px;background:var(--warning-color,#fb923c);color:#fff;font-size:11px;font-weight:600;line-height:14px;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.25)}.arm .tip{display:block}
       .ld{display:flex;justify-content:center;padding:28px 0}.ld i{width:26px;height:26px;border-radius:50%;border:3px solid rgba(127,127,127,.25);border-top-color:var(--primary-color,#03a9f4);animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
     </style><div id="l"><div class="ld"><i></i></div></div>`;   // spinner until the template's first result arrives (or the cached last result)
     if (c.entities) { if (this._hass) this._fromEntities(); else this._n = []; return; }
+    this._unavailable = false;
     this._n = alGet(c.template); if (this._n) this._draw();
     this._sub();
   }
@@ -110,7 +117,9 @@ class AlertList extends HTMLElement {
     if (h && this._c?.entities) this._fromEntities(); else this._sub();
   }
   _fromEntities() {   // entity mode: concatenate the items attribute of the given sensors
-    const items = this._c.entities.flatMap(e => this._hass.states[e]?.attributes.items || []);
+    const states = this._c.entities.map(e => alertState(this._hass.states[e]));
+    this._unavailable = states.some(state => !state);
+    const items = states.flatMap(state => state?.attributes.items || []);
     this._n = visibleAlertItems(items, this._c.audience, this._hass.user?.id);
     if (this._c.area) this._n = this._n.filter(x => x.a === this._c.area);
     this._draw();   // area: only the items of that room (a room pop-up)
@@ -133,8 +142,8 @@ class AlertList extends HTMLElement {
   _draw() {
     const el = this.shadowRoot && this.shadowRoot.querySelector("#l"); if (!el) return;
     const gone = this._gone || (this._gone = new Set()); for (const id of [...gone]) if (!(this._n || []).some(x => (x.e || x.d) === id)) gone.delete(id);   // the list caught up: forget it (so Un-ignore shows it again)
-    const n = (this._n || []).filter(x => !gone.has(x.e || x.d)), key = JSON.stringify(n); if (key === this._key) return; this._key = key;   // gone: ignored here just now (the new list follows after the dashboard is made again)
-    const esc = t => String(t == null ? "" : t).replace(/[&<>]/g, x => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[x]));
+    const n = (this._n || []).filter(x => !gone.has(x.e || x.d)), key = JSON.stringify([n, this._unavailable]); if (key === this._key) return; this._key = key;   // gone: ignored here just now (the new list follows after the dashboard is made again)
+    const esc = t => String(t ?? "").replace(/[&<>"']/g, x => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[x]));
     const G = [["integration", "Integrations", "mdi:puzzle-remove", "#f87171"], ["offline", "Offline", "mdi:lan-disconnect", "#f87171"], ["danger", "Alarms", "mdi:smoke-detector-variant-alert", "#f87171"], ["battery", "Low battery", "mdi:battery-alert-variant-outline", "#fbbf24"]];
     let html = "";
     for (const [k, t, ic, col] of G) {
@@ -153,6 +162,7 @@ class AlertList extends HTMLElement {
       else if (r.dataset.d) { sessionStorage.setItem("alertBack", location.pathname); history.pushState(null, "", "/config/devices/device/" + r.dataset.d); window.dispatchEvent(new CustomEvent("location-changed")); }
       else if (r.dataset.e) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: r.dataset.e }, bubbles: true, composed: true }));
     };
+    if (this._unavailable) html += '<div class="ok missing"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>Some alert data is unavailable</div>';
     if (this._c.quiet) { this.style.display = html ? "" : "none"; this._empty = !html; this._cell(); if (!html) { el.innerHTML = ""; return; } }   // quiet (a room pop-up): nothing at all while all is fine, also no empty grid cell (its gap)
     el.innerHTML = html || `<div class="ok"><ha-icon icon="mdi:check-circle"></ha-icon>All OK</div>`;
   }
@@ -186,6 +196,7 @@ class YadashHideOpening extends HTMLElement {
     if (this._b) return;
     const r = this.shadowRoot || this.attachShadow({ mode: "open" });
     r.innerHTML = `<style>:host{display:flex;align-items:center;justify-content:flex-end;height:100%}
+      .ok.missing{background:rgba(127,127,127,.12);color:var(--secondary-text-color)}
       .ig{position:relative;flex:none;width:32px;height:32px;border:0;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(127,127,127,.16);color:var(--primary-text-color);opacity:.55;--mdc-icon-size:18px}.ig:hover,.ig:focus-visible{opacity:1}.ig.arm{background:var(--warning-color,#fb923c);color:#fff;opacity:1}.tip{display:none;position:absolute;right:calc(100% + 6px);top:50%;transform:translateY(-50%);white-space:nowrap;padding:3px 8px;border-radius:10px;background:var(--warning-color,#fb923c);color:#fff;font-size:11px;font-weight:600;line-height:14px;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.25)}.arm .tip{display:block}</style><button class="ig" type="button" title="Hide" aria-label="Hide"><ha-icon icon="mdi:eye-off"></ha-icon><span class="tip">Tap again to hide</span></button>`;
     this._b = r.querySelector(".ig");
     this._b.addEventListener("click", (ev) => { ev.stopPropagation(); this._hide(); });

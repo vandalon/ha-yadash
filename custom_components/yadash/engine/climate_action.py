@@ -14,7 +14,7 @@ def action_sensor_id(climate_id: str) -> str:
 
 def needs_estimate(attrs: dict) -> bool:
     """A climate that reports no hvac_action and has an automatic mode."""
-    return "hvac_action" not in (attrs or {}) and any(m in (attrs or {}).get("hvac_modes", []) for m in AUTO)
+    return "hvac_action" not in (attrs or {}) and any(m in ((attrs or {}).get("hvac_modes") or []) for m in AUTO)
 
 
 def estimate(mode: str, cur, low, high, outdoor, prev: str | None) -> str:

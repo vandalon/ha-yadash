@@ -680,9 +680,16 @@ class AtvTouchpad extends HTMLElement {
     const run = () => { this._wake(); this._corners(); };   // the card moves (pop-up sliding in, scrolling): checked now and then, only reads positions, and only while the card is on screen (a closed pop-up polls nothing)
     if (typeof IntersectionObserver === "function") { this._io && this._io.disconnect(); this._io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { run(); this._poll(true, run); } else { this._poll(false); this._wakeOff(); } }); this._io.observe(this); }
     else this._poll(true, run);
+    this._popupClosed = e => {
+      for (let n = this; n; n = n.parentNode || n.host) if (n.localName === "popup-card") {
+        if ((n._config || n._c)?.hash === e.detail?.hash) { this._stopHolds(); this._volClose(); }
+        break;
+      }
+    };
+    window.addEventListener("popup-card-closed", this._popupClosed);
     if (!this._onHide) this._onHide = () => { if (document.visibilityState === "hidden") { this._stopHolds(); this._saveNow(); } }; document.addEventListener("visibilitychange", this._onHide); }
   _poll(on, fn) { clearInterval(this._cornT); this._cornT = on ? setInterval(fn, 600) : 0; }
-  disconnectedCallback() { clearTimeout(this._iconRetry); this._iconRetry = null; this._iconRequest = this._infoRequest = null; this._gearWatch(false); this._stopHolds(); this._volClose(); this._poll(false); if (this._io) { this._io.disconnect(); this._io = null; } this._wakeOff(); document.removeEventListener("visibilitychange", this._onHide); this._saveNow(); clearInterval(this._barT); this._barT = null; }
+  disconnectedCallback() { window.removeEventListener("popup-card-closed", this._popupClosed); clearTimeout(this._iconRetry); this._iconRetry = null; this._iconRequest = this._infoRequest = null; this._gearWatch(false); this._stopHolds(); this._volClose(); this._poll(false); if (this._io) { this._io.disconnect(); this._io = null; } this._wakeOff(); document.removeEventListener("visibilitychange", this._onHide); this._saveNow(); clearInterval(this._barT); this._barT = null; }
   async _saveDashboard() {   // write this card's options into the dashboard it is on (the card that had the options as last saved)
     if (!this._isAdmin()) { this._say("Only an administrator can change the card's settings"); return; }
     const conn = this._hass.connection, seg = (location.pathname.split("/")[1] || "").trim(), url = !seg || seg === "lovelace" ? null : seg;
@@ -837,6 +844,7 @@ class AtvTouchpad extends HTMLElement {
   _build() {
     this.classList.remove("pedit");   // a rebuild closes the settings panel: the edit-mode look (x on the tiles) goes with it
     this._stopHolds(); this._holdStops = new Set(); this._rel = null;
+    this._volClose(); this._vp = null;
     const c = this._c;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `
@@ -936,11 +944,11 @@ button[hidden]{display:none !important}
     this.shadowRoot.querySelectorAll("[data-p]").forEach(b => {   // skip buttons: tap = skip skip_seconds, hold = rewind / fast forward (the arrow key held, as on the Siri Remote) until you let go
       const key = { back: "left", fwd: "right" }[b.dataset.p]; let t = null, beat = null, held = false;
       const send = down => { try { this._hass.connection.sendMessagePromise({ type: "apple_tv_remote/key", entity_id: this._c.entity, key, down }).catch(() => {}); } catch (e) {} };
-      const stop = () => { clearTimeout(t); t = null; if (held) { clearInterval(beat); send(false); b.classList.remove("on"); } };
+      const stop = () => { clearTimeout(t); t = null; if (beat != null) { clearInterval(beat); beat = null; send(false); b.classList.remove("on"); } };
       this._regHold(stop);
       if (key) {
-        b.onpointerdown = () => { held = false; clearTimeout(t); t = setTimeout(() => { held = true; this._buzz(); b.classList.add("on"); send(true); beat = setInterval(() => send(true), 1000); }, 450); };
-        b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+        b.onpointerdown = e => { if (!e.isPrimary || e.button !== 0) return; stop(); held = false; t = setTimeout(() => { held = true; this._buzz(); b.classList.add("on"); send(true); beat = setInterval(() => send(true), 1000); }, 450); };
+        b.onpointerup = b.onpointerleave = b.onpointercancel = e => { if (e.isPrimary) stop(); };
       }
       b.onclick = () => { if (held) { held = false; return; } this._buzz(); this._player(b.dataset.p); };
     });
@@ -963,7 +971,7 @@ button[hidden]{display:none !important}
           t = setTimeout(() => { held = true; b.classList.add("on"); this._buzz(); step(); beat = setInterval(step, Math.max(80, +this._c.volume_repeat_ms || 200)); }, Math.max(150, +this._c.volume_repeat_delay || 400));
         }
       };
-      b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+      b.onpointerup = b.onpointerleave = b.onpointercancel = e => { if (e.isPrimary) stop(); };
       b.onclick = () => { if (held) { held = false; return; } this._buzz(); this._send(k); };
     });
     $("#mute").onclick = () => { this._buzz(); this._mute(); };
@@ -1098,7 +1106,21 @@ button[hidden]{display:none !important}
   }
   _text(text) {
     const id = this._info && this._info.config_entry_id; if (!this._hass || !id) return;
-    this._hass.callService("apple_tv", "set_keyboard_text", { config_entry_id: id, text }).catch(() => {});
+    const hass = this._hass;
+    this._pendingText = { hass, id, text };
+    if (this._textRunning) return;
+    this._textRunning = true;
+    const send = async () => {
+      try {
+        while (this._pendingText) {
+          const next = this._pendingText;
+          this._pendingText = null;
+          if (!this.isConnected || this._info?.config_entry_id !== next.id) continue;
+          await next.hass.callService("apple_tv", "set_keyboard_text", { config_entry_id: next.id, text: next.text }).catch(() => {});
+        }
+      } finally { this._textRunning = false; }
+    };
+    send();
   }
   // player_buttons: the bottom row of Apple's Remote app. Skip = 10 s back / forward (pyatv), info = Down (opens the player's info panel),
   // (no subtitle button: the Apple TV's subtitle setting does not switch the subtitles of the video playing). Needs the integration
@@ -1196,9 +1218,13 @@ button[hidden]{display:none !important}
   }
   async _power(long) {
     const h = this._hass, r = this._remote(); if (!h || !r) return;
-    if (!this._awake()) { if (await this._reconnect()) await new Promise(res => setTimeout(res, 1500)); h.callService("remote", "turn_on", { entity_id: r }); }
-    else if (long) h.callService("remote", "turn_off", { entity_id: r });   // sleep
-    else this._cmd("home", { hold_secs: 1 });   // control centre
+    try {
+      if (!this._awake()) {
+        if (await this._reconnect()) await new Promise(res => setTimeout(res, 1500));
+        await h.callService("remote", "turn_on", { entity_id: r });
+      } else if (long) await h.callService("remote", "turn_off", { entity_id: r });
+      else this._cmd("home", { hold_secs: 1 });
+    } catch (e) { this._say("Apple TV: " + (e?.message || "power command failed")); }
   }
   _mp() { return this._c.entity.startsWith("media_player.") ? this._c.entity : (this._info && this._info.media_player); }
   _app() { const st = this._st(); return st ? norm(st.attributes.source || st.attributes.app_name || st.attributes.app || "") : ""; }
@@ -1209,7 +1235,7 @@ button[hidden]{display:none !important}
   }
   _seekTo(target) {   // one media_seek (progress bar); then check that the app really jumped, else the bar is hidden for that app
     const id = this._mp(); if (!this._hass || !id) return;
-    const app = this._app(), t0 = Date.now(), p0 = posNow(this._st(), t0); this._hass.callService("media_player", "media_seek", { entity_id: id, seek_position: Math.round(target) });
+    const app = this._app(), t0 = Date.now(), p0 = posNow(this._st(), t0); this._hass.callService("media_player", "media_seek", { entity_id: id, seek_position: Math.round(target) }).catch(e => this._say("Apple TV: " + (e?.message || "seek failed")));
     setTimeout(() => {
       const st = this._st(), p = posNow(st, Date.now()), at = st && Date.parse(st.attributes.media_position_updated_at);
       if (!app || !st || p === null || !(at >= t0 - 500)) return;   // no verdict without a position reported after the jump (the Apple TV reports it only now and then)
@@ -1261,7 +1287,7 @@ button[hidden]{display:none !important}
     const tr = el.querySelector(".tr"), at = e => { const r = tr.getBoundingClientRect(), i = this._barInfo(); return i ? Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))) * i.dur : null; };
     tr.addEventListener("pointerdown", e => { const t = at(e); if (t === null) return; el._drag = e.pointerId; el._lastAt = 0; el._lastT = null; el.classList.add("drag"); try { tr.setPointerCapture(e.pointerId); } catch (err) {} this._buzz(); this._barDraw(t); e.preventDefault(); e.stopPropagation(); });
     // live: while dragging, the TV follows (a media_seek at most every BAR_LIVE ms, when the spot moved at least a second); the release sends the last one
-    const live = t => { const now = Date.now(); if (now - (el._lastAt || 0) < BAR_LIVE || Math.abs(t - (el._lastT ?? -1e9)) < 1) return; el._lastAt = now; el._lastT = t; const id = this._mp(); if (id) this._hass.callService("media_player", "media_seek", { entity_id: id, seek_position: Math.round(t) }); };
+    const live = t => { const now = Date.now(); if (now - (el._lastAt || 0) < BAR_LIVE || Math.abs(t - (el._lastT ?? -1e9)) < 1) return; el._lastAt = now; el._lastT = t; const id = this._mp(); if (id) this._hass.callService("media_player", "media_seek", { entity_id: id, seek_position: Math.round(t) }).catch(() => {}); };
     tr.addEventListener("pointermove", e => { if (el._drag !== e.pointerId) return; const t = at(e); if (t !== null) { this._barDraw(t); live(t); } });
     const end = (e, go) => { if (el._drag !== e.pointerId) return; el._drag = null; el.classList.remove("drag"); const t = at(e); if (go && t !== null) { this._barDraw(t); this._barJump = { t, at: Date.now() }; this._seekTo(t); } else this._barDraw(); };
     tr.addEventListener("pointerup", e => end(e, true)); tr.addEventListener("pointercancel", e => end(e, false));
@@ -1366,10 +1392,15 @@ button[hidden]{display:none !important}
   }
   async _tile(it) {
     const h = this._hass, id = this._c.entity.startsWith("media_player.") ? this._c.entity : (this._info && this._info.media_player); if (!h || !id) return;
-    const off = () => ["off", "standby"].includes((h.states[id] || {}).state);
+    const off = () => ["off", "standby"].includes(this._hass?.states[id]?.state);
     if (off() && await this._reconnect()) await new Promise(res => setTimeout(res, 1500));   // reconnected: give the state a moment
-    if (off()) { h.callService("media_player", "turn_on", { entity_id: id }); for (let i = 0; i < 20 && off(); i++) await new Promise(r => setTimeout(r, 300)); }   // an app tile wakes a sleeping Apple TV first
-    h.callService("media_player", "select_source", { entity_id: id, source: it.raw });
+    try {
+      if (off()) {
+        await h.callService("media_player", "turn_on", { entity_id: id });
+        for (let i = 0; i < 20 && off(); i++) await new Promise(r => setTimeout(r, 300));
+      }
+      await h.callService("media_player", "select_source", { entity_id: id, source: it.raw });
+    } catch (e) { this._say("Apple TV: " + (e?.message || "could not open the app")); }
   }
 
   _refresh() {
@@ -1527,6 +1558,7 @@ button[hidden]{display:none !important}
     const endHold = () => { clearTimeout(holdT); holdT = null; if (!held) return false; clearInterval(beat); clearTimeout(stepT); clearTimeout(upT); if (keyDown) holdKey(held, false); held = null; return true; };
     const flash = () => { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 90); };
     el.addEventListener("pointerdown", e => {
+      if (id !== null || !e.isPrimary || e.button !== 0) return;
       if (e.target.closest && (e.target.closest(".tg") || e.target.closest("#prefs"))) return;
       id = e.pointerId; x0 = sx = lx = e.clientX; y0 = sy = ly = e.clientY; t0 = Date.now(); moved = 0; ls = 0; sv = 0; cg = null; circ = this._circleOn() ? { x: sx, y: sy, zone: this._onRing(el, sx, sy) } : null; endHold();
       clearTimeout(ringT); ringT = circ && circ.zone ? setTimeout(() => { ringT = null; if (id !== null && !cg && !held) { clearTimeout(holdT); holdT = null; cg = this._ringStart(el, lx, ly); } }, Number(this._c.ring_hold) > 0 ? Number(this._c.ring_hold) : 350) : null;   // held still on (or very near) the drawn ring: the jog ring; a hold elsewhere on the pad does not start it (owner 2026-12-10)
@@ -1592,7 +1624,8 @@ button[hidden]{display:none !important}
       this._buzz(); flash(); this._send("ok");   // a tap anywhere = select (navigate by swiping)
     });
     const cancelAll = () => { endHold(); clearTimeout(ringT); ringT = null; el.classList.remove("armed", "scrub"); if (cg) { this._circleSend(cg, "release"); cg = null; } id = null; };
-    el.addEventListener("pointercancel", cancelAll); this._regHold(cancelAll);
+    for (const type of ["pointercancel", "lostpointercapture"]) el.addEventListener(type, e => { if (e.pointerId === id) cancelAll(); });
+    this._regHold(cancelAll);
     // A pop-up around the card must not react to swipes on the pad: custom_components/tv_touchpad (swipe down to close, side swipes) skips gestures that
     // start on an element flagged __ptzOn, and the touch/pointer events stay on the pad for handlers further up. Harmless without that component.
     el.__ptzOn = true;
@@ -1700,6 +1733,7 @@ class AtvTouchpadEditor extends HTMLElement {
   }
   _commit(rows) {   // write source_order: empty (= all apps) while everything is shown in the natural order
     const all = this._appNames(), shown = rows.filter(r => r.shown).map(r => r.name), same = shown.length === all.length && shown.every((n, i) => n === all[i]);
+    if (!shown.length && all.length) { this._renderList(); this._status("At least one app must stay shown"); return; }
     const out = { ...this._c }; if (same) delete out.source_order; else out.source_order = shown;
     this._c = out; this._rows_ = null; this._emit(out); this._renderList();
   }

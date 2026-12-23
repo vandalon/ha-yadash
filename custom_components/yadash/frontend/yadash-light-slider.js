@@ -70,8 +70,8 @@
       card.addEventListener("pointerdown", (e) => this._down(e));
       card.addEventListener("pointermove", (e) => this._move(e));
       card.addEventListener("pointerup", (e) => this._up(e));
-      card.addEventListener("pointercancel", () => this._cancel());
-      card.addEventListener("lostpointercapture", (e) => { if (this._g && e.target === card) this._cancel(); });   // a touch was first held by the element under the finger: its own lost event bubbles up here and is not the end
+      card.addEventListener("pointercancel", e => { if (this._g?.id === e.pointerId) this._cancel(); });
+      card.addEventListener("lostpointercapture", (e) => { if (this._g?.id === e.pointerId && e.target === card) this._cancel(); });   // a touch was first held by the element under the finger: its own lost event bubbles up here and is not the end
       this._built = true;
     }
     _edit() { return document.documentElement.hasAttribute("data-yadash-edit"); }
@@ -99,7 +99,9 @@
     }
     _at(e, g) { const b = (g && g.rect) || this._card.getBoundingClientRect(); return Math.max(0, Math.min(100, Math.round((e.clientX - b.left) / b.width * 100))); }   // the value under the finger
     _down(e) {
-      if (this._edit() || e.button > 0 || e.composedPath().some((n) => n.localName === "button")) return;
+      if (e.isPrimary === false || this._edit() || e.button > 0 || e.composedPath().some((n) => n.localName === "button")) return;
+      if (this._g?.drag) return;
+      if (this._g) this._cancel();
       this._moved = false;
       this._g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), icon: e.composedPath().some((n) => n.classList && n.classList.contains("ic")), drag: false, sent: 0, last: null, timer: null };
     }

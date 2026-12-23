@@ -98,7 +98,8 @@ async def _wait(hass: HomeAssistant, pred, timeout: float) -> bool:
 
 
 async def _svc(hass: HomeAssistant, domain: str, service: str, data: dict) -> None:
-    await hass.services.async_call(domain, service, data, blocking=True)
+    async with asyncio.timeout(15):
+        await hass.services.async_call(domain, service, data, blocking=True)
 
 
 def _queue_size(hass: HomeAssistant, entity: str) -> int:

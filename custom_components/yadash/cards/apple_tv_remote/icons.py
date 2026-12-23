@@ -147,9 +147,10 @@ async def store_icons(hass, session, urls: dict[str, str | None], folder: str, i
 def _write(path: str, data: bytes) -> None:
     """Write a whole file or nothing: a temporary file first, then renamed over the old one (atomic)."""
     import os
-    tmp = f"{path}.{os.getpid()}.tmp"
+    import tempfile
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
     try:
-        with open(tmp, "wb") as f:
+        with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())

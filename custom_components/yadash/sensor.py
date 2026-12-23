@@ -43,6 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     if mgr.result.get("profile", {}).get("home", {}).get("people"): ents.append(PlaceSensor(hass, mgr))
     if mgr.result.get("alerts"): ents.append(FailedIntegrationsSensor(hass, mgr))   # failed integrations in the errors alerts (Home alerts pop-up)
     if mgr.result.get("offline_scan") is not None: ents.append(OfflineDevicesSensor(hass, mgr))   # built-in offline detection, every 5 minutes (no offline_devices_entity)
+    mgr.sensor_ids.update(e.unique_id for e in ents)
     add(ents)
 
     @callback
@@ -340,7 +341,7 @@ class EvChargeCostSensor(EnergyTodaySensor):
     Attributes: the current (or last) session and this month. The month keeps its days in the state (restored after a restart);
     today and yesterday are computed again from the recorder statistics every few minutes."""
     _attr_icon = "mdi:ev-station"
-    _unrecorded_attributes = frozenset({"day", "kwh_today", "solar_kwh_today", "session_cost", "session_kwh", "session_start", "session_active", "month", "month_cost", "month_days", "price_entity", "period_minutes"})
+    _unrecorded_attributes = frozenset({"day", "kwh_today", "solar_kwh_today", "session_cost", "session_kwh", "session_start", "session_active", "month", "month_cost", "month_complete", "month_days", "price_entity", "period_minutes"})
 
     def __init__(self, hass: HomeAssistant, mgr) -> None:
         super().__init__(hass, mgr)
@@ -396,12 +397,15 @@ class EvChargeCostSensor(EnergyTodaySensor):
         day = day0.date().isoformat()
         yesterday = y0.date().isoformat()
         md = V.month_days(self._attrs.get("month_days"), day, sm["cost"], yesterday, sm["before"])
+        if sm["cost"] is None: md.pop(day, None)
+        if sm["before"] is None: md.pop(yesterday, None)
+        month_complete = all(day0.replace(day=d).date().isoformat() in md for d in range(1, day0.day + 1))
         st = sm["session_start"]
         self._attr_native_value = round(sm["cost"], 2) if sm["cost"] is not None else None
         self._attrs = {"day": day, "kwh_today": round(sm["kwh"], 2), "solar_kwh_today": round(sm["solar_kwh"], 2),
                        "session_cost": round(sm["session_cost"], 2) if sm["session_cost"] is not None else None, "session_kwh": round(sm["session_kwh"], 2),
                        "session_start": dt_util.as_local(dt_util.utc_from_timestamp(st)).isoformat() if st else None, "session_active": sm["session_active"],
-                       "month": day[:7], "month_cost": round(sum(md.values()), 2) if sm["cost"] is not None and (yesterday in md or yesterday[:7] != day[:7]) else None,
+                       "month": day[:7], "month_cost": round(sum(md.values()), 2) if md else None, "month_complete": month_complete,
                        "month_days": md, "price_entity": pe, "period_minutes": V.step_of(price) // 60}
         self.async_write_ha_state()
 
@@ -590,10 +594,14 @@ class PlaceSensor(SensorEntity):
     async def _lookup(self, lat: float, lon: float) -> str | None:
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
         try:
-            r = await async_get_clientsession(self.hass).get(NOMINATIM, params={"format": "jsonv2", "lat": f"{lat:.4f}", "lon": f"{lon:.4f}", "zoom": 12, "addressdetails": 1, "accept-language": self.hass.config.language or "en"},
-                                                             headers={"User-Agent": "YADASH (Home Assistant integration; https://github.com/vandalon/ha-yadash)"}, timeout=10)
-            if r.status != 200: _LOGGER.debug("place lookup: HTTP %s", r.status); return None
-            a = (await r.json()).get("address") or {}
+            params = {"format": "jsonv2", "lat": f"{lat:.4f}", "lon": f"{lon:.4f}", "zoom": 12, "addressdetails": 1,
+                      "accept-language": self.hass.config.language or "en"}
+            headers = {"User-Agent": "YADASH (Home Assistant integration; https://github.com/vandalon/ha-yadash)"}
+            async with async_get_clientsession(self.hass).get(NOMINATIM, params=params, headers=headers, timeout=10) as r:
+                if r.status != 200:
+                    _LOGGER.debug("place lookup: HTTP %s", r.status)
+                    return None
+                a = (await r.json()).get("address") or {}
             return next((a[x] for x in ("city", "town", "village", "municipality", "suburb") if a.get(x)), None)
         except Exception as e:   # offline, slow, refused: the card shows the distance
             _LOGGER.debug("place lookup failed: %s", e); return None

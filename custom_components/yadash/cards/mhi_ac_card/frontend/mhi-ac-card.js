@@ -20,7 +20,7 @@ const hassTrack = (el, h, cfg) => {
 class MhiAcCard extends HTMLElement {
   setConfig(c) {
     if (!c || !c.climate || !c.prefix) throw new Error("mhi-ac-card: climate and prefix are required");
-    clearTimeout(this._tt); this._tg = null; this._f = null; this._missing = null;
+    clearTimeout(this._tt); clearTimeout(this._ackT); this._tg = this._sentTarget = null; this._f = null; this._missing = null;
     this._unpaint(); this._bl = null; this._c = c; this._built = false;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
   }
@@ -58,7 +58,7 @@ class MhiAcCard extends HTMLElement {
   }
   _unpaint() { if (this._pe) { this._pe.style.background = this._pb || ""; this._pe = null; const c = this.shadowRoot.querySelector(".card"); if (c) c.style.background = ""; } }
   connectedCallback() { if (!this._rz) { this._rz = () => { this._bl = null; this._bleed(); }; addEventListener("resize", this._rz); } }
-  disconnectedCallback() { clearTimeout(this._tt); this._tg = null; this._unpaint(); this._bl = null; if (this._rz) { removeEventListener("resize", this._rz); this._rz = null; } }
+  disconnectedCallback() { clearTimeout(this._tt); clearTimeout(this._ackT); this._tg = this._sentTarget = null; this._unpaint(); this._bl = null; if (this._rz) { removeEventListener("resize", this._rz); this._rz = null; } }
   _build() {
     const c = this._c;
     this.shadowRoot.innerHTML = `<style>
@@ -104,9 +104,21 @@ class MhiAcCard extends HTMLElement {
       <div class="foot" id="foot"></div></div>`;
     const $ = s => this.shadowRoot.querySelector(s);
     this.shadowRoot.querySelectorAll(".m").forEach(b => b.onclick = () => this._call("climate", "set_hvac_mode", { entity_id: c.climate, hvac_mode: b.dataset.m }));
-    const bump = d => { const st = this._hass.states[c.climate], a = st.attributes, step = a.target_temp_step || 0.5;
+    const bump = d => { const st = this._hass.states[c.climate]; if (!st) return;
+      const a = st.attributes, step = a.target_temp_step || 0.5;
+      clearTimeout(this._ackT);
       this._tg = Math.min(a.max_temp || 30, Math.max(a.min_temp || 17, (this._tg ?? a.temperature ?? 22) + d * step)); $("#tg").textContent = this._tg.toFixed(1);
-      clearTimeout(this._tt); this._tt = setTimeout(() => { this._call("climate", "set_temperature", { entity_id: c.climate, temperature: this._tg }); this._tg = null; }, 700); };
+      clearTimeout(this._tt); this._tt = setTimeout(() => {
+        const target = this._sentTarget = this._tg;
+        const settle = () => {
+          if (this._sentTarget !== target || this._tg !== target) return;
+          this._tg = this._sentTarget = null;
+          const actual = this._hass.states[c.climate]?.attributes.temperature;
+          $("#tg").textContent = actual == null ? "–" : Number(actual).toFixed(1);
+        };
+        this._ackT = setTimeout(settle, 8000);
+        Promise.resolve(this._hass.callService("climate", "set_temperature", { entity_id: c.climate, temperature: target })).catch(settle);
+      }, 700); };
     $("#dn").onclick = () => bump(-1); $("#up").onclick = () => bump(1);
     $("#d3").onclick = () => this._call("switch", "toggle", { entity_id: this._id("switch", "3d_auto") });
     this._built = true; this._key = null; this._bl = null;
@@ -126,7 +138,7 @@ class MhiAcCard extends HTMLElement {
     const c = this._c, $ = s => this.shadowRoot.querySelector(s), st = h.states[c.climate];
     if (!st) {
       if (this._missing !== c.climate) {
-        clearTimeout(this._tt); this._tg = null; this._f = null;
+        clearTimeout(this._tt); clearTimeout(this._ackT); this._tg = this._sentTarget = null; this._f = null;
         this._unpaint(); this._bl = null; this.style.margin = "";
         this._missing = c.climate; this._built = false;
         this.shadowRoot.textContent = "Unknown entity " + c.climate;
@@ -140,6 +152,10 @@ class MhiAcCard extends HTMLElement {
     this.shadowRoot.querySelectorAll(".m").forEach(b => b.classList.toggle("on", b.dataset.m === st.state));
     $("#cur").textContent = a.current_temperature != null ? Number(a.current_temperature).toFixed(1) : "–";
     $("#lbl").textContent = (c.name ? c.name + " · " : "") + (st.state === "off" ? "Off" : mode[2]);
+    if (this._sentTarget != null && this._sentTarget === this._tg && Number(a.temperature) === this._sentTarget) {
+      clearTimeout(this._ackT);
+      this._tg = this._sentTarget = null;
+    }
     if (this._tg == null) $("#tg").textContent = a.temperature != null ? Number(a.temperature).toFixed(1) : "–";
     $("#tg").parentElement.style.opacity = st.state === "off" || st.state === "fan_only" ? .35 : 1;
     this._seg($("#fan"), this._id("select", "fan_speed"));

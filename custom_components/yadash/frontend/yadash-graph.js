@@ -1,6 +1,6 @@
 /* YADASH graph: a small line or bar chart of sensor history, drawn as plain SVG (no chart library).
  * type: custom:yadash-graph-card
- *   series: [{entity, name?, color?, minus?}]   one or more sensors (a plain entity id works too); minus: a sensor taken off it (grid import minus export: below zero on export)
+ *   series: [{entity, name?, color?, minus?, invert?}]   one or more sensors (a plain entity id works too); minus: a sensor taken off it (grid import minus export: below zero on export)
  *   chart: line | bar (default line)    bar: one bar per series per time step, side by side (stacked: true = on top of each other)
  *   hours: time span shown (default 24), step: minutes per point (default 15 for line, 60 for bar)
  *   title: text above the chart (optional), legend: true = names with the current value under the chart (default true)
@@ -140,10 +140,10 @@
     _legend() {
       const lg = this.shadowRoot && this.shadowRoot.querySelector(".lg"); if (!lg || !this._hass) return;
       const pw = this._isPower();   // once, not 4 times per line
-      const tot = this._c.total ? this._c.series.reduce((t, s) => { const st = this._hass.states[s.entity], v = st ? parseFloat(st.state) : NaN; return Number.isFinite(v) ? (t || 0) + v * (pw ? this._scale(s.entity) : 1) : t; }, null) : null;
+      const tot = this._c.total ? this._c.series.reduce((t, s) => { const st = this._hass.states[s.entity], v = st ? parseFloat(st.state) : NaN; return Number.isFinite(v) ? (t || 0) + v * (s.invert ? -1 : 1) * (pw ? this._scale(s.entity) : 1) : t; }, null) : null;
       const html = this._c.total ? `<span><i style="background:${this._color(0)}"></i><em>${esc(this._c.total)}${tot != null ? ` <b>${esc(this._fmt(tot))}</b>` : ""}</em></span>` : this._c.series.map((s, i) => {
         const st = this._hass.states[s.entity], v0 = st ? parseFloat(st.state) : NaN, ms = s.minus && this._hass.states[s.minus], mv = ms ? parseFloat(ms.state) : NaN;
-        const v = v0 * (pw ? this._scale(s.entity) : 1) - (s.minus ? mv * (pw ? this._scale(s.minus) : 1) : 0);
+        const v = v0 * (s.invert ? -1 : 1) * (pw ? this._scale(s.entity) : 1) - (s.minus ? mv * (pw ? this._scale(s.minus) : 1) : 0);
         const val = Number.isFinite(v) ? this._fmt(v) : s.minus ? "Unavailable" : st ? st.state : "";
         return `<span data-e="${esc(s.entity)}"><i style="background:${this._color(i)}"></i><em>${esc(this._name(i))}${val ? ` <b>${esc(val)}</b>` : ""}</em></span>`;
       }).join("");
@@ -172,7 +172,8 @@
         if (!a) return null;
         const b = s.minus ? await one(s.minus) : null;
         if (s.minus && !b) return null;
-        return buckets(s.minus ? netPoints(a, b) : a, start, n, step, now);
+        const values = s.invert ? a.map(([t, v]) => [t, -v]) : a;
+        return buckets(s.minus ? netPoints(values, b) : values, start, n, step, now);
       }));
       if (c !== this._c) return;   // setConfig replaced this series while history was loading
       if (all.some((x) => x === null)) this._at = Date.now() - TTL + 15000;   // retry failed requests after 15 seconds
@@ -205,8 +206,9 @@
       if (pwr && ax) s += `<text class="ax" x="${L - 5}" y="${T - 9}" text-anchor="end">${kw ? "kW" : "W"}</text>`;
       const span = d.n * d.step, hs = [1, 2, 3, 4, 6, 12, 24, 48].find((x) => span / (x * 36e5) <= Math.max(3, Math.floor(pw / 60))) || 72;   // time labels on whole hours
       const f = new Date(d.start); f.setMinutes(0, 0, 0); while (f.getTime() < d.start || f.getHours() % Math.min(hs, 24)) f.setHours(f.getHours() + 1);   // local whole hours (midnight for days)
-      for (let t = f.getTime(); ax && t < d.start + span; t += hs * 36e5) {
-        const x = X(t); if (x < L + 12 || x > w - R - 12) continue;
+      const advance = () => hs >= 24 ? f.setDate(f.getDate() + hs / 24) : f.setTime(f.getTime() + hs * 36e5);
+      for (; ax && f.getTime() < d.start + span; advance()) {
+        const t = f.getTime(), x = X(t); if (x < L + 12 || x > w - R - 12) continue;
         s += `<text class="ax" x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${esc(tfmt(this._hass, t, hs >= 24 ? { day: "numeric", month: "short" } : { hour: "2-digit", minute: "2-digit" }))}</text>`;
       }
       if (bar) {

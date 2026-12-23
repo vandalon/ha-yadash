@@ -85,7 +85,7 @@ def detect_cars(snap: dict[str, Any]) -> list[dict[str, Any]]:
 
 def detect_chargers(snap: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
-    names = {d["id"]: d.get("name") or "" for d in snap.get("devices", [])}
+    devices = {d["id"]: d for d in snap.get("devices", [])}
     calc = {e["entity_id"] for e in snap.get("entities", []) if e.get("platform") == "powercalc"}   # Powercalc estimates (e.g. the own use of the charger's switch): the device's real meters go first (owner 2026-12-11: the cost counted the estimate, 0 kWh)
     for d, ents in _device_entities(snap).items():
         roles = {}
@@ -93,18 +93,25 @@ def detect_chargers(snap: dict[str, Any]) -> list[dict[str, Any]]:
             r = role(snap, e)
             if r and r not in roles: roles[r] = e
         if "battery" in roles or "power" not in roles: continue
-        if not ({"charging", "plug"} & set(roles) or CHARGER_WORDS.search(names.get(d, ""))): continue
-        area = next((e.get("area_id") for e in snap.get("entities", []) if e["entity_id"] == roles["power"]), None)
-        out.append({"device_id": d, "name": names.get(d) or roles["power"], "area_id": area, **roles})
+        device = devices.get(d, {})
+        name = device.get("name") or ""
+        if not ({"charging", "plug"} & set(roles) or CHARGER_WORDS.search(name)): continue
+        area = device.get("area_id") or next((e.get("area_id") for e in snap.get("entities", []) if e["entity_id"] == roles["power"]), None)
+        out.append({"device_id": d, "name": name or roles["power"], "area_id": area, **roles})
     return sorted(out, key=lambda c: c["name"].lower())
 
 
 def car_for_battery(snap: dict[str, Any], battery: str) -> dict[str, Any] | None:
     """A car from its battery sensor (the entity the options store)."""
-    dev = next((e.get("device_id") for e in snap.get("entities", []) if e["entity_id"] == battery), None)
-    if dev: return car_of(snap, dev)
+    row = next((e for e in snap.get("entities", []) if e["entity_id"] == battery), {})
+    dev = row.get("device_id")
+    car = car_of(snap, dev) if dev else None
+    if car:
+        return {**car, "battery": battery}
     a = snap["states"].get(battery, {}).get("attributes", {})
-    return {"device_id": None, "battery": battery, "name": (a.get("friendly_name") or battery)}
+    device = _device(snap, dev) if dev else {}
+    return {"device_id": dev, "battery": battery, "name": device.get("name") or a.get("friendly_name") or battery,
+            "area_id": device.get("area_id") or row.get("area_id")}
 
 
 EVSC, SEM = "ev_smart_charging", "solar_energy_management"

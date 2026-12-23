@@ -69,9 +69,11 @@ async def async_ma_apple(hass: HomeAssistant, force: bool = False) -> bool | Non
     import time
     c = hass.data.setdefault(MA_APPLE_KEY, {})
     if not force and c.get("t") and time.time() - c["t"] < 600: return c.get("v")
-    c["t"] = time.time(); c["v"] = c["sonos"] = None
+    c["t"] = time.time()
     call = hass.data.get("sonos_cards_ma_call")   # set by sonos_cards (standalone or bundled)
-    if not hass.config_entries.async_entries("music_assistant") or not call: c["t"] = None; return None   # not ready yet: ask again next time
+    if not hass.config_entries.async_entries("music_assistant") or not call:
+        c.update(t=None, v=None, sonos=None)
+        return None   # not ready yet: ask again next time
     try:
         prov = await call(hass, "providers")
         if isinstance(prov, list): c["sonos"] = any(str(p.get("domain", "")).startswith("sonos") for p in prov)
@@ -79,7 +81,7 @@ async def async_ma_apple(hass: HomeAssistant, force: bool = False) -> bool | Non
     except Exception:  # noqa: BLE001 - unknown stays None
         _LOGGER.debug("Music Assistant providers could not be read", exc_info=True)
         c["t"] = time.time() - 540   # Music Assistant may still be starting: ask again in a minute
-    return c["v"]
+    return c.get("v")
 
 
 def snapshot_parts(hass: HomeAssistant) -> dict[str, Any]:
@@ -242,12 +244,15 @@ def _differs(a: Any, b: Any) -> bool:
 class Manager:
     """Owns the generated dashboard of one config entry."""
 
+    unloaded = False
+
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass; self.entry = entry
         self.result: dict[str, Any] = {}
         self.gen_opts: dict[str, Any] | None = None
         self.url: str | None = None
         self.lock = asyncio.Lock()
+        self.sensor_ids: set[str] = set()
         from .rooms_hub import RoomHub
         self.hub = RoomHub(hass, self)   # room tile data for the browsers (ws yadash/rooms), nothing while no dashboard is open
         self._panel: dict[str, Any] | None = None
@@ -313,7 +318,7 @@ class Manager:
         except Exception:  # noqa: BLE001 - nothing saved yet
             return
         async with self.lock:
-            await self._async_register(general_options(self.options))
+            if not self.unloaded: await self._async_register(general_options(self.options))
 
     async def _async_changed(self) -> None:
         """The debounced build (registry events): nothing is built when what a build reads is as it was."""
@@ -324,14 +329,14 @@ class Manager:
         T = Laps("build")   # debug timing: one log line per build when custom_components.yadash is at debug
         async with self.lock:
             T("lock wait")
-            if self.hass.is_stopping: return   # a late timer or call while Home Assistant stops: no work
+            if self.unloaded or self.hass.is_stopping: return   # a late timer or call while Home Assistant stops: no work
             try:
                 res = await self.async_generate(T, if_changed)
             except Exception as e:  # noqa: BLE001 - the dashboard as it was stays (nothing written)
                 _LOGGER.exception("YADASH: generating the dashboard failed")
                 self.last = {"ok": False, "reason": (str(e) or type(e).__name__)[:300]}
                 return
-            if res is None or self.hass.is_stopping: return   # the same inputs as the written dashboard, or Home Assistant stops
+            if res is None or self.unloaded or self.hass.is_stopping: return   # the same inputs as the written dashboard, or Home Assistant stops
             templates = res.pop("templates"); key = res.pop("inputs")
             helpers_changed = self.platforms and _helpers(self.result) != _helpers(res)
             try:
@@ -342,6 +347,7 @@ class Manager:
                 _LOGGER.exception("YADASH: saving the dashboard failed")
                 ir.async_create_issue(self.hass, DOMAIN, "dashboard_not_saved", is_fixable=False, severity=ir.IssueSeverity.ERROR, translation_key="dashboard_not_saved")
                 return
+            if self.unloaded: return
             self.result = res; self.templates = templates; self.inputs = key
             self.last = {"ok": True, "rooms": len(res.get("room_sensors") or {})}
             ir.async_delete_issue(self.hass, DOMAIN, "dashboard_not_saved")
@@ -350,6 +356,7 @@ class Manager:
             from .cards_install import REPOS
             miss = [n for n in await missing_cards(self.hass, config=res["config"]) if REPOS.get(n, ("", True))[1]]   # optional ones: wizard summary only
             T("missing cards"); T.log()
+            if self.unloaded: return
             if miss:
                 ir.async_create_issue(self.hass, DOMAIN, "missing_hacs_cards", is_fixable=True, severity=ir.IssueSeverity.WARNING,
                                       translation_key="missing_hacs_cards", translation_placeholders={"list": ", ".join(miss)}, data={"cards": miss})
@@ -357,7 +364,7 @@ class Manager:
                 ir.async_delete_issue(self.hass, DOMAIN, "missing_hacs_cards")
         # Registry changes and manual regeneration can also add or remove a helper.
         # The options listener handles its own reload after its last regeneration.
-        if helpers_changed and not getattr(self, "regen_loop", False) and self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id) is self:
+        if helpers_changed and not self.unloaded and not getattr(self, "regen_loop", False) and self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id) is self:
             await _reload(self.hass, self.entry)
 
     def _register(self, G: dict[str, Any]) -> Any:
@@ -480,6 +487,7 @@ class Manager:
     async def _async_write(self, res: dict[str, Any], T: Laps | None = None) -> None:
         T = T or Laps("write", False)
         existing = await self._async_register(res["profile"]["general"]); T("register")
+        if self.unloaded: return
         if existing is None: raise HomeAssistantError("Dashboard storage is unavailable")
         url = self.url
         try:
@@ -489,11 +497,13 @@ class Manager:
         T("load saved")
         merge_remote_cards(cur, res["config"]); T("merge remote (loop)")   # the settings the remote cards saved stay (see engine/remote_keep.py)
         changed = await self.hass.async_add_executor_job(_differs, cur, res["config"]); T("compare (executor)")
+        if self.unloaded: return
         if changed:   # saved (lovelace_updated) only when it changed
             await existing.async_save(res["config"]); T("save")
             _LOGGER.info("YADASH: saved /%s", url)
         else:   # no lovelace_updated follows: the editor waits for this one instead of its 12 s timeout (a setting that leaves the dashboard the same)
             self.hass.bus.async_fire(EVENT_UNCHANGED, {"url_path": url})
+        if self.unloaded: return
         if self.entry.data.get("make_default") and url:
             try: await native.async_set_default(self.hass, url)
             except Exception:
@@ -520,18 +530,21 @@ class Manager:
 
     @callback
     def async_schedule(self, _event: Event | None = None) -> None:
+        if self.unloaded: return
         if _event is None: self.force = True   # called by YADASH itself: build also when the inputs look the same
         self.hass.async_create_task(self._debounce.async_call())   # always: a burst of changes is debounced into one write
 
     async def async_unload(self, keep_panel: bool = False) -> None:
+        self.unloaded = True
         self._debounce.async_cancel()
-        self.hub.shutdown()   # open browser subscriptions must not keep trackers of this manager alive
-        col = native.collection(self.hass) if self.url else None
-        if self.url and not keep_panel and not (col and native.item(col, dashboard_id(self.entry))):   # a real dashboard stays
-            from homeassistant.components.lovelace.const import LOVELACE_DATA
-            frontend.async_remove_panel(self.hass, self.url, warn_if_unknown=False)
-            data = self.hass.data.get(LOVELACE_DATA)
-            if data: data.dashboards.pop(self.url, None)
+        async with self.lock:   # a save already in progress finishes before the panel or storage can be removed
+            self.hub.shutdown()
+            col = native.collection(self.hass) if self.url else None
+            if self.url and not keep_panel and not (col and native.item(col, dashboard_id(self.entry))):
+                from homeassistant.components.lovelace.const import LOVELACE_DATA
+                frontend.async_remove_panel(self.hass, self.url, warn_if_unknown=False)
+                data = self.hass.data.get(LOVELACE_DATA)
+                if data: data.dashboards.pop(self.url, None)
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -635,7 +648,7 @@ def _make_first(entry: ConfigEntry, mgr: Manager):
         await mgr.async_regenerate()
         if not current(): return
         await _async_platforms(hass, entry, mgr)
-        _remove_stale_entities(hass, entry)
+        if current(): _remove_stale_entities(hass, entry)
     return _first
 
 
@@ -734,11 +747,17 @@ def _remove_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Drop this entry's own helper entities the current options no longer create and the
     old room sensors (the room tiles have no entities any more)."""
     reg = er.async_get(hass)
+    mgr = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if mgr is None or not mgr.platforms:
+        return
+    prefix = f"{entry.entry_id}_"
+    static_helpers = {"energy_today", "ev_charge_cost", "places", "offline_devices", "failed_integrations",
+                      "alerts_errors", "alerts_warnings"}
     for e in er.async_entries_for_config_entry(reg, entry.entry_id):
-        if e.domain == "switch" and "_fold_" in e.unique_id:
-            continue  # fold migration owns these entries
-        st = hass.states.get(e.entity_id)
-        if st is None or st.attributes.get("restored") or e.unique_id.startswith(f"{entry.entry_id}_room_"):
+        if e.domain != "sensor" or e.disabled_by or not e.unique_id.startswith(prefix):
+            continue
+        key = e.unique_id.removeprefix(prefix)
+        if key.startswith("room_") or (key in static_helpers and e.unique_id not in mgr.sensor_ids):
             reg.async_remove(e.entity_id)
 
 
@@ -778,6 +797,7 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
             mgr.again = False; await mgr.async_regenerate()
     finally:
         mgr.regen_loop = False
+    if mgr.unloaded: return
     if mgr.url: await _async_install_switch(hass, mgr)   # the dashboard's address can be changed here
     if _helpers(mgr.result) != before:
         await _reload(hass, entry)   # helper entities (room sensors, folds) follow the new options

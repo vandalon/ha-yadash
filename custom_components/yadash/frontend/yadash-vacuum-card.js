@@ -5,6 +5,7 @@
  * Buttons follow supported_features: start / pause / stop / return to dock / locate. Fan speed chips when the vacuum has a fan speed list.
  * Battery and status show when the vacuum reports them. Visual editor included. */
 (() => {
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
   if (customElements.get("yadash-vacuum-card")) return;
   const F = { PAUSE: 4, STOP: 8, RETURN_HOME: 16, FAN_SPEED: 32, LOCATE: 512, START: 8192 };
   const STATE = { cleaning: "Cleaning", docked: "Docked", idle: "Idle", paused: "Paused", returning: "Returning to dock", error: "Error" };
@@ -23,14 +24,14 @@
       const h = this._hass, c = this._c; if (!h || !c) return;
       const st = h.states[c.entity];
       if (!this._root) { this._root = this.attachShadow({ mode: "open" }); }
-      if (!st) { this._key = null; this._root.innerHTML = `<ha-card><div style="padding:16px">Not found: ${c.entity}</div></ha-card>`; return; }
+      if (!st) { this._key = null; this._root.innerHTML = `<ha-card><div style="padding:16px">Not found: ${esc(c.entity)}</div></ha-card>`; return; }
       const a = st.attributes, f = a.supported_features || 0, state = st.state;
       const name = c.name || a.friendly_name || c.entity;
       const key = JSON.stringify([state, a.battery_level, a.fan_speed, a.fan_speed_list, f, name, a.status]);
       if (key === this._key) return; this._key = key;
       const active = state === "cleaning" || state === "returning";
       const btn = (svc, icon, label, show = true, extra = "") => show ? `<button data-s="${svc}" class="${extra}" aria-label="${label}" title="${label}"><ha-icon icon="${icon}"></ha-icon><span>${label}</span></button>` : "";
-      const bat = a.battery_level != null ? `<span class="bat"><ha-icon icon="${a.battery_icon || "mdi:battery"}"></ha-icon>${Math.round(a.battery_level)}%</span>` : "";
+      const bat = a.battery_level != null ? `<span class="bat"><ha-icon icon="${esc(a.battery_icon || "mdi:battery")}"></ha-icon>${Math.round(a.battery_level)}%</span>` : "";
       const label = STATE[state] || (state || "").replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase());
       const speeds = f & F.FAN_SPEED && Array.isArray(a.fan_speed_list) ? a.fan_speed_list : [];
       this._root.innerHTML = `<style>
@@ -43,9 +44,9 @@
         button.p{background:var(--primary-color);color:var(--text-primary-color,#fff)}button:active{transform:scale(.97)}
         .fan{display:flex;flex-wrap:wrap;gap:6px}.fan button{flex:0 0 auto;flex-direction:row;padding:6px 12px;border-radius:999px}.fan button.on{background:var(--primary-color);color:var(--text-primary-color,#fff)}
       </style><ha-card>
-        <div class="head"><ha-icon icon="mdi:robot-vacuum"></ha-icon><div class="t"><div class="n">${name}</div><div class="s">${label}${a.status && a.status !== label ? " · " + a.status : ""}</div></div>${bat}</div>
+        <div class="head"><ha-icon icon="mdi:robot-vacuum"></ha-icon><div class="t"><div class="n">${esc(name)}</div><div class="s">${esc(label)}${a.status && a.status !== label ? " · " + esc(a.status) : ""}</div></div>${bat}</div>
         <div class="row">${btn("start", "mdi:play", "Start", !!(f & F.START) && state !== "cleaning", "p")}${btn("pause", "mdi:pause", "Pause", !!(f & F.PAUSE) && state === "cleaning")}${btn("stop", "mdi:stop", "Stop", !!(f & F.STOP) && (active || state === "paused"))}${btn("return_to_base", "mdi:home-import-outline", "Dock", !!(f & F.RETURN_HOME) && state !== "docked")}${btn("locate", "mdi:map-marker", "Locate", !!(f & F.LOCATE))}</div>
-        ${speeds.length ? `<div class="fan">${speeds.map((s) => `<button data-fan="${s}" class="${s === a.fan_speed ? "on" : ""}">${String(s).replace(/_/g, " ")}</button>`).join("")}</div>` : ""}
+        ${speeds.length ? `<div class="fan">${speeds.map((s) => `<button data-fan="${esc(s)}" class="${s === a.fan_speed ? "on" : ""}">${esc(String(s).replace(/_/g, " "))}</button>`).join("")}</div>` : ""}
       </ha-card>`;
       this._root.querySelectorAll("button[data-s]").forEach((b) => b.addEventListener("click", () => this._call(b.dataset.s)));
       this._root.querySelectorAll("button[data-fan]").forEach((b) => b.addEventListener("click", () => this._call("set_fan_speed", { fan_speed: b.dataset.fan })));

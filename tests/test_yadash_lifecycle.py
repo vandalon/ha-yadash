@@ -266,7 +266,7 @@ def test_fold_migration_reads_a_stored_state_and_updates_before_removing(monkeyp
     def update(config, *, options):
         events.append("save")
         config.options = options
-    hass = NS(states={"switch.floor": NS(state="unavailable"), "switch.live": NS(state="off")},
+    hass = NS(data={}, states={"switch.floor": NS(state="unavailable"), "switch.live": NS(state="off")},
               config_entries=NS(async_update_entry=update))
 
     Y._migrate_fold_switches(hass, entry)
@@ -276,3 +276,30 @@ def test_fold_migration_reads_a_stored_state_and_updates_before_removing(monkeyp
     events.clear()
     Y._remove_stale_entities(hass, entry)
     assert events == []
+
+
+def test_cleanup_keeps_disabled_and_not_yet_loaded_helpers(monkeypatch):
+    def helper(key, disabled=None):
+        return NS(domain="sensor", entity_id="sensor." + key, unique_id="entry_" + key, disabled_by=disabled)
+
+    entities = [helper("places", "user"), helper("energy_today"), helper("action_climate.kitchen"), helper("ev_charge_cost")]
+    remove = MagicMock()
+    monkeypatch.setattr(Y.er, "async_get", lambda _: NS(async_remove=remove))
+    monkeypatch.setattr(Y.er, "async_entries_for_config_entry", lambda *_: entities, raising=False)
+    mgr = NS(platforms=True, sensor_ids={"entry_energy_today"})
+    Y._remove_stale_entities(NS(data={"yadash": {"entry": mgr}}), NS(entry_id="entry"))
+    remove.assert_called_once_with("sensor.ev_charge_cost")
+
+
+def test_unloading_during_generation_skips_the_dashboard_write(monkeypatch):
+    mgr, done = _manager(monkeypatch, {})
+    build = mgr.async_generate
+
+    async def generation(*args, **kwargs):
+        result = await build(*args, **kwargs)
+        mgr.unloaded = True
+        return result
+
+    mgr.async_generate = generation
+    asyncio.run(mgr.async_regenerate())
+    assert "write" not in done
