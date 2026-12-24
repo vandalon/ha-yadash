@@ -108,7 +108,7 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
       await L.clearHash(p); await L.sleep(800);
     }
     // 13. a camera resized in a room pop-up (a set height) stays inside its cell: the picture fits with margins, it does not overlap the next row (owner 2026-12-10)
-    await use((o) => { const r = o.rooms.entrance = { ...(o.rooms.entrance || {}) }; r.sizes = { ...(r.sizes || {}), "camera.entrance_camera": { columns: 8, rows: 2 } }; });
+    await use((o) => { const r = o.rooms.entrance = { ...(o.rooms.entrance || {}) }; r.extra_cards = (r.extra_cards || []).filter(c => !String(c.type || "").includes("camera")); r.hidden = (r.hidden || []).filter(e => e !== "camera.entrance_camera"); r.sizes = { ...(r.sizes || {}), "camera.entrance_camera": { columns: 8, rows: 2 } }; });
     await L.setHash(p, "#room-entrance"); await L.sleep(5000);
     const cam = await p.evaluate(() => { const c = window.__deep("hui-card").find((c) => c.config?.entity === "camera.entrance_camera" && c.getBoundingClientRect().width > 0), k = c?.firstElementChild?.shadowRoot?.querySelector("ha-card");
       if (!k) return null; const a = c.getBoundingClientRect(), b = k.getBoundingClientRect(); return { rows: c.config.grid_options?.rows, over: Math.round(b.bottom - a.bottom), cell: Math.round(a.height), card: Math.round(b.height) }; });
