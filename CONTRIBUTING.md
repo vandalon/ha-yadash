@@ -15,7 +15,7 @@ When changing `BUBBLE_VERSION`, add the SHA-256 for the release's `bubble-card.j
 
 Before tagging, set `version` in `custom_components/yadash/manifest.json`. Use `0.4.9` for `v0.4.9`, `0.4.9b1` for `v0.4.9-beta01` and `0.4.9rc1` for `v0.4.9-rc01`. Keep two digits in prerelease tags so the Marketplace sorts them correctly.
 
-Update CHANGELOG.md and check README.md and [docs/REFERENCE.md](docs/REFERENCE.md). Push the tag and wait for the Release zip check before publishing. The Marketplace installs from `yadash.zip`. Build it from the tag with the integration files at the top level.
+Update CHANGELOG.md and check README.md and [docs/REFERENCE.md](docs/REFERENCE.md). Push the tag and wait for Validate and Release zip before publishing. The Marketplace installs from `yadash.zip`. Build it from the tag with the integration files at the top level.
 
 ```bash
 git archive --format=zip -o yadash.zip v<version>:custom_components/yadash

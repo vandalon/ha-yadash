@@ -1,32 +1,20 @@
 # Checklist before every beta
 
-Run these steps on the Mac with the demo. The demo is the Home Assistant container `yadash-demo` at http://localhost:8124.
+Use the [browser test guide](../../docs/e2e/README.md) to set up Playwright and the demo. The shared demo is at http://localhost:8124.
 
 ## Automatic tests
 
-1. Install the checkout in the demo:
-
-   ```bash
-   tests/e2e/demo/update.sh /Users/vandalon/ha-yadash
-   ```
-
-2. Run the whole browser suite:
-
-   ```bash
-   tests/e2e/demo/run-e2e.sh
-   ```
-
-3. If you only want the beta flows, run this test:
+1. Run the Python tests in [Contributing](../../CONTRIBUTING.md).
+2. On the shared demo, coordinate with the master session so one person runs the checks. Save the current YADASH options before installing or testing. Install the candidate checkout and wait for Home Assistant and the dashboard to load.
+3. On the shared demo, run only the groups agreed for the release round. For example:
 
    ```bash
    tests/e2e/demo/run-e2e.sh --only beta-flows
    ```
 
-4. Read the last line. If it shows "NEW failures" above 0, do not release the beta. Each `FAIL` line names the flow that broke. The screenshots are in the results folder that the last line names.
-
-The suite needs Playwright in `~/yadash-pw/node_modules`. `run-e2e.sh` sets `NODE_PATH` for it.
-
-Other sessions share the demo. If one of them runs `update.sh` during your run, Home Assistant restarts and you can get false failures, for example "Custom element doesn't exist". In that case, run the suite again.
+   Use a separate demo worker for an unfiltered run.
+4. Restore the shared demo options even if a test fails. Read them back and compare them with the saved copy.
+5. Check the summary. Investigate every new failure before releasing. Record the known failures and skips. The result folder contains the test details and screenshots.
 
 ## What `beta-flows` covers
 

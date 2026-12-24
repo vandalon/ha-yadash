@@ -283,8 +283,10 @@
       const motion = this._motion = { animations: [a1, a2] };
       Promise.allSettled(motion.animations.map(a => a.finished)).then(() => {
         if (this._motion !== motion || !this.isConnected) return;
+        // Show the destination before dropping the animation's final transforms.
+        this._show(i);
         this._cancelMotion();
-        this._anim = false; this._show(i);
+        this._anim = false;
         if (after) after();
         this._sync();
       });
@@ -353,7 +355,7 @@
         this._dbg(`release dx=${Math.round(dx)} fast=${fast} target=${j}`);
         if (j >= 0 && (Math.abs(dx) > was.W * 0.25 || (fast && Math.abs(dx) > 30))) {
           [was.next, was.prev].forEach(k => { if (k >= 0 && k !== j) { this._slides[k].el.classList.remove("peek"); this._slides[k].el.style.transform = ""; } });
-          cur.el.style.transform = ""; this._slides[j].el.style.transform = "";
+          // Keep the drag positions until the slide animation takes over.
           vp.style.overflow = "";
           this._drag = false;
           this._waitFor(j);

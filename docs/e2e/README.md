@@ -1,23 +1,38 @@
-# YADASH e2e checks (live, against the real HA)
+# YADASH browser tests
 
-All scripts here run on demand only (never CI, never a hook). They need Playwright in `~/yadash-pw/node_modules` and a saved login
-(`HA_URL=https://<ha> node docs/yadash/e2e/run.js --login`, state in `~/yadash-pw/auth.json`). The HA url is read from
-`docs/yadash/e2e/local.url` (gitignored). Output goes to `docs/yadash/e2e/out/` (gitignored).
+Run the tests on a [demo Home Assistant](../../tests/e2e/demo/README.md). Use the [test checklist](../../tests/e2e/CHECKLIST.md) for a release round.
 
-## Regression check for edit mode
+## Setup
 
-Run it after every change to `custom_components/yadash/frontend/yadash-edit.js` once the build is deployed to HA:
+Start Docker and install Playwright with its Chromium browser:
 
 ```bash
-node docs/yadash/e2e/regress-editmode.mjs
+npm install --prefix "$HOME/yadash-pw" playwright
+"$HOME/yadash-pw/node_modules/.bin/playwright" install chromium
 ```
 
-It runs chromium and webkit, each at 1600x1000 and 390x844, one browser at a time (about 8 min), and prints a PASS/FAIL table plus the details
-of every FAIL. Exit code 1 means at least one FAIL. Read-only: the only write-like step is an add-card draft that is cancelled
-(Done is never pressed). Useful options: `--offline` (fast, no browser, about 1 s), `--browser chromium`, `--viewport phone`, `--no-offline`.
-The list of checks is at the top of the script. Checks that cannot be automated are printed as MANUAL.
+Run the commands below from the repository root. The runner starts the demo if needed and signs in with the demo account.
 
-When you add an owner decision to `DESIGN-DECISIONS.md`, add a check for it in this script (a DOM check in `viewChecks`, or an offline CSS/source check in `offline()`).
-The `build` rows compare the build served by HA with `BUILD` in the file: if HA still serves an older build they FAIL until the deploy has finished.
+## Shared demo
 
-Other scripts: `run.js` (read-only sweep of pages and pop-ups), `check_addcard.js`, `check_xchips.js` (single-topic checks), `live-edit.js` (local only, mutates and restores).
+Use an agreed list of test groups with `--only`. Save and restore the demo settings as described in the checklist. For example, to check the editor:
+
+```bash
+tests/e2e/demo/run-e2e.sh --only edit-mode,editor-controls
+```
+
+Add `--vp phone` or `--vp desktop` to check one screen size. The test names and screen sizes are defined in [tests/e2e/tests](../../tests/e2e/tests/).
+
+## Separate demo
+
+Use a fresh worker with an unused number for the full suite. For example, worker 1 uses port 8125:
+
+```bash
+YADASH_INSTANCE=1 YADASH_BETA_FIXTURES=1 YADASH_REF="$PWD" tests/e2e/demo/run-e2e.sh
+```
+
+`YADASH_REF` selects the checkout to install when the worker is first built. To install new code on an existing worker, use `update.sh` with the same worker number and the checkout path.
+
+## Results
+
+The runner prints the result folder at the end. It contains `summary.json`, details for each test group and any screenshots captured by the checks. The summary counts skipped checks and known failures separately. Review both before calling a release round complete.

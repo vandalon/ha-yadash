@@ -1,6 +1,6 @@
 # YADASH text style guide
 
-Date: 27 November 2026. Status: in force (owner decisions of 27 November 2026 are in the Decisions section at the end). The owner decides the open glossary questions in [text-review.md](text-review.md).
+Date: 27 November 2026. Status: in force (owner decisions of 27 November 2026 are in the Decisions section at the end). Ask the owner about glossary questions the guide leaves open.
 
 This guide is for every text a user can read: setup, Configure, edit mode, settings, cards, errors and toasts. Use it for new text. Existing text changes only after the owner approves the review.
 

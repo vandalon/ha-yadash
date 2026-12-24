@@ -15,7 +15,7 @@ To add a language:
 
 The `appliances` section holds the names that people give their appliances, in lower case. YADASH reads the names of all languages at the same time, because a person can name a device in any language. A name of 4 letters or fewer must match a whole word. If YADASH learns a new kind of appliance, add its key to `en.json` and its names to every other language file.
 
-## Areas and floors are required
+## Areas and floors
 
 YADASH builds the rooms of the dashboard from the **areas** (and **floors**) you set up in Home Assistant. A device
 that has no area appears in no room, and a house without any areas gets a dashboard without rooms. The setup wizard
@@ -85,9 +85,7 @@ action.
 - In an open Home pop-up (Energy, Weather, People, Cameras, Alerts, ...): tap a card to hide it or move it; **Add card**
   adds one with the card's own editor; **Cards** lists every card (hidden ones too) with Reset; **Settings** opens
   that part of the Home column (for Energy: the sensors, price bars hours and graph hours).
-- To open a pop-up from another pop-up, use YADASH **Add card** in the parent and add a pop-up with its own hash.
-  Set the button's navigation path to that hash. For example, a button in `#vacuum` can open `#vacuum-remote`.
-  Edit or remove the pop-up through the parent's **Cards** list.
+- To open a pop-up from another pop-up, see [Add a custom pop-up](#add-a-custom-pop-up).
 - A talk field's **Presets** button: its talk presets (shared list, its own list, or none).
 - In an open room pop-up, a card: show or hide it (only on the dashboard; the device keeps working), move it up or
   down, "Reset to defaults". In edit mode: tap opens a room or pop-up, press and hold lifts an item so you can drag it to a new place inside its group, hold and release opens its settings (a right-click too). Drag the bar on the right edge of a room tile or a Home pop-up card to resize it. **Add card** adds a card with the card's own visual editor and a live preview; added
@@ -100,9 +98,7 @@ action.
 - Names: Home Assistant puts the device name before the name of an entity ("Hall sensor Occupancy"). The settings of a card in a room pop-up have the switch **Name without the device name**. With it on, YADASH shows only the name of that entity ("Occupancy"). The switch is per entity and it is off by default.
 - A group of your own in a room pop-up folds when you tap its heading. The editor of a room card has **Tap** and **Press and hold** (Automatic, Toggle, Show more info or Nothing), and a card that you added has the switch **Automatic height**.
 
-Leave edit mode with the cog, Done or Esc. Changes are saved when you choose Save (Cancel discards them); the page
-reloads its config by itself. With edit mode off nothing on the dashboard changes. Cards are recognised by their room
-and entity, so the generated dashboard needs no extra ids. Edit mode and Configure write the same options.
+When editing a card, **Save** puts the change in the current draft. In the edit bar, **Done** applies the draft and leaves edit mode. **Cancel** in the edit bar discards the draft. The dashboard reloads its configuration after saving. Edit mode and Configure write the same options.
 
 ## Belongs to
 
@@ -233,12 +229,38 @@ The dashboard is **managed**: the integration rewrites it on every options chang
 registry changes (debounced 15 s) and when you call `yadash.regenerate`. Edits made in the dashboard editor are
 overwritten; use the dashboard edit mode and its Settings for your own overrides. Removing the integration deletes the generated dashboard.
 
-To add a custom pop-up, open YADASH edit mode on the main screen and choose **Add card → Pop-up card**. Set a unique
-`hash`, the `cards` it should open, and any window settings in the code editor. Click **Add** and then **Done**.
-The definition is saved with the main screen cards and stays reachable when a group is collapsed. You can also keep
-pop-up definitions in `advanced.custom_popups`. If a hash is repeated, a generated pop-up keeps it, followed by the
-last definition in the main screen cards and then the last definition in the advanced options. To delete a custom
-pop-up, remove its saved definition and any navigation buttons you no longer want.
+### Add a custom pop-up
+
+For example, add a button in the Robot vacuum pop-up (`#vacuum`) that opens a second pop-up called `#vacuum-remote`.
+
+1. Enter YADASH edit mode and open the Robot vacuum pop-up. Open **Cards > Add card** and choose **Pop-up card**.
+2. In the code editor, set a unique `hash` and put the cards that should open under `cards`. Select **Add**.
+
+   ```yaml
+   type: custom:popup-card
+   hash: "#vacuum-remote"
+   name: Vacuum remote
+   cards:
+     - type: markdown
+       content: Replace this with your remote card.
+   ```
+
+3. In the same parent pop-up, add a **Button** card. Set its tap action to **Navigate** and its navigation path to `#vacuum-remote`. You can also edit an existing button.
+
+   ```yaml
+   type: button
+   name: Vacuum remote
+   icon: mdi:gamepad-variant
+   tap_action:
+     action: navigate
+     navigation_path: "#vacuum-remote"
+   ```
+
+4. Select **Done** in the edit bar. Open the Robot vacuum pop-up and try the button.
+
+To change or remove the pop-up later, open the parent's **Cards** list in edit mode, select **Edit** beside the added pop-up, then choose **Save** or **Remove**. Select **Done** to apply the change. Remove the navigation button too if you no longer need it.
+
+For a pop-up linked from the main screen, use **Add card** there. YADASH saves the definition in its settings and keeps it available after a rebuild or when a group is folded. Give every pop-up its own hash. Built-in pop-ups keep their hashes. A pop-up saved on the main screen or in `advanced.custom_popups` takes precedence over a nested pop-up with the same hash. If a custom pop-up only exists in Home Assistant's dashboard editor, save it in YADASH edit mode so a rebuild can keep it.
 
 ## Domain tabs
 

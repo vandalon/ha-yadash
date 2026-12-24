@@ -127,6 +127,43 @@ module.exports = { name: "card-lifecycle", viewports: ["desktop"], async run(t, 
     });
     t.ok(carousel, "media carousel reacts to screen conditions and removes its listener");
 
+    const swipe = await page.evaluate(async () => {
+      const c = document.createElement("media-carousel");
+      c.style.width = "400px";
+      c.setConfig({ slides: [{ option: "A" }, { option: "B" }] });
+      c.hass = { states: {} };
+      document.body.append(c);
+      try {
+        const [old, next] = c._slides.map(s => s.el);
+        old.style.height = next.style.height = "80px";
+        const pointer = (type, x) => c._vp.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, composed: true, pointerId: 1, pointerType: "mouse",
+          isPrimary: true, button: 0, clientX: x, clientY: 20,
+        }));
+        pointer("pointerdown", 270);
+        pointer("pointermove", 120);
+        const origin = old.style.transform, destination = next.style.transform;
+        let continuous = false, switchedBeforeCancel = false;
+        const animate = old.animate.bind(old);
+        old.animate = (...args) => {
+          continuous = !!origin && !!destination &&
+            old.style.transform === origin && next.style.transform === destination;
+          const animation = animate(...args), cancel = animation.cancel.bind(animation);
+          animation.cancel = () => {
+            switchedBeforeCancel = !old.classList.contains("on") && next.classList.contains("on");
+            cancel();
+          };
+          return animation;
+        };
+        pointer("pointerup", 120);
+        const motion = c._motion;
+        if (!motion) return false;
+        await Promise.all(motion.animations.map(a => a.finished));
+        return continuous && switchedBeforeCancel && c._cur === 1;
+      } finally { c.remove(); }
+    });
+    t.ok(swipe, "carousel swipe keeps its drag position and shows the next slide before animation cleanup");
+
     const cost = await page.evaluate(() => {
       const c = document.createElement("yadash-ev-card");
       c.setConfig({ battery: "sensor.battery", cost: "sensor.cost", cost_total: true });

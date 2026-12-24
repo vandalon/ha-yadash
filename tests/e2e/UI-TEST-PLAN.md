@@ -9,7 +9,7 @@ The tools of the first round are in `tests/e2e/extended/`:
 - `uiwizard.js`: the walk through the set-up wizard or the Configure dialogs of part C. Use it only on a worker copy.
 - `uisheets.js`: contact sheets from a folder of screenshots.
 
-Warning: do not run `run-e2e.sh` on the main demo with no `--only`. The test `11_default_panel.js` runs `reset.sh`, and the reset deletes all demo settings made after the snapshot.
+Run the full browser suite on a separate demo. On the shared demo, follow the [test checklist](CHECKLIST.md) for test selection and settings backup.
 
 The goal is to find UI bugs before the next releases. The test looks at every screen, at three sizes, in the dark and the light theme.
 
@@ -148,7 +148,7 @@ Each screen in part 2 gets each test in this table, at each size.
 | Tool | What it covers today |
 | --- | --- |
 | `CHECKLIST.md` | The steps before a beta, and four points to look at by hand |
-| `run-e2e.sh` | 15 test files on phone (390 x 844) and desktop (1280 x 900) |
+| `run-e2e.sh` | Browser checks in `tests/e2e/tests/` on phone (390 x 844) and desktop (1280 x 900) |
 | `01_dashboard`, `02_popups` | A clean load, and each room pop-up opens and closes with Back |
 | `03_editmode`, `14_beta_flows` | Move, resize, Cancel and Done, and the nine beta flows |
 | `04_settings_dialogs`, `09_settings_gears` | Settings opens from the main screen and from each pop-up, with no error text |

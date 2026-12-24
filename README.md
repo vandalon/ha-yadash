@@ -20,18 +20,18 @@ Click the picture to watch the YADASH video on YouTube.
 
 ## Install from the Marketplace
 
-[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=vandalon&repository=ha-yadash&category=integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=vandalon&repository=ha-yadash&category=integration)
 
-YADASH is not in the default Marketplace list yet. You add it as a custom repository. This needs Home Assistant 2026.11 or newer (the Marketplace replaced HACS in that version) and a connection to GitHub, which the Marketplace asks for the first time.
+Add YADASH as a custom repository. The built-in Marketplace needs Home Assistant 2026.11 or newer. Connect GitHub when the Marketplace asks.
 
 1. Go to Settings > Marketplace.
 2. In the upper-right corner, select **Add from link**.
 3. Under **GitHub link**, enter `https://github.com/vandalon/ha-yadash` and select **Add**. If asked for the type, choose **Integration**, then select **Add** again.
-4. Open **YADASH** in the Marketplace and select **Install**.
+4. Open **YADASH** in the Marketplace, select **Install**, check the version, and confirm with **Install**.
 5. Restart Home Assistant.
-6. Go to Settings > Devices & services > Add integration, and choose **YADASH**.
+6. If the setup screen is not open, go to **Settings > Devices & services > Add integration** and choose **YADASH**.
 
-The Marketplace offers stable updates by default. For betas, follow the [Marketplace pre-release instructions](https://www.home-assistant.io/integrations/marketplace/). Restart Home Assistant after updating YADASH.
+The Marketplace offers stable updates by default. For betas, follow the [Marketplace pre-release instructions](https://www.home-assistant.io/integrations/marketplace/#keeping-installations-up-to-date). Restart Home Assistant after updating YADASH.
 
 Manual install: download `yadash.zip` from a [release](https://github.com/vandalon/ha-yadash/releases), unpack it into `custom_components/yadash` in your Home Assistant configuration so `manifest.json` is directly inside that folder, then follow steps 5 and 6.
 
@@ -76,6 +76,6 @@ YADASH runs inside your Home Assistant. Some cards fetch pictures or data from o
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Tests: `pip install pytest aiohttp pillow` then `python3 -m pytest tests`. The browser test suite and demo Home Assistant are described in [docs/e2e/README.md](docs/e2e/README.md). To add a language, see [Add a language](docs/REFERENCE.md#add-a-language).
+See [Contributing](CONTRIBUTING.md) for the test dependencies and commands, and the [browser test guide](docs/e2e/README.md) for the demo. To translate YADASH, see [Add a language](docs/REFERENCE.md#add-a-language).
 
 License: MIT, see [LICENSE](LICENSE). Bundled third-party material is listed in [NOTICE.md](NOTICE.md).

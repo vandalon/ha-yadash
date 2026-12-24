@@ -53,7 +53,7 @@ A change in one of these breaks YADASH first. The canary tests cover them.
 
 ## 6. After the release
 
-1. If YADASH needs a newer Home Assistant, raise the minimum version in `custom_components/yadash/hacs.json`. Use a version that you ran the tests on.
+1. If YADASH needs a newer Home Assistant, raise the minimum version in the repository root’s `hacs.json`. Use a version that you ran the tests on.
 2. Add a line to the log below.
 
 ## Log
