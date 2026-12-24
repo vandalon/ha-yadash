@@ -1210,7 +1210,7 @@ class AdvancedMediaCard extends HTMLElement {
     clearTimeout(this._pfRetry);
     this._pfk = this._qid = this._pft = this._nx = null;
     this._pfRequest = null;
-    this._root?.classList.remove("n");
+    this._root?.classList?.remove("n");
   }
   _pf(a, attempt = 0) {   // prefetch the tracks after the playing one (not for radio / the Sonos-only cards)
     this._cancelPrefetch();

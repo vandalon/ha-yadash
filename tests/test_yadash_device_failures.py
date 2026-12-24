@@ -534,3 +534,33 @@ def test_apple_tv_releases_previous_touch_before_next_press(tmp_path, monkeypatc
             await asyncio.gather(*active, return_exceptions=True)
 
     asyncio.run(run())
+
+
+def test_apple_tv_stalled_press_is_bounded_and_released(monkeypatch):
+    mod = ha_stub.load('custom_components.yadash.cards.apple_tv_remote.touch')
+    monkeypatch.setattr(mod, 'TOUCH_STOP_WAIT', 0.02)
+
+    async def run():
+        events, sessions = [], {}
+        async def action(x, y, phase):
+            events.append(phase)
+            if phase == 'press':
+                await asyncio.Future()
+        session = sessions['tv'] = mod.TouchSession(lambda work, name: asyncio.create_task(work),
+            NS(touch=NS(action=action)), 'tv', 500, 300, sessions, mode=str)
+        with pytest.raises(TimeoutError):
+            await session.start()
+        assert events == ['press', 'release']
+        assert not sessions
+
+        events, holds = [], {}
+        async def send(key, down):
+            events.append(down)
+            if down:
+                await asyncio.Future()
+        hold = holds['tv'] = mod.KeyHold(lambda work, name: asyncio.create_task(work), send, 'tv', 'left', holds, asyncio.Lock())
+        with pytest.raises(TimeoutError):
+            await hold.start()
+        assert events == [True, False]
+        assert not holds
+    asyncio.run(run())

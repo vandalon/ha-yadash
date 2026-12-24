@@ -1039,3 +1039,20 @@ def test_self_referencing_room_card_keeps_its_default_place():
     room = {"extra_cards": [custom], "own_place": {"note": {"ref": "note", "part": "other", "after": True}}}
     out = gen({"rooms": {"living": room}})
     assert sum(c.get("content") == "Note" for c in _walk(popups(out)["#room-living"])) == 1
+
+
+def test_legacy_room_popup_keeps_owners_and_is_unique():
+    s = snap()
+    s['states']['person.alex']['attributes']['user_id'] = 'alex'
+    popup = {'type': 'custom:bubble-card', 'card_type': 'pop-up', 'hash': '#manual-room',
+             'name': 'Room remote', 'yadash_owners': ['person.alex'],
+             'view_layout': {'yadash_id': 'legacy-popup'},
+             'cards': [{'type': 'markdown', 'content': 'hello'}]}
+    opts = {'rooms': {'living': {'extra_cards': [popup]}}}
+    first = gen(opts, s)
+    assert first['config'] == gen(opts, s)['config']
+    found = [c for c in _walk(first['config']) if c.get('hash') == '#manual-room']
+    assert len(found) == 1
+    assert found[0]['visibility'] == [{'condition': 'user', 'users': ['alex']}]
+    opts['home'] = {'extra_cards': [{'type': 'custom:popup-card', 'hash': '#manual-room', 'cards': []}]}
+    assert len([c for c in _walk(gen(opts, s)['config']) if c.get('hash') == '#manual-room']) == 1

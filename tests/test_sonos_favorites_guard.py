@@ -197,3 +197,61 @@ def test_stream_host_recovers_after_partial_settings_response(monkeypatch):
     assert lookup.await_count == 2
     now[0] += api.RETRY_S + 1
     assert asyncio.run(api.ma_stream(hass))["host"] == "demo.local"
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='needs node')
+def test_up_next_retries_failed_lookup_and_cancels_stale_retry():
+    card = Path(__file__).parent.parent / 'custom_components/yadash/cards/sonos_cards/frontend/advanced-media-card.js'
+    subprocess.run(['node', '-e', r'''
+        const assert = require('node:assert/strict');
+        const classes = new Map(), timers = [];
+        global.HTMLElement = class {};
+        global.customElements = {get:k=>classes.get(k), define:(k,v)=>classes.set(k,v)};
+        global.window = {addEventListener(){}, removeEventListener(){}};
+        let calls = 0;
+        window.maApi = async (h, cmd) => {
+          calls++;
+          if (calls === 1) throw Error('offline');
+          if (cmd === 'player_queues/get') return {current_index:0};
+          return [{name:'Song'}, {name:'Next', queue_item_id:'2'}];
+        };
+        global.setTimeout = fn => {const t = {fn}; timers.push(t); return t};
+        global.clearTimeout = t => {if (t) t.cancelled = true};
+        require(process.argv[1]);
+        const p = new (classes.get('advanced-media-card'))();
+        Object.assign(p, {isConnected:true, _pfLive:true, _config:{}, _hass:{states:{}},
+          _xTarget:()=>'', _root:{classList:{remove(){},toggle(){}}}, _srA(){}});
+        p._pf({active_queue:'q',media_title:'Song'});
+        setImmediate(()=>{assert.equal(calls,1); assert.equal(timers.length,1);
+          timers[0].fn();
+          setImmediate(()=>{assert.equal(p._nx[0].title,'Next');
+            p._pf({active_queue:'q2',media_title:'Other'}); p._cancelPrefetch();
+            assert.equal(p._pfRequest,null);
+          });
+        });
+    ''', str(card.resolve())], check=True)
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='needs node')
+def test_station_fallback_notifies_only_after_success():
+    card = Path(__file__).parent.parent / 'custom_components/yadash/cards/sonos_cards/frontend/sonos-favorites.js'
+    subprocess.run(['node', '-e', r'''
+        const assert = require('node:assert/strict');
+        const classes = new Map(), events = [];
+        global.HTMLElement = class {};
+        global.customElements = {get:k=>classes.get(k), define:(k,v)=>classes.set(k,v)};
+        global.CustomEvent = class {constructor(type, opts){this.type=type; this.detail=opts.detail;}};
+        global.window = {dispatchEvent(){}, addEventListener(){}, __sfStore:{get(){return []},set(){}}};
+        require(process.argv[1]);
+        const p = new (classes.get('sonos-favorites'))();
+        let reject = false;
+        Object.assign(p, {_c:{entity:'media_player.sonos'}, _source:{}, _sonos:()=> 'media_player.sonos',
+          _sonosOnly:()=>true, _amLink:async()=>null, _svVer:x=>x,
+          _playScope:()=>({current:()=>true, active:()=>true}), _station:async()=>{throw Error('offline')},
+          _me:()=> 'media_player.ma', dispatchEvent:e=>events.push(e),
+          _h:{callService:async()=>{if(reject) throw Error('MA offline')}}});
+        const it={ma:true,kind:'station',media_content_id:'apple_music://playlist/ra.test'};
+        (async()=>{await p._play(it);assert.equal(events[0].detail.message,'Using Music Assistant for playback.');
+          events.length=0; reject=true;await assert.rejects(p._play(it));assert.equal(events.length,0);
+        })().catch(e=>{console.error(e);process.exitCode=1});
+    ''', str(card.resolve())], check=True)

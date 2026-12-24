@@ -61,3 +61,16 @@ def test_first_install_has_no_panel_before_the_first_generation(monkeypatch):
     assert calls == [] and hass.data[LV].dashboards == {}
     asyncio.run(mgr._async_write({"profile": {"general": Y.general_options({})}, "config": {"views": [1]}}))
     assert len(calls) == 1 and FakeStorage.saved == {"views": [1]}
+
+
+def test_failed_dashboard_read_never_overwrites_saved_content(monkeypatch):
+    import pytest
+    saved = {'views': [{'title': 'Saved remote settings'}]}
+    mgr, _, _ = _setup(monkeypatch, saved)
+    asyncio.run(mgr.async_register_saved())
+    async def broken(self, force):
+        raise OSError('storage unavailable')
+    monkeypatch.setattr(FakeStorage, 'async_load', broken)
+    with pytest.raises(OSError, match='storage unavailable'):
+        asyncio.run(mgr._async_write({'profile': {'general': Y.general_options({})}, 'config': {'views': []}}))
+    assert FakeStorage.saved == saved
