@@ -99,7 +99,7 @@
     }
     _at(e, g) { const b = (g && g.rect) || this._card.getBoundingClientRect(); return Math.max(0, Math.min(100, Math.round((e.clientX - b.left) / b.width * 100))); }   // the value under the finger
     _down(e) {
-      if (e.isPrimary === false || this._edit() || e.button > 0 || e.composedPath().some((n) => n.localName === "button")) return;
+      if (!e.isPrimary || this._edit() || e.button > 0 || e.composedPath().some((n) => n.localName === "button")) return;
       if (this._g?.drag) return;
       if (this._g) this._cancel();
       this._moved = false;

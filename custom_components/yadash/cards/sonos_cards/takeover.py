@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
 import time
 from typing import Any
@@ -33,14 +34,20 @@ def is_native(state: str | None, attrs: dict, port: int = DEFAULT_STREAM_PORT) -
             and not re.match(r"https?://[^/]+:%d/" % port, cid) and not cid.startswith(_NOT_NATIVE))
 
 
+def song_id(attrs: dict) -> str:
+    m = re.search(r"song%(?:25)?3a(\d+)", str(attrs.get("media_content_id") or ""), re.I)
+    return m.group(1) if m else ""
+
+
 def apple_ids(items: Any) -> list[str]:
     """Apple Music song ids of the queue items, in order. Items without one are skipped; if the FIRST has none the list is empty."""
     out: list[str] = []
     for n, it in enumerate(items if isinstance(items, list) else []):
         mi = it.get("media_item") if isinstance(it, dict) and isinstance(it.get("media_item"), dict) else {}
-        found = [str(m.get("item_id")) for m in (mi.get("provider_mappings") or [])
-                 if m.get("provider_domain") == "apple_music" and m.get("available", True) and re.fullmatch(r"\d+", str(m.get("item_id") or ""))]
-        if not found and mi.get("provider_domain") == "apple_music" and re.fullmatch(r"\d+", str(mi.get("item_id") or "")):
+        apple = [m for m in mi.get("provider_mappings") or [] if m.get("provider_domain") == "apple_music"]
+        found = [str(m.get("item_id")) for m in apple
+                 if m.get("available", True) and re.fullmatch(r"\d+", str(m.get("item_id") or ""))]
+        if not apple and mi.get("available", True) and mi.get("provider_domain") == "apple_music" and re.fullmatch(r"\d+", str(mi.get("item_id") or "")):
             found = [str(mi["item_id"])]
         if found: out.append(found[0])
         elif n == 0: return []
@@ -54,7 +61,9 @@ def position(queue: Any, now: float, was_playing: bool) -> float:
     except (TypeError, ValueError): el = 0.0
     try: upd = float(c.get("elapsed_time_last_updated") or now)
     except (TypeError, ValueError): upd = now
-    return el + ((now - upd) if was_playing else 0.0)
+    if not math.isfinite(el) or el < 0: return 0.0
+    # MA and HA can have slightly different clocks. Never seek backwards on a future timestamp.
+    return el + (now - upd if was_playing and 0 < upd < now else 0.0)
 
 
 def _plain_id(x: str) -> str:
@@ -128,6 +137,16 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
     if not qid: return 0
     targets = set(twins)
 
+    def source_key(state):
+        attrs = state.attributes
+        return (state.state, tuple(attrs.get("group_members") or [ma]), attrs.get("active_queue"),
+                attrs.get("media_content_id"), attrs.get("media_title"))
+
+    original = source_key(st)
+    def same_source():
+        current = hass.states.get(ma)
+        return current is not None and source_key(current) == original
+
     def members_of(entity):
         state = hass.states.get(entity)
         return list(state.attributes.get("group_members") or [entity]) if state else []
@@ -153,7 +172,11 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
     ci = int((qg or {}).get("current_index") or 0) if isinstance(qg, dict) else 0
     pos = position(qg, t0, was_playing)
     ids = apple_ids(await ma_call(hass, "player_queues/items", {"queue_id": qid, "limit": 100, "offset": ci}))
-    if not ids: return 0
+    if not ids or not same_source(): return 0
+    # The lookups can outlive a regrouping or a switch to native playback.
+    if groups != [members_of(t) for t in twins]: return 0
+    current = hass.states.get(coord)
+    if current and str(current.attributes.get("media_content_id") or "") != cid: return 0
 
     def target_group():
         group = members_of(coord)
@@ -170,8 +193,17 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
         if not target_group():
             raise RuntimeError("The Sonos group changed during the transfer")
 
-    async def add(track: str) -> None:
+    staged = set()
+
+    def require_transfer():
         require_target_group()
+        state = hass.states.get(coord)
+        if staged and (not state or state.state not in ("playing", "paused")
+                       or song_id(state.attributes) not in staged):
+            raise RuntimeError("Sonos playback changed during the transfer")
+
+    async def add(track: str) -> None:
+        require_transfer()
         size = _queue_size(hass, coord)
         await _svc(hass, "media_player", "play_media", {
             "entity_id": coord, "media_content_id": APPLE_URL.format(track),
@@ -179,17 +211,19 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
         })
         if not await _wait(hass, lambda: _queue_size(hass, coord) > size, 10):
             raise RuntimeError("Sonos did not confirm the track was queued")
+        staged.add(track)
 
     # Stage the first track in the existing queue. The original items stay until playback is confirmed.
+    if not same_source(): return 0
     old_size = _queue_size(hass, coord)
     await add(ids[0])
+    if not same_source(): return 0
     to_mute = [t for t in twins if MUTE_ON_MOVE and pos > 3 and (hass.states.get(t) and hass.states.get(t).attributes.get("is_volume_muted") is not True)]
     spot = int(round(pos + ((time.time() - t0) if was_playing else 0)))
 
     def started() -> bool:
         state = hass.states.get(coord)
-        return bool(state and state.state == "playing" and
-                    ("song%3a" + ids[0]).lower() in str(state.attributes.get("media_content_id") or "").lower())
+        return bool(state and state.state == "playing" and song_id(state.attributes) == ids[0])
 
     try:
         if to_mute:
@@ -202,11 +236,13 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
             try: await _svc(hass, "media_player", "media_seek", {"entity_id": coord, "seek_position": spot})
             except Exception: _LOGGER.warning("Sonos started the track but could not seek", exc_info=True)
         for t, v in vols.items():
+            require_transfer()
             state = hass.states.get(t)
             cur = state.attributes.get("volume_level") if state else None
             if cur is None or abs(float(cur) - v) > 0.005:
                 await _svc(hass, "media_player", "volume_set", {"entity_id": t, "volume_level": v})
         if not was_playing:
+            require_transfer()
             await _svc(hass, "media_player", "media_pause", {"entity_id": coord})
     finally:
         if to_mute:
@@ -214,7 +250,7 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
             except Exception: _LOGGER.warning("Could not restore Sonos mute state", exc_info=True)
 
     for _ in range(old_size):
-        require_target_group()
+        require_transfer()
         await _svc(hass, "sonos", "remove_from_queue", {"entity_id": coord, "queue_position": 0})
 
     busy = hass.data.setdefault("sonos_cards_filling", set())

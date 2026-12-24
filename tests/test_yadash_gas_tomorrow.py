@@ -35,7 +35,8 @@ def test_no_source_no_tomorrow():
 
 def _tomorrow(prices, all_in, now):
     src = JS.read_text()
-    fn = re.search(r"function pbTomorrow\(.*?\n}\n", src, re.S).group(0)
+    fn = next(line for line in src.splitlines() if line.startswith("const pbValue =")) + "\n"
+    fn += re.search(r"function pbTomorrow\(.*?\n}\n", src, re.S).group(0)
     js = fn + f"console.log(JSON.stringify(pbTomorrow({json.dumps(prices)}, {all_in}, new Date({json.dumps(now)}).getTime())));"
     return json.loads(subprocess.run([shutil.which("node"), "-e", js], capture_output=True, text=True, check=True, env={**os.environ, "TZ": "Europe/Amsterdam"}).stdout)
 

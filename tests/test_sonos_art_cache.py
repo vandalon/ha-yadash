@@ -126,3 +126,40 @@ def test_art_access_keys_expire_and_refresh(monkeypatch):
     assert first != second and keys.valid_key(first) and keys.valid_key(second)
     now[0] += 31
     assert not keys.valid_key(first) and keys.valid_key(second)
+
+
+def test_failed_cache_write_still_serves_cover_and_releases_lock(monkeypatch, tmp_path):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock, Mock
+
+    mod = ha_stub.load("custom_components.yadash.cards.sonos_cards.art_cache", websocket_handlers=True)
+    async def execute(fn, *args):
+        return fn(*args)
+    hass = NS(data={}, config_entries=NS(async_entries=lambda _: []), async_add_executor_job=execute)
+    view = mod.ArtView(hass, str(tmp_path), "fixture")
+    view._fetch = AsyncMock(return_value=b"cover")
+    monkeypatch.setattr(mod, "write_file", Mock(side_effect=OSError("disk full")))
+    request = NS(query={"k": "fixture", "u": "https://i.scdn.co/image/ab67616d0000b273"})
+    response = asyncio.run(view.get(request))
+    assert response.body == b"cover"
+    assert not view._locks and view._total is None
+
+
+def test_clear_while_fetching_does_not_restore_the_deleted_cover(tmp_path):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+    mod = ha_stub.load("custom_components.yadash.cards.sonos_cards.art_cache", websocket_handlers=True)
+    async def execute(fn, *args):
+        return fn(*args)
+    hass = NS(data={}, config_entries=NS(async_entries=lambda _: []), async_add_executor_job=execute)
+    view = mod.ArtView(hass, str(tmp_path), "fixture")
+    hass.data[mod.DATA] = {"dir": str(tmp_path), "view": view}
+    async def fetch(url):
+        await mod.ws_art_cache(hass, Mock(), {"clear": True, "id": 1})
+        return b"cover"
+    view._fetch = fetch
+    request = NS(query={"k": "fixture", "u": "https://i.scdn.co/image/ab67616d0000b273"})
+    assert asyncio.run(view.get(request)).body == b"cover"
+    assert mod.usage(str(tmp_path)) == (0, 0)

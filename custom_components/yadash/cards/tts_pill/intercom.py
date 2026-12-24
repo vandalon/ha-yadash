@@ -160,7 +160,7 @@ class IntercomUploadView(HomeAssistantView):
                     blocking=True, context=Context(user_id=user.id),
                 )
         except TimeoutError:
-            pass  # still playing; the clip stays available
+            return self.json_message("Playback unconfirmed. The clip may still play.", 504)
         except Exception as err:  # noqa: BLE001 - report to the card
             _LOGGER.warning("intercom: play on %s failed: %s", ", ".join(players), err)
             return self.json_message(f"Play failed: {err}", 500)

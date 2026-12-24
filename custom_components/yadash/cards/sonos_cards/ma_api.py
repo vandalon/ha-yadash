@@ -58,7 +58,8 @@ def check_request(command: str, args: dict | None, is_admin: bool) -> str | None
 
 def _may_retry(command: str, x: Exception) -> bool:
     """After a failed try, may the same command go out again another way? Only when it surely was not run: no connection, or a read."""
-    if isinstance(x, (aiohttp.ClientConnectionError, ConnectionError)): return True
+    # A reset or lost reply can come after the queue was already changed.
+    if isinstance(x, (aiohttp.ClientConnectorError, ConnectionRefusedError)): return True
     if any(c.__name__ in ("ConnectionFailed", "NotConnected", "CannotConnect") for c in type(x).__mro__): return True
     return command in READ_COMMANDS   # a read can safely run twice (a timeout included)
 
@@ -137,19 +138,24 @@ def stream_port(hass: HomeAssistant) -> int:
 
 async def ma_stream(hass: HomeAssistant) -> dict[str, Any]:
     """Port and address of the Music Assistant stream server (core settings of "streams"). Empty values when they cannot be read."""
-    if hass.data.get(STREAM_KEY): return hass.data[STREAM_KEY]
-    if time.monotonic() < hass.data.get(STREAM_KEY + "_retry", 0): return {"port": None, "host": None}
+    cached = hass.data.get(STREAM_KEY)
+    retry = hass.data.get(STREAM_KEY + "_retry")
+    if cached and retry is None: return cached
+    if retry is not None and time.monotonic() < retry: return cached or {"port": None, "host": None}
     out: dict[str, Any] = {"port": None, "host": None}
+    complete = False
     try:
         port = await ma_call(hass, "config/core/get_value", {"domain": "streams", "key": "bind_port"})
         if isinstance(port, int) or (isinstance(port, str) and port.isdigit()): out["port"] = int(port)
         host = await ma_call(hass, "config/core/get_value", {"domain": "streams", "key": "publish_ip"})
+        complete = bool(out["port"])
         if isinstance(host, str) and host and host != "auto": out["host"] = host   # "auto": Music Assistant picks it, not an address
     except Exception as x:  # noqa: BLE001 - not set up, not reachable or not allowed: the cards use their fallback
         _LOGGER.debug("Music Assistant stream settings not read: %s", type(x).__name__)
     if out["port"]: hass.data[STREAM_KEY] = out
+    if complete: hass.data.pop(STREAM_KEY + "_retry", None)
     else: hass.data[STREAM_KEY + "_retry"] = time.monotonic() + RETRY_S
-    return out
+    return hass.data.get(STREAM_KEY) or out
 
 
 @websocket_api.websocket_command({vol.Required("type"): "sonos_cards/ma_stream"})

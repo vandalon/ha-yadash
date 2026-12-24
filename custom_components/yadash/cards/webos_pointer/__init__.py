@@ -67,6 +67,13 @@ def _client(hass: HomeAssistant, entity_id: str | None = None):
     raise HomeAssistantError("LG webOS TV is not loaded")
 
 
+def _steps(dx: int, dy: int):
+    """Split at integer boundaries so each frame moves at most 30 px without reversing."""
+    n = max(1, (max(abs(dx), abs(dy)) + 29) // 30)
+    for i in range(n):
+        yield (dx * (i + 1) // n - dx * i // n, dy * (i + 1) // n - dy * i // n)
+
+
 def _start_side_server(hass: HomeAssistant, port: int) -> None:
     """<ha-host>:8124/pointer in its own thread, straight to the TV's pointer socket: wss with HA's own certificate, plain ws when HA has none."""
     from aiohttp import ClientSession, WSMsgType, web
@@ -97,10 +104,7 @@ def _start_side_server(hass: HomeAssistant, port: int) -> None:
                     dx, dy, acc[0], acc[1] = acc[0], acc[1], 0, 0
                     if not (dx or dy):
                         continue
-                    n = max(1, -(-max(abs(dx), abs(dy)) // 30))
-                    for i in range(n):
-                        sx = dx // n if i < n - 1 else dx - (dx // n) * (n - 1)
-                        sy = dy // n if i < n - 1 else dy - (dy // n) * (n - 1)
+                    for sx, sy in _steps(dx, dy):
                         await tv.send_str(f"type:move\ndx:{sx}\ndy:{sy}\ndown:0\n\n")
             except asyncio.CancelledError:
                 raise
@@ -202,10 +206,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
             while s_["dx"] or s_["dy"]:
                 dx, dy, s_["dx"], s_["dy"] = s_["dx"], s_["dy"], 0, 0
                 n = max(1, -(-max(abs(dx), abs(dy)) // 30))   # big moves in <=30 px steps, spread over frames
-                for i in range(n):
-                    sx, sy = dx // n, dy // n
-                    if i == n - 1:
-                        sx, sy = dx - (dx // n) * (n - 1), dy - (dy // n) * (n - 1)
+                for sx, sy in _steps(dx, dy):
                     try:
                         await _client(hass, key).move(sx, sy)
                     except Exception:  # noqa: BLE001 - a dropped cursor move is not worth an error
@@ -248,7 +249,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         if isinstance(val, list):
             data[key] = {"channels": [{"name": n, "number": "", "enabled": True} for n in val if isinstance(n, str)]}
         elif isinstance(val, dict):
-            data[key] = {"channels": [{"name": c["name"], "number": str(c.get("number") or ""), "enabled": bool(c.get("enabled", True)), "manual": bool(c.get("manual", False))} for c in val.get("channels", []) if isinstance(c, dict) and c.get("name")]}
+            data[key] = {"channels": [{"name": c["name"], "number": str(c["number"]) if c.get("number") is not None else "", "enabled": bool(c.get("enabled", True)), "manual": bool(c.get("manual", False))} for c in val.get("channels", []) if isinstance(c, dict) and c.get("name")]}
 
     def tv(entity_id: str) -> dict:
         return data.setdefault(entity_id, {"channels": []})
@@ -259,7 +260,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         try:
             for c in getattr(_client(hass, entity_id).tv_state, "channels", None) or []:
                 if c.get("channelName"):
-                    out.append({"name": c["channelName"], "number": str(c.get("channelNumber") or "")})
+                    out.append({"name": c["channelName"], "number": str(c["channelNumber"]) if c.get("channelNumber") is not None else ""})
         except Exception:  # noqa: BLE001
             pass
         return out
@@ -274,7 +275,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         try:   # the client knows the number of the channel on screen
             cur = _client(hass, entity_id).tv_state.current_channel or {}
             if cur.get("channelName") == title:
-                number = str(cur.get("channelNumber") or "")
+                number = str(cur["channelNumber"]) if cur.get("channelNumber") is not None else ""
         except Exception:  # noqa: BLE001
             pass
         return title, number

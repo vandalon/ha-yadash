@@ -80,11 +80,16 @@ module.exports = { name: "recovery", viewports: ["desktop"], async run(t, browse
       const el = document.createElement("blind-panels-card");
       el.setConfig({ windows: [{ entity_top: "cover.a", entity_bottom: "cover.b" }] });
       let calls = 0;
-      el.hass = { states: {}, async callService() { calls++; throw new Error("offline"); } };
+      const hass = { states: {}, async callService() { calls++; throw new Error("offline"); } };
+      el.hass = hass;
       document.body.append(el);
       const handle = el.shadowRoot.querySelector(".d");
       const fire = (type, id, y = 10, pointerType = "mouse") => handle.dispatchEvent(new PointerEvent("pointer" + type,
         { pointerId: id, isPrimary: true, clientY: y, pointerType }));
+      fire("down", 7);
+      if (el._drag || calls) return false;
+      const cover = { state: "open", attributes: { current_position: 25 } };
+      el.hass = { ...hass, states: { "cover.a": cover, "cover.b": cover } };
       fire("down", 1); fire("move", 1, 50); fire("up", 2);
       if (!el._drag || calls) return false;
       fire("up", 1); await Promise.resolve();
@@ -168,6 +173,53 @@ module.exports = { name: "recovery", viewports: ["desktop"], async run(t, browse
       }
       return calls.length === 2 && calls.every(c => c.entity_id === speaker && c.media_content_id.endsWith("/123"));
     }), "a native Apple Music song plays once even when queue top-up adds nothing");
+
+    t.ok(await page.evaluate(async () => {
+      const el = document.createElement("sonos-favorites"), messages = [], calls = [];
+      const speaker = "media_player.sonos", assistant = "media_player.mass";
+      const track = { kind: "track", ma: true, media_content_id: "spotify://track/test", media_content_type: "track" };
+      let fail = true;
+      el._c = { entity: speaker };
+      el._sonos = () => speaker;
+      el._me = () => assistant;
+      el._sonosOnly = () => true;
+      el._amLink = async () => null;
+      el._native = async () => { throw new Error("direct request failed"); };
+      el._playScope = () => ({ current: () => true, active: () => true });
+      el.addEventListener("hass-notification", e => messages.push(e.detail.message));
+      el._h = { async callService(domain, service, data) {
+        calls.push(data.entity_id);
+        if (fail) throw new Error("fallback failed");
+      } };
+      try { await el._play(track); } catch {}
+      if (messages.length) return false;
+      fail = false;
+      await el._play(track);
+      return calls.join() === [assistant, assistant].join() &&
+        messages.join() === "Using Music Assistant for playback.";
+    }), "Sonos only announces fallback when Music Assistant accepts the request");
+
+    const songs = await page.evaluate(async () => {
+      const el = document.createElement("sonos-favorites"), ids = [];
+      const speaker = "media_player.sonos";
+      el._source = { cache: {} };
+      el._c = { entity: speaker };
+      el._h = { config: {}, async callService() {} };
+      el._foreign = async () => new Set();
+      const mapping = (item_id, available) => ({ provider_domain: "apple_music", provider_instance: "apple_music", item_id, available });
+      const track = { provider_mappings: [mapping("11", false), mapping("22", true)] };
+      el._ma = async cmd => cmd === "music/item_by_uri" ? track : [track];
+      const playback = { current: () => true, co: speaker, h: el._h, song: id => ids.push(id) };
+      const link = await el._amLink({ media_content_id: "library://track/8" });
+      await el._native(speaker, { media_content_id: "library://artist/9" }, playback);
+      await el._station(speaker, { media_content_id: "apple_music://playlist/ra.a" }, playback);
+      const blocked = { item_id: "11", provider_mappings: [mapping("11", false)] };
+      el._ma = async cmd => cmd === "music/item_by_uri" ? blocked : [blocked];
+      const unavailable = await el._station(speaker, { media_content_id: "apple_music://playlist/ra.b" }, playback);
+      const direct = await el._amLink({ media_content_id: "apple_music://track/11", maps: [{ p: "apple_music", d: "apple_music", i: "11", available: false }] });
+      return [link?.split("/").pop(), ...ids, unavailable, direct];
+    });
+    t.ok(songs.join() === "22,22,22,false,", "Sonos uses the playable Apple Music mapping for library, artist and station", songs.join());
 
     await page.evaluate(async () => {
       const modules = await Promise.all(["lite", "sem-links", "esc-close", "warmup"].map(name => import("/yadash-b-" + name + ".js")));

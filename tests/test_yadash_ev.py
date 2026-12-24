@@ -151,3 +151,50 @@ def test_charger_uses_device_area():
     snapshot["devices"][0]["area_id"] = "garage"
     [charger] = ev.detect_chargers(snapshot)
     assert charger["area_id"] == "garage"
+
+
+def test_unassigned_chargers_are_not_interchangeable():
+    systems = [{"id": "evsc:a", "system": "evsc", "battery": "sensor.a"},
+               {"id": "sem:b", "system": "sem", "battery": None},
+               {"id": "sem:c", "system": "sem", "battery": None}]
+    assert ev.car_setups(systems, "sensor.a", 1) == {"evsc": systems[0]}
+    assert ev.setup_for(systems, "sensor.a", 1, "sem:c") is systems[2]
+
+
+def test_two_cars_with_the_same_name_keep_independent_popup_edits():
+    import json
+    from test_yadash import _with_car, gen, popups, snap
+
+    s = _with_car(snap())
+    other = build({"other": ("Model Y", {
+        "sensor.other_battery": ("70", {"device_class": "battery", "unit_of_measurement": "%"}),
+        "sensor.other_range": ("100", {"device_class": "distance", "unit_of_measurement": "km"}),
+        "binary_sensor.other_charging": ("off", {"device_class": "battery_charging"}),
+        "device_tracker.other": ("home", {}),
+    })})
+    s["states"].update(other["states"])
+    for key in ("entities", "devices"):
+        s[key].extend(other[key])
+
+    def cars(edits, names=None):
+        return popups(gen({"home": {"popups": edits, "ev": {"names": names or {}}}}, s))["#ev-cars"]["cards"][0]["cars"]
+
+    pair = cars({})
+    assert len({c["hash"] for c in pair}) == 2
+    edited = cars({pair[0]["hash"]: {"cards": [{"type": "markdown", "content": "first only"}]}})
+    assert ["first only" in json.dumps(c) for c in edited] == [True, False]
+
+    renamed = cars({pair[0]["hash"]: {"cards": [{"type": "markdown", "content": "first only"}]}},
+                   {"sensor.other_battery": "Different"})
+    assert ["first only" in json.dumps(c) for c in renamed] == [True, False]
+
+
+def test_saved_legacy_car_cards_without_entity_do_not_break_dashboard():
+    from test_yadash import gen, popups, snap, _with_car
+    car = {"cards": [{"type": "markdown", "content": "Legacy"}]}
+    assert "#ev-model-y" in popups(gen({"home": {"car": car}}, _with_car(snap())))
+    legacy = dict(car, battery="sensor.car_battery")
+    personal = popups(gen({"home": {"car": legacy}}, _with_car(snap())))
+    assert personal["#cars"]["cards"] == legacy["cards"] and "#ev-model-y" not in personal
+    car["entity"] = "sensor.car_battery"
+    assert "#cars" in popups(gen({"home": {"car": car}}, _with_car(snap())))

@@ -20,7 +20,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 
 from .ma_api import ma_call, ma_stream, stream_port
-from .takeover import APPLE_URL, is_native
+from .takeover import APPLE_URL, is_native, song_id
 
 _LOGGER = logging.getLogger(__name__)
 LOCKS = "sonos_cards_topup_locks"
@@ -29,11 +29,6 @@ LOCKS = "sonos_cards_topup_locks"
 def keep_playing_on(hass: HomeAssistant) -> bool:
     """The YADASH switch (stored in its options; not an entity). Off when YADASH is not installed."""
     return any(bool(((e.options or {}).get("media") or {}).get("keep_playing")) for e in hass.config_entries.async_entries("yadash") if not e.disabled_by)
-
-
-def song_id(attrs: dict) -> str:
-    m = re.search(r"song%(?:25)?3a(\d+)", str(attrs.get("media_content_id") or ""), re.I)
-    return m.group(1) if m else ""
 
 
 def songs_left(attrs: dict) -> int:
@@ -46,7 +41,7 @@ def similar_ids(tracks: Any, have: str, seed: str, n: int) -> list[str]:
     queued = set(re.findall(r"song%(?:25)?3a(\d+)", have, re.I))
     out: list[str] = []
     for t in tracks if isinstance(tracks, list) else []:
-        ids = [str(m.get("item_id")) for m in (t.get("provider_mappings") or []) if m.get("provider_domain") == "apple_music" and re.fullmatch(r"\d+", str(m.get("item_id") or ""))] if isinstance(t, dict) else []
+        ids = [str(m.get("item_id")) for m in (t.get("provider_mappings") or []) if m.get("provider_domain") == "apple_music" and m.get("available", True) and re.fullmatch(r"\d+", str(m.get("item_id") or ""))] if isinstance(t, dict) else []
         if ids and ids[0] not in queued and ids[0] != seed and ids[0] not in out and len(out) < n: out.append(ids[0])
     return out
 

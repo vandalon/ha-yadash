@@ -17,6 +17,7 @@ class BlindDualCard extends HTMLElement {
   setConfig(c) {
     if (!c.entity_top || !c.entity_bottom) throw new Error("entity_top and entity_bottom are required");
     this._c = c;
+    this._pending = null;
     this._drag = null;
     this._over = null;
     if (!this.shadowRoot) {
@@ -94,10 +95,15 @@ class BlindDualCard extends HTMLElement {
       ["ht", "hb"].forEach(id => {
         const h = r.getElementById(id);
         h.addEventListener("click", ev => ev.stopPropagation());
-        h.addEventListener("pointerdown", ev => { if (!ev.isPrimary || ev.button !== 0 || this._pos(id === "ht" ? this._c.entity_top : this._c.entity_bottom) == null) return; this._over = null; this._drag = id; h.setPointerCapture(ev.pointerId); ev.preventDefault(); });
-        h.addEventListener("pointermove", ev => { if (this._drag === id) this._move(ev); });
-        h.addEventListener("pointerup", ev => { if (this._drag === id) this._end(ev); });
-        const cancel = () => { if (this._drag === id) { this._drag = this._over = null; this._draw(); } };
+        const current = ev => this._drag === id && this._pointer === ev.pointerId;
+        h.addEventListener("pointerdown", ev => {
+          if (this._drag || this._pos(id === "ht" ? this._c.entity_top : this._c.entity_bottom) == null || ev.button !== 0 || !ev.isPrimary) return;
+          h.setPointerCapture(ev.pointerId);
+          this._pending = null; this._over = null; this._drag = id; this._pointer = ev.pointerId; ev.preventDefault();
+        });
+        h.addEventListener("pointermove", ev => { if (current(ev)) this._move(ev); });
+        h.addEventListener("pointerup", ev => { if (current(ev)) this._end(ev); });
+        const cancel = ev => { if (current(ev)) { this._drag = this._over = null; this._draw(); } };
         h.addEventListener("pointercancel", cancel);
         h.addEventListener("lostpointercapture", cancel);
       });
@@ -116,6 +122,8 @@ class BlindDualCard extends HTMLElement {
     this.shadowRoot.getElementById("n").textContent = c.name || "Blind";
   }
   set hass(h) { const t = hassTrack(this, h, this._c); if (!t) return; this._hass = t; if (!this._drag) this._draw(); else this.__ht = null; }   // redraw only when its blinds changed
+  disconnectedCallback() { this._drag = this._over = null; this.__ht = null; }
+  connectedCallback() { this._draw(); }
   _pos(e) { const s = this._hass && this._hass.states[e]; if (!s || s.state === "unavailable" || s.state === "unknown") return null; const p = s.attributes.current_position; return Number.isFinite(p) ? p : (s.state === "closed" ? 0 : 100); }
   _draw(over) {
     if (!this._hass || !this.shadowRoot) return;
@@ -142,11 +150,21 @@ class BlindDualCard extends HTMLElement {
     else o.b = Math.min(100 - f, 100 - (this._pos(this._c.entity_top) ?? 0));
     this._over = o; this._draw(o);
   }
-  _end() {
-    const o = this._over || {}, d = this._drag; this._drag = null;
-    if (d === "ht" && o.t != null && this._pos(this._c.entity_top) != null) this._hass.callService("cover", "set_cover_position", { entity_id: this._c.entity_top, position: o.t });
-    if (d === "hb" && o.b != null && this._pos(this._c.entity_bottom) != null) this._hass.callService("cover", "set_cover_position", { entity_id: this._c.entity_bottom, position: o.b });
-    this._over = null;
+  async _end() {
+    const over = this._over, top = this._drag === "ht";
+    this._drag = this._over = null;
+    const entity = top ? this._c.entity_top : this._c.entity_bottom;
+    if (!over || this._pos(entity) == null) { this._draw(); return; }
+    this._pending = over;
+    try {
+      await this._hass.callService("cover", "set_cover_position", {
+        entity_id: entity, position: top ? over.t : over.b
+      });
+    } catch {
+      if (this._pending === over) this._draw();
+    } finally {
+      if (this._pending === over) this._pending = null;
+    }
   }
   getCardSize() { return this._c && this._c.compact ? 3 : 4; }
   static getConfigElement() { return document.createElement("blind-dual-card-editor"); }

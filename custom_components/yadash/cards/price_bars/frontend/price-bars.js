@@ -12,6 +12,7 @@
    Colours: cheapest third green, middle amber, most expensive third red (of the hours shown). Past hours are dimmed.
    Draws its own DOM (no HA internals). Auto-loaded by custom_components/price_bars (no dashboard resource). */
 // Numbers, hours and the currency follow the HA profile (number format, 12/24 h, language) and the HA currency.
+const pbValue = v => v == null || String(v).trim() === "" ? NaN : Number(v);
 const pbLoc = h => { const nf = h && h.locale && h.locale.number_format; return nf === "comma_decimal" ? "en-US" : nf === "decimal_comma" ? "de-DE" : nf === "space_comma" ? "fr-FR" : (h && h.locale && h.locale.language) || (h && h.language) || navigator.language; };
 const pbNum = (h, x, d) => { try { return x.toLocaleString(pbLoc(h), { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false }); } catch (e) { return x.toFixed(d); } };
 const pbHour = (h, t) => { const tf = h && h.locale && h.locale.time_format; try { return new Date(t).toLocaleTimeString((h && h.locale && h.locale.language) || navigator.language, { hour: "2-digit", minute: "2-digit", ...(tf === "12" ? { hour12: true } : tf === "24" ? { hour12: false, hourCycle: "h23" } : {}) }); } catch (e) { return String(new Date(t).getHours()).padStart(2, "0") + ":00"; } };
@@ -20,14 +21,14 @@ const pbUnit = (h, e) => { const u = ((h && h.states[e]) || { attributes: {} }).
 // Tomorrow's price from a list of market prices: tomorrow's market price (the one at or before 12:00, from 06:00: a gas day starts at 06:00) plus
 // today's extra (the all-in price now minus the market price now: taxes and costs). null when tomorrow's price is not known yet.
 function pbTomorrow(prices, allIn, now) {
-  const P = (prices || []).map(p => [new Date(String(p.timestamp || p.time || p.start).replace(" ", "T")).getTime(), +p.price]).filter(p => !isNaN(p[0]) && !isNaN(p[1])).sort((a, b) => a[0] - b[0]);
+  const P = (prices || []).map(p => [new Date(String(p.timestamp || p.time || p.start).replace(" ", "T")).getTime(), pbValue(p.price)]).filter(p => Number.isFinite(p[0])).sort((a, b) => a[0] - b[0]);
   const day = new Date(now);
   day.setHours(0, 0, 0, 0); day.setDate(day.getDate() + 1);
   const from = new Date(day).setHours(6), noon = new Date(day).setHours(12);
   const end = new Date(day).setDate(day.getDate() + 1);
   const at = t => { let r = null; for (const p of P) if (p[0] <= t) r = p; return r; };
   const mNow = at(now), tm = P.filter(p => p[0] >= from && p[0] < end), mTm = tm.filter(p => p[0] <= noon).pop() || tm[0];
-  if (!mNow || !mTm || isNaN(allIn)) return null;
+  if (!mNow || !mTm || !Number.isFinite(mNow[1]) || !Number.isFinite(mTm[1]) || isNaN(allIn)) return null;
   return mTm[1] + (allIn - mNow[1]);
 }
 function pbDay(h, t) { return new Date(t).toLocaleDateString((h.locale && h.locale.language) || undefined, { day: "numeric", month: "short" }); }
@@ -135,7 +136,7 @@ class PriceBars extends HTMLElement {
     const key = st.last_updated + "|" + Math.floor(now / 60000) + "|" + gp;
     if (!force && key === this._key) return; this._key = key;
     let d = pbSlots([...(st.attributes.prices_today || []), ...(st.attributes.prices_tomorrow || [])]
-      .filter(p => p.price != null && p.price !== "").map(p => [new Date(p.time).getTime(), +p.price])
+      .filter(p => p.price != null && p.price !== "").map(p => [new Date(p.time).getTime(), pbValue(p.price)])
       .filter(([start, price]) => Number.isFinite(start) && Number.isFinite(price)));
     if (c.before != null || c.after != null) {
       const a = now - (c.before || 0) * H, b = now + (c.after == null ? 12 : c.after) * H;
@@ -180,8 +181,8 @@ class PriceBars extends HTMLElement {
       Promise.all([q(period, start), period === "hour" ? q("5minute", cur) : Promise.resolve({})]).then(([a, b]) => {
         if (this._c !== c) return;
         const m = new Map(), add = (t, v) => { if (!isNaN(v) && t <= now) m.set(t, (m.get(t) || 0) + v); };
-        for (const id of ids) for (const p of a[id] || []) add(new Date(p.start).getTime(), +p.change);
-        let s = 0, any = false; for (const id of ids) for (const p of b[id] || []) { const v = +p.change; if (!isNaN(v)) { s += v; any = true; } }
+        for (const id of ids) for (const p of a[id] || []) add(new Date(p.start).getTime(), pbValue(p.change));
+        let s = 0, any = false; for (const id of ids) for (const p of b[id] || []) { const v = pbValue(p.change); if (!isNaN(v)) { s += v; any = true; } }
         if (any) m.set(cur, s);   // the running hour: its 5-minute steps so far
         this._U = m; this._uk = k; this._ub = false; this._draw(true);
       }, () => { if (this._c === c) { this._uk = k; this._ub = false; } });   // no statistics: no usage (tried again in 10 minutes)
@@ -224,7 +225,7 @@ class PriceBars extends HTMLElement {
       this._histAt = now; this._hist = this._hist || [];
       const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - c.history_days + 1);
       h.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), statistic_ids: [c.entity], period: "day", types: ["mean"] })
-        .then((r) => { if (this._c !== c) return; this._hist = (r[c.entity] || []).map((p) => [new Date(p.start).getTime(), +p.mean]).filter((p) => !isNaN(p[1])); this._draw(true); }, () => { if (this._c === c) this._histAt = now - 3540000; });   // retry in a minute
+        .then((r) => { if (this._c !== c) return; this._hist = (r[c.entity] || []).map((p) => [new Date(p.start).getTime(), pbValue(p.mean)]).filter((p) => !isNaN(p[1])); this._draw(true); }, () => { if (this._c === c) this._histAt = now - 3540000; });   // retry in a minute
     }
     const T = c.tomorrow;
     if (T && T.domain && T.service && (!this._tmAt || now - this._tmAt > 3600000)) {   // tomorrow's market price: asked again every hour
@@ -245,7 +246,7 @@ class PriceBars extends HTMLElement {
     w.innerHTML = d.map((p) => `<div class="b${p[2] ? " tm" : ""}" style="height:${Math.max(8, Math.round((p[1] - min) / (max - min || 1) * 100))}%;background:${p[1] < lo ? "#93c5fd" : p[1] > hi ? "#2563eb" : "#60a5fa"}"></div>`).join("") + (c.title || c.labels ? this._useSvg(h, c, d, "day") : "");
     const lab = R.querySelector(".lab");
     const last = tmw ? d.length - 2 : d.length - 1;   // today; with tomorrow: today's date makes room for "tomorrow"
-    const tu = this._U && d[last] ? this._U.get(d[last][0]) : null;   // today's use so far, after the price in the use colour: "1,71 €/m³ (3,2 m³)"
+    const tu = this._U?.get(new Date(now).setHours(0, 0, 0, 0));   // today's use so far, after the price in the use colour: "1,71 €/m³ (3,2 m³)"
     if (pe && tu != null && !isNaN(cur)) pe.insertAdjacentHTML("beforeend", ` <span style="color:${c.usage_color || "#fdba74"}">(${pbNum(h, tu, tu < 10 ? 1 : 0)} ${this._uu || ""})</span>`);
     if (lab) lab.innerHTML = d.map((p, i) => p[2] ? `<span class="tm">tomorrow</span>` : i <= last && (last - i) % 7 === 0 && !(tmw && i === last) ? `<span style="left:${((i + 0.5) / d.length * 100).toFixed(2)}%">${pbDay(h, p[0])}</span>` : "").join("");
     const y = R.querySelector(".y"); if (y) y.innerHTML = `<span>${f(v[v.length - 1])}</span><span>${f(v[0])}</span>`;
@@ -254,7 +255,7 @@ class PriceBars extends HTMLElement {
     const now = Date.now(), H = 3600000;
     if (!this._hist || now - this._histAt > 600000) {
       this._histAt = now; this._hist = this._hist || [];
-      const start = new Date(Math.floor(now / H) * H - (c.power_hours - 1) * H), mean = (r) => (r || []).map((p) => [new Date(p.start).getTime(), +p.mean]).filter((p) => !isNaN(p[1]));
+      const start = new Date(Math.floor(now / H) * H - (c.power_hours - 1) * H), mean = (r) => (r || []).map((p) => [new Date(p.start).getTime(), pbValue(p.mean)]).filter((p) => !isNaN(p[1]));
       const retry = () => { if (this._c === c) this._histAt = now - 540000; };   // retry in a minute
       h.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), statistic_ids: [c.entity], period: "hour", types: ["mean"] }).then((r) => {
         if (this._c !== c) return;
@@ -263,11 +264,22 @@ class PriceBars extends HTMLElement {
         // no long-term statistics (no state_class): the averages from the history
         return h.callWS({ type: "history/history_during_period", start_time: start.toISOString(), entity_ids: [c.entity], minimal_response: true, no_attributes: true }).then((r2) => {
           if (this._c !== c) return;
-          const pts = ((r2 && r2[c.entity]) || []).map((p) => [(p.lu || p.lc || 0) * 1000, parseFloat(p.s)]).filter((p) => p[0] && !isNaN(p[1])), out = [];
-          let j = 0, last = null;   // per hour: the average of its changes, else the value it kept from before (a steady sensor changes rarely)
+          const pts = (r2?.[c.entity] || []).map(p => [(p.lu ?? p.lc) * 1000, parseFloat(p.s)]).filter(p => Number.isFinite(p[0]));
+          let j = 0, last = NaN;
+          const out = [];
           for (let k = start.getTime(); k < Math.floor(now / H) * H; k += H) {
-            const v = []; while (j < pts.length && pts[j][0] < k + H) { if (pts[j][0] >= k) v.push(pts[j][1]); last = pts[j][1]; j++; }
-            if (v.length) out.push([k, v.reduce((x, y) => x + y, 0) / v.length]); else if (last != null) out.push([k, last]);
+            // Integrate the time spent at each value. Unavailable breaks the previous reading.
+            let pos = k, total = 0, duration = 0;
+            const advance = end => {
+              if (Number.isFinite(last)) { total += last * (end - pos); duration += end - pos; }
+              pos = end;
+            };
+            while (j < pts.length && pts[j][0] < k + H) {
+              advance(Math.max(k, pts[j][0]));
+              last = pts[j++][1];
+            }
+            advance(k + H);
+            if (duration) out.push([k, total / duration]);
           }
           this._hist = out; this._draw(true);
         });

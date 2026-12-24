@@ -85,6 +85,9 @@ action.
 - In an open Home pop-up (Energy, Weather, People, Cameras, Alerts, ...): tap a card to hide it or move it; **Add card**
   adds one with the card's own editor; **Cards** lists every card (hidden ones too) with Reset; **Settings** opens
   that part of the Home column (for Energy: the sensors, price bars hours and graph hours).
+- To open a pop-up from another pop-up, use YADASH **Add card** in the parent and add a pop-up with its own hash.
+  Set the button's navigation path to that hash. For example, a button in `#vacuum` can open `#vacuum-remote`.
+  Edit or remove the pop-up through the parent's **Cards** list.
 - A talk field's **Presets** button: its talk presets (shared list, its own list, or none).
 - In an open room pop-up, a card: show or hide it (only on the dashboard; the device keeps working), move it up or
   down, "Reset to defaults". In edit mode: tap opens a room or pop-up, press and hold lifts an item so you can drag it to a new place inside its group, hold and release opens its settings (a right-click too). Drag the bar on the right edge of a room tile or a Home pop-up card to resize it. **Add card** adds a card with the card's own visual editor and a live preview; added
@@ -293,7 +296,7 @@ A car's pop-up can show controls from [EV Smart Charging](https://github.com/jon
 - EV Smart Charging: status, start and stop, the charger switch, **EV connected**, **Continuous**, **Keep powered** and the charging plan with the price per time slot.
 - SEM: status, charge mode, the targets **At least** and **Up to**, **Charge by**, pause, charging power, session energy, solar share and the charging plan with the price per time slot. The **Charge now** button sets the charge mode to now and switches the charger on. The mode from before comes back when charging is done, when you pause, when you unplug the car, or when you tap the button again.
 
-If SEM no longer offers the previous mode, YADASH turns the charger off. When a cost total covers multiple chargers, the card labels it **All chargers**. A dash means the cost is unavailable.
+If SEM no longer offers the previous mode, YADASH turns the charger off. When a cost total covers multiple chargers, the card labels it **All chargers**. A dash means the cost is unavailable. A monthly total marked **partial** covers only the days for which YADASH has a cost.
 
 YADASH picks the setup that reads the battery sensor of the car. With one car, it picks the only setup, EV Smart Charging first. If more than one setup exists, **Electric cars** in edit mode has a **Charging control** choice per car.
 

@@ -159,3 +159,41 @@ def test_simultaneous_preference_writes_compare_and_commit_per_user(monkeypatch)
                        3: {"saved": True}, 4: {"saved": True}}
     assert records == {"first": {"sonos_favorites": {"list": "Radio", "hist": ["test"]}},
                        "second": {"sonos_favorites": {"list": "Playlists"}}}
+
+
+def test_playlist_advance_never_retried_after_lost_reply(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock
+    import ha_stub
+
+    api = ha_stub.load("custom_components.yadash.cards.sonos_cards.ma_api")
+    client = NS(send_command=AsyncMock(side_effect=ConnectionResetError("lost reply")))
+    entry = NS(disabled_by=None, runtime_data=NS(mass=client), data={})
+    hass = NS(config_entries=NS(async_entries=lambda _: [entry]),
+              services=NS(has_service=lambda *a: True, async_call=AsyncMock(return_value={"content": "fallback"})))
+    with pytest.raises(ConnectionResetError):
+        asyncio.run(api.ma_call(hass, "player_queues/next"))
+    hass.services.async_call.assert_not_called()
+    assert asyncio.run(api.ma_call(hass, "providers")) == "fallback"
+    assert api._may_retry("player_queues/next", ConnectionRefusedError())
+
+
+def test_stream_host_recovers_after_partial_settings_response(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock
+    import ha_stub
+
+    api = ha_stub.load("custom_components.yadash.cards.sonos_cards.ma_api", websocket_handlers=True)
+    now = [1000]
+    monkeypatch.setattr(api, "time", NS(monotonic=lambda: now[0]))
+    lookup = AsyncMock(side_effect=[8111, TimeoutError(), 8111, "demo.local"])
+    monkeypatch.setattr(api, "ma_call", lookup)
+    hass = NS(data={})
+    assert asyncio.run(api.ma_stream(hass))["port"] == 8111
+    assert api.stream_port(hass) == 8111
+    assert asyncio.run(api.ma_stream(hass))["port"] == 8111
+    assert lookup.await_count == 2
+    now[0] += api.RETRY_S + 1
+    assert asyncio.run(api.ma_stream(hass))["host"] == "demo.local"

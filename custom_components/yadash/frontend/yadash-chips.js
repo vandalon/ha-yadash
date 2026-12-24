@@ -373,6 +373,7 @@ const weatherSvg = (t, night = false) => `
       fire("tap");
     });
     el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fire("tap"); } });
+    return () => { cancel(); clearTimeout(single); single = null; last = 0; held = false; };
   };
 
   // ---- template results: one subscription per templated key, the last result kept for the next connect (no blank chip on re-render)
@@ -381,11 +382,12 @@ const weatherSvg = (t, night = false) => `
     constructor() { super(); this._res = {}; this._subs = new Map(); const r = this.attachShadow({ mode: "open" });
       r.adoptedStyleSheets = [sheet("tpl", TPL_CSS), sheet("weather", WEATHER_CSS)];
       this._chip = document.createElement("yadash-chip"); r.appendChild(this._chip);
-      bindActions(this._chip, () => this._config || {}); }
+      this._cancelActions = bindActions(this._chip, () => this._config || {}); }
     setConfig(c) {
       const config = { tap_action: { action: this.constructor.TAP || "more-info" }, hold_action: { action: "more-info" }, ...c };
       const key = JSON.stringify(config);
       if (key !== this._key) {
+        this._cancelActions();
         this._disconnectTemplates();
         this._config = config;
         this._key = key;
@@ -396,7 +398,7 @@ const weatherSvg = (t, night = false) => `
     }
     set hass(h) {
       const changed = this._hass?.connection !== h?.connection || this._hass?.user?.id !== h?.user?.id;
-      if (changed) this._disconnectTemplates();
+      if (changed) { this._cancelActions(); this._disconnectTemplates(); }
       this._hass = h;
       if (changed) {
         this._res = { ...CACHE.get(this._cacheKey()) };
@@ -406,7 +408,7 @@ const weatherSvg = (t, night = false) => `
     }
     get hass() { return this._hass; }
     connectedCallback() { this._connect(); }
-    disconnectedCallback() { this._disconnectTemplates(); }
+    disconnectedCallback() { this._cancelActions(); this._disconnectTemplates(); }
     _cacheKey() {
       const user = this._hass?.user?.id;
       return user && this._key ? JSON.stringify([user, this._key]) : undefined;

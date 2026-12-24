@@ -58,6 +58,9 @@ async def async_setup_auto_native(hass: HomeAssistant) -> None:
 
     async def settle(eid: str) -> None:   # still Sonos-only and playing music from Music Assistant 3 s later: move
         await asyncio.sleep(SETTLE)
+        # A newer group transition invalidates only the waiting task, never an active transfer.
+        if d["tasks"].get(eid) is not asyncio.current_task(): return
+        d["tasks"].pop(eid)
         st = hass.states.get(eid)
         if st is None or d["modes"].get(eid) != "auto" or st.state not in ("playing", "paused"): return
         a = st.attributes; members = list(a.get("group_members") or [eid])
@@ -76,14 +79,13 @@ async def async_setup_auto_native(hass: HomeAssistant) -> None:
     @callback
     def _on_change(ev: Event) -> None:
         eid = ev.data["entity_id"]
+        d["tasks"].pop(eid, None)
         if d["modes"].get(eid) != "auto" or time.monotonic() - d["t0"] < GRACE: return
         ent = er.async_get(hass).async_get(eid)
         if not ent or ent.platform != "music_assistant": return
         old_m = list(ev.data["old_state"].attributes.get("group_members") or []); new_m = list(ev.data["new_state"].attributes.get("group_members") or [])
         left = left_speakers(non_sonos(old_m), new_m, non_sonos(new_m))
         if not left or only_dropped(left, lambda m: getattr(hass.states.get(m), "state", None)): return
-        t = d["tasks"].pop(eid, None)
-        if t and not t.done(): t.cancel()
         d["tasks"][eid] = hass.async_create_task(settle(eid))
     hass.bus.async_listen(EVENT_STATE_CHANGED, _on_change, event_filter=_filter)
 

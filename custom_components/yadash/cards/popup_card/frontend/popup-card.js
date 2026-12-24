@@ -273,6 +273,7 @@
 
     setConfig(c) {
       if (!c || !c.hash) throw new Error("popup-card: `hash` is required (e.g. '#cameras')");
+      if (this._c && this._c.hash !== norm(c.hash)) this._cancelMove();
       const old = this._c; this._c = { ...c, hash: norm(c.hash) }; this._config = this._c;   // _config: what other scripts read from a card
       const v = { "--popup-card-window-height": c.window_height, "--popup-card-top-gap": c.top_gap !== undefined ? (typeof c.top_gap === "number" ? c.top_gap + "px" : c.top_gap) : null,
         "--popup-card-blur": c.backdrop_blur !== undefined ? (typeof c.backdrop_blur === "number" ? c.backdrop_blur + "px" : c.backdrop_blur) : null, "--popup-card-backdrop": c.backdrop_color,
@@ -300,6 +301,7 @@
       this._mode();
     }
     disconnectedCallback() {
+      this._cancelMove();
       all.delete(this);
       if (this._open) { gone.set(this._c.hash, performance.now()); this._open = false; this._bd.hidden = this._panel.hidden = true; fire("popup-card-closed", this._c.hash); }
       this._drop(); lockPage();
@@ -543,6 +545,7 @@
       }
     }
     _hide(kind = {}) {
+      this._cancelMove();
       const seq = ++this._seq; this._open = false; this._g = null;
       const sheet = this._panel.classList.contains("sheet"), W = innerWidth + 40, swiped = !!this._swipeOut; this._swipeOut = false;
       if (kind.swap || kind.stack) run(this._bd, { opacity: "0" }, 0); else run(this._bd, { opacity: "0" }, 220, "ease-in");
@@ -591,16 +594,17 @@
     _wireMove() {   // window: drag by the top edge / title; double-tap / double-click = centre
       let m = null, lastTap = 0;
       const ok = e => this._open && this._panel.classList.contains("win") && !e.composedPath().includes(this._close) && (e.button === 0 || e.pointerType !== "mouse");
-      const down = e => { if (!ok(e)) return; m = { x0: e.clientX, y0: e.clientY, o: [...(this._pos || [0, 0])], moved: false, el: e.currentTarget }; try { m.el.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } };
+      const down = e => { if (m || !e.isPrimary || !ok(e)) return; m = { id: e.pointerId, x0: e.clientX, y0: e.clientY, o: [...(this._pos || [0, 0])], moved: false, el: e.currentTarget }; try { m.el.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } };
       const move = e => {
-        if (!m) return; const dx = e.clientX - m.x0, dy = e.clientY - m.y0;
+        if (!m || e.pointerId !== m.id) return; const dx = e.clientX - m.x0, dy = e.clientY - m.y0;
         if (!m.moved && Math.hypot(dx, dy) < 5) return;
         if (!(this._c.movable === true)) { m.dragged = true; return; }   // not movable: a drag is no tap (the touch handler closes on a swipe down)
         if (!m.moved) { m.moved = true; this._panel.classList.add("moving"); this._panel.style.transition = "none"; }
         this._setPos(m.o[0] + dx, m.o[1] + dy);
       };
-      const end = cancel => {
-        if (!m) return; const was = m; m = null; this._panel.classList.remove("moving"); this._panel.style.transition = "";
+      const end = (cancel, e) => {
+        if (!m || (e && m.id !== e.pointerId)) return; const was = m; m = null; this._panel.classList.remove("moving"); this._panel.style.transition = "";
+        if (cancel && was.moved) { this._setPos(...was.o); lastTap = 0; return; }
         if (was.moved) { if (this._c.remember_position !== false) { const v = this._pos; savePos(this._c.hash, v[0] || v[1] ? v : null); } lastTap = 0; return; }
         if (cancel || was.dragged) { lastTap = 0; return; }
         const now = Date.now();
@@ -615,9 +619,11 @@
         }
         else lastTap = now;
       };
+      this._cancelMove = () => { end(true); lastTap = 0; };
       [this._top, this._header].forEach(el => {
         el.addEventListener("pointerdown", down); el.addEventListener("pointermove", move);
-        el.addEventListener("pointerup", () => end(false)); el.addEventListener("pointercancel", () => end(true));
+        el.addEventListener("pointerup", e => end(false, e)); el.addEventListener("pointercancel", e => end(true, e));
+        el.addEventListener("lostpointercapture", e => { if (e.target === el) end(true, e); });
         el.addEventListener("click", e => e.stopPropagation());
       });
     }

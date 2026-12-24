@@ -79,13 +79,23 @@ class ClimateActionSensor(RestoreEntity, SensorEntity):
     def _update(self) -> None:
         from .engine.climate_action import estimate
         s = self.hass.states.get(self._c)
-        if s is None: return
+        if s is None:
+            if self._attr_native_value is not None:
+                self._attr_native_value = None
+                self.async_write_ha_state()
+            return
         a = s.attributes; f = lambda v: float(v) if isinstance(v, (int, float)) or (isinstance(v, str) and v.replace(".", "", 1).lstrip("-").isdigit()) else None
         cur = f(a.get("current_temperature"))
         low = f(a.get("target_temp_low")) if a.get("target_temp_low") is not None else f(a.get("temperature"))
         high = f(a.get("target_temp_high")) if a.get("target_temp_high") is not None else f(a.get("temperature"))
         w = self.hass.states.get(self._w) if self._w else None
-        out = f(w.attributes.get("temperature")) if w else None
+        out = f(w.attributes.get("temperature")) if w and w.state not in ("unavailable", "unknown") else None
+        # The estimator's margins are degrees Celsius. Weather has its own display unit.
+        unit = a.get("temperature_unit") or self.hass.config.units.temperature_unit
+        def celsius(value, display):
+            return (value - 32) / 1.8 if value is not None and display == "°F" else value
+        cur, low, high = (celsius(v, unit) for v in (cur, low, high))
+        if out is not None: out = celsius(out, w.attributes.get("temperature_unit") or unit)
         prev = self._attr_native_value
         v = estimate(s.state, cur, low, high, out, self._hist)
         if v in ("heat", "cool"): self._hist = v; self._attr_extra_state_attributes = {"last_seen": v}
@@ -384,11 +394,15 @@ class EvChargeCostSensor(EnergyTodaySensor):
         stats = await rec.async_add_executor_job(_stats, self.hass, y0, sorted(set(ev + [i for v in src.values() for i in v])))
         price = (await rec.async_add_executor_job(_history, self.hass, y0, [pe])).get(pe) or []
         x = self.hass.states.get(pe); now = time.time()
-        ps = V.periods(y0.timestamp(), now + 1, ev, src, stats, price, _unit_factor(x.attributes.get("unit_of_measurement") if x else None))
-        sm = V.summary(ps, day0.timestamp(), now)
-        if not V.has_meter_data(stats, ev, day0.timestamp(), now + 1):
+        factor = _unit_factor(x.attributes.get("unit_of_measurement") if x else None)
+        start, previous = day0.timestamp(), y0.timestamp()
+        # A local day can end partway through an hourly bucket after a half-hour clock change.
+        ps = V.periods(previous, start, ev, src, stats, price, factor)
+        ps.extend(V.periods(start, now + 1, ev, src, stats, price, factor))
+        sm = V.summary(ps, start, now)
+        if not V.has_meter_data(stats, ev, start, now + 1):
             sm["cost"] = None
-        if not V.has_meter_data(stats, ev, y0.timestamp(), day0.timestamp()):
+        if not V.has_meter_data(stats, ev, previous, start):
             sm["before"] = None
         if self._removed: return
         if day0.date() != dt_util.now().date():

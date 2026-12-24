@@ -108,11 +108,12 @@
       const tar = c.demand ? h.states[c.tariff || "sensor.sem_tariff_current_import_rate"] : null;   // SEM's tariff: its upcoming prices (the plan sensor drops its slots when the plan is big: timeline_omitted)
       const key = [st && st.last_updated, tar && tar.last_updated, level, quarter].join(); if (key === this._key) return; this._key = key;
       if (!this._root) this._root = this.attachShadow({ mode: "open" });
+      const price = v => v == null || String(v).trim() === "" ? NaN : Number(v);
       const sem = !!c.demand;
-      const up = ((tar && tar.attributes.upcoming) || []).map((u) => ({ from: Date.parse(u.t), price: Number(u.price), cheap: /cheap/.test(u.level || "") })).filter((x) => Number.isFinite(x.from)).sort((p, q) => p.from - q.from);
+      const up = ((tar && tar.attributes.upcoming) || []).map((u) => ({ from: Date.parse(u.t), price: price(u.price), cheap: /cheap/.test(u.level || "") })).filter((x) => Number.isFinite(x.from)).sort((p, q) => p.from - q.from);
       up.forEach((x, i) => { x.to = i + 1 < up.length ? up[i + 1].from : x.from + (i ? x.from - up[i - 1].from : 36e5); });   // a price lasts until the next one
-      const raw = sem ? ((a.slots || []).length ? (a.slots || []).map((x) => ({ from: Date.parse(x.start), to: Date.parse(x.end), price: x.price == null ? NaN : Number(x.price), cheap: !!x.cheap })) : up)
-        : (a.raw_two_days || []).map((x) => ({ from: Date.parse(x.start), to: Date.parse(x.end), price: Number(x.value) }));
+      const raw = sem ? ((a.slots || []).length ? (a.slots || []).map((x) => ({ from: Date.parse(x.start), to: Date.parse(x.end), price: price(x.price), cheap: !!x.cheap })) : up)
+        : (a.raw_two_days || []).map((x) => ({ from: Date.parse(x.start), to: Date.parse(x.end), price: price(x.value) }));
       const slots = raw.filter((x) => x.to > now - 72e5 && Number.isFinite(x.price));
       const planned = new Set((a.charging_schedule || []).filter((x) => Number(x.value) > 0).map((x) => Date.parse(x.start)));
       // SEM plans in runs of any length (its blocks, or each demand's runs when it drops the blocks), not in whole slots
@@ -169,7 +170,7 @@
   }
   /* The EVSC | SEM switch in a car's pop-up (generated): holds the controls of both and shows one. It changes nothing in EVSC or SEM itself. */
   class YadashEvControlCard extends HTMLElement {
-    setConfig(c) { this._c = c; this._sel = c.selected; this._draw(); }
+    setConfig(c) { this._c = c; this._sel = c.selected; this._choices = []; this._draw(); }
     set hass(h) { this._hass = h; for (const el of this._cards || []) el.hass = h; }
     getCardSize() { return 6; }
     _card(config, cols) {
@@ -195,10 +196,20 @@
     }
     _show() { for (const v of this._views) { v.set.hidden = v.id !== this._sel; v.b.setAttribute("aria-pressed", v.id === this._sel); } }
     async _pick(id) {
-      const was = this._sel; if (id === was || !this._hass) return;
+      if (id === this._sel || !this._hass) return;
+      const choice = { id, previous: this._sel };
+      this._choices.push(choice);
       this._sel = id; this._show();
-      try { await this._hass.callWS({ type: "yadash/ev/control", battery: this._c.battery, setup: id }); }
-      catch (e) { this._sel = was; this._show(); this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: (e && e.message) || "Could not switch" }, bubbles: true, composed: true })); }
+      try {
+        await this._hass.callWS({ type: "yadash/ev/control", battery: this._c.battery, setup: id });
+        const i = this._choices.indexOf(choice);
+        if (i >= 0) this._choices.splice(0, i + 1);
+      } catch (e) {
+        const i = this._choices.indexOf(choice);
+        if (i < 0) return;
+        this._choices.splice(i, 1);
+        if (this._choices[i]) { this._choices[i].previous = choice.previous; return; }
+        this._sel = choice.previous; this._show(); this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: (e && e.message) || "Could not switch" }, bubbles: true, composed: true })); }
     }
   }
   customElements.define("yadash-ev-control-card", YadashEvControlCard);
@@ -250,7 +261,7 @@
     setConfig(c) { if (!c || !c.entity) throw new Error("entity needed"); this._c = c; this._draw(); }
     getCardSize() { return 1; }
     getGridOptions() { return { columns: 6, rows: 1, min_columns: 3 }; }
-    set hass(h) { const p = this._h; this._h = h; if (p && this.shadowRoot && this._c && p.states[this._c.entity] === h.states[this._c.entity] && p.locale === h.locale) return; this._upd(); }   // its entity did not change: no writes at every update of the house
+    set hass(h) { const p = this._h; this._h = h; if (p && this.shadowRoot && this._c && p.states[this._c.entity] === h.states[this._c.entity] && p.states[this._c.list?.capacity] === h.states[this._c.list?.capacity] && p.locale === h.locale) return; this._upd(); }   // its entity did not change: no writes at every update of the house
     _call(svc, data) { const d = this._c.entity.split(".")[0]; this._h.callService(d, svc, { entity_id: this._c.entity, ...data }); }
     _draw() {
       const r = this.shadowRoot || this.attachShadow({ mode: "open" });
@@ -284,7 +295,7 @@
       const st = h.states[this._c.entity]; r.querySelector(".t").textContent = this._c.name || (st && st.attributes.friendly_name) || this._c.entity;
       const un = st && st.attributes.unit_of_measurement; r.querySelector(".u").textContent = un && !Array.isArray(st.attributes.options) ? "in " + un : "";   // what the number counts in
       if (this._c.list) { this._list(st, un); return; }
-      const p = r.querySelector(".p"); if (!st) { p.textContent = "–"; return; }
+      const p = r.querySelector(".p"); if (!st) { this._kind = null; p.textContent = "–"; return; }
       const a = st.attributes, isSel = Array.isArray(a.options);
       if (isSel) {
         if (this._kind !== "sel" || this._opts !== a.options.join("|")) {
@@ -320,8 +331,8 @@
     }
     _list(st, un) {
       const r = this.shadowRoot, u = r.querySelector(".u"), dd = r.querySelector("ha-dropdown");
-      if (!st) { u.textContent = "–"; return; }
-      const v = parseFloat(st.state), ch = this._choices(st), key = ch.map((x) => x.v).join("|") + "@" + v;
+      if (!st) { this._key = null; dd.querySelectorAll("ha-dropdown-item").forEach(e => e.remove()); u.textContent = "–"; return; }
+      const v = parseFloat(st.state), ch = this._choices(st), key = ch.map((x) => x.t).join("|") + "@" + v;
       u.textContent = (isNaN(v) ? st.state : (Math.round(v * 100) / 100) + (un ? " " + un : "")) + " \u25be";
       if (this._key === key) return; this._key = key;
       dd.querySelectorAll("ha-dropdown-item").forEach((e) => e.remove());

@@ -43,7 +43,7 @@ def tpl_vars(css):   # card_mod templates of the form 'a' if is_state(e,s1) [els
         a=TPL_IF.match(m.group(1))
         if not a: raise ValueError(m.group(1))
         x,ent,s1,y,s2,z=a.groups(); mp={s1:x}
-        if s2: mp[s2]=y
+        if s2: mp.setdefault(s2,y)
         mp["*"]=z; n="tile-v%d"%(len(sv)+1); sv[n]={"entity":ent,"map":mp,"default":z}
         return "var(--%s)"%n
     try: out=TPL_VAR.sub(rep,css)

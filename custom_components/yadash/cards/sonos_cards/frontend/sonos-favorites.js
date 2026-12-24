@@ -589,12 +589,13 @@ class SonosFavorites extends HTMLElement {
     const m = /^([^:]+):\/\/(album|track|playlist)\/(.+)$/.exec(it.media_content_id || ""), k = m ? m[2] : it.kind || it.media_content_type; if (!["album", "track", "playlist"].includes(k)) return null;
     const fo = await this._foreign().catch(() => new Set()), ok = (p, i) => /^apple_music/.test(p || "") && !fo.has(p) && (k === "playlist" ? /^pl\.[\w.-]+$/.test(i || "") : /^\d+$/.test(i || ""));
     const fromUrl = u => { const x = /music\.apple\.com\/\w+\/(album|playlist|song)\/[^/]+\/(\d+|pl\.[\w.-]+)(?:\?i=(\d+))?/.exec(u || ""); return !x ? null : k === "track" ? (x[3] || (x[1] === "song" ? x[2] : null)) : x[1] === k ? x[2] : null; };
-    const pick = maps => [...maps].sort((a, b) => (b.l ? 1 : 0) - (a.l ? 1 : 0)).filter(x => x.d === "apple_music" && !fo.has(x.p)).map(x => ({ p: x.p, i: ok(x.p, x.i) ? x.i : fromUrl(x.u) })).find(x => x.i);   // own account first (in its library)
-    let c = m && ok(m[1], m[3]) ? { p: m[1], i: m[3] } : pick(it.maps || []);
+    const pick = maps => [...maps].sort((a, b) => (b.l ? 1 : 0) - (a.l ? 1 : 0)).filter(x => x.available !== false && x.d === "apple_music" && !fo.has(x.p)).map(x => ({ p: x.p, i: ok(x.p, x.i) ? x.i : fromUrl(x.u) })).find(x => x.i);   // own account first (in its library)
+    const blocked = m && (it.maps || []).some(x => x.available === false && x.p === m[1] && String(x.i) === m[3]);
+    let c = m && !blocked && ok(m[1], m[3]) ? { p: m[1], i: m[3] } : pick(it.maps || []);
     if (!c && m && /^(library|apple_music)/.test(m[1])) {   // library item without mappings here (home grid, recents): ask Music Assistant once
       const cache = this._source.cache, C = cache.items ||= new Map();
       const key = it.media_content_id;
-      if (!C.has(key)) C.set(key, this._ma("music/item_by_uri", { uri: key }).then(r => { if (!r || !r.provider_mappings) throw new Error("no item"); return r.provider_mappings.map(x => ({ p: x.provider_instance, i: x.item_id, d: x.provider_domain, l: x.in_library, u: x.url })); }).catch(() => { C.delete(key); return []; }));   // a failed lookup is not kept: the next tap asks again
+      if (!C.has(key)) C.set(key, this._ma("music/item_by_uri", { uri: key }).then(r => { if (!r || !r.provider_mappings) throw new Error("no item"); return r.provider_mappings.filter(x => x.available !== false).map(x => ({ p: x.provider_instance, i: x.item_id, d: x.provider_domain, l: x.in_library, u: x.url })); }).catch(() => { C.delete(key); return []; }));   // a failed lookup is not kept: the next tap asks again
       c = pick(await C.get(it.media_content_id));
     }
     if (!c) return null;
@@ -652,13 +653,13 @@ class SonosFavorites extends HTMLElement {
     const m = /^([^:]+):\/\/(artist|album|track|playlist|radio)\/(.+)$/.exec(it.media_content_id || ""); if (!m) return false;
     const { h, co } = playback, play = (id, add) => h.callService("media_player", "play_media", { entity_id: co, media_content_id: id, media_content_type: "music", ...(add ? { enqueue: "add" } : {}) }, undefined, false);
     const cache = this._source.cache, C = cache.items ||= new Map(), key = it.media_content_id;
-    if (!C.has(key)) C.set(key, this._ma("music/item_by_uri", { uri: key }).then(r => { if (!r || !r.provider_mappings) throw new Error("no item"); return r.provider_mappings.map(x => ({ p: x.provider_instance, i: x.item_id, d: x.provider_domain, l: x.in_library, u: x.url })); }).catch(() => { C.delete(key); return []; }));
+    if (!C.has(key)) C.set(key, this._ma("music/item_by_uri", { uri: key }).then(r => { if (!r || !r.provider_mappings) throw new Error("no item"); return r.provider_mappings.filter(x => x.available !== false).map(x => ({ p: x.provider_instance, i: x.item_id, d: x.provider_domain, l: x.in_library, u: x.url })); }).catch(() => { C.delete(key); return []; }));
     const maps = [...(it.maps || []), ...await C.get(key)];
     if (!playback.current()) return true;
     if (m[2] === "artist") {   // the artist's songs that have an Apple Music version, own account first
-      const fo = await this._foreign().catch(() => new Set()), src = [{ p: m[1], i: m[3] }, ...maps.filter(x => x.d === "apple_music" && !fo.has(x.p))];
+      const fo = await this._foreign().catch(() => new Set()), src = [{ p: m[1], i: m[3] }, ...maps.filter(x => x.available !== false && x.d === "apple_music" && !fo.has(x.p))];
       let tr = []; for (const x of src) { tr = await this._ma("music/artists/artist_tracks", { item_id: x.i, provider_instance_id_or_domain: x.p }).catch(() => []); if (Array.isArray(tr) && tr.length) break; }
-      const ids = [...new Set((Array.isArray(tr) ? tr : []).map(t => { const pm = (t.provider_mappings || []).find(y => /^apple_music/.test(y.provider_domain || "") && !fo.has(y.provider_instance) && /^\d+$/.test(y.item_id || "")); return pm && pm.item_id; }).filter(Boolean))].slice(0, 25);
+      const ids = [...new Set((Array.isArray(tr) ? tr : []).map(t => { const pm = (t.provider_mappings || []).find(y => y.available !== false && /^apple_music/.test(y.provider_domain || "") && !fo.has(y.provider_instance) && /^\d+$/.test(y.item_id || "")); return pm && pm.item_id; }).filter(Boolean))].slice(0, 25);
       if (!playback.current()) return true;
       if (!ids.length) return false;
       const url = i => "https://music.apple.com/us/song/x/" + i;
@@ -691,7 +692,11 @@ class SonosFavorites extends HTMLElement {
     const fo = await this._foreign().catch(() => new Set()); if (fo.has(m[1])) return false;   // someone else's account
     const seen = new Set(), next = async () => {
       const tr = await this._ma("music/playlists/playlist_tracks", { item_id: m[2], provider_instance_id_or_domain: m[1] }).catch(() => []);
-      return (Array.isArray(tr) ? tr : []).map(t => { const pm = (t.provider_mappings || []).find(x => /^apple_music/.test(x.provider_domain || "") && /^\d+$/.test(x.item_id || "")); return pm ? pm.item_id : /^\d+$/.test(t.item_id || "") ? t.item_id : null; })
+      return (Array.isArray(tr) ? tr : []).map(t => {
+        const apple = (t.provider_mappings || []).filter(x => /^apple_music/.test(x.provider_domain || ""));
+        const pm = apple.find(x => x.available !== false && !fo.has(x.provider_instance) && /^\d+$/.test(x.item_id || ""));
+        return pm ? pm.item_id : !apple.length && t.available !== false && /^\d+$/.test(t.item_id || "") ? t.item_id : null;
+      })
         .filter(x => x && !seen.has(x) && seen.add(x));
     };
     if (!playback.current()) return true;
@@ -739,11 +744,19 @@ class SonosFavorites extends HTMLElement {
     if (it.ma) {
       const ok = S && this._sonosOnly(), src = ok && ctx && ctx.src && it.kind === "track" ? await this._amLink(ctx.src) : null, link = ok ? await this._amLink(it) : null;
       if (!playback.current()) return;
-      if (src) try { await this._fromList(S, src, it, ctx.list, playback); return; } catch (e) { this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "Apple Music could not start on the speaker (link Apple Music in the Sonos app). Playing through Music Assistant." }, bubbles: true, composed: true })); /* Music Assistant plays the list */ }
+      let nativeFailed = false;
+      if (src) try { await this._fromList(S, src, it, ctx.list, playback); return; } catch (e) { nativeFailed = true; }
+      const notifyFallback = () => {
+        if (nativeFailed && playback.active()) {
+          this.dispatchEvent(new CustomEvent("hass-notification", {
+            detail: { message: "Using Music Assistant for playback." }, bubbles: true, composed: true,
+          }));
+        }
+      };
       if (!playback.active()) return;
       if (ctx && ctx.src && it.kind === "track") {   // a song inside a list always continues with that list: via Music Assistant (from that song) when the Sonos can't take the list
         const q = ((this._h.states[this._me()] || {}).attributes || {}).active_queue;
-        if (q) try { await this._ma("player_queues/play_media", { queue_id: q, media: [ctx.src.media_content_id], option: "replace", start_item: it.media_content_id }); return; } catch (e) { /* plain play below */ }
+        if (q) try { await this._ma("player_queues/play_media", { queue_id: q, media: [ctx.src.media_content_id], option: "replace", start_item: it.media_content_id }); notifyFallback(); return; } catch (e) { /* plain play below */ }
       } else if (ok && (it.kind === "station" || /:\/\/playlist\/ra\./.test(it.media_content_id || "")) && this._c.apple_music_direct !== false) try {   // also from Recent / Favorites, where a station is typed playlist   // Apple Music station (ra.*, no share link for it): its tracks from MA as song links on the Sonos itself, similar songs after them
         if (await this._station(S, it, playback)) return;
       } catch (e) { /* Music Assistant plays the station */ }
@@ -756,12 +769,14 @@ class SonosFavorites extends HTMLElement {
           await this._h.connection.sendMessagePromise({ type: "call_service", domain: "yadash", service: "sonos_top_up", service_data: { entity_id: S, seed: sid }, return_response: true });
         } catch (e) { /* the song is already playing on the speaker */ }
         return;
-      } catch (e) { this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "Apple Music could not start on the speaker (link Apple Music in the Sonos app). Playing through Music Assistant." }, bubbles: true, composed: true })); /* the Sonos refused it: Music Assistant plays it */ }
-      if (ok && !link && !(ctx && ctx.src && it.kind === "track") && this._c.apple_music_direct !== false) try { if (await this._native(S, it, playback)) return; } catch (e) {
-        this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "The speaker could not start it (link the music service in the Sonos app). Playing through Music Assistant." }, bubbles: true, composed: true }));
-      }
+      } catch (e) { nativeFailed = true; }
+      if (ok && !link && !(ctx && ctx.src && it.kind === "track") && this._c.apple_music_direct !== false) try {
+        if (await this._native(S, it, playback)) return;
+      } catch (e) { nativeFailed = true; }
       if (this._source !== source || !playback.active()) return;
-      return this._h.callService("media_player", "play_media", { entity_id: this._me(), media_content_id: it.media_content_id, media_content_type: it.media_content_type });
+      const result = await this._h.callService("media_player", "play_media", { entity_id: this._me(), media_content_id: it.media_content_id, media_content_type: it.media_content_type });
+      notifyFallback();
+      return result;
     }
     const tgt = it.son || this._c.entity, h = this._h;
     setTimeout(() => {   // remember which Sonos favourite runs on that Sonos (its name, e.g. Station.m3u): the group menu uses it to find the same station in Music Assistant
@@ -990,7 +1005,7 @@ class SonosFavorites extends HTMLElement {
       l = [...(l || [])].sort((x, y) => rank(x) - rank(y) || when(x).localeCompare(when(y)));
     }
     const out = (l || []).filter(i => i.uri).map(i => ({ kind, id: i.item_id, prov: i.provider, at: at(i), title: i.name, sub: kind === "artist" ? "Artist" : (i.artists || []).map(a => a.name).join(", ") || (i.owner || ""),
-      media_content_id: i.uri, media_content_type: kind, thumbnail: art(i), yr: i.year || "", ver: kind === "album" ? i.version || "" : "", alb: kind === "track" ? (i.album && i.album.name) || "" : "", ma: true, doms: [...new Set((i.provider_mappings || []).map(m => m.provider_domain))], maps: (i.provider_mappings || []).map(m => ({ p: m.provider_instance, i: m.item_id, d: m.provider_domain, l: m.in_library, u: m.url })) }));
+      media_content_id: i.uri, media_content_type: kind, thumbnail: art(i), yr: i.year || "", ver: kind === "album" ? i.version || "" : "", alb: kind === "track" ? (i.album && i.album.name) || "" : "", ma: true, doms: [...new Set((i.provider_mappings || []).map(m => m.provider_domain))], maps: (i.provider_mappings || []).map(m => ({ available: m.available, p: m.provider_instance, i: m.item_id, d: m.provider_domain, l: m.in_library, u: m.url })) }));
     if (kind === "playlist") { const fo = this._source.cache.foreign?.ids || new Set(); for (let n = out.length - 1; n >= 0; n--) if (out[n].maps.length && out[n].maps.every(m => m.d === "apple_music" && fo.has(m.p) && (m.l || /^p\./.test(m.i || "")))) out.splice(n, 1); }   // only another person's own library playlists stay out of search; catalogue playlists (not in any library) are shown
     if (kind === "playlist") out.forEach(t => { if (/^ra\./.test(t.id || "")) t.kind = "station"; });   // Apple Music radio stations are typed playlist but hold one or two items: play on press
     out.forEach(t => { t.vers = [{ ...t }]; });   // every version of an item that gets merged below (the chip lists them)

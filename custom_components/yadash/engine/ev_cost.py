@@ -41,12 +41,12 @@ def step_of(price: list[tuple[float, float | None]]) -> int:
     return 3600
 
 
-def _sum(rows: dict[str, list], ids: list[str], start: float, step: int) -> dict[float, float]:
+def _sum(rows: dict[str, list], ids: list[str], start: float, end: float, step: int) -> dict[float, float]:
     """5-minute changes of several statistics, summed per period start."""
     out: dict[float, float] = {}
     for i in ids:
         for t, ch in rows.get(i) or []:
-            if not _valid_change(ch): continue
+            if not start <= t < end or not _valid_change(ch): continue
             k = start + (t - start) // step * step
             out[k] = out.get(k, 0.0) + ch
     return out
@@ -81,14 +81,16 @@ def _tariff_average(times: tuple[float, ...], values: tuple[float | None, ...], 
 def periods(start: float, end: float, ev: list[str], src: dict[str, list[str]], rows: dict[str, list], price: list[tuple[float, float | None]], factor: float = 1.0) -> list[dict[str, Any]]:
     """Every period with EV energy: {t, kwh, share, price, cost}. factor: price unit -> per kWh."""
     step = step_of(price)
-    E = _sum(rows, ev, start, 300)
-    S = {k: _sum(rows, src.get(k) or [], start, step) for k in ("import", "export", "solar", "battery_out", "battery_in")}
+    E = _sum(rows, ev, start, end, 300)
+    S = {k: _sum(rows, src.get(k) or [], start, end, step) for k in ("import", "export", "solar", "battery_out", "battery_in")}
     times, values = zip(*sorted(dict(price).items())) if price else ((), ())
     rates = {}
+    bounds = {}
     for t, kwh in sorted(E.items()):
         if kwh <= 0 or not start <= t < end:
             continue
         key = start + (t - start) // step * step
+        bounds[key] = (bounds[key][0] if key in bounds else t, t)
         total, weighted = rates.get(key, (0.0, 0.0))
         p = _tariff_average(times, values, t, min(t + 300, end))
         rates[key] = (total + kwh, None if p is None or weighted is None else weighted + kwh * p)
@@ -101,7 +103,7 @@ def periods(start: float, end: float, ev: list[str], src: dict[str, list[str]], 
         p = weighted / kwh if weighted is not None else None
         grid = kwh * (1 - share)
         cost = grid * p * factor if p is not None else (0.0 if grid == 0 else None)
-        out.append({"t": t, "kwh": kwh, "share": share, "price": p, "cost": cost})
+        out.append({"t": t, "first": bounds[t][0], "last": bounds[t][1], "kwh": kwh, "share": share, "price": p, "cost": cost})
     return out
 
 
@@ -110,7 +112,7 @@ def summary(ps: list[dict], day_start: float, now: float) -> dict[str, Any]:
     today = [p for p in ps if p["t"] >= day_start]; before = [p for p in ps if p["t"] < day_start]
     sess: list[dict] = []
     for p in ps:
-        if sess and p["t"] - sess[-1]["t"] > GAP: sess = []
+        if sess and p["first"] - sess[-1]["last"] > GAP: sess = []
         sess.append(p)
     r = lambda x: round(x, 4)   # noqa: E731
     def cost(rows):
@@ -118,7 +120,7 @@ def summary(ps: list[dict], day_start: float, now: float) -> dict[str, Any]:
     return {"cost": cost(today), "kwh": r(sum(p["kwh"] for p in today)),
             "solar_kwh": r(sum(p["kwh"] * p["share"] for p in today)), "before": cost(before),
             "session_cost": cost(sess), "session_kwh": r(sum(p["kwh"] for p in sess)),
-            "session_start": sess[0]["t"] if sess else None, "session_active": bool(sess) and now - sess[-1]["t"] <= GAP}
+            "session_start": sess[0]["first"] if sess else None, "session_active": bool(sess) and now - sess[-1]["last"] <= GAP}
 
 
 def month_days(prev: dict | None, day: str, cost: float | None, yesterday: str | None = None, yesterday_cost: float | None = None) -> dict[str, float]:

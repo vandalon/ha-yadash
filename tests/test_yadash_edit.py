@@ -355,3 +355,90 @@ def test_settings_have_no_top_bar_picker():
     assert "chips" not in [k.schema for k in cf.settings_fields({}, "general", ())]
     o = cf.settings_apply({"home": {"assistant": {"enabled": True}}}, "general", {"chips": ["weather"]})
     assert o["home"]["assistant"]["enabled"] is True and "chips" not in o.get("general", {})
+
+
+def test_combined_group_move_rejects_a_removed_group():
+    from unittest.mock import Mock
+    ws = _load_ws()
+    mgr = types.SimpleNamespace(_batch={}, result={"home_units": {"items": ["group:Office", "media"]}})
+    o = {"home": {"order": ["group:Office", "media"]}}
+    c = Mock()
+    assert ws._combined(o)
+    assert not ws._comb_move(None, mgr, o, c, {"id": 1}, "group:Removed", "group:Office", False)
+    c.send_error.assert_called_once()
+    assert o["home"]["order"] == ["group:Office", "media"]
+
+
+@pytest.mark.parametrize("cycle", [False, True])
+def test_nested_light_groups_match_editor_and_count_each_light_once(cycle):
+    import test_yadash as T
+    ws = _load_ws()
+    s = T.snap()
+    for eid, members in [("light.living_first", ["light.living"]), ("light.living_second", ["light.living"])]:
+        s["entities"].append(dict(s["entities"][0], entity_id=eid))
+        s["states"][eid] = T.S("on", entity_id=members)
+    ids = ["light.living_first", "light.living_second", "light.living"]
+    if cycle:
+        ids.append("light.living_all")
+    s["states"]["light.living_all"]["attributes"]["entity_id"] = ids
+    s["states"]["light.living_real"] = T.S("on", entity_id=["light.living", "light.living_lamp"])
+    s["entities"].append(dict(s["entities"][0], entity_id="light.living_real"))
+    hass = types.SimpleNamespace(states={e: types.SimpleNamespace(attributes=v["attributes"]) for e, v in s["states"].items()})
+    assert ws._sliders(hass, types.SimpleNamespace(result={}), "living", {}, s)[0] == "light.living_real"
+    assert T.gen({}, s)["picks"]["rooms"]["living"]["light_group"] == "light.living_real"
+
+
+@pytest.mark.parametrize("kind,field", [("sliders", "slider_order"), ("openings", "openings_order"),
+                                        ("devices", "devices_order"), ("appliances", "appliances_order")])
+def test_second_room_move_keeps_first_before_regeneration(kind, field):
+    ws = _load_ws()
+    snapshot = snap()
+    sys.modules["hdflow"].build_snapshot = lambda h: snapshot
+    items = ["light.a", "light.b", "light.c", "light.d"]
+    mgr = types.SimpleNamespace(entry=types.SimpleNamespace(options={}), _batch={"opts": {}},
+                                result={"room_lists": {"living": {kind: items}}})
+    hass = types.SimpleNamespace(data={"yadash": {"x": mgr}})
+    for entity, ref in [(items[1], items[0]), (items[3], items[2])]:
+        asyncio.run(ws.ws_list_place(hass, Conn(), dict(id=1, area_id="living", list=kind,
+                                                      entity=entity, ref=ref, after=False)))
+    assert mgr._batch["opts"]["rooms"]["living"][field] == ["light.b", "light.a", "light.d", "light.c"]
+
+
+@pytest.mark.parametrize("master", ["light.living_all", ""])
+def test_featured_light_already_in_room_has_one_slider(master):
+    import test_yadash as T
+    ws = _load_ws()
+    s = snap()
+    opts = {"light_group": master, "featured_lights": [master or "light.living", "light.living"]}
+    expected = [master, "light.living"] if master else ["light.living", "light.living_lamp"]
+    hass = types.SimpleNamespace(states={e: types.SimpleNamespace(attributes=v["attributes"]) for e, v in s["states"].items()})
+    for order in ([], expected[::-1]):
+        opts["slider_order"] = order
+        result = T.gen({"rooms": {"living": opts}}, s)
+        assert result["room_lists"]["living"]["sliders"] == (order or expected)
+        assert ws._sliders(hass, types.SimpleNamespace(result={}), "living", opts, s) == (order or expected)
+        cards = T._walk(T.popups(result)["#room-living"])
+        assert [x.get("entity") for x in cards if x.get("type") == "custom:bubble-card"
+                and x.get("entity") in expected] == (order or expected)
+        if master:
+            assert "#living-color" in T.popups(result)
+
+
+@pytest.mark.parametrize("name,expected", [(None, "Switch.living_plug"), ("Living Plug", "Plug")])
+def test_own_name_handles_missing_friendly_name(name, expected):
+    import test_yadash as T
+    s = snap()
+    s["devices"][0]["name"] = "Living"
+    entity = "switch.living_plug"
+    s["states"][entity]["attributes"]["friendly_name"] = name
+    room = {"extra_cards": [{"type": "tile", "entity": entity}], "own_names": [entity]}
+    result = T.gen({"rooms": {"living": room}}, s)
+    assert any(c.get("entity") == entity and c.get("name") == expected for c in T._walk(result["config"]))
+
+
+def test_style_template_preserves_first_matching_state():
+    from test_yadash import assets
+    css = "{{ 'red' if is_state('sensor.x','on') else 'blue' if is_state('sensor.x','on') else 'green' }}"
+    card = {"type": "tile", "card_mod": {"style": css}}
+    assets.styles_pass(card)
+    assert card["style_vars"]["tile-v1"]["map"] == {"on": "red", "*": "green"}

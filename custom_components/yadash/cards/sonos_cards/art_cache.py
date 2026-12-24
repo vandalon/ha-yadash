@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import time
+import weakref
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
@@ -203,7 +204,9 @@ class ArtView(HomeAssistantView):
     def __init__(self, hass: HomeAssistant, directory: str, key: str | None = None) -> None:
         self._hass, self._dir = hass, directory
         self.keys = ArtKeys(key)
-        self._locks: dict[str, asyncio.Lock] = {}
+        self._locks = weakref.WeakValueDictionary()
+        self._writes = asyncio.Lock()
+        self._generation = 0
         self._total: int | None = None
 
     async def get(self, request: web.Request) -> web.StreamResponse:
@@ -215,6 +218,7 @@ class ArtView(HomeAssistantView):
         mb = cache_mb(hass)
         name = cache_key(u, size)
         if not mb or not name: return _away(u, ma)   # cache off / not cacheable: the browser loads the cover itself
+        generation = self._generation
         path = os.path.join(self._dir, name)
         data = await hass.async_add_executor_job(read_file, path)
         if data is None:
@@ -222,15 +226,23 @@ class ArtView(HomeAssistantView):
                 data = await hass.async_add_executor_job(read_file, path)   # another request may have fetched it meanwhile
                 if data is None:
                     data = await self._fetch(apple_size(u, size))
-                    if data is None: self._locks.pop(name, None); return _away(u, ma)
+                    if data is None: return _away(u, ma)
                     data = await hass.async_add_executor_job(resize, data, size)
-                    await hass.async_add_executor_job(write_file, self._dir, name, data)
-                    if self._total is None: self._total = await hass.async_add_executor_job(evict, self._dir, mb * 1024 * 1024)   # first write of this run: measure the folder
-                    else: self._total += len(data)
-                    if self._total > mb * 1024 * 1024: self._total = await hass.async_add_executor_job(evict, self._dir, mb * 1024 * 1024)
-            self._locks.pop(name, None)
+                    await self._store(name, data, generation)
         return web.Response(body=data, content_type=sniff(data) or "application/octet-stream",
                             headers={"Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"})
+
+    async def _store(self, name, data, generation):
+        async with self._writes:
+            mb = cache_mb(self._hass)
+            if not mb or generation != self._generation: return
+            try:
+                await self._hass.async_add_executor_job(write_file, self._dir, name, data)
+                if self._total is not None: self._total += len(data)
+                if self._total is None or self._total > mb * 1024 * 1024:
+                    self._total = await self._hass.async_add_executor_job(evict, self._dir, mb * 1024 * 1024)
+            except OSError:
+                _LOGGER.warning("Could not cache the album cover", exc_info=True)
 
     async def _fetch(self, u: str) -> bytes | None:
         """The cover from its source; None when it is not an image or too big."""
@@ -292,12 +304,19 @@ async def ws_art_cache(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
         if not admin or mb is None: connection.send_error(msg["id"], "unauthorized" if not admin else "invalid_format", "Only an administrator can change the album art cache" if not admin else "Use a whole number from 0 to %d" % MAX_MB); return
         D = hass.data[DATA]; D["mb"] = mb; await D["store"].async_save({"mb": mb})
         v = D.get("view")
-        if v is not None and mb: v._total = await hass.async_add_executor_job(evict, d, mb * 1024 * 1024)   # a smaller limit applies at once
+        if v is not None and mb:
+            async with v._writes:
+                v._total = await hass.async_add_executor_job(evict, d, mb * 1024 * 1024)
     if msg.get("clear"):
         if not admin: connection.send_error(msg["id"], "unauthorized", "Only an administrator can clear the album art cache"); return
-        await hass.async_add_executor_job(clear, d)
         v = hass.data[DATA].get("view")
-        if v is not None: v._total = 0
+        if v is None:
+            await hass.async_add_executor_job(clear, d)
+        else:
+            async with v._writes:
+                v._generation += 1
+                await hass.async_add_executor_job(clear, d)
+                v._total = 0
     b, n = await hass.async_add_executor_job(usage, d)
     connection.send_result(msg["id"], {"bytes": b, "files": n, "admin": admin, "on": cache_mb(hass) > 0, "max_mb": cache_mb(hass)})
 

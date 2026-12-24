@@ -34,7 +34,7 @@ def test_modes():
     assert A.MODES == ("ask", "auto", "off")
 
 
-@pytest.mark.parametrize("fail_at", ["add", "play", "cancel", "success"])
+@pytest.mark.parametrize("fail_at", ["add", "play", "cancel", "success", "prefix", "encoded", "source_changed", "group_changed", "during_seek", "tail_changed", "next_track"])
 def test_takeover_preserves_queue_until_playback_and_unmutes_on_failure(monkeypatch, fail_at):
     import asyncio
     from types import SimpleNamespace as NS
@@ -53,6 +53,8 @@ def test_takeover_preserves_queue_until_playback_and_unmutes_on_failure(monkeypa
             if fail_at == "add":
                 raise RuntimeError("could not queue first track")
             states[speaker].attributes["queue_size"] += 1
+        if name == "media_seek" and fail_at == "during_seek":
+            states[speaker].attributes["media_content_id"] = "radio"
         if name == "play_queue" and fail_at == "play":
             raise RuntimeError("playback failed")
         if name == "play_queue" and fail_at == "cancel":
@@ -60,11 +62,18 @@ def test_takeover_preserves_queue_until_playback_and_unmutes_on_failure(monkeypa
         if name == "play_queue":
             assert data["queue_position"] == 1
             states[speaker].state = "playing"
-            states[speaker].attributes["media_content_id"] = "song%3a123"
+            states[speaker].attributes["media_content_id"] = {
+                "prefix": "song%3a1234", "encoded": "song%253A123",
+            }.get(fail_at, "song%3a123")
 
     async def wait(hass, predicate, timeout): return predicate()
     async def noop(hass): return None
-    async def ma_call(hass, command, *args): return {}
+    async def ma_call(hass, command, *args):
+        if fail_at == "source_changed":
+            states[ma].attributes["media_content_id"] = "different"
+        if fail_at == "group_changed":
+            states[speaker].attributes["group_members"] = [speaker, "media_player.other"]
+        return {}
 
     monkeypatch.setattr(mod, "sonos_twins", lambda h, members: [speaker])
     monkeypatch.setattr(mod, "queue_id", lambda *args: "queue")
@@ -75,8 +84,24 @@ def test_takeover_preserves_queue_until_playback_and_unmutes_on_failure(monkeypa
     monkeypatch.setattr(mod, "MUTE_ON_MOVE", True)
     monkeypatch.setattr(mod, "_svc", service)
     monkeypatch.setattr(mod, "_wait", wait)
-    coro = mod._takeover(NS(states=states, data={}), ma)
-    if fail_at == "success":
+    if fail_at in ("tail_changed", "next_track"):
+        pending = []
+        hass = NS(states=states, data={}, async_create_background_task=lambda task, name: pending.append(task))
+        monkeypatch.setattr(mod, "apple_ids", lambda items: [str(i) for i in range(123, 130)])
+        async def run():
+            assert await mod.async_takeover(hass, ma) == 6
+            states[speaker].attributes["media_content_id"] = "radio" if fail_at == "tail_changed" else "song%3a124"
+            await pending.pop()
+            assert not hass.data["sonos_cards_filling"]
+        asyncio.run(run())
+        assert sum(name == "play_media" for _, name, _ in calls) == (6 if fail_at == "tail_changed" else 7)
+        return
+    coro = mod.async_takeover(NS(states=states, data={}), ma)
+    if fail_at in ("source_changed", "group_changed"):
+        assert asyncio.run(coro) == 0
+        assert calls == []
+        return
+    if fail_at in ("success", "encoded"):
         assert asyncio.run(coro) == 2
         assert [x[1] for x in calls].index("remove_from_queue") > [x[1] for x in calls].index("play_queue")
     else:
@@ -105,3 +130,47 @@ def test_takeover_rejects_a_group_with_a_foreign_coordinator(monkeypatch):
     with pytest.raises(RuntimeError, match="share a group"):
         asyncio.run(mod._takeover(hass, ma))
     service.assert_not_awaited()
+
+
+def test_regrouping_during_settle_invalidates_the_first_transition(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock, Mock
+
+    mod = ha_stub.load("custom_components.yadash.cards.sonos_cards.autonative", websocket_handlers=True)
+    speaker, other = "media_player.sonos", "media_player.homepod"
+    store = NS(async_load=AsyncMock(return_value={}), async_save=AsyncMock())
+    monkeypatch.setattr(mod, "Store", lambda *args: store)
+    monkeypatch.setattr(mod, "GRACE", 0)
+    monkeypatch.setattr(mod, "SETTLE", 0)
+    monkeypatch.setattr(mod, "sonos_twins", lambda h, ids: [speaker if i == speaker else None for i in ids])
+    monkeypatch.setattr(mod.er, "async_get", lambda h: NS(async_get=lambda e: NS(platform="music_assistant")))
+    move = AsyncMock()
+    monkeypatch.setattr(mod, "async_takeover", move)
+    hass = NS(data={}, states={}, bus=Mock(), async_create_task=asyncio.create_task)
+    def state(members): return NS(state="playing", attributes={"group_members": members})
+
+    async def run():
+        await mod.async_setup_auto_native(hass)
+        await mod.ws_auto_native(hass, Mock(), {"id": 1, "entity_id": speaker, "mode": "auto"})
+        change = hass.bus.async_listen.call_args.args[1]
+        grouped, alone = state([speaker, other]), state([speaker])
+        def update(old, new, status):
+            hass.states.update({speaker: new, other: NS(state=status)})
+            change(NS(data=dict(entity_id=speaker, old_state=old, new_state=new)))
+        update(grouped, alone, "idle")
+        update(alone, grouped, "playing")
+        update(grouped, alone, "unavailable")
+        await asyncio.sleep(.01)
+        move.assert_not_awaited()
+        update(grouped, alone, "idle")
+        await asyncio.sleep(.01)
+        move.assert_awaited_once()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("elapsed,updated,expected", [(30, 101, 30), (30, 98, 32), ("nan", 100, 0), (-1, 100, 0)])
+def test_takeover_position_handles_clock_skew_and_missing_times(elapsed, updated, expected):
+    mod = ha_stub.load("custom_components.yadash.cards.sonos_cards.takeover")
+    assert mod.position({"elapsed_time": elapsed, "elapsed_time_last_updated": updated}, 100, True) == expected
+    assert mod.position({"elapsed_time": 30, "elapsed_time_last_updated": 80}, 100, False) == 30

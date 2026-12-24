@@ -26,7 +26,7 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
 from .engine.generator import slug, uid
-from .engine.discovery import room_entities
+from .engine.discovery import light_group_members, room_entities
 from .engine.options import card_shown, groups_overview, hidden_items, hide_group, hide_room, migrate_options, set_power_total, set_room_always, move_room, set_card_order_to, set_card_shown, set_room_cards
 
 _LOGGER = logging.getLogger(__name__)
@@ -536,16 +536,21 @@ async def ws_room_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
                                        "sliders": _sliders(hass, mgr, rid, r0, snap), "devices": _devices(hass, mgr, rid, r0), "openings": _openings(hass, mgr, rid, r0, snap) if getattr(hass, "states", None) else []})   # the generated cards of each kind in the room's order (drag and drop stays inside one)
 
 
+def _room_order(items, saved):
+    """Keep edits made since the last dashboard generation, followed by new items."""
+    order = list(dict.fromkeys(e for e in saved or [] if e in items))
+    return order + [e for e in items if e not in order]
+
+
 def _openings(hass, mgr, rid, r, snap=None) -> list[str]:
     """The doors and windows of a room pop-up in their order (as the generator shows them)."""
     got = (((mgr.result or {}).get("room_lists") or {}).get(rid) or {}).get("openings")
-    if got is not None: return list(got)
+    if got is not None: return _room_order(got, r.get("openings_order"))
     snap = snap or _bs(hass); ents = room_entities(snap, rid, r)
     d = r["tile_doors"] if r.get("tile_doors") is not None else ents.get("door") or []
     w = r["tile_windows"] if r.get("tile_windows") is not None else ents.get("window") or []
     opn = [e for e in list(d) + list(w) if hass.states.get(e)]
-    oo = [e for e in r.get("openings_order") or [] if e in opn]
-    return oo + [e for e in opn if e not in oo]
+    return _room_order(opn, r.get("openings_order"))
 
 
 
@@ -553,43 +558,34 @@ def _openings(hass, mgr, rid, r, snap=None) -> list[str]:
 def _devices(hass, mgr, rid, r, snap=None) -> list[str]:
     """The tiles of the Devices section of a room pop-up in their order (a stored move that is not regenerated yet counts)."""
     got = list((((mgr.result or {}).get("room_lists") or {}).get(rid) or {}).get("devices") or [])
-    do = [e for e in r.get("devices_order") or [] if e in got]
-    return do + [e for e in got if e not in do]
+    return _room_order(got, r.get("devices_order"))
 
 
 def _appliances(hass, mgr, rid, r, snap=None) -> list[str]:
     """The appliance rows of a room pop-up in their order (a stored move that is not regenerated yet counts)."""
     got = list((((mgr.result or {}).get("room_lists") or {}).get(rid) or {}).get("appliances") or [])
-    ao = [e for e in r.get("appliances_order") or [] if e in got]
-    return ao + [e for e in got if e not in ao]
+    return _room_order(got, r.get("appliances_order"))
 
 
 def _sliders(hass, mgr, rid, r, snap=None) -> list[str]:
     """The light sliders of a room pop-up in their order: the main light (group) and the featured lights."""
     got = (((mgr.result or {}).get("room_lists") or {}).get(rid) or {}).get("sliders")
-    if got is not None: return list(got)
+    if got is not None: return _room_order(got, r.get("slider_order"))
     st = getattr(hass, "states", None); get = (lambda e: st.get(e)) if st else (lambda e: None)
     master = ((((mgr.result or {}).get("picks") or {}).get("rooms") or {}).get(rid) or {}).get("light_group")
-    if not master and st:   # as the generator picks it: the stored main light, else the light group of the area with the most lights
+    if r.get("light_group") == "": master = None
+    elif not master and st:   # as the generator picks it: the stored main light, else the light group of the area with the most lights
         if r.get("light_group") and get(r["light_group"]): master = r["light_group"]
         else:
             snap = snap or _bs(hass); gs = room_entities(snap, rid, r).get("light_group") or []
-            memo: dict = {}
-            def leafs(e, seen=()):   # the distinct lights of a (nested) group; memoised, so overlapping nested groups cost once
-                if e in memo: return memo[e]
-                ids = (get(e).attributes.get("entity_id") if get(e) else None) or []
-                out = set()
-                for i in ids:
-                    if i in seen or i == e: continue
-                    if get(i) and get(i).attributes.get("entity_id"): out |= leafs(i, seen + (e,))
-                    else: out.add(i)
-                if not seen: memo[e] = out
-                return out
-            master = max(gs, key=lambda g: len(leafs(g))) if gs else None
+            def members(e):
+                state = get(e)
+                return state.attributes.get("entity_id") if state else None
+            master = max(gs, key=lambda g: len(light_group_members(g, members))) if gs else None
     feat = [l for l in r.get("featured_lights") or [] if get(l)]
-    base = ([master] if master else []) + [l for l in feat if l != master]
-    so = [e for e in r.get("slider_order") or [] if e in base]
-    return so + [e for e in base if e not in so] if master else base
+    base = [master] if master else room_entities(snap or _bs(hass), rid, r).get("light") or []
+    base = list(dict.fromkeys(base + feat))
+    return _room_order(base, r.get("slider_order"))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "yadash/edit/list_place", vol.Required("area_id"): str, vol.Required("list"): vol.In(["sliders", "openings", "devices", "appliances"]),
@@ -852,6 +848,7 @@ def _unit_out(o, item):
     or a card you added that sits before the first group heading."""
     cards = (o.get("home") or {}).get("extra_cards") or []
     refs = {c.get("unit") for c in cards if isinstance(c, dict) and c.get("type") == "custom:yadash-unit"}
+    if item.startswith("group:"): return False   # room groups cannot leave a custom card group
     if not item.startswith("home:"): return item not in refs
     for c in cards:
         if not isinstance(c, dict) or c.get("type") == "heading": break

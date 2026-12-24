@@ -34,12 +34,9 @@ def keyboard_sensor(entries: Iterable[dict[str, Any]], entity_id: str) -> str | 
     me = next((r for r in rows if r["entity_id"] == entity_id), None)
     if me is None:
         return None
-    for r in rows:
-        if r["entity_id"].startswith("binary_sensor.") and r.get("platform") == me.get("platform") and (
-                "keyboard_focus" in r["entity_id"] or r.get("translation_key") == "keyboard_focus") and (
-                (me.get("device_id") and r.get("device_id") == me["device_id"]) or r.get("config_entry_id") == me.get("config_entry_id")):
-            return r["entity_id"]
-    return None
+    candidates = [r for r in rows if r["entity_id"].startswith("binary_sensor.") and
+                  ("keyboard_focus" in r["entity_id"] or r.get("translation_key") == "keyboard_focus")]
+    return sibling([me, *candidates], entity_id, "binary_sensor")
 
 
 TOUCH_MODES = {"press": 1, "move": 2, "hold": 3, "release": 4}   # the Companion touch phases. Apple's Remote app sends 2 for every move of the finger
@@ -51,7 +48,7 @@ def clamp_coord(value: Any) -> int:
     """Touch coordinates are in the range 0..1000."""
     try:
         return max(0, min(1000, int(round(float(value)))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -60,7 +57,7 @@ def clamp_virtual(value: Any, most: int | None = None) -> int:
     most = TOUCH_RANGE if most is None else most
     try:
         return max(-most, min(most, int(round(float(value)))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return TOUCH_CENTRE
 
 

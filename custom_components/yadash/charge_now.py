@@ -158,7 +158,7 @@ class ChargeNow:
             if new is None or new.state in BAD: return
             if eid == mode and new.state != "now": end(False)   # another mode chosen by hand: that choice stays
             elif eid == mode and run.get("restoring"): end(True)
-            elif eid == run.get("pause") and old is not None and old.state != "unavailable" and new.state != old.state: end(True)   # a button's state is the time of its last press
+            elif eid == run.get("pause") and old is not None and old.state not in BAD and new.state != old.state: end(True)   # a button's state is the time of its last press
             elif eid == run.get("connected") and new.state == "off": end(True)
 
         un.append(async_track_state_change_event(self.hass, [e for e in (mode, run.get("pause"), run.get("connected"), run.get("power")) if e], changed))

@@ -190,7 +190,11 @@ def car_setups(setups: list[dict], battery: str, cars: int) -> dict[str, dict]:
     out = {}
     for system in ("evsc", "sem"):
         mine = [s for s in setups if s["system"] == system]
-        hit = next((s for s in mine if s.get("battery") == battery), None) or (next((s for s in mine if not s.get("battery")), None) if cars == 1 else None)
+        hit = next((s for s in mine if s.get("battery") == battery), None)
+        if not hit and cars == 1:
+            unassigned = [s for s in mine if not s.get("battery")]
+            if len(unassigned) == 1:
+                hit = unassigned[0]
         if hit: out[system] = hit
     return out
 

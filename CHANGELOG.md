@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Open custom pop-ups added inside another pop-up directly by their hash, using the settings saved in YADASH. Keep custom cards with a full-width grid setting and give the compact alerts tile more room.
+- Keep the latest room card order, count each light once across nested groups, and clear stale room tile state when the integration reloads.
+- Give cars with the same name separate pop-ups. Keep charging plans and charts honest when readings are missing, calculate session timing from meter readings, and split costs at local midnight.
+- Keep Sonos transfers on the current group, choose playable Apple Music tracks and keep the latest artwork cache changes. Report Music Assistant fallback only after it accepts playback. Show a fresh camera snapshot even if saving its cache fails.
+- Keep Apple TV, LG, blind, chip and pop-up controls responsive after a cancelled gesture or a failed command. Preserve LG channel zero and report unconfirmed intercom playback.
+
 - Limit intercom uploads to their declared audio format and bound stored clips. Expire artwork access keys, bound LG pointer movements and escape text from device states before showing it.
 - Keep disabled and late-loading helpers, and stop dashboard builds cleanly during unload. Preserve room motion choices and the option to use the light background in dark mode.
 - Fix dashboard builds with export-only power, hidden SEM flow cards, custom text and cards moved next to themselves. Keep room visibility, area matching and group folding consistent.

@@ -9,6 +9,7 @@ from typing import Any, Callable
 from .logic import TOUCH_SWEEP_PACE, TOUCH_SWEEP_AHEAD, TOUCH_SWEEP_EDGE, TOUCH_SWEEP_GAP, TOUCH_SWEEP_SPEED, HOLD_KEYS, KEY_HOLD_IDLE, TOUCH_AHEAD, TOUCH_COAST, TOUCH_EDGE, TOUCH_IDLE_RELEASE, TOUCH_MAX, TOUCH_MIN, TOUCH_MODES, TOUCH_RING_REST, TOUCH_TICK, clamp_coord, clamp_inner, glide, limit_ahead, ring_point, touch_step
 
 _LOGGER = logging.getLogger(__name__)
+TOUCH_STOP_WAIT = 2.0   # bound a release when the remote connection stops responding
 
 
 class Wide(int):
@@ -112,6 +113,8 @@ class TouchSession:
                 if not self.task.cancelled() or asyncio.current_task().cancelling():
                     raise
                 raise RuntimeError("The touch ended before the release completed") from None
+            if self.error is not None:
+                raise self.error
 
     async def stop(self) -> None:
         """Let go right where the touch is now (a new touch starts while this one is still catching up with a fast drag)."""
@@ -119,6 +122,7 @@ class TouchSession:
         await self.finish(int(round(self.sent + self.shift)))
 
     async def _run(self) -> None:
+        pressed = True
         try:
             if self.ring:   # rest on the rim first, then turn from where the finger is by then
                 await asyncio.sleep(TOUCH_RING_REST)
@@ -145,6 +149,7 @@ class TouchSession:
                 await asyncio.sleep(TOUCH_TICK)
                 if (self.sent >= hi and self.target > hi) or (self.sent <= lo and self.target < lo):   # at the edge and the finger goes on: lift, press again, move on
                     await self._action("release", xi)
+                    pressed = False
                     fwd = self.sent >= hi
                     if self.sweep:   # the next swipe starts at the other edge, after a short pause
                         self.origin, self.base = self.sent, TOUCH_SWEEP_EDGE[0 if fwd else 1]
@@ -153,14 +158,23 @@ class TouchSession:
                     else:
                         self.origin, self.base = self.sent, TOUCH_EDGE[1 if fwd else -1]
                     await self._action("press", xi)
+                    pressed = True
                     await asyncio.sleep(TOUCH_TICK)
-            await self._action("release", int(round(self.sent)))
         except Exception as err:   # reported to the card with its next update
             self.error = err
             _LOGGER.debug("touch stream stopped: %s", err)
         finally:
-            if self.registry.get(self.entity_id) is self:
-                self.registry.pop(self.entity_id, None)
+            try:
+                if pressed:
+                    async with asyncio.timeout(TOUCH_STOP_WAIT):
+                        await self._action("release", int(round(self.sent)))
+            except Exception as err:
+                if self.error is None:
+                    self.error = err
+                _LOGGER.debug("touch release failed: %s", err)
+            finally:
+                if self.registry.get(self.entity_id) is self:
+                    self.registry.pop(self.entity_id, None)
 
 
 def companion_api(atv):
@@ -184,8 +198,10 @@ async def hid_press(atv, page: int, usage: int) -> bool:
         return False
     from pyatv.protocols.mrp import messages
     await proto.send(messages.send_hid_event(page, usage, True))
-    await asyncio.sleep(0.05)
-    await proto.send(messages.send_hid_event(page, usage, False))
+    try:
+        await asyncio.sleep(0.05)
+    finally:
+        await proto.send(messages.send_hid_event(page, usage, False))
     return True
 
 
@@ -205,8 +221,9 @@ class KeyHold:
 
     The card repeats 'down' as a keep-alive; without one for KEY_HOLD_IDLE seconds the key is released, so it can never stay stuck."""
 
-    def __init__(self, spawn: Callable[[Any, str], Any], send: Callable[[str, bool], Any], entity_id: str, key: str, registry: dict):
+    def __init__(self, spawn: Callable[[Any, str], Any], send: Callable[[str, bool], Any], entity_id: str, key: str, registry: dict, lock: asyncio.Lock):
         self.spawn, self.send, self.entity_id, self.key, self.registry = spawn, send, entity_id, key, registry
+        self.lock = lock
         self.last = time.monotonic()
         self.done = False
         self.task: Any = None
@@ -231,8 +248,10 @@ class KeyHold:
     async def _watch(self) -> None:
         while not self.done:
             await asyncio.sleep(0.25)
-            if not self.done and time.monotonic() - self.last > KEY_HOLD_IDLE:
-                try:
-                    await self.release()
-                except Exception as err:
-                    _LOGGER.debug("key release failed: %s", err)
+            if time.monotonic() - self.last > KEY_HOLD_IDLE:
+                async with self.lock:
+                    if not self.done and time.monotonic() - self.last > KEY_HOLD_IDLE:
+                        try:
+                            await self.release()
+                        except Exception as err:
+                            _LOGGER.debug("key release failed: %s", err)

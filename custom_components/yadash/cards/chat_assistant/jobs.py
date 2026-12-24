@@ -111,10 +111,17 @@ async def _run(hass, job, **kw) -> None:
         job.status = "error"
         job.error = str(err) or type(err).__name__
     finally:
-        job.finished = time.time()
-        for cb in list(job.listeners):
+        _finish(job)
+
+
+def _finish(job: Job) -> None:
+    job.finished = time.time()
+    listeners, job.listeners = job.listeners, []
+    for cb in listeners:
+        try:
             cb(job.payload())
-        job.listeners.clear()
+        except Exception:
+            _LOGGER.debug("Could not notify chat listener", exc_info=True)
 
 
 @websocket_api.websocket_command({
@@ -154,6 +161,13 @@ async def ws_send(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
              conversation_id=msg.get("conversation_id"), prefer_local=prefer_local),
         f"{DOMAIN} job {job.id}",
     )
+    # A task cancelled before its first turn never enters _run's finally block.
+    def cancelled(task):
+        if task.cancelled() and job.status == "running":
+            job.status = "cancelled"
+            _finish(job)
+
+    job.task.add_done_callback(cancelled)
     connection.send_result(msg["id"], {"job_id": job.id})
 
 

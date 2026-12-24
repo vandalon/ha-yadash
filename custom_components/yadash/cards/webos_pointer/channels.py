@@ -5,14 +5,16 @@ the explicit "sort by channel number" action.
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 
 def num(entry: dict[str, Any]) -> float | None:
     """Channel number as a float, or None when the channel has no (numeric) number."""
-    raw = str(entry.get("number") or "").strip().replace(",", ".")
+    raw = str(entry.get("number", "")).strip().replace(",", ".")
     try:
-        return float(raw) if raw else None
+        number = float(raw)
+        return number if math.isfinite(number) else None
     except ValueError:
         return None
 

@@ -466,6 +466,13 @@ def test_generic_fallbacks():
     assert "hue:room-living" in json.dumps(generator.generate(s, P)["config"])
 
 
+def test_home_card_accepts_full_width():
+    card = {"type": "custom:external-vacuum-remote-card", "vacuum": "vacuum.robot",
+            "native": True, "grid_options": {"columns": "full"}}
+    out = gen({"home": {"extra_cards": [card]}})
+    assert card in cards(out)[0]["cards"]
+
+
 def test_external_popup_card_settings_survive_two_rebuilds():
     from hd_engine.remote_keep import merge_remote_cards
 
@@ -500,6 +507,44 @@ def test_external_popup_card_settings_survive_two_rebuilds():
         assert any(c.get("tap_action") == gamepad["tap_action"] for c in vac)
         assert any(c.get("content") == "Patrol fixture" for c in vac)
         assert not any(c.get("type") == remote["type"] for c in _walk(vac))
+
+
+def test_popup_added_inside_vacuum_opens_beside_it():
+    s = snap()
+    s["states"]["vacuum.robot"] = S("docked")
+    s["states"]["person.alex"]["attributes"]["user_id"] = "alex"
+    control = {"type": "custom:external-vacuum-remote-card", "entity": "vacuum.robot", "camera": "camera.robot_live", "native": True}
+    added = {"type": "custom:popup-card", "hash": "remote-control", "width": "440px", "cards": [control]}
+    gamepad = {"type": "button", "tap_action": {"action": "navigate", "navigation_path": "#remote-control"}}
+    patrol = {"type": "markdown", "content": "Patrol"}
+    custom = [gamepad, patrol, added]
+    o = {"home": {"vacuum": {"entity": "vacuum.robot"}, "section_owners": {"vacuum": ["person.alex"]},
+                  "popups": {"#vacuum": {"cards": custom}}}}
+    first = gen(o, s)
+    assert first["config"] == gen(o, s)["config"]
+    pops = popups(first)
+    assert pops["#remote-control"]["cards"] == [control]
+    assert pops["#remote-control"]["width"] == "440px"
+    assert pops["#remote-control"]["visibility"] == pops["#vacuum"]["visibility"] == [{"condition": "user", "users": ["alex"]}]
+    assert [c["type"] for c in pops["#vacuum"]["cards"]] == ["custom:yadash-vacuum-card", "button", "markdown"]
+    assert pops["#vacuum"]["cards"][1]["tap_action"] == gamepad["tap_action"]
+    assert custom[-1] == added
+
+    o["home"]["extra_cards"] = [{**added, "width": "500px"}]
+    duplicate = gen(o, s)
+    assert popups(duplicate)["#remote-control"]["width"] == "500px"
+    assert sum(c.get("hash") == "#remote-control" for c in _walk(duplicate["config"])) == 1
+    o["home"].pop("extra_cards")
+    custom.remove(added)
+    assert "#remote-control" not in popups(gen(o, s))
+
+    conditions = [{"condition": "state", "entity": "binary_sensor.ready", "state": "on"}]
+    custom.append({"type": "conditional", "conditions": conditions,
+                   "card": {"type": "vertical-stack", "cards": [added]}})
+    result = gen(o, s)
+    assert not any(c.get("hash") == "#remote-control" for c in _walk(popups(result)["#vacuum"]))
+    assert any(c.get("conditions") == conditions and c.get("card", {}).get("hash") == "#remote-control"
+               for c in _walk(result["config"]))
 
 
 def test_custom_popup_hashes_are_unique_and_saved_edits_win():

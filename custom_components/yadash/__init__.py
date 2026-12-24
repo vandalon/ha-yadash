@@ -108,7 +108,7 @@ def _device(d: Any, by_id: dict[str, Any]) -> dict[str, Any]:
     """One device as a plain dict. A child device has an area (else its parent's) and a name; asking it for more makes Home Assistant warn."""
     parent = getattr(d, "parent_device_id", None)
     if parent:
-        return {"id": d.id, "area_id": d.area_id or getattr(by_id.get(parent), "area_id", None), "macs": [], "name": d.name_by_user or d.name, "via_device_id": None}
+        return {"id": d.id, "area_id": d.area_id or getattr(by_id.get(parent), "area_id", None), "macs": [], "name": d.name_by_user or d.name, "via_device_id": parent}
     return {"id": d.id, "area_id": d.area_id, "macs": [c[1].lower().replace(":", "") for c in d.connections if c[0] == "mac"], "name": d.name_by_user or d.name,
             "via_device_id": getattr(d, "via_device_id", None), "manufacturer": d.manufacturer, "model": d.model, "entry_type": getattr(getattr(d, "entry_type", None), "value", None)}
 
@@ -117,6 +117,13 @@ def snapshot_from_parts(p: dict[str, Any]) -> dict[str, Any]:
     """Registries + states as plain dicts (the engine input). Touches nothing of Home Assistant that needs the event loop."""
     by_id = {d.id: d for d in p["devices"]}
     used = {e.device_id for e in p["entities"] if e.device_id}
+    pending = list(used)
+    while pending:
+        device = by_id.get(pending.pop())
+        parent = getattr(device, "parent_device_id", None) or getattr(device, "via_device_id", None)
+        if parent and parent in by_id and parent not in used:
+            used.add(parent)
+            pending.append(parent)
     return {
         "states": {s.entity_id: {"state": s.state, "attributes": dict(s.attributes)} for s in p["states"]},
         "entities": [{"entity_id": e.entity_id, "area_id": e.area_id, "device_id": e.device_id, "hidden_by": e.hidden_by, "disabled_by": e.disabled_by,
@@ -655,7 +662,7 @@ def _make_first(entry: ConfigEntry, mgr: Manager):
 # What a registry event must change to need a new dashboard (an event of YADASH's own helper sensors, or a rename of an unrelated device field, does not).
 _WATCH = {
     ar.EVENT_AREA_REGISTRY_UPDATED: {"name", "icon", "floor_id", "temperature_entity_id", "humidity_entity_id"},
-    dr.EVENT_DEVICE_REGISTRY_UPDATED: {"area_id", "name", "name_by_user", "manufacturer", "model", "connections", "parent_device_id"},
+    dr.EVENT_DEVICE_REGISTRY_UPDATED: {"area_id", "name", "name_by_user", "manufacturer", "model", "connections", "parent_device_id", "via_device_id"},
     er.EVENT_ENTITY_REGISTRY_UPDATED: {"area_id", "device_id", "hidden_by", "disabled_by", "entity_category", "entity_id", "platform", "name"},   # name: a renamed entity shows its new name at once
     fr.EVENT_FLOOR_REGISTRY_UPDATED: {"name", "icon", "level"},
 }

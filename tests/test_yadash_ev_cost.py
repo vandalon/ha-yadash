@@ -251,3 +251,15 @@ def test_restart_does_not_restore_charge_override_after_manual_mode_change(monke
     assert charger.runs == {}
     charger._watch.assert_not_called()
     assert checkout.async_delay_save.call_args.args[0]() == {"runs": {}}
+
+
+def test_sessions_follow_meter_readings_not_tariff_boundaries():
+    def session(first, last, now):
+        data = rows({"ev": {first: 1, last: 2}})
+        return V.summary(V.periods(0, now, ["ev"], SRC, data, [(0, .3)]), 0, now)
+
+    late = session(3300, 3600, 3900)
+    assert late["session_start"] == 3300
+    assert late["session_kwh"] == 3
+    assert session(3000, 3300, 3900)["session_active"]
+    assert session(0, 6900, 7200)["session_kwh"] == 2

@@ -508,3 +508,61 @@ def test_dark_background_can_follow_light():
     options = {**cf.GENERAL, **saved["general"]}
     assert view_background(options) == (options["background"], None)
     assert _shown(next(k for k in cf.settings_fields(saved, "style") if k.schema == "background_dark_preset")) == "same"
+
+
+def test_existing_default_and_community_card_return_paths(monkeypatch):
+    from unittest.mock import AsyncMock
+    from test_yadash import snap
+    cf = _load()
+    c = cf.YadashConfigFlow.async_get_options_flow(None)
+    c.hass = _hass()
+    c.snap = snap()
+    c.o = {"general": {"url_path": "house"}}
+    storage = types.SimpleNamespace(data={"core": {"default_panel": "house", "other": 1}})
+    async def put(key, value):
+        storage.data[key] = value
+    storage.async_set_item = put
+    monkeypatch.setitem(sys.modules, "homeassistant.components.frontend.storage",
+                        types.SimpleNamespace(async_system_store=AsyncMock(return_value=storage)))
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.storage", types.SimpleNamespace(Store=object))
+    native = importlib.import_module("hdflow.native")
+
+    async def run():
+        c.async_step_save = AsyncMock(return_value="saved")
+        assert await c._wizard_done() == "saved"
+        await native.async_move_default(c.hass, "different", "other")
+        assert not await c._needs_default_question()
+        await native.async_move_default(c.hass, "house", "new")
+        assert await c._needs_default_question()
+        await native.async_set_default(c.hass, "house")
+        assert storage.data["core"] == {"default_panel": "house", "other": 1}
+        form = await c.async_step_behaviour()
+        assert await c.async_step_behaviour(_values(form)) == "saved"
+        assert (await c.async_step_community_cards())["step_id"] == "community_cards"
+        c.async_step_init = AsyncMock(return_value="menu")
+        assert await c._cards_back() == "menu"
+    asyncio.run(run())
+
+
+def test_repairs_flow_handles_failed_install_without_installing(monkeypatch):
+    cf = _load()
+    monkeypatch.setitem(sys.modules, "homeassistant.components.repairs", types.SimpleNamespace(RepairsFlow=_FH))
+    repair = importlib.import_module("hdflow.repairs")
+    ci = sys.modules["hdflow.cards_install"]
+    async def run():
+        flow = await repair.async_create_fix_flow(_hass(), "missing_hacs_cards", {"cards": ["Bubble Card"]})
+        flow.hass = _hass()
+        assert (await flow.async_step_init())["step_id"] == "cards_pick"
+        flow.cards_pick = ["Bubble Card"]
+        flow.cards_task = asyncio.get_running_loop().create_future()
+        assert (await flow.async_step_cards_install())["type"] == "progress"
+        flow.cards_task.set_exception(RuntimeError("offline"))
+        assert (await flow.async_step_cards_install())["next"] == "cards_done"
+        assert "failed" in flow.cards_result["Bubble Card"]
+        assert (await flow.async_step_cards_done({}))["type"] == "create_entry"
+        client = ci._Conn(types.SimpleNamespace(loop=asyncio.get_running_loop()), types.SimpleNamespace(id="demo"))
+        client.send_message({})
+        client.send_result(1, ["ok"])
+        client.async_handle_exception({}, RuntimeError("late"))
+        assert await client.future == ["ok"]
+    asyncio.run(run())

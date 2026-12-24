@@ -37,6 +37,8 @@ class SnapshotView(HomeAssistantView):
 
     def _reply(self, data: bytes, ts: float, source: str) -> web.Response:
         ctype = "image/png" if data[:4] == b"\x89PNG" else "image/jpeg"
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP": ctype = "image/webp"
+        elif data.startswith((b"GIF87a", b"GIF89a")): ctype = "image/gif"
         return web.Response(body=data, content_type=ctype, headers={
             "Cache-Control": "no-store", "X-Snapshot-Source": source, "X-Snapshot-Time": str(int(ts)),
             "Access-Control-Expose-Headers": "X-Snapshot-Source, X-Snapshot-Time"})
@@ -63,7 +65,10 @@ class SnapshotView(HomeAssistantView):
             except (HomeAssistantError, TimeoutError, asyncio.TimeoutError) as err:
                 image, reason = None, f"camera error: {err}"
             if image is not None and reason is None:
-                await hass.async_add_executor_job(write_cache, path, image.content)
+                try:
+                    await hass.async_add_executor_job(write_cache, path, image.content)
+                except OSError:
+                    _LOGGER.warning("Could not cache the snapshot for %s", entity_id, exc_info=True)
                 return self._reply(image.content, time.time(), "fresh")
             _LOGGER.debug("%s: no usable snapshot (%s), serving the stored one", entity_id, reason)
             if cached:

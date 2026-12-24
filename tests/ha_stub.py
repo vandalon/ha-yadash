@@ -36,6 +36,7 @@ def load(name="custom_components.yadash", *, websocket_handlers=False):
         importlib.import_module("homeassistant.core").callback = lambda f: f
         importlib.import_module("homeassistant.exceptions").HomeAssistantError = RuntimeError
         if websocket_handlers:
+            importlib.import_module("homeassistant.components.http").HomeAssistantView = object
             websocket = importlib.import_module("homeassistant.components.websocket_api")
             websocket.websocket_command = lambda schema: lambda handler: handler
             websocket.async_response = lambda handler: handler

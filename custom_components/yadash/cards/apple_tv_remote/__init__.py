@@ -25,7 +25,7 @@ from .logic import CARD_TOUCH, HOLD_KEYS, TOUCH_AXES, TOUCH_MODES, TOUCH_RING_RA
 from .frontend_serve import async_serve
 from .icons import ICON_DIR, ICON_URL, load_checked, load_index, lookup_icons, refresh_icons, save_checked, stale, store_icons
 from .raw import raw_session
-from .touch import MUTE_HID, KeyHold, TouchSession, companion_api, companion_key, hid_press, replay
+from .touch import MUTE_HID, TOUCH_STOP_WAIT, KeyHold, TouchSession, companion_api, companion_key, hid_press, replay
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,7 +33,6 @@ DOMAIN = "apple_tv_remote"
 CONFIG_SCHEMA = vol.Schema({DOMAIN: vol.Any(None, dict)}, extra=vol.ALLOW_EXTRA)
 JS_URL = f"/{DOMAIN}/atv-touchpad.js"
 STOCK_URL = f"/{DOMAIN}/stock"
-TOUCH_STOP_WAIT = 2.0   # s a new touch waits for the previous one to let go
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -116,6 +115,7 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
     icon_lock = asyncio.Lock()
     muted_at: dict[str, float] = {}   # volume before mute, per Apple TV
     sessions: dict[str, TouchSession] = {}   # one running touch per Apple TV
+    touch_locks: dict[str, asyncio.Lock] = {}
 
     @websocket_api.websocket_command({
         vol.Required("type"): f"{DOMAIN}/touch", vol.Required("entity_id"): cv.entity_id,
@@ -137,19 +137,20 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
         _LOGGER.debug("card %s %s=%s x=%s y=%s t=%.3f", action, axis, along, x, y, time.monotonic())   # what the card sent (debug log)
         sess = None
         try:
-            if action == "press":
-                old = sessions.get(eid)   # also a released touch that is still catching up: two streams at once would make the Apple TV jump
-                if old:   # at most TOUCH_STOP_WAIT s: on a connection that went away (profile switch, reconnect) letting go can hang, and every new touch waited for it
-                    try:
-                        await asyncio.wait_for(old.stop(), TOUCH_STOP_WAIT)
-                    except Exception:   # noqa: BLE001 - the old touch is gone either way
-                        if old.task:
-                            old.task.cancel()
-                    sessions.pop(eid, None)
-                sess = sessions[eid] = TouchSession(hass_.async_create_background_task, atv, eid, along if ring else x, y, sessions, axis=axis, pace=msg["pace"])
-                await sess.start()
-            else:
+            async with touch_locks.setdefault(eid, asyncio.Lock()):
                 sess = sessions.get(eid)
+                if action == "press":
+                    if sess:   # a new touch takes over from the old touch, including a release still catching up
+                        try:
+                            await asyncio.wait_for(sess.stop(), TOUCH_STOP_WAIT)
+                        except Exception:
+                            if sess.task and not sess.task.done():
+                                sess.task.cancel()
+                                # The old task releases the touch in its finally block.
+                                await asyncio.gather(sess.task, return_exceptions=True)
+                    sess = sessions[eid] = TouchSession(hass_.async_create_background_task, atv, eid, along if ring else x, y, sessions, axis=axis, pace=msg["pace"])
+                    await sess.start()
+            if action != "press":
                 if sess is None:
                     raise RuntimeError("no touch in progress")
                 if sess.error:
@@ -166,6 +167,7 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
         connection.send_result(msg["id"], {})
 
     holds: dict[str, KeyHold] = {}   # one held key per Apple TV
+    hold_locks: dict[str, asyncio.Lock] = {}
 
     @websocket_api.websocket_command({
         vol.Required("type"): f"{DOMAIN}/key", vol.Required("entity_id"): cv.entity_id,
@@ -178,22 +180,24 @@ async def async_setup_backend(hass: HomeAssistant) -> None:
         if atv is None:
             connection.send_error(msg["id"], "not_connected", "The Apple TV is not connected")
             return
-        try:
+        lock = hold_locks.setdefault(eid, asyncio.Lock())
+        async with lock:
             cur = holds.get(eid)
-            if msg["down"]:
-                if cur and cur.key == msg["key"]:
-                    cur.keep()
-                else:
-                    if cur:
-                        await cur.release()
-                    cur = holds[eid] = KeyHold(hass_.async_create_background_task, companion_key(atv), eid, msg["key"], holds)
-                    await cur.start()
-            elif cur:
-                await cur.release()
-        except Exception as err:
-            holds.pop(eid, None)
-            connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
-            return
+            try:
+                if msg["down"]:
+                    if cur and cur.key == msg["key"]:
+                        cur.keep()
+                    else:
+                        if cur:
+                            await cur.release()
+                        cur = holds[eid] = KeyHold(hass_.async_create_background_task, companion_key(atv), eid, msg["key"], holds, lock)
+                        await cur.start()
+                elif cur and cur.key == msg["key"]:
+                    await cur.release()
+            except Exception as err:
+                if holds.get(eid) is cur: holds.pop(eid, None)
+                connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
+                return
         connection.send_result(msg["id"], {})
 
     @websocket_api.websocket_command({

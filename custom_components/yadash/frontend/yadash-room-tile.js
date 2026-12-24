@@ -32,6 +32,9 @@
       S.sub = await hass.connection.subscribeMessage((ev) => {
         if (ev && ev.ended) {   // the integration reloaded: this subscription is gone, subscribe again (to the new one) in a moment
           const u = S.sub; S.sub = null; S.tried = false;
+          const rooms = Object.keys(S.vals);
+          S.vals = {};
+          rooms.forEach(queue);
           if (u) Promise.resolve().then(u).catch(() => {});
           setTimeout(() => subscribe(S.hass), 3000); return;
         }
@@ -95,6 +98,7 @@
     setConfig(c) {
       TILES.add(this);   // every room tile: a link to an empty room finds its notice here
       if (!c || !c.room) throw new Error("room is required");
+      this._cancelHold?.();
       if (this._c && this._c.room !== c.room) { const o = S.cards.get(this._c.room); if (o) { const i = o.indexOf(this); if (i >= 0) o.splice(i, 1); } }   // moved to another room: out of the old room's list
       this._c = c; this._key = null;   // drawn again: a new name, subtitle, pet or badge_first shows even when the values did not change
       if (!this._root) {
@@ -113,7 +117,7 @@
     }
     set hass(h) { this._hass = h; S.hass = h; if (!S.sub && !S.tried) subscribe(h); }
     connectedCallback() { if (this._c) { const l = S.cards.get(this._c.room) || S.cards.set(this._c.room, []).get(this._c.room); if (!l.includes(this)) l.push(this); queue(this._c.room); } }
-    disconnectedCallback() { if (!this._c) return; const l = S.cards.get(this._c.room); if (l) { const i = l.indexOf(this); if (i >= 0) l.splice(i, 1); } }
+    disconnectedCallback() { this._cancelHold?.(); if (!this._c) return; const l = S.cards.get(this._c.room); if (l) { const i = l.indexOf(this); if (i >= 0) l.splice(i, 1); } }
     getCardSize() { return 1; }
     getGridOptions() { return { columns: (this._c && this._c.columns) || 6, rows: 1 }; }
     _place() {   // the room's power, only where nothing else has to give way: the second line, else the name line (left of the appliance / door icons)
@@ -139,7 +143,8 @@
       e.s.replaceChildren(...txt.split(/(mdi:[a-z0-9-]+)/).map((t, i) => { if (i % 2 === 0) return document.createTextNode(t); const ic = document.createElement("ha-icon"); ic.setAttribute("icon", t); return ic; }));   // an "mdi:name" token in the status text becomes a small grey icon
       e.ic.style.setProperty("--ic", colour(v.color));
       const bg = typeof v.bg === "string" ? v.bg : ""; this.style.setProperty("--glass-rim-tint", /^rgba?\(/.test(bg) ? bg : "");   // the glass rim reflects the light colour (glass.js RIM_CSS)
-      if (bg) this.style.setProperty("--room-bg", /^rgba?\(/.test(bg) ? "color-mix(in oklab, " + bg + " var(--yadash-soft-mix, 100%), white)" : bg);   // a tint from the lights: pastel in light mode (glass.yaml) else this.style.removeProperty("--room-bg");
+      if (bg) this.style.setProperty("--room-bg", /^rgba?\(/.test(bg) ? "color-mix(in oklab, " + bg + " var(--yadash-soft-mix, 100%), white)" : bg);
+      else this.style.removeProperty("--room-bg");
       const al = String(v.alert == null ? "0" : v.alert), red = !(al === "0" || al === ""), low = !red && (parseInt(v.battery, 10) || 0) > 0;   // red wins over a low battery
       this.style.setProperty("--room-alert", red || low ? "block" : "none"); e.al.classList.toggle("bat", low);
       const motion = truthy(v.motion), pet = truthy(v.pet);
@@ -147,19 +152,32 @@
       if (c.pet && c.badge_first === "pet") { bi = pet ? "mdi:paw" : motion ? "mdi:motion-sensor" : ""; bc = pet ? "var(--orange-color, #ff9800)" : bc; }
       else { bi = motion ? "mdi:motion-sensor" : c.pet && pet ? "mdi:paw" : ""; if (c.pet && pet && !motion) bc = "var(--orange-color, #ff9800)"; }
       e.badge.style.display = bi ? "flex" : "none"; if (bi) { e.bicon.setAttribute("icon", bi); e.badge.style.setProperty("--bd", bc); }
-      for (const k of Object.keys(v)) if (k.indexOf("app_") === 0) this.style.setProperty("--" + k.replace(/_/g, "-"), String(v[k]));   // appliance icons (the appliance_vars of the old tile)
+      const applianceVars = Object.keys(v).filter(k => k.startsWith("app_"));
+      for (const k of this._applianceVars || []) if (!applianceVars.includes(k)) this.style.removeProperty("--" + k.replace(/_/g, "-"));
+      for (const k of applianceVars) this.style.setProperty("--" + k.replace(/_/g, "-"), String(v[k]));
+      this._applianceVars = applianceVars;
       requestAnimationFrame(() => this._place());
     }
     _wire() {
-      const card = this._e.card; let t = 0, held = false;
+      const card = this._e.card; let t = 0, held = false, pointer = null;
       card.setAttribute("role", "button"); card.tabIndex = 0;
       card.addEventListener("keydown", (ev) => {
         if (ev.key !== "Enter" && ev.key !== " ") return;
         ev.preventDefault();
         if (!ev.repeat) this._tap();
       });
-      const down = () => { held = false; clearTimeout(t); t = setTimeout(() => { held = true; this._hold(); }, 500); };
-      const up = () => clearTimeout(t);
+      const down = ev => {
+        if (ev.button !== 0 || !ev.isPrimary || pointer != null) return;
+        pointer = ev.pointerId;
+        held = false;
+        t = setTimeout(() => { held = true; this._hold(); }, 500);
+      };
+      const up = ev => {
+        if (ev && ev.pointerId !== pointer) return;
+        clearTimeout(t);
+        pointer = null;
+      };
+      this._cancelHold = up;
       card.addEventListener("pointerdown", down); card.addEventListener("pointerup", up); card.addEventListener("pointerleave", up); card.addEventListener("pointercancel", up);
       card.addEventListener("click", () => { if (held) { held = false; return; } this._tap(); });
       card.addEventListener("contextmenu", (ev) => ev.preventDefault());

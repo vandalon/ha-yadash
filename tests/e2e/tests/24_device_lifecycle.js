@@ -176,7 +176,7 @@ module.exports = { name: "device-lifecycle", viewports: ["desktop"], async run(t
       const c = { entity_top: "cover.top", entity_bottom: "cover.bottom" };
       el.setConfig(c); el.hass = { states: { "cover.top": { state: "closed", attributes: {} }, "cover.bottom": { state: "closed", attributes: {} } }, callService: (...a) => calls.push(a) };
       const handle = el.shadowRoot.getElementById("ht"); handle.setPointerCapture = () => {};
-      const event = type => handle.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientY: 40 }));
+      const event = type => handle.dispatchEvent(new PointerEvent(type, { pointerId: 1, isPrimary: true, clientY: 40 }));
       event("pointerdown"); event("pointermove"); event("pointercancel");
       event("pointerdown"); event("pointerup");
       return calls.length;

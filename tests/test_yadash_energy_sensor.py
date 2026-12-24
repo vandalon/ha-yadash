@@ -68,6 +68,18 @@ def test_ev_charge_cost_leaves_today_unknown_until_the_recorder_reports(monkeypa
         asyncio.run(sensor._refresh())
         assert sensor._attr_native_value == 0
         assert sensor._attrs["month_days"][MID.date().isoformat()] == 0
+        # Yesterday and today are known, but earlier days are missing.
+        assert sensor._attrs["month_cost"] == 0
+        assert sensor._attrs["month_complete"] is False
+        sensor._attrs["month_days"].update({MID.replace(day=d).date().isoformat(): 1 for d in range(1, MID.day - 1)})
+        asyncio.run(sensor._refresh())
+        assert sensor._attrs["month_cost"] == MID.day - 2
+        assert sensor._attrs["month_complete"] is True
+        stats[ev].pop(0)
+        asyncio.run(sensor._refresh())
+        assert (MID - timedelta(days=1)).date().isoformat() not in sensor._attrs["month_days"]
+        assert sensor._attrs["month_cost"] == MID.day - 2
+        assert sensor._attrs["month_complete"] is False
     finally:
         _cleanup(saved)
 
@@ -253,5 +265,64 @@ def test_refresh_coalesces_and_discards_late_results():
             asyncio.run(sensor.async_will_remove_from_hass())
             asyncio.run(tasks.pop())
             sensor._refresh.assert_not_called()
+    finally:
+        _cleanup(saved)
+
+
+def test_climate_removal_and_mixed_temperature_units():
+    from unittest.mock import Mock
+    mod, saved = _load()
+    try:
+        states = {"climate.room": SimpleNamespace(state="auto", attributes={
+            "current_temperature": 20, "temperature": 22, "temperature_unit": "°C"}),
+            "weather.home": SimpleNamespace(state="sunny", attributes={"temperature": 50, "temperature_unit": "°F"})}
+        hass = SimpleNamespace(states=states, config=SimpleNamespace(units=SimpleNamespace(temperature_unit="°C")))
+        sensor = mod.ClimateActionSensor(hass, SimpleNamespace(entry=SimpleNamespace(entry_id="e")), "climate.room", "weather.home")
+        sensor.hass = hass
+        sensor._hist = None
+        sensor.async_write_ha_state = Mock()
+        sensor._update()
+        assert sensor._attr_native_value == "heat"
+        states.pop("climate.room")
+        sensor._update()
+        assert sensor._attr_native_value is None
+        assert sensor.async_write_ha_state.call_count == 2
+    finally:
+        _cleanup(saved)
+
+
+def test_ev_charge_cost_uses_local_midnight_after_half_hour_clock_change(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+    from zoneinfo import ZoneInfo
+
+    mod, saved = _load()
+    try:
+        midnight = datetime(2026, 4, 6, tzinfo=ZoneInfo("Australia/Lord_Howe"))
+        day = midnight.timestamp()
+        yesterday = (midnight - timedelta(days=1)).timestamp()
+        assert day - yesterday == 24.5 * 3600
+        ev, tariff = "sensor.wallbox_energy", "sensor.tariff"
+        hass = SimpleNamespace(states={})
+        mgr = SimpleNamespace(entry=SimpleNamespace(entry_id="e"), result={"ev_cost": {"energy": [ev], "price": tariff}})
+        sensor = mod.EvChargeCostSensor(hass, mgr)
+        sensor.hass = hass
+        sensor._prefs = AsyncMock(return_value={})
+        sensor.async_write_ha_state = Mock()
+
+        async def execute(fn, *args):
+            return fn(*args)
+
+        monkeypatch.setattr(mod, "dt_util", SimpleNamespace(start_of_local_day=lambda: midnight,
+                            now=lambda: midnight + timedelta(minutes=10), as_local=lambda d: d,
+                            utc_from_timestamp=lambda t: datetime.fromtimestamp(t, timezone.utc)))
+        monkeypatch.setattr(mod, "time", SimpleNamespace(time=lambda: day + 600))
+        monkeypatch.setattr(sys.modules["homeassistant.components.recorder"], "get_instance",
+                            lambda _: SimpleNamespace(async_add_executor_job=execute))
+        monkeypatch.setattr(mod, "_stats", lambda *args: {ev: [(day - 300, 1), (day, 2)]})
+        monkeypatch.setattr(mod, "_history", lambda *args: {tariff: [(yesterday, 0.30)]})
+        asyncio.run(sensor._refresh())
+        assert sensor._attr_native_value == 0.60
+        assert sensor._attrs["month_days"]["2026-04-05"] == 0.30
+        assert sensor._attrs["session_kwh"] == 3
     finally:
         _cleanup(saved)

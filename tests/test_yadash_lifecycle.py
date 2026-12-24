@@ -303,3 +303,30 @@ def test_unloading_during_generation_skips_the_dashboard_write(monkeypatch):
     mgr.async_generate = generation
     asyncio.run(mgr.async_regenerate())
     assert "write" not in done
+
+
+def test_snapshot_keeps_ancestors_used_by_appliance_detection():
+    from test_yadash_appliances import A
+
+    def device(id_, name, via=None):
+        return NS(id=id_, name=name, name_by_user=None, area_id=None, connections=set(),
+                  manufacturer=None, model=None, parent_device_id=None, via_device_id=via)
+
+    entry = NS(entity_id="binary_sensor.dryer_running", area_id=None, device_id="dryer", hidden_by=None,
+               disabled_by=None, entity_category=None, platform="mqtt", unique_id="dryer")
+    parts = dict(states=[], entities=[entry], floors=[], areas=[], ma_entries=[], ma_apple=None,
+                 ma_has_sonos=None, locale={}, cards=[],
+                 devices=[device("dryer", "Dryer", "bridge"), device("bridge", "Bridge", "printer"),
+                          device("printer", "3D Printer"), device("other", "Other")])
+    for relation in ("via_device_id", "parent_device_id"):
+        dryer = parts["devices"][0]
+        dryer.via_device_id = dryer.parent_device_id = None
+        setattr(dryer, relation, "bridge")
+        devices = {d["id"]: d for d in Y.snapshot_from_parts(parts)["devices"]}
+        assert set(devices) == {"dryer", "bridge", "printer"}
+        assert A._printer_device(devices["dryer"], devices, {"mqtt"}, "Dryer")
+
+
+def test_registry_filter_rebuilds_when_an_appliance_parent_changes():
+    f = _filter(Y.dr.EVENT_DEVICE_REGISTRY_UPDATED)
+    assert f({"action": "update", "changes": {"via_device_id": "previous"}})

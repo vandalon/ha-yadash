@@ -59,6 +59,21 @@ def registry_map(snap: dict[str, Any]) -> dict[str, dict]:
     return {e["entity_id"]: e for e in snap.get("entities", [])}
 
 
+def light_group_members(group, members):
+    """Count each light once, even in overlapping or circular groups."""
+    seen, lights, todo = set(), set(), [group]
+    while todo:
+        entity = todo.pop()
+        if entity in seen: continue
+        seen.add(entity)
+        children = members(entity)
+        if isinstance(children, (list, tuple, set)):
+            todo.extend(c for c in children if isinstance(c, str))
+        elif entity != group:
+            lights.add(entity)
+    return lights
+
+
 def device_class(snap: dict[str, Any], eid: str) -> str | None:
     s = snap["states"].get(eid)
     return (s or {}).get("attributes", {}).get("device_class")

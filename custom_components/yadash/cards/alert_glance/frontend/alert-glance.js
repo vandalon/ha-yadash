@@ -40,10 +40,12 @@ class AlertGlance extends HTMLElement {
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.style.cssText = "display:block;" + (c.style || "");
     this.shadowRoot.innerHTML = `<style>
-      .i{display:flex;align-items:center;justify-content:center;gap:14px;height:100%;box-sizing:border-box;padding:0 0 0 2.5px}
+      .i{display:flex;align-items:center;height:100%;box-sizing:border-box}
+      .i:not(.wide){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding-inline:6px;container-type:inline-size}
       .it{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:11px;font-weight:600;line-height:1}
-      ha-icon{--mdc-icon-size:20px}
-      .wide{gap:0;padding:0}.wide .it{flex:1;flex-direction:row;justify-content:center;gap:8px;height:34px;border-left:1px solid rgba(127,127,127,.25)}.wide .it:first-child{border-left:0}
+      ha-icon{--mdc-icon-size:18px}
+      @supports (width:1cqi){.i:not(.wide) ha-icon{--mdc-icon-size:clamp(14px,18cqi,20px)}}
+      .wide .it{flex:1;flex-direction:row;justify-content:center;gap:8px;height:34px;border-left:1px solid rgba(127,127,127,.25)}.wide .it:first-child{border-left:0}
       .wide ha-icon{--mdc-icon-size:22px}.wide b{display:block;font-size:16px;font-weight:600;line-height:1.1}.wide small{display:block;font-size:11px;font-weight:400;white-space:nowrap;color:var(--secondary-text-color)}
     </style><div class="i${c.wide ? " wide" : ""}"></div>`;
     if (c.errors && this._hass) this._fromEntities(); else this._sub();

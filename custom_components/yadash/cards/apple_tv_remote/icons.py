@@ -78,7 +78,8 @@ def load_index(folder: str) -> dict[str, str | None]:
     try:
         with open(os.path.join(folder, "index.json"), encoding="utf-8") as f:
             data = json.load(f)
-        return {k: v for k, v in data.items() if v is None or os.path.isfile(os.path.join(folder, v))}
+        if not isinstance(data, dict): return {}
+        return {k: v for k, v in data.items() if v is None or (isinstance(v, str) and os.path.isfile(os.path.join(folder, v)))}
     except (OSError, ValueError):
         return {}
 
@@ -177,7 +178,9 @@ def load_checked(folder: str) -> dict[str, float]:
     import os
     try:
         with open(os.path.join(folder, "checked.json"), encoding="utf-8") as f:
-            return {k: float(v) for k, v in json.load(f).items()}
+            data = json.load(f)
+        if not isinstance(data, dict): return {}
+        return {k: float(v) for k, v in data.items() if isinstance(v, (int, float))}
     except (OSError, ValueError):
         return {}
 
@@ -203,11 +206,16 @@ async def refresh_icons(hass, session, bundle_ids: list[str], country: str, fold
         if b not in found:   # the lookup failed (no network ...): try again next time
             continue
         url = found.get(b)
-        if url is None or (index.get(b) and index[b] == file_name(url) and os.path.isfile(os.path.join(folder, index[b]))):
+        if url is None or (index.get(b) and index[b] == file_name(url) and
+                           await hass.async_add_executor_job(os.path.isfile, os.path.join(folder, index[b]))):
             checked[b] = now   # gone from the store (the stored icon stays) or unchanged
             continue
         changed[b] = url
     if changed:   # the old file stays until a new one arrived whole
         await store_icons(hass, session, changed, folder, index, replace=True)
-        checked.update({b: now for b, url in changed.items() if index.get(b) == file_name(url)})   # a failed download is tried again next time
+        # A stale index can still contain the target name after a failed download.
+        def downloaded():
+            return {b: now for b, url in changed.items() if index.get(b) == file_name(url)
+                    and os.path.isfile(os.path.join(folder, index[b]))}
+        checked.update(await hass.async_add_executor_job(downloaded))
     await hass.async_add_executor_job(save_checked, folder, dict(checked))

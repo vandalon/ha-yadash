@@ -43,11 +43,16 @@ class RoomHub:
         """send({room: values}) is called with the cached bundle now and with changed rooms later."""
         self._n += 1; sid = self._n
         self._subs[sid] = send
-        if self._sent: send({r: dict(v) for r, v in self._sent.items()})
         if len(self._subs) == 1: self._start()
+
         def _unsub() -> None:
             self._subs.pop(sid, None)
             if not self._subs: self._stop()
+        if self._sent:
+            try: send({r: dict(v) for r, v in self._sent.items()})
+            except Exception:
+                _unsub()
+                raise
         return _unsub
 
     @callback
@@ -62,6 +67,11 @@ class RoomHub:
     def _restart(self) -> None:
         """A regeneration: only the rooms whose templates changed are tracked again (an edit elsewhere re-renders nothing)."""
         new = self._specs(); old = getattr(self, "_spec", {})
+        removed = {r: {} for r in self._sent if r not in new}
+        if removed:
+            self._broadcast(removed)
+            if not self._subs:
+                return
         if self._timers or set(self._track) != set(old):   # still starting, or out of step: everything again
             self._halt(); self._begin(); return
         gone = [r for r in old if new.get(r) != old[r]]
@@ -71,14 +81,21 @@ class RoomHub:
             p = self._pend.pop(r, None)
             if p: p()
             self._vals.pop(r, None)
-        for r in [r for r in self._sent if r not in new]: self._sent.pop(r, None)
+            self._sent.pop(r, None)
         self._spec = new
         self._begin([r for r in new if new[r] != old.get(r)])
 
     @callback
     def _begin(self, only: list[str] | None = None) -> None:
         specs = self._specs()
-        if only is None: self._spec = specs
+        if only is None:
+            # Settings may have changed with no subscribers or during staggered startup.
+            previous = getattr(self, "_spec", {})
+            for rid in set(self._vals) | set(self._sent):
+                if rid not in specs or previous.get(rid) != specs[rid]:
+                    self._vals.pop(rid, None)
+                    self._sent.pop(rid, None)
+            self._spec = specs
         todo = [(r, specs[r]) for r in (only if only is not None else specs) if r in specs]
         n = max(len(todo), 1)
         for i, (rid, spec) in enumerate(todo):   # the rooms start one after the other, not all at once
@@ -118,7 +135,14 @@ class RoomHub:
             return
         if self._pend.get(rid): self._pend.pop(rid)()
         self._sent[rid] = dict(cur); self._last[rid] = now; self._burst[rid] = now + ROOM_BURST
-        for send in list(self._subs.values()): send({rid: dict(cur)})
+        self._broadcast({rid: cur})
+
+    def _broadcast(self, rooms: dict[str, dict[str, Any]]) -> None:
+        for sid, send in list(self._subs.items()):
+            try: send({rid: dict(values) for rid, values in rooms.items()})
+            except Exception:  # a disconnected browser must not interrupt delivery to the others
+                self._subs.pop(sid, None)
+        if not self._subs: self._stop()
 
     @callback
     def _trail(self, rid: str) -> None:
