@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: pip install pytest aiohttp pillow voluptuous jinja2
+      - run: pip install pytest aiohttp pillow voluptuous jinja2 pyyaml
       - run: python3 -m pytest -q -ra tests
       - name: JS syntax
         run: |

@@ -5,7 +5,7 @@ Open an issue before a large change. Keep a change small and match the style of 
 Run the tests before you open a pull request:
 
 ```bash
-pip install pytest aiohttp pillow voluptuous jinja2
+pip install pytest aiohttp pillow voluptuous jinja2 pyyaml
 python3 -m pytest -ra tests
 ```
 
