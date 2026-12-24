@@ -272,9 +272,10 @@
     get hass() { return this._hass; }
 
     setConfig(c) {
-      if (!c || !c.hash) throw new Error("popup-card: `hash` is required (e.g. '#cameras')");
-      if (this._c && this._c.hash !== norm(c.hash)) this._cancelMove();
-      const old = this._c; this._c = { ...c, hash: norm(c.hash) }; this._config = this._c;   // _config: what other scripts read from a card
+      if (!c?.hash && !c?.yadash_popup_ref) throw new Error("popup-card: `hash` is required (e.g. '#cameras')");
+      const hash = c.yadash_popup_ref ? "" : norm(c.hash);
+      if (this._c && this._c.hash !== hash) this._cancelMove();
+      const old = this._c; this._c = { ...c, hash }; this._config = this._c;   // _config: what other scripts read from a card
       const v = { "--popup-card-window-height": c.window_height, "--popup-card-top-gap": c.top_gap !== undefined ? (typeof c.top_gap === "number" ? c.top_gap + "px" : c.top_gap) : null,
         "--popup-card-blur": c.backdrop_blur !== undefined ? (typeof c.backdrop_blur === "number" ? c.backdrop_blur + "px" : c.backdrop_blur) : null, "--popup-card-backdrop": c.backdrop_color,
         "--popup-card-background": c.background, "--popup-card-card-background": c.card_background, "--popup-card-radius": c.radius, "--popup-card-padding": c.padding, "--popup-card-gap": c.gap, "--popup-card-row-gap": c.row_gap, "--popup-card-z": c.z_index };
@@ -284,7 +285,7 @@
       const hd = !!c.show_header && !!(c.name || c.icon); this._header.hidden = !hd;
       if (hd) { const ic = this._header.querySelector("ha-icon"); ic.hidden = !c.icon; if (c.icon) ic.setAttribute("icon", c.icon); this._header.querySelector("span").textContent = c.name || ""; }
       this._ph.querySelector("span").innerHTML = "";
-      this._ph.querySelector("span").append("Pop-up ", Object.assign(document.createElement("b"), { textContent: this._c.hash }), c.name ? " · " + c.name : "");
+      this._ph.querySelector("span").append("Pop-up ", Object.assign(document.createElement("b"), { textContent: c.yadash_popup_ref || hash }), c.name ? " · " + c.name : "");
       if (!old || JSON.stringify(old.cards || []) !== JSON.stringify(c.cards || [])) {
         this._builtP = null; this._kids = []; this._grid.textContent = "";
         if (this._open || this._editor || (c.preload && this._allowed())) this._build();
@@ -318,7 +319,7 @@
       }
     }
     _drop() { for (const n of this._lifted || []) { const e = LIFT.get(n); if (!e || --e.n > 0) continue; LIFT.delete(n); if (e.v) n.style.setProperty("z-index", e.v, e.pr); else n.style.removeProperty("z-index"); } this._lifted = []; }
-    open() { if (!this._c) return; history.pushState(history.state, "", location.pathname + location.search + this._c.hash); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
+    open() { if (!this._c) return; history.pushState(history.state, "", location.pathname + location.search + (this._c.yadash_popup_ref || this._c.hash)); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
     close() {
       if (!this._open) return;
       if (this._viaNav && history.length > 1) { history.back(); return; }   // it was a history entry: Back keeps the browser history right
@@ -498,7 +499,7 @@
     _show(kind = {}, viaNav = true) {
       if (this._c && !this._allowed()) return;
       if (this._warm) { this._warm = false; this._panel.classList.remove("warm"); }   // already built and streaming
-      if (this._editor || !this._c) return;
+      if (this._editor || !this._c?.hash) return;
       this._lift();   // HA's edit wrappers (card-wrapper, section-content: z-index 0) trap the fixed panel under the later columns
       const seq = ++this._seq; this._open = true; this._viaNav = viaNav; this._swipeOut = false; this._openedAt = performance.now(); this._bdDown = false;
       this._build(); this._kids.forEach(k => { k.hass = this._hass; });

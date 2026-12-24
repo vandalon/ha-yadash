@@ -207,6 +207,11 @@ def uid(c):
     return "%s|%s" % (c.get("type", ""), first(c))
 
 
+def _editor_card_id(card):
+    layout = card.get("view_layout") if isinstance(card, dict) else None
+    return layout.get("yadash_id") if isinstance(layout, dict) else None
+
+
 def _desc(x, u, out):
     """Every card inside a Home column unit -> the unit's id (the edit mode finds the unit of any card it is shown on)."""
     if isinstance(x, dict):
@@ -1580,10 +1585,9 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         GRPS = [k for k, _ in group_keys(RO.get("extra_cards"))]
         ORDER = [k for k in ORDER if not k.startswith("grp:") or k in GRPS]   # a stored group that is gone is dropped
         at_ = ORDER.index("openings") if "openings" in ORDER else len(ORDER); ORDER[at_:at_] = [k for k in GRPS if k not in ORDER]   # a group not placed yet: before the doors / windows (where the added cards stood), else last
-        yid_ = lambda x: (x.get("view_layout") or {}).get("yadash_id") if isinstance(x, dict) else None
         for oid, pl in OP.items():   # own_place: take the card out of where it landed, put it before / after the card it was dropped on (also inside that card's grid)
-            ref = pl.get("ref"); hit = lambda x: isinstance(x, dict) and yid_(x) != oid and ref in (x.get("entity"), yid_(x))
-            src = next(((None, k) for k, x in enumerate(out) if yid_(x) == oid), None) or next(((g, k) for g in out if g.get("type") == "grid" for k, x in enumerate(g.get("cards") or []) if yid_(x) == oid), None)
+            ref = pl.get("ref"); hit = lambda x: isinstance(x, dict) and _editor_card_id(x) != oid and ref in (x.get("entity"), _editor_card_id(x))
+            src = next(((None, k) for k, x in enumerate(out) if _editor_card_id(x) == oid), None) or next(((g, k) for g in out if g.get("type") == "grid" for k, x in enumerate(g.get("cards") or []) if _editor_card_id(x) == oid), None)
             dst = next(((None, k) for k, x in enumerate(out) if hit(x) or (x.get("type") == "vertical-stack" and any(hit(y) for y in x.get("cards") or []))), None) or next(((g, k) for g in out if g.get("type") == "grid" for k, x in enumerate(g.get("cards") or []) if hit(x)), None)
             if not src or not dst or not ref: continue   # the card it stood by is gone: its default place
             lst = src[0]["cards"] if src[0] else out; c = lst.pop(src[1])
@@ -1598,7 +1602,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if dst[0] is not None: c.pop("_place", None); c.pop("grid_options", None) if not c.get("_own_cols") else None; dst[0]["cards"].insert(dst[1] + (1 if pl.get("after") else 0), c)   # a cell of that card's grid
             else:   # beside a card of its own: the size you gave the card (default half width, as added)
                 c["_place"] = pl.get("part") or None
-                oc = next((x for x in RO.get("extra_cards") or [] if yid_(x) == oid), {}); c["grid_options"] = copy.deepcopy(oc.get("grid_options") or {"columns": 6})
+                oc = next((x for x in RO.get("extra_cards") or [] if _editor_card_id(x) == oid), {}); c["grid_options"] = copy.deepcopy(oc.get("grid_options") or {"columns": 6})
                 out.insert(dst[1] + (1 if pl.get("after") else 0), c)
         tagged = []; cur = "other"
         HP = {k for k in (RO.get("hidden_parts") or []) if k not in ("header", "tts")}   # parts switched off with the x in edit mode
@@ -2529,12 +2533,22 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         for c in cards:
             p = _body(c)
             if h := popup_hash(p):
-                if h in used_hashes: continue
-                child = copy.deepcopy(c)
-                if conditions:
-                    if child.get("type") == "conditional": child["conditions"] = conditions + (child.get("conditions") or [])
-                    else: child = {"type": "conditional", "conditions": conditions, "card": child}
-                append_own_popup(h, child, visibility)
+                # The editor still needs the saved card's ID in its original parent.
+                if _editor_card_id(c) or _editor_card_id(p):
+                    marker = {k: p[k] for k in ("name", "view_layout", "grid_options", "visibility", "yadash_owners") if k in p}
+                    marker.update(type="custom:popup-card", yadash_popup_ref=h)
+                    kept.append(marker if c is p else {**c, "card": marker})
+                if h not in used_hashes:
+                    child = copy.deepcopy(c)
+                    for node in (child, _body(child)):
+                        layout = node.get("view_layout")
+                        if isinstance(layout, dict):
+                            layout.pop("yadash_id", None)
+                            if not layout: node.pop("view_layout")
+                    if conditions:
+                        if child.get("type") == "conditional": child["conditions"] = conditions + (child.get("conditions") or [])
+                        else: child = {"type": "conditional", "conditions": conditions, "card": child}
+                    append_own_popup(h, child, visibility)
                 continue
             if isinstance(p, dict) and p.get("type") in ("grid", "horizontal-stack", "vertical-stack"):
                 old = p.get("cards") or []

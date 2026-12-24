@@ -514,7 +514,8 @@ def test_popup_added_inside_vacuum_opens_beside_it():
     s["states"]["vacuum.robot"] = S("docked")
     s["states"]["person.alex"]["attributes"]["user_id"] = "alex"
     control = {"type": "custom:external-vacuum-remote-card", "entity": "vacuum.robot", "camera": "camera.robot_live", "native": True}
-    added = {"type": "custom:popup-card", "hash": "remote-control", "width": "440px", "cards": [control]}
+    added = {"type": "custom:popup-card", "hash": "remote-control", "width": "440px", "cards": [control],
+             "view_layout": {"yadash_id": "test-editor-id"}}
     gamepad = {"type": "button", "tap_action": {"action": "navigate", "navigation_path": "#remote-control"}}
     patrol = {"type": "markdown", "content": "Patrol"}
     custom = [gamepad, patrol, added]
@@ -526,7 +527,14 @@ def test_popup_added_inside_vacuum_opens_beside_it():
     assert pops["#remote-control"]["cards"] == [control]
     assert pops["#remote-control"]["width"] == "440px"
     assert pops["#remote-control"]["visibility"] == pops["#vacuum"]["visibility"] == [{"condition": "user", "users": ["alex"]}]
-    assert [c["type"] for c in pops["#vacuum"]["cards"]] == ["custom:yadash-vacuum-card", "button", "markdown"]
+    assert "view_layout" not in pops["#remote-control"]
+    assert [c["type"] for c in pops["#vacuum"]["cards"]] == [
+        "custom:yadash-vacuum-card", "button", "markdown", "custom:popup-card",
+    ]
+    marker = pops["#vacuum"]["cards"][-1]
+    assert marker["view_layout"]["yadash_id"] == "test-editor-id"
+    assert marker["yadash_popup_ref"] == "#remote-control"
+    assert "hash" not in marker and "cards" not in marker
     assert pops["#vacuum"]["cards"][1]["tap_action"] == gamepad["tap_action"]
     assert custom[-1] == added
 
