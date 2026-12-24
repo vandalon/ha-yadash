@@ -130,39 +130,46 @@ module.exports = { name: "card-lifecycle", viewports: ["desktop"], async run(t, 
     const swipe = await page.evaluate(async () => {
       const c = document.createElement("media-carousel");
       c.style.width = "400px";
-      c.setConfig({ slides: [{ option: "A" }, { option: "B" }] });
-      c.hass = { states: {} };
+      const entity = "input_select.player", choices = ["Sonos", "Apple TV", "TV"], requests = [];
+      const state = option => ({
+        states: { [entity]: { state: option, attributes: {} } },
+        callService: async (_domain, _service, data) => { requests.push(data.option); },
+      });
+      c.setConfig({ entity, slides: choices.map(option => ({
+        option, when: [{ condition: "state", entity, state: option }],
+      })), on_load: [{ option: "Sonos" }] });
+      c.hass = state("Sonos");
       document.body.append(c);
       try {
-        const [old, next] = c._slides.map(s => s.el);
-        old.style.height = next.style.height = "80px";
+        c._slides.forEach(s => { s.el.style.height = "80px"; });
+        const old = c._slides[0].el, next = c._slides[2].el;
         const pointer = (type, x) => c._vp.dispatchEvent(new PointerEvent(type, {
           bubbles: true, composed: true, pointerId: 1, pointerType: "mouse",
           isPrimary: true, button: 0, clientX: x, clientY: 20,
         }));
-        pointer("pointerdown", 270);
-        pointer("pointermove", 120);
-        const origin = old.style.transform, destination = next.style.transform;
-        let continuous = false, switchedBeforeCancel = false;
-        const animate = old.animate.bind(old);
-        old.animate = (...args) => {
-          continuous = !!origin && !!destination &&
-            old.style.transform === origin && next.style.transform === destination;
-          const animation = animate(...args), cancel = animation.cancel.bind(animation);
-          animation.cancel = () => {
-            switchedBeforeCancel = !old.classList.contains("on") && next.classList.contains("on");
-            cancel();
-          };
-          return animation;
-        };
-        pointer("pointerup", 120);
-        const motion = c._motion;
-        if (!motion) return false;
-        await Promise.all(motion.animations.map(a => a.finished));
-        return continuous && switchedBeforeCancel && c._cur === 1;
+        pointer("pointerdown", 100);
+        pointer("pointermove", 250);
+        const left = el => el.getBoundingClientRect().left;
+        let oldX = left(old), nextX = left(next), continuous = true;
+        pointer("pointerup", 250);
+        if (c._motion?.animations.length !== 2) return false;
+        const deadline = performance.now() + 1200;
+        while (c._anim && performance.now() < deadline) {
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          if (!c._anim) break;
+          const x = left(old), y = left(next);
+          continuous &&= x >= oldX - 2 && y >= nextX - 2;
+          oldX = x; nextX = y;
+        }
+        // The previous helper state can still be delivered while the service call is in flight.
+        c.hass = state("Sonos");
+        const staysOnTV = c._cur === 2 && !!c._pend && !c._anim;
+        c.hass = state("TV");
+        return continuous && staysOnTV && !c._anim && !c._pend &&
+          c._cur === 2 && requests.join() === "TV";
       } finally { c.remove(); }
     });
-    t.ok(swipe, "carousel swipe keeps its drag position and shows the next slide before animation cleanup");
+    t.ok(swipe, "carousel swipe moves once and stays on the new player while the select helper catches up");
 
     const cost = await page.evaluate(() => {
       const c = document.createElement("yadash-ev-card");

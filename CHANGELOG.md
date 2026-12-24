@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Keep the media carousel in position when a swipe becomes a slide animation.
+- Use the same position for dragging and sliding the media carousel to keep it from jumping during a swipe.
 
 - Keep saved remote settings when the dashboard cannot be read. Respect owners and duplicate hashes for older Bubble pop-ups added to rooms.
 - Stop stalled Apple TV gestures from blocking later commands. Retry failed Up next lookups on the same song and report when Music Assistant takes over an Apple Music station after Sonos rejects it.

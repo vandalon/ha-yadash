@@ -151,6 +151,7 @@
     _cancelMotion() {
       const motion = this._motion;
       this._motion = null;
+      motion?.slides?.forEach(el => { el.style.transition = ""; });
       motion?.animations.forEach(animation => animation.cancel());
       this._vp.classList.remove("anim");
       this._vp.style.height = "";
@@ -276,16 +277,23 @@
       this._anim = true; this.style.display = "";
       const h0 = cur.el.offsetHeight;
       nxt.el.classList.add("peek"); const h1 = nxt.el.offsetHeight;
-      this._vp.style.height = h0 + "px"; this._vp.classList.add("anim"); this._vp.offsetHeight;
+      const slides = [cur.el, nxt.el];
+      cur.el.style.transform = `translateX(${dx}px)`;
+      nxt.el.style.transform = `translateX(${dir * W + dx}px)`;
+      this._vp.style.height = h0 + "px"; this._vp.classList.add("anim");
+      // Continue the drag on the same transform property through to its final position.
+      this._vp.offsetHeight;
+      slides.forEach(el => { el.style.transition = `transform ${MS}ms ${EASE}`; });
       this._vp.style.height = h1 + "px";
-      const a1 = cur.el.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${-dir * W}px)` }], { duration: MS, easing: EASE, fill: "forwards" });
-      const a2 = nxt.el.animate([{ transform: `translateX(${dir * W + dx}px)` }, { transform: "translateX(0)" }], { duration: MS, easing: EASE, fill: "forwards" });
-      const motion = this._motion = { animations: [a1, a2] };
+      cur.el.style.transform = `translateX(${-dir * W}px)`;
+      nxt.el.style.transform = "translateX(0)";
+      const animations = slides.flatMap(el => el.getAnimations().filter(a => a.transitionProperty === "transform"));
+      const motion = this._motion = { slides, animations };
       Promise.allSettled(motion.animations.map(a => a.finished)).then(() => {
         if (this._motion !== motion || !this.isConnected) return;
-        // Show the destination before dropping the animation's final transforms.
-        this._show(i);
+        // The inline transforms already hold the end positions when the transitions end.
         this._cancelMotion();
+        this._show(i);
         this._anim = false;
         if (after) after();
         this._sync();
