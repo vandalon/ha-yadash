@@ -1438,8 +1438,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def room_popups(rid):
         RO = R[rid]
         cards = room_cards(rid)
-        nested = [c for c in cards if c.get("card_type") == "pop-up"]
-        items = [c for c in cards if c.get("card_type") != "pop-up"]
+        # User pop-ups stay in their parent until separate_popups handles IDs, visibility and duplicate hashes.
+        def generated_popup(c):
+            return c.get("card_type") == "pop-up" and not c.get("_own")
+        nested = [c for c in cards if generated_popup(c)]
+        items = [c for c in cards if not generated_popup(c)]
         DO = RO.get("devices_order") or []   # the device tiles of different kinds, in an order of their own (edit mode drag): they exchange their own places only
         if DO:
             at_ = [j for j, c in enumerate(items) if c.get("entity") in DO and not c.get("_xg")]
@@ -2101,6 +2104,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         if p.get("_padding"): n["padding"] = p["_padding"]
         if h.startswith("#person-"): n.update(styles=POPUP_PERSON_LAND, close_button=True)   # full screen in landscape: nothing to tap beside it, so it needs the x
         if p.get("visibility"): n["visibility"] = p["visibility"]
+        if p.get("yadash_owners"): n["yadash_owners"] = p["yadash_owners"]
         restrict(n, linked_users.get(h))
         if h == "#people":
             for c in cards: restrict(c, PERSON_USERS.get(c.get("entity")))

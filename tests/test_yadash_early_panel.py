@@ -11,12 +11,16 @@ Y = ha_stub.load()
 LV = object()
 
 
+class ConfigNotFound(Exception):
+    pass
+
+
 class FakeStorage:
     saved = None   # what the dashboard storage holds (shared: one store)
 
     def __init__(self, hass, conf): self.config = conf
     async def async_load(self, force):
-        if FakeStorage.saved is None: raise RuntimeError("ConfigNotFound")
+        if FakeStorage.saved is None: raise ConfigNotFound
         return FakeStorage.saved
     async def async_save(self, cfg): FakeStorage.saved = cfg
 
@@ -26,7 +30,7 @@ async def _job(f, *a): return f(*a)
 
 def _setup(monkeypatch, saved):
     FakeStorage.saved = saved
-    monkeypatch.setitem(sys.modules, "homeassistant.components.lovelace.const", NS(LOVELACE_DATA=LV))
+    monkeypatch.setitem(sys.modules, "homeassistant.components.lovelace.const", NS(LOVELACE_DATA=LV, ConfigNotFound=ConfigNotFound))
     monkeypatch.setitem(sys.modules, "homeassistant.components.lovelace.dashboard", NS(LovelaceStorage=FakeStorage))
     panels, hass = {}, None
     calls = []

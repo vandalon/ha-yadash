@@ -84,17 +84,29 @@ class TouchSession:
         self.last_update = time.monotonic()
         self.task: Any = None
 
-    def _action(self, name: str, v: int):
+    async def _action(self, name: str, v: int):
         if self.ring:
             x, y = (Wide(c) for c in ring_point(v))
         else:
             v = Wide(clamp_coord(self.base + v - self.origin))   # virtual -> the Apple TV's touch surface
             x, y = (Wide(self.across), v) if self.axis == "y" else (v, Wide(self.across))
         _LOGGER.debug("touch %s x=%s y=%s target=%s t=%.3f", name, x, y, int(self.target), time.monotonic())   # sent to the Apple TV (debug log: custom_components.apple_tv_remote)
-        return self.atv.touch.action(x, y, self.mode(name))
+        async with asyncio.timeout(TOUCH_STOP_WAIT):
+            await self.atv.touch.action(x, y, self.mode(name))
 
     async def start(self) -> None:
-        await self._action("press", int(self.sent))   # a failure (not supported, not connected ...) shows up right here
+        try:
+            await self._action("press", int(self.sent))
+        except (Exception, asyncio.CancelledError):
+            # The device may have received the press even if the reply never arrived.
+            try:
+                await self._action("release", int(self.sent))
+            except Exception as err:
+                _LOGGER.debug("Initial touch cleanup failed: %s", err)
+            finally:
+                if self.registry.get(self.entity_id) is self:
+                    self.registry.pop(self.entity_id, None)
+            raise
         self.task = self.spawn(self._run(), "apple_tv_remote touch")
 
     def move(self, x: int) -> None:
@@ -157,8 +169,8 @@ class TouchSession:
                         self.last_update = time.monotonic()
                     else:
                         self.origin, self.base = self.sent, TOUCH_EDGE[1 if fwd else -1]
-                    await self._action("press", xi)
                     pressed = True
+                    await self._action("press", xi)
                     await asyncio.sleep(TOUCH_TICK)
         except Exception as err:   # reported to the card with its next update
             self.error = err
@@ -166,8 +178,7 @@ class TouchSession:
         finally:
             try:
                 if pressed:
-                    async with asyncio.timeout(TOUCH_STOP_WAIT):
-                        await self._action("release", int(round(self.sent)))
+                    await self._action("release", int(round(self.sent)))
             except Exception as err:
                 if self.error is None:
                     self.error = err
@@ -230,7 +241,15 @@ class KeyHold:
 
     async def start(self) -> None:
         _LOGGER.debug("key %s down", self.key)
-        await self.send(self.key, True)
+        try:
+            async with asyncio.timeout(TOUCH_STOP_WAIT):
+                await self.send(self.key, True)
+        except (Exception, asyncio.CancelledError):
+            try:
+                await self.release()
+            except Exception as err:
+                _LOGGER.debug("Initial key cleanup failed: %s", err)
+            raise
         self.task = self.spawn(self._watch(), "apple_tv_remote key hold")
 
     def keep(self) -> None:
@@ -243,7 +262,8 @@ class KeyHold:
         if self.registry.get(self.entity_id) is self:
             self.registry.pop(self.entity_id, None)
         _LOGGER.debug("key %s up", self.key)
-        await self.send(self.key, False)
+        async with asyncio.timeout(TOUCH_STOP_WAIT):
+            await self.send(self.key, False)
 
     async def _watch(self) -> None:
         while not self.done:

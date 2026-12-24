@@ -492,6 +492,10 @@ class Manager:
         return data.dashboards.get(url)
 
     async def _async_write(self, res: dict[str, Any], T: Laps | None = None) -> None:
+        from homeassistant.components.lovelace.const import ConfigNotFound
+
+        if getattr(getattr(self.hass, "config", None), "recovery_mode", False):
+            raise HomeAssistantError("Cannot write the dashboard in recovery mode")
         T = T or Laps("write", False)
         existing = await self._async_register(res["profile"]["general"]); T("register")
         if self.unloaded: return
@@ -499,7 +503,7 @@ class Manager:
         url = self.url
         try:
             cur = await existing.async_load(False)
-        except Exception:  # noqa: BLE001 - no config yet
+        except ConfigNotFound:   # first build only. Other read errors must abort the write.
             cur = None
         T("load saved")
         merge_remote_cards(cur, res["config"]); T("merge remote (loop)")   # the settings the remote cards saved stay (see engine/remote_keep.py)

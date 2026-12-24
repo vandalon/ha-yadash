@@ -759,7 +759,7 @@ class SonosFavorites extends HTMLElement {
         if (q) try { await this._ma("player_queues/play_media", { queue_id: q, media: [ctx.src.media_content_id], option: "replace", start_item: it.media_content_id }); notifyFallback(); return; } catch (e) { /* plain play below */ }
       } else if (ok && (it.kind === "station" || /:\/\/playlist\/ra\./.test(it.media_content_id || "")) && this._c.apple_music_direct !== false) try {   // also from Recent / Favorites, where a station is typed playlist   // Apple Music station (ra.*, no share link for it): its tracks from MA as song links on the Sonos itself, similar songs after them
         if (await this._station(S, it, playback)) return;
-      } catch (e) { /* Music Assistant plays the station */ }
+      } catch (e) { nativeFailed = true; }
       else if (link) try {
         const sid = (/\/song\/x\/(\d+)$/.exec(link) || [])[1];
         if (sid) playback.song(sid);

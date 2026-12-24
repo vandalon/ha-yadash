@@ -66,6 +66,7 @@ def test_a_failed_move_keeps_the_old_dashboard(monkeypatch):
 
 
 def test_default_uses_registered_address_when_requested_address_is_occupied(monkeypatch):
+    monkeypatch.setitem(sys.modules, "homeassistant.components.lovelace.const", NS(ConfigNotFound=LookupError))
     names = []
     entry = NS(data={"make_default": True})
     mgr = Y.Manager.__new__(Y.Manager)

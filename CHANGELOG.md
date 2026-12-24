@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep saved remote settings when the dashboard cannot be read. Respect owners and duplicate hashes for older Bubble pop-ups added to rooms.
+- Stop stalled Apple TV gestures from blocking later commands. Retry failed Up next lookups on the same song and report when Music Assistant takes over an Apple Music station after Sonos rejects it.
+
 - Open custom pop-ups added inside another pop-up directly by their hash, using the settings saved in YADASH. Keep custom cards with a full-width grid setting and give the compact alerts tile more room.
 - Keep the latest room card order, count each light once across nested groups, and clear stale room tile state when the integration reloads.
 - Give cars with the same name separate pop-ups. Keep charging plans and charts honest when readings are missing, calculate session timing from meter readings, and split costs at local midnight.

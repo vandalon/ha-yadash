@@ -591,6 +591,7 @@ window.__appLogoUrl = window.__appLogoUrl || (async (n) => {   // the url of an 
 class AdvancedMediaCard extends HTMLElement {
   setConfig(c) {
     if (!c.entity) throw new Error("entity required");
+    this._cancelPrefetch();
     this._config = this._base = c; this._k = null; this._cfk = null; this._nat = null;
     if (!this.shadowRoot) this._build(); else if ((c.xb_top || null) !== this._xbOn) this._xbTop();
     this._root.classList.toggle("nobg", !!c.nobg);
@@ -611,7 +612,10 @@ class AdvancedMediaCard extends HTMLElement {
       this._favShow({ ...detail.favorite });
     };
     window.addEventListener("yadash-track-favorite", this._favoriteChanged);
-    if (this._hass && this._root && !this._dl) this.hass = this._hass;
+    if (this._hass && this._root) {
+      this._dl = this._pft = null;
+      this.hass = this._hass;
+    }
     if (this._hass) this._prog();
     if (!this._ro && window.ResizeObserver && this._root) {   // the cover band depends on the card size: crop again after a resize (one frame at a time)
       let raf = 0; this._ro = new ResizeObserver(() => { const w = this._root.clientWidth; this._placeArt(); if (w === this._rw) return; this._rw = w; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (this._cropPic) this._crop(this._cropPic); }); });
@@ -671,6 +675,7 @@ class AdvancedMediaCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._cancelPrefetch();
     if (this._favoriteChanged) window.removeEventListener("yadash-track-favorite", this._favoriteChanged);
     clearTimeout(this._favRetry); this._favRequest = null; this._favUri = null; this._dl = null;
     clearInterval(this._tm); this._tm = null; if (this._ro) this._ro.disconnect();
@@ -1201,14 +1206,28 @@ class AdvancedMediaCard extends HTMLElement {
   }
   _hasApi() { return true; }   // Up next and the skip prefetch use the Music Assistant API proxy (window.maApi), which is always there; failures fall back quietly
   _pfKey(q, t) { return q + "|" + t + "|" + !!(((this._hass.states[this._xTarget()] || {}).attributes || {}).shuffle) + "|" + (QGEN.get(q) || 0); }   // the "next" list is only valid for this queue, song, shuffle state and queue version
-  _pf(a) {   // prefetch the tracks after the playing one (not for radio / the Sonos-only cards)
-    const q = a.active_queue, t = a.media_title; this._nx = null; this._qid = q;
-    if (!q || !t || !this._hasApi() || this._config.nobg || /^library:\/\/radio/.test(a.media_content_id || "")) return;
-    const ck = this._pfKey(q, t); this._pfk = ck; this._pft = t;
+  _cancelPrefetch() {
+    clearTimeout(this._pfRetry);
+    this._pfk = this._qid = this._pft = this._nx = null;
+    this._pfRequest = null;
+    this._root?.classList.remove("n");
+  }
+  _pf(a, attempt = 0) {   // prefetch the tracks after the playing one (not for radio / the Sonos-only cards)
+    this._cancelPrefetch();
+    const q = a.active_queue, t = a.media_title;
+    this._qid = q; this._pft = t;
+    if (!this._pfLive || !q || !t || !this._hasApi() || this._config.nobg || /^library:\/\/radio/.test(a.media_content_id || "")) return;
+    const ck = this._pfKey(q, t); this._pfk = ck;
+    const request = this._pfRequest = {};
+    const current = () => this.isConnected && this._pfRequest === request && this._pfKey(q, t) === ck;
     let p = NEXTC.get(ck); if (!p) { p = nextItems(this._hass, q, t); NEXTC.set(ck, p); if (NEXTC.size > 20) NEXTC.delete(NEXTC.keys().next().value); }
     p.then(l => {
       if (l === null && NEXTC.get(ck) === p) NEXTC.delete(ck);
-      if (this._pfk === ck) { this._nx = l?.length ? l : null; this._root.classList.toggle("n", !!this._nx || !!l?.station); this._srA(); }
+      if (!current()) return;
+      if (l === null && attempt < 3) {
+        this._pfRetry = setTimeout(() => { if (current()) this._pf(a, attempt + 1); }, 2000 * 2 ** attempt);
+      }
+      this._nx = l?.length ? l : null; this._root.classList.toggle("n", !!this._nx || !!l?.station); this._srA();
     });   // "n": something is queued after this track (Up next trigger / chevron only then)
   }
   _eatClick() {   // the click a touch screen sends after the tap must not land on what the tap opened (a pop-up under the finger)
@@ -1280,7 +1299,7 @@ class AdvancedMediaCard extends HTMLElement {
     }
     this._natWatch(h);
     const c = this._config, s = h.states[c.entity], cs = h.states[this._ps()] || h.states[this._ctl()] || s;
-    if (!s) { if (Object.keys(h.states).length && this._root) { this._t.textContent = "Entity not found: " + c.entity; this._s.textContent = ""; this._s.classList.add("hide"); this._root.classList.add("idle"); this._k = null; } return; }
+    if (!s) { this._cancelPrefetch(); if (Object.keys(h.states).length && this._root) { this._t.textContent = "Entity not found: " + c.entity; this._s.textContent = ""; this._s.classList.add("hide"); this._root.classList.add("idle"); this._k = null; } return; }
     let a = s.attributes || {};
     if (this._nat) a = { ...a, active_queue: "sonos:" + this._nat };   // Up next / next-track prefetch from the Sonos queue
     else if (!a.active_queue) { const mq = h.states[this._sk()]; if (mq && mq.attributes && mq.attributes.active_queue) a = { ...a, active_queue: mq.attributes.active_queue }; }   // the real Sonos entity has no queue id: take it from the Music Assistant twin
@@ -1321,8 +1340,14 @@ class AdvancedMediaCard extends HTMLElement {
     if (srs !== this._srs) { this._srs = srs; this._source(h, c, s, ca, live && !tvin && !ap); this._srcRow(); }   // only when something it depends on changed (no DOM queries on every update)
     const pos = this._positionPlayer();
     const k = [title, sub, pic, play, live, tvin, tvk, ap && ap.match, pos?.state, pos?.attributes.media_duration, pos?.attributes.media_position, pos?.attributes.media_position_updated_at].join("|");
-    if (k === this._k) return; this._k = k; this._root.classList.remove("busy", "wait");
-    if (a.media_title !== this._pt) { this._pt = a.media_title; this._skips = 0; this._pf(a); if (this._carry) { this._nx = this._carry.length ? this._carry : null; this._carry = null; this._root.classList.toggle("n", !!this._nx); } }   // until the fresh prefetch arrives, the tracks after the confirmed one
+    const prefetchChanged = a.active_queue !== this._qid || a.media_title !== this._pft || live !== this._pfLive;
+    if (k === this._k && !prefetchChanged) return;
+    this._k = k; this._root.classList.remove("busy", "wait");
+    if (prefetchChanged) {
+      this._pfLive = live;
+      this._pf(a);
+    }
+    if (a.media_title !== this._pt) { this._pt = a.media_title; this._skips = 0; if (this._carry) { this._nx = this._carry.length ? this._carry : null; this._carry = null; this._root.classList.toggle("n", !!this._nx); } }   // until the fresh prefetch arrives, the tracks after the confirmed one
     const sub2 = ap && !c.keep_name ? "" : sub; this._t.textContent = title; this._s.textContent = sub2; this._s.classList.toggle("hide", !sub2);
     this._playing = play; if (play) this._hintOnce();
     this._pp.setAttribute("d", play ? ICON.pause : ICON.play); this._ppb.setAttribute("aria-label", play ? "Pause" : "Play"); this._root.setAttribute("aria-label", title || "Media player");
