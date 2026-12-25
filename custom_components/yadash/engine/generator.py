@@ -1162,8 +1162,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             s = {"option": o, "cards": cards}
             if cards and all(c.get("type") == "conditional" for c in cards): s["when"] = [{"condition": "or", "conditions": [{"condition": "and", "conditions": c["conditions"]} for c in cards]}]
             sl.append(s)
-        vis = [w for s in sl for w in s.get("when", [])]
-        car = {"type": "custom:media-carousel", "entity": SEL, "slides": sl, "gap": 0, "grid_options": {"columns": 12}, **({"loop": False} if cfg.get("loop") is False else {}), **({"visibility": [{"condition": "or", "conditions": vis}]} if len(vis) == len(sl) else {})}
+        # Sonos is the fallback within the carousel. Keep the wrapper visible while the slides switch.
+        car = {"type": "custom:media-carousel", "entity": SEL, "slides": sl, "gap": 0, "grid_options": {"columns": 12}, **({"loop": False} if cfg.get("loop") is False else {}), **({"visibility": list(base)} if base else {})}
         rules = []   # on load: playing Apple TV, playing music (not the TV input), TV with own content, paused Apple TV, else music
         if ATV: rules.append({"option": opt_of(ATVP), "when": [{"condition": "state", "entity": ATV, "state": "playing"}]})
         rules.append({"option": mo, "when": [{"condition": "state", "entity": WS, "state": "playing"}] + ([{"condition": "state", "entity": WS, "attribute": "source", "state_not": players[W]["input"]["source"]}] if (players[W].get("input") or {}).get("source") else [])})

@@ -88,6 +88,8 @@
     static getConfigElement() { return document.createElement("media-carousel-editor"); }
     getCardSize() { return 3; }
     getGridOptions() { return { columns: 12, rows: "auto" }; }
+    // Home Assistant can briefly hide a conditional card before its select state arrives.
+    get connectedWhileHidden() { return !!this._pend; }
     setConfig(c) {
       if (!c || !Array.isArray(c.slides) || !c.slides.length) throw new Error("media-carousel: `slides` is required");
       if (this._c && JSON.stringify(this._c) === JSON.stringify(c)) return;

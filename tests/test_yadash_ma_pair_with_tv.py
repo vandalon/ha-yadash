@@ -170,6 +170,27 @@ def _home_shows(s, opts=None, **states):   # what the Home column shows for thes
     walk(T.cards(out)); return seen
 
 
+def test_select_carousel_visibility_only_tracks_home_takeover():
+    s = _with_dining(_snap(), area="dining")
+    entity = "input_select.player"
+    s["states"][entity] = T.S("Sonos", options=["Auto", "Sonos", "TV", "Apple TV"])
+    cfg = {"media": {"carousel": {"main": TRIO[0], "players": TRIO, "select_entity": entity}},
+           "rooms": {"living": {"carousel": {"players": [TRIO[0], TRIO[2], TRIO[1]]}}}}
+    out = T.gen(cfg, s)
+    [home] = [c for section in T.cards(out) for c in section["cards"] if c.get("type") == "custom:media-carousel"]
+    [room] = _carousels(T.popups(out)["#room-living"], [])
+    assert room["entity"] == entity and "visibility" not in room
+    assert all(c.get("entity") != entity for c in T._walk(home["visibility"]))
+    assert [sl["option"] for sl in home["slides"]] == ["Sonos", "Apple TV", "TV"]
+    assert [sl["option"] for sl in room["slides"]] == ["Sonos", "TV", "Apple TV"]
+    for choice in ("Sonos", "TV", "Apple TV"):
+        s["states"][entity]["state"] = choice
+        for car in (home, room):
+            assert [sl["option"] for sl in car["slides"] if all(_met(c, s["states"]) for c in sl["when"])] == [choice]
+    assert "carousel" not in _home_shows(s, cfg, eetkamer="playing", ma_eetkamer="playing")
+    assert "carousel" in _home_shows(s, cfg, eetkamer="playing", ma_eetkamer="playing", atv_woonkamer="playing")
+
+
 def test_home_falls_back_to_another_ground_floor_room_only_while_the_default_room_is_idle():
     s = _with_dining(_snap(), area="dining")
     assert options.resolve(s, {})["media"]["carousel"]["players"] == TRIO

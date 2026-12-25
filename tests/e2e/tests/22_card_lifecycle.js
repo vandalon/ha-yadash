@@ -139,7 +139,9 @@ module.exports = { name: "card-lifecycle", viewports: ["desktop"], async run(t, 
         option, when: [{ condition: "state", entity, state: option }],
       })), on_load: [{ option: "Sonos" }] });
       c.hass = state("Sonos");
-      document.body.append(c);
+      const wrapper = document.createElement("div");
+      wrapper.append(c);
+      document.body.append(wrapper);
       try {
         c._slides.forEach(s => { s.el.style.height = "80px"; });
         const old = c._slides[0].el, next = c._slides[2].el;
@@ -164,14 +166,19 @@ module.exports = { name: "card-lifecycle", viewports: ["desktop"], async run(t, 
         }
         // A layout update can arrive while the helper still reports the old slide.
         c.setConfig({ ...c._c, grid_options: { columns: 12 } });
+        // The Home Assistant card wrapper disconnects a hidden card unless it opts out.
+        wrapper.hidden = true;
+        if (!c.connectedWhileHidden) c.remove();
         c.hass = state("Sonos");
+        wrapper.hidden = false;
+        if (!c.isConnected) wrapper.append(c);
         const staysOnTV = c._cur === 2 && !!c._pend && !c._anim;
         c.hass = state("TV");
-        return continuous && staysOnTV && !c._anim && !c._pend &&
+        return continuous && staysOnTV && !c._anim && !c._pend && !c.connectedWhileHidden &&
           c._cur === 2 && requests.join() === "TV";
-      } finally { c.remove(); }
+      } finally { wrapper.remove(); }
     });
-    t.ok(swipe, "carousel swipe survives a layout update while the select helper catches up");
+    t.ok(swipe, "carousel keeps a pending swipe through layout and visibility updates");
 
     const cost = await page.evaluate(() => {
       const c = document.createElement("yadash-ev-card");
