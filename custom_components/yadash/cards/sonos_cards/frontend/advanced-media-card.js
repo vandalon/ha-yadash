@@ -267,8 +267,7 @@ const nextItems = async (h, queue, title) => {
   } catch (e) { return null; }
 };
 // centred modal dialog (own <dialog> + showModal, opened last = above any open HA dialog / pop-up / group menu; dimmed, theme colours): one at a time,
-// closes itself after 30 s. It takes its taps itself at window level (whatever holds pointer capture underneath) and nothing underneath sees them,
-// nor the click iOS synthesises after the tap (window.__amcAskUntil: other window-level handlers, e.g. the group menu, skip taps until then).
+// closes itself after 30 s. It keeps the backdrop in place through the click (including a click retargeted by pointer capture).
 const askMove = o => {
   if (document.getElementById("amc-ask")) return;
   const w = document.createElement("dialog"); w.id = "amc-ask";
@@ -276,31 +275,29 @@ const askMove = o => {
   w.innerHTML = '<style>#amc-ask::backdrop{background:transparent}</style><div class="c" style="background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color,#fff);border-radius:24px;padding:20px 22px 16px;width:min(340px,100%);max-width:100%;box-sizing:border-box;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.45);font:500 15px var(--paragraph-font-family,sans-serif)"><div class="t" style="font-size:17px;font-weight:600;margin-bottom:8px"></div><div class="x" style="font-size:14px;line-height:1.4;opacity:.75;white-space:pre-line"></div><div style="display:flex;gap:10px;justify-content:center;margin-top:18px"><button data-n style="border:0;border-radius:16px;padding:10px 18px;font:inherit;font-size:14px;cursor:pointer;background:rgba(127,127,127,.22);color:inherit;touch-action:manipulation"></button><button data-y style="border:0;border-radius:16px;padding:10px 18px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;background:var(--primary-color,#03a9f4);color:#fff;touch-action:manipulation"></button></div></div>';
   if (o.text.includes("\n•")) w.querySelector(".c").style.width = "min(560px,100%)"; w.querySelector(".t").textContent = o.title; w.querySelector(".x").textContent = o.text; w.querySelector("[data-y]").textContent = o.yes; w.querySelector("[data-n]").textContent = o.no;
   const TYPES = ["pointerdown", "pointerup", "pointercancel", "touchstart", "touchend", "mousedown", "mouseup", "click"];
-  const eat = e => { e.stopImmediatePropagation(); if (e.cancelable && e.type !== "pointerdown" && e.type !== "touchstart") e.preventDefault(); };
   let done = false, t, byKey = false;
-  const after = e => eat(e);   // after closing: the late click / mouseup of the same tap
   const close = f => {
     if (done) return; done = true; clearTimeout(t);
     TYPES.forEach(k => window.removeEventListener(k, take, true));
-    window.__amcAskUntil = Date.now() + 600;
-    ["click", "mouseup", "pointerup", "touchend"].forEach(k => window.addEventListener(k, after, true)); setTimeout(() => ["click", "mouseup", "pointerup", "touchend"].forEach(k => window.removeEventListener(k, after, true)), 600);
     try { w.close(); } catch (x) {} w.remove();
     if (!byKey) setTimeout(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; if (a && a !== document.body && a.blur) a.blur(); }, 0);   // closed by a tap: the browser hands focus back to the card (Safari draws a white ring round it); only a keyboard close keeps it
     if (f) f();
   };
-  // every tap while open: the dialog decides (pointerup acts, the rest is swallowed); keyboard Enter/Space on a button arrives as a click without a pointer
+  // The dialog owns the entire gesture. Keep the compatibility click so it can finish the tap.
   let downIn = false;
   const take = e => {
     if (!w.isConnected) { done = true; clearTimeout(t); TYPES.forEach(k => window.removeEventListener(k, take, true)); return; }   // removed from outside: step aside
-    const x = e.clientX != null ? e.clientX : (e.changedTouches && e.changedTouches[0] && e.changedTouches[0].clientX), y = e.clientY != null ? e.clientY : (e.changedTouches && e.changedTouches[0] && e.changedTouches[0].clientY);
-    const el = x != null ? document.elementFromPoint(x, y) : e.target, inCard = el && w.querySelector(".c").contains(el);
-    eat(e);
+    e.stopImmediatePropagation();
     if (e.type === "pointerdown") { downIn = true; return; }
-    const kb = e.type === "click" && e.detail === 0;   // keyboard activation
+    if (e.type === "pointercancel") downIn = false;
+    if (e.type !== "click") return;
+    e.preventDefault();
+    const kb = e.detail === 0;
     byKey = kb;
-    if (e.type !== "pointerup" && !kb) return;
     if (!downIn && !kb) return; downIn = false;
-    const b = kb ? e.target.closest && e.target.closest("button") : el && el.closest && el.closest("button");
+    const el = kb ? e.target : document.elementFromPoint(e.clientX, e.clientY);
+    const inCard = w.querySelector(".c").contains(el);
+    const b = inCard && el.closest?.("button");
     if (b && b.hasAttribute("data-y")) close(o.ok);
     else if (b && b.hasAttribute("data-n")) close();
     else if (!inCard) close();   // backdrop = Not now
@@ -1231,8 +1228,12 @@ class AdvancedMediaCard extends HTMLElement {
     });   // "n": something is queued after this track (Up next trigger / chevron only then)
   }
   _eatClick() {   // the click a touch screen sends after the tap must not land on what the tap opened (a pop-up under the finger)
-    const eat = ev => { ev.stopImmediatePropagation(); ev.preventDefault(); off(); }, off = () => { clearTimeout(t); window.removeEventListener("click", eat, true); }, t = setTimeout(off, 450);
+    const eat = ev => { ev.stopImmediatePropagation(); ev.preventDefault(); off(); };
+    const down = ev => { if (ev.isPrimary) off(); };
+    const off = () => { clearTimeout(t); window.removeEventListener("click", eat, true); window.removeEventListener("pointerdown", down, true); };
+    const t = setTimeout(off, 450);
     window.addEventListener("click", eat, true);
+    window.addEventListener("pointerdown", down, true);
   }
   _hintOnce() {   // once per browser: the first playing player card on screen is dimmed with a hint that an empty spot opens the remote or the music library; OK closes it for good (owner's approved mockup, 2026-12-10)
     if (window.__amcHint || this._vis !== true || !this._root || this._root.classList.contains("mini") || this._root.clientHeight < 100) return;

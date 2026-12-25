@@ -26,7 +26,8 @@ export function start(api) {
   on("wa-after-hide", (e) => { const n = dd(e); if (n) open.delete(n); });
   const live = () => { for (const n of [...open]) if (!n.isConnected || !(n.open || n.hasAttribute("open"))) open.delete(n); return open.size; };
   const down = (e) => {
-    if (guard && Date.now() < guard) { api.stopAll(e); return; }
+    if (e.isPrimary === false && guard && Date.now() < guard) { api.stopAll(e); return; }
+    guard = 0;   // a fresh press after a cancel or scroll has no compatibility click from the old tap
     if (!open.size || !live()) return;
     const path = e.composedPath();
     if ([...open].some((n) => path.includes(n))) return;   // a tap in the list itself (a choice, its scroll bar) or on its own field

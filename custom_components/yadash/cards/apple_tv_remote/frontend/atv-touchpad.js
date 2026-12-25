@@ -1147,15 +1147,15 @@ button[hidden]{display:none !important}
       p.arm = () => { clearTimeout(p.t); p.t = setTimeout(() => this._volClose(), 5000); };
       let y0 = 0, p0 = 0, out = false, tick = -1;
       el.onpointerdown = ev => {
-        ev.preventDefault(); ev.stopPropagation();
-        if (!ev.composedPath().includes(bar)) { out = true; return; }   // beside the bar: closes on release
-        out = false; p.drag = true; clearTimeout(p.t); y0 = ev.clientY; p0 = p.cur; try { bar.setPointerCapture(ev.pointerId); } catch (x) {}
+        ev.preventDefault(); ev.stopPropagation(); clearTimeout(p.t);
+        if (!ev.composedPath().includes(bar)) { out = true; return; }   // close after the tap's click
+        out = false; p.drag = true; y0 = ev.clientY; p0 = p.cur; try { bar.setPointerCapture(ev.pointerId); } catch (x) {}
       };
       el.onpointermove = ev => { if (!p.drag) return; ev.preventDefault(); set(p0 + (y0 - ev.clientY) / bar.getBoundingClientRect().height);
         const pc = Math.round(p.cur * 100); if (pc !== tick && pc % 5 === 0) this._buzz(); tick = pc; };   // a light tick every 5 %
-      el.onpointerup = el.onpointercancel = ev => { ev.preventDefault(); ev.stopPropagation(); if (p.drag) { p.drag = false; set(p.cur, true); p.arm(); } else if (out) { out = false; this._volClose(); } else p.arm(); };
-      el.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); };
-      ["touchstart", "touchmove", "touchend"].forEach(t => el.addEventListener(t, ev => { ev.stopPropagation(); if (t !== "touchstart") ev.preventDefault(); }, { passive: false }));   // never reaches pop-up / page gestures
+      el.onpointerup = el.onpointercancel = ev => { ev.preventDefault(); ev.stopPropagation(); if (ev.type === "pointercancel") out = false; if (p.drag) { p.drag = false; set(p.cur, true); } p.arm(); };
+      el.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); if (out && ev.target === el) this._volClose(); out = false; };
+      ["touchstart", "touchmove", "touchend"].forEach(t => el.addEventListener(t, ev => { ev.stopPropagation(); if (t === "touchmove" || (t === "touchend" && !out)) ev.preventDefault(); }, { passive: false }));   // keep the backdrop click, block page gestures
       let wT;   // mouse wheel / trackpad scroll sets the volume, as in the media player card: up = louder, about 2 % per wheel notch; the final level goes 400 ms after the last scroll
       el.addEventListener("wheel", ev => {
         ev.preventDefault(); ev.stopPropagation(); if (p.drag) return;
@@ -1168,10 +1168,10 @@ button[hidden]{display:none !important}
     p.el.querySelector(".n").textContent = (s && s.attributes.friendly_name) || this._volEnt();
     p.draw(this._volLevel() || 0); clearTimeout(p.hideT);
     try { if (!p.el.matches(":popover-open")) p.el.showPopover(); } catch (x) {}
-    p.el.style.opacity = "1"; p.open = true; p.arm();
+    p.el.style.opacity = "1"; p.el.style.pointerEvents = ""; p.open = true; p.arm();
   }
   _volClose() {
-    const p = this._vp; if (!p || !p.open) return; p.open = false; p.drag = false; clearTimeout(p.t); p.el.style.opacity = "0";
+    const p = this._vp; if (!p || !p.open) return; p.open = false; p.drag = false; clearTimeout(p.t); p.el.style.opacity = "0"; p.el.style.pointerEvents = "none";
     p.hideT = setTimeout(() => { try { if (!p.open && p.el.matches(":popover-open")) p.el.hidePopover(); } catch (x) {} }, 400);   // fades out, then leaves the top layer
   }
   _vsOn() { return this._c.volume !== false && this._sliderOn() && this._volLevel() !== null; }   // the slider button is what shows now (setting on and the player reports a level)

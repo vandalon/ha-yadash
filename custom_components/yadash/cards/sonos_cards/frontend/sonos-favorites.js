@@ -151,6 +151,50 @@ const sfPlayed = add => {   // only the new plays go to the server, merged into 
   return h;
 };
 window.__sfPop = window.__sfPop || (el => { for (let n = el; n; n = n.parentNode || n.host) if (n.localName === "popup-card") return n; return null; });   // the pop-up an element lives in (shared by sonos-favorites, sonos-loading, tts-pill)
+// The search and its item menus share the same outside gesture. The newest visible layer owns it.
+const sfTapLayers = new Set();
+let sfTapListening = false, sfPress = null;
+function sfTapLayer(owner, panel, dismiss) {
+  const layer = { owner, panel, dismiss };
+  sfTapLayers.add(layer);
+  if (!sfTapListening) {
+    sfTapListening = true;
+    const behaviour = window.__yadash?.behaviour;
+    for (const type of ["pointerdown", "pointerup", "pointercancel", "mousedown", "mouseup", "touchstart", "touchmove", "touchend", "touchcancel", "click", "contextmenu", "wheel"]) {
+      if (behaviour) behaviour.listen(type, sfOutsideTap, { first: true, passive: false });
+      else window.addEventListener(type, sfOutsideTap, { capture: true, passive: false });
+    }
+  }
+  return () => sfTapLayers.delete(layer);
+}
+function sfOutsideTap(e) {
+  if (!sfTapLayers.size && !sfPress) return;
+  const path = e.composedPath();
+  let layer = null;
+  for (const entry of sfTapLayers) {
+    if (!entry.panel.isConnected) sfTapLayers.delete(entry);
+    else if (sfShown(entry.owner) && entry.panel.getClientRects().length && getComputedStyle(entry.panel).visibility === "visible") layer = entry;
+  }
+  // An edit dialog or another top-layer popover can sit over the room.
+  if (layer && !path.includes(layer.panel) && path.some(n => n.matches?.("[popover],dialog[open],ha-more-info-dialog"))) layer = null;
+  const outside = layer && !path.includes(layer.panel);
+  if (e.type === "pointerdown" && e.isPrimary) sfPress = layer ? { layer, outside, cancelled: false } : null;
+  if ((e.type === "pointercancel" || e.type === "touchcancel") && sfPress) sfPress.cancelled = true;
+  if (e.type === "click") {
+    const press = sfPress;
+    sfPress = null;
+    const pointerClick = e.detail > 0;
+    // Keep an opening press (e.g. a held tile) from clicking the new layer. A fresh pointerdown always starts over.
+    if (!outside && !(pointerClick && (press?.outside || (layer && press?.layer !== layer)))) return;
+    e.stopImmediatePropagation(); e.__ydStop = true; e.preventDefault();
+    if (outside && press?.layer === layer && press.outside && !press.cancelled && pointerClick) layer.dismiss();
+    return;
+  }
+  if (!outside && (e.type === "wheel" || !sfPress?.outside)) return;
+  e.stopImmediatePropagation(); e.__ydStop = true;
+  // Leave tap synthesis intact. The browser's final click is caught above before dismissing.
+  if (["mousedown", "touchmove", "contextmenu", "wheel"].includes(e.type)) e.preventDefault();
+}
 window.__sfca = window.__sfca || (it => {   // cover for an item without one: the iTunes lookups already cached in localStorage, so a re-render shows it at once instead of placeholder -> cover flashes
   if (it.thumbnail || (it.kind !== "album" && it.kind !== "track")) return it.thumbnail;
   const C = SonosFavorites._art || (SonosFavorites._art = JSON.parse(localStorage.getItem("sf_art3") || "{}")), n = x => String(x || "").toLowerCase().replace(/æ/g, "ae").replace(/\(.*?\)|\[.*?\]|[^a-z0-9]/g, ""), a = n(String(it.sub || "").split(" · ")[0]), w = n(it.title);
@@ -242,7 +286,9 @@ class SonosFavorites extends HTMLElement {
   _fget() { return window.__sfStore.get("list") || null; }   // remembered list (Recent / Top picks / ...), per user: same on every player
   getCardSize() { return 4; }
   // fit: the page itself does not scroll; the grid takes exactly what is left of the pop-up (viewport - grid top - pop-up bottom gap) and scrolls inside
-  connectedCallback() { (SonosFavorites._all = SonosFavorites._all || new Set()).add(this); this._fit = () => { if (!this.getClientRects().length) return; const g = this._root && this._root.querySelector(".g"); if (!g) return; const top = g.getBoundingClientRect().top; let lim = innerHeight, gap = 24;
+  connectedCallback() { (SonosFavorites._all = SonosFavorites._all || new Set()).add(this);
+    const search = this._root?.querySelector(".sfs"); if (search) this._stopSearchTap = sfTapLayer(this, search, () => this._closeSearch());
+    this._fit = () => { if (!this.getClientRects().length) return; const g = this._root && this._root.querySelector(".g"); if (!g) return; const top = g.getBoundingClientRect().top; let lim = innerHeight, gap = 24;
     const cs = getComputedStyle(this), room = parseFloat(cs.getPropertyValue("--popup-card-room"));
     if (isFinite(room)) {   // in a popup-card: the list grows by the room the pop-up still has (it grows with the list up to its max height; short lists = a lower pop-up)
       if (!this.getClientRects().length) return;   // pop-up closed
@@ -255,7 +301,7 @@ class SonosFavorites extends HTMLElement {
     }
     if (top <= 0 || top > lim - 100) return; g.style.maxHeight = Math.max(120, lim - top - gap) + "px"; }; this._fitE = () => { cancelAnimationFrame(this._fitR); this._fitR = requestAnimationFrame(() => this._fit()); };   // no polling: the card resizing (opened, re-rendered, grid fitted), the window resizing and the pop-up's own event re-fit it
     this._fitO = typeof ResizeObserver === "function" ? new ResizeObserver(this._fitE) : null; if (this._fitO) this._fitO.observe(this); window.addEventListener("popup-card-room", this._fitE); window.addEventListener("resize", this._fitE); this._fitE(); }
-  disconnectedCallback() { this._dsw?.(); this._dsw = null; cancelAnimationFrame(this._fitR); if (this._fitO) this._fitO.disconnect(); window.removeEventListener("popup-card-room", this._fitE); window.removeEventListener("resize", this._fitE); if (SonosFavorites._all) SonosFavorites._all.delete(this); }
+  disconnectedCallback() { this._stopSearchTap?.(); this._closeItemMenu?.(); cancelAnimationFrame(this._fitR); if (this._fitO) this._fitO.disconnect(); window.removeEventListener("popup-card-room", this._fitE); window.removeEventListener("resize", this._fitE); if (SonosFavorites._all) SonosFavorites._all.delete(this); }
   set hass(h) {
     window.yadashArt.init(h);   // the album art cache key, once per page
     const previous = this._h;
@@ -952,6 +998,7 @@ class SonosFavorites extends HTMLElement {
       ...(change.vw2 ? { vw2: { ...sfObject(old?.vw2), ...change.vw2 } } : {})
     }));
   }
+  _closeSearch() { this._s = false; this._keep(); this._render(); }
   _sShell() {
     const r = this._root; if (r.querySelector(".q")) return;
     if (this._sv === undefined) { try { const p = window.__sfStore.get("prefs") || {}; this._sv = p.sv || "all"; this._st = p.st || "artist"; this._vw = p.vw2 && typeof p.vw2 === "object" ? p.vw2 : {}; } catch (e) { this._sv = "all"; } }
@@ -963,24 +1010,22 @@ class SonosFavorites extends HTMLElement {
     q.oninput = () => { this._rc = false; this._q = q.value; this._nav = []; clearTimeout(this._qt); this._qt = setTimeout(() => this._doSearch(), 450); };
     q.onkeydown = e => { if (e.key === "Enter") { clearTimeout(this._qt); this._doSearch(); q.blur(); } };
     const goBack = this._goBack = () => { if ((this._nav || []).length) { const tp = this._nav.pop(); this._sl = false; if (tp.direct && !this._nav.length) { this._s = false; this._keep(); this._render(); return; } this._ry = tp.from || 0; this._sRes(); }   // opened straight from the home grid: back returns there; the list behind comes back at its scroll position
-      else { this._s = false; this._keep(); this._render(); } };
+      else this._closeSearch(); };
     r.querySelector("[data-back]").onclick = goBack;
     const card = r.querySelector("ha-card");   // swipe sideways (either way) = back; the card follows the finger, slides out on release and the previous view slides back in (the pop-up's own side swipe is skipped while a search is open, see tv-touchpad.js)
-    const swipeBack = (host, skip) => {
+    if (this.isConnected) this._stopSearchTap = sfTapLayer(this, card, () => this._closeSearch());
+    const swipeBack = () => {
       let x0 = null, y0 = 0, drag = false;
       const set = (dx, ms) => { card.style.transition = ms ? `transform ${ms}ms ease-out, opacity ${ms}ms ease-out` : "none"; card.style.transform = dx ? `translateX(${dx}px)` : ""; card.style.opacity = dx ? String(Math.max(.25, 1 - Math.abs(dx) / 320)) : ""; };
       const reset = () => { if (drag) set(0, 180); drag = false; x0 = null; };
       const o = { capture: true, passive: true };
-      const fn = [e => { x0 = !this._s || !sfShown(this) || e.touches.length !== 1 || skip(e.composedPath()) ? null : e.touches[0].clientX; y0 = e.touches[0].clientY; drag = false; },
+      const fn = [e => { const skip = e.composedPath().some(n => n.localName === "input" || n.matches?.(".bar,.vs2")); x0 = !this._s || !sfShown(this) || e.touches.length !== 1 || skip ? null : e.touches[0].clientX; y0 = e.touches[0].clientY; drag = false; },
         e => { if (x0 == null) return; const t = e.touches[0], dx = t.clientX - x0, dy = t.clientY - y0; if (!drag && Math.abs(dx) > 12 && Math.abs(dx) > 1.5 * Math.abs(dy)) drag = true; if (drag) set(dx * .85, 0); },
         e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = Math.abs(e.changedTouches[0].clientY - y0), go = drag && this._s && Math.abs(dx) > 70 && dy < 60; x0 = null; if (!go) return reset(); drag = false; haptic(); const dir = dx < 0 ? -1 : 1; set(dir * innerWidth * .7, 140); setTimeout(() => { if (!sfShown(this) || !card.isConnected) return; goBack(); set(-dir * 36, 0); requestAnimationFrame(() => requestAnimationFrame(() => set(0, 200))); }, 140); },
         reset];
-      ["touchstart", "touchmove", "touchend", "touchcancel"].forEach((n, i) => host.addEventListener(n, fn[i], o));
-      return () => ["touchstart", "touchmove", "touchend", "touchcancel"].forEach((n, i) => host.removeEventListener(n, fn[i], o));
+      ["touchstart", "touchmove", "touchend", "touchcancel"].forEach((n, i) => card.addEventListener(n, fn[i], o));
     };
-    swipeBack(card, path => path.some(n => n.localName === "input" || (n.classList && n.classList.contains("bar"))));
-    if (this._dsw) this._dsw();   // outside the card (empty pop-up area below a short card) works too; replace the previous shell's listeners
-    this._dsw = swipeBack(document, path => path.includes(card) || path.some(n => n.localName === "input"));
+    swipeBack();
     r.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { this._rc = false; this._st = b.dataset.k; this._savePrefs({ st: this._st }); r.querySelectorAll("[data-k]").forEach(x => x.classList.toggle("on", x === b)); if ((this._q || "").trim().length >= 1 || (this._sv && this._sv !== "all") || this._st === "station") this._doSearch(); else this._sRes(); });   // a type picked: search only that type
     let vy0 = null, vx0 = 0, vdrag = false;   // swipe down = close the search: the card follows the finger and slides away on release (also from the search field; on the result list only while it is scrolled to the top); touchstart stops here so Bubble Card's slide-to-close (on the pop-up) never sees it
     const vset = (dy, ms) => { card.style.transition = ms ? `transform ${ms}ms ease-out, opacity ${ms}ms ease-out` : "none"; card.style.transform = dy ? `translateY(${dy}px)` : ""; card.style.opacity = dy ? String(Math.max(.3, 1 - dy / 500)) : ""; };
@@ -1162,45 +1207,37 @@ class SonosFavorites extends HTMLElement {
       setTimeout(() => { const o = this._root.querySelector(".vs2"); if (o) o.remove(); }, 600);
     } catch (e) { set("Failed: " + String(e.message || e).slice(0, 60)); }
   }
+  _showItemMenu(card, menu) {
+    this._closeItemMenu?.();
+    card.appendChild(menu);
+    const stop = sfTapLayer(this, menu.querySelector(".vp"), () => this._closeItemMenu());
+    this._closeItemMenu = () => { stop(); menu.remove(); this._closeItemMenu = null; };
+  }
   _vsheet(it) {   // every version of a merged item (Local, Apple Music, an upload, ...): tap one to open / play exactly that one
     const c = this._root.querySelector(".sfs"); if (!c) return;
-    const old = c.querySelector(".vs2"); if (old) old.remove();
     const esc = sfQ, lab = v => [...new Set((v.maps || []).map(m => /^filesystem/.test(m.d) ? "Local" : m.d === "apple_music" ? (/^l\./.test(m.i) ? "Apple Music (upload)" : "Apple Music") : this._svc(m.d)))].join(" + ") || "Version";
     const el = document.createElement("div"); el.className = "vs2";
     el.innerHTML = `<div class="vp"><div class="vh"><span>${esc(it.title)}</span><button class="chip ic" data-x><ha-icon icon="mdi:close"></ha-icon></button></div>` + ((it.vers || []).length > 1 ? it.vers : []).map((v, n) => `<div class="vr" data-n="${n}"><div class="vl"><b>${esc(lab(v))}${n === 0 ? '<em class="df">Default</em>' : ""}</b><small>${esc([v.sub !== "Artist" ? v.sub : "", v.yr, v.at && v.at !== "album" ? v.at : ""].filter(Boolean).join(" · "))}</small></div><b class="p" data-pp="${n}"><ha-icon icon="mdi:play"></ha-icon></b></div>`).join("") + (["album", "artist"].includes(it.kind) ? `<div class="vr" data-rf><div class="vl"><b>Refresh artwork</b><small>Fetch the cover again in Music Assistant</small></div><ha-icon icon="mdi:refresh"></ha-icon></div>` : "") + "</div>";
     el.onclick = ev => {
       const x = ev.target.closest("[data-x]"), r = ev.target.closest(".vr");
       if (r && r.hasAttribute("data-rf")) { haptic(); return this._refreshArt(it, r); }
-      if (x || !r) { if (x || ev.target === el) el.remove(); return; }
-      const v = it.vers[+r.dataset.n]; haptic(); el.remove();
+      if (x || !r) { if (x) this._closeItemMenu(); return; }
+      const v = it.vers[+r.dataset.n]; haptic(); this._closeItemMenu();
       if (ev.target.closest("[data-pp]") || v.kind === "track" || v.kind === "station") this._play(v); else this._open(v);
     };
-    c.appendChild(el);
-    const t0 = Date.now(), away = ev => {   // a tap anywhere outside the sheet closes it (and goes no further); the click that ends a long press is ignored
-      if (!el.isConnected) return c.removeEventListener("click", away, true);
-      if (Date.now() - t0 < 700 || ev.composedPath().includes(el)) return;
-      el.remove(); ev.stopPropagation(); ev.preventDefault(); c.removeEventListener("click", away, true);
-    };
-    c.addEventListener("click", away, true);
+    this._showItemMenu(c, el);
   }
   _pmenu(it) {   // Music Assistant play options for one item: the same five as the Music Assistant app (play / play next / add, keeping or replacing the queue)
     const c = this._root.querySelector(".sfs") || this._root.querySelector("ha-card"); if (!c) return;
-    const old = c.querySelector(".vs2"); if (old) old.remove();
     const O = [["play", "mdi:play-circle-outline", "Play now (keep queue)"], ["next", "mdi:skip-next-circle-outline", "Play next (keep queue)"], ["add", "mdi:playlist-plus", "Add to the queue"], ["replace", "mdi:play-circle-outline", "Play now (replace queue)"], ["replace_next", "mdi:skip-next-circle-outline", "Play next (replace queue)"]];
     const el = document.createElement("div"); el.className = "vs2";
     el.innerHTML = `<div class="vp"><div class="vh"><span>${sfQ(it.title)}</span><button class="chip ic" data-x><ha-icon icon="mdi:close"></ha-icon></button></div>` + O.map(([o, i, t]) => `<div class="vr" data-o="${o}"><ha-icon icon="${i}"></ha-icon><div class="vl"><b>${t}</b></div>${o === "replace" ? `<ha-icon icon="mdi:check"></ha-icon>` : ""}</div>`).join("") + `</div>`;   // the check marks what a plain tap does
     el.onclick = ev => {
       const x = ev.target.closest("[data-x]"), r = ev.target.closest(".vr");
-      if (x || !r) { if (x || ev.target === el) el.remove(); return; }
-      haptic(); el.remove(); this._enq(it, r.dataset.o);
+      if (x || !r) { if (x) this._closeItemMenu(); return; }
+      haptic(); this._closeItemMenu(); this._enq(it, r.dataset.o);
     };
-    c.appendChild(el);
-    const t0 = Date.now(), away = ev => {   // a tap anywhere outside the sheet closes it; the click that ends a long press is ignored
-      if (!el.isConnected) return c.removeEventListener("click", away, true);
-      if (Date.now() - t0 < 700 || ev.composedPath().includes(el)) return;
-      el.remove(); ev.stopPropagation(); ev.preventDefault(); c.removeEventListener("click", away, true);
-    };
-    c.addEventListener("click", away, true);
+    this._showItemMenu(c, el);
   }
   async _enq(it, option) {   // play an item through the queue of the Music Assistant player with one of its enqueue options
     const toast = message => this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
@@ -1309,6 +1346,8 @@ class SonosFavorites extends HTMLElement {
     if (!this._restored) { this._restored = true; const m = SonosFavorites._mem; if (m?.key === this._ck()) { const { key, ...state } = m; Object.assign(this, state); } }
     this._sigS();
     if (this._s) return this._sShell();
+    this._stopSearchTap?.(); this._stopSearchTap = null;
+    this._closeItemMenu?.();
     const r = this._root, items = this._items || [];
     if (this._f === "all" && (this._groups || []).length) this._f = this._groups[0];   // no "All" chip any more
     if ((this._groups || []).length && !this._groups.includes(this._f)) this._f = this._groups[0];   // a remembered chip that is not there (any more): the first one, not an empty list

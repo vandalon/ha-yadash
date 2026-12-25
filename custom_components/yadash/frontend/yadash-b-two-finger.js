@@ -232,6 +232,7 @@ export function start(api) {
   };
 
   const onStart = ev => {
+    if (g || busy) { eat(ev); return; }
     if (ev.touches.length !== 2 || skip(ev)) { return; }
     const tt = ev.touches, near = Math.hypot(tt[1].clientX - tt[0].clientX, tt[1].clientY - tt[0].clientY) < CLOSE;
     if (near) {   // fingers close together: drag up / down = brightness of the light(s) the same rules pick
@@ -283,7 +284,7 @@ export function start(api) {
     showHud(hass().states[main].attributes.friendly_name || main, v * 100, g.total);
     send(false);
   };
-  // After a dial or light slider nothing under the fingers reacts (tap, click, long press) until 0.1 s after the last finger lifts.
+  // Catch compatibility events after the last finger lifts. The next physical press starts a new gesture.
   let busy = false, quietUntil = 0;
   const eat = ev => { if (ev.cancelable) ev.preventDefault(); api.stopAll(ev); };
   const onEnd = ev => {
@@ -306,7 +307,10 @@ export function start(api) {
 
   const opt = { passive: false };   // these may cancel the touch (only while a dial or light slider runs)
   offs.push(api.listen("touchstart", onStart, opt), api.listen("touchmove", onMove, opt), api.listen("touchend", onEnd, opt), api.listen("touchcancel", onEnd, opt));
-  ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "contextmenu"].forEach(t => offs.push(api.listen(t, ev => { if (g || busy || performance.now() < quietUntil) eat(ev); }, opt)));   // the quiet time above
+  ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "contextmenu"].forEach(t => offs.push(api.listen(t, ev => {
+    if (t === "pointerdown" && ev.isPrimary && !g && !busy) quietUntil = 0;
+    if (g || busy || performance.now() < quietUntil) eat(ev);
+  }, opt)));
   // HA's long-press indicator (<action-handler>, one per page) draws an unclipped circle under the finger. With two fingers
   // down it can start two hold timers and lose one, which then fires after release and leaves the circle stuck. Once no
   // finger is on the screen, stop it (again a bit later, for a timer that fires late) unless a new touch has begun.

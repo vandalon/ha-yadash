@@ -1,22 +1,29 @@
-// node e2e/run.js [--only name,name] [--vp phone|desktop]   writes results/<stamp>/ and exits 1 on a NEW failure
-const fs = require("fs"), path = require("path"); const L = require("./lib"); const PG = require("./progress");
-const arg = (n) => {
-  const i = process.argv.indexOf(n);
-  if (i < 0) return null;
-  const value = process.argv[i + 1];
-  if (!value || value.startsWith("--")) throw new Error(n + " requires a value");
-  return value;
-};
-const selection = arg("--only"), only = selection === null ? [] : selection.split(","), onlyVp = arg("--vp");
+// node tests/e2e/run.js [--only name,name] [--vp phone|desktop]
+const fs = require("fs"), path = require("path");
 const OUT = process.env.RESULTS_DIR || path.join(process.env.YADASH_DEMO_HOME || path.join(require("os").homedir(), "yadash-demo"), "results", new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19));
 const known = fs.existsSync(path.join(__dirname, "known-issues.txt")) ? fs.readFileSync(path.join(__dirname, "known-issues.txt"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : [];
 const isKnown = (name, c) => known.find((k) => (name + " " + c.msg + " " + c.info).includes(k));
 const status = (c) => c.skip ? "SKIP" : c.ok ? "PASS" : c.known ? "KNOWN" : "FAIL";
 (async () => {
+  const args = process.argv.slice(2), options = new Map();
+  for (let i = 0; i < args.length; i += 2) {
+    const option = args[i], value = args[i + 1];
+    if (!["--only", "--vp"].includes(option)) throw new Error("Unknown option: " + option);
+    if (options.has(option)) throw new Error("Duplicate option: " + option);
+    if (!value || value.startsWith("--")) throw new Error(option + " requires a value");
+    options.set(option, value);
+  }
+  const only = options.has("--only") ? options.get("--only").split(",") : [];
+  const onlyVp = options.get("--vp");
+  if (onlyVp && !["phone", "desktop"].includes(onlyVp)) throw new Error("Unknown viewport: " + onlyVp);
+  const haUrl = process.env.HA_URL;
+  if (!only.length && (!haUrl || new URL(haUrl).port === "8124")) {
+    throw new Error("Use --only name[,name] on the shared demo, or set HA_URL to a separate worker.");
+  }
+  const L = require("./lib"), PG = require("./progress");
   const available = fs.readdirSync(path.join(__dirname, "tests")).filter((f) => f.endsWith(".js")).sort().map((f) => require("./tests/" + f));
   const unknown = only.filter((name) => !available.some((tc) => tc.name === name));
   if (unknown.length) throw new Error("Unknown browser tests: " + unknown.join(", "));
-  if (onlyVp && !["phone", "desktop"].includes(onlyVp)) throw new Error("Unknown viewport: " + onlyVp);
   const tests = available.filter((x) => !only.length || only.includes(x.name));
   const plan = tests.flatMap((tc) => tc.viewports.filter((v) => !onlyVp || v === onlyVp).map((v) => tc.name + "/" + v));
   if (!plan.length) throw new Error("No browser tests match the selected filters");

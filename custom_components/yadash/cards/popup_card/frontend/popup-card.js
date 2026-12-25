@@ -232,8 +232,15 @@
       this._ph.querySelector("button").onclick = () => this.open();
       this._close.onclick = e => { e.stopPropagation(); this.close(); };
       // tap outside closes, but only a press that STARTED on the backdrop: a card that opens the pop-up on pointerup gets the browser's click afterwards, on the backdrop that is now under the finger (iOS: opened and closed at once)
-      this._bd.addEventListener("pointerdown", () => { this._bdDown = performance.now() - (this._openedAt || 0) > 250; });
-      this._bd.addEventListener("click", () => { const ok = this._bdDown; this._bdDown = false; if (ok && this._c.close_on_backdrop !== false) this.close(); });
+      this._bd.addEventListener("pointerdown", e => { this._bdDown = e.isPrimary; });
+      this._bd.addEventListener("pointercancel", () => { this._bdDown = false; });
+      this._bd.addEventListener("click", e => {
+        e.stopPropagation();
+        const ok = this._bdDown; this._bdDown = false;
+        if (!ok || this._c.close_on_backdrop === false) return;
+        this._bd.style.pointerEvents = "none"; this._panel.inert = true;
+        this.close();
+      });
       this._bd.addEventListener("wheel", e => e.preventDefault(), { passive: false });
       this._wireMove(); this._wireTouch();
       this._ro = new ResizeObserver(() => { if (this._open && this._panel.classList.contains("win") && !this._panel.classList.contains("moving")) this._applyPos(); });   // content grew / shrank: keep it on screen
@@ -382,7 +389,7 @@
       p.classList.toggle("nogrip", ng);
       if (ng) { const bs = getComputedStyle(this._body), gap = auto ? Math.max(0, 12 - (parseFloat(bs.paddingTop) || 0)) + "px" : typeof ts === "number" || /^\d+$/.test(String(ts)) ? ts + "px" : String(ts);
         this.style.setProperty("--popup-card-top-space", gap); } else this.style.removeProperty("--popup-card-top-space");
-      if (inl) { p.hidden = false; this._bd.hidden = true; } else if (!this._open) p.hidden = true;
+      if (inl) { p.hidden = false; p.inert = false; this._bd.hidden = true; } else if (!this._open) p.hidden = true;
       if (sheet || inl) p.style.translate = ""; else if (this._open) this._applyPos();
     }
     // the card itself takes no room in the dashboard: its grid cell is taken out of the flow (in edit mode it shows a placeholder instead)
@@ -507,6 +514,7 @@
       if (cb) this._grid.style.setProperty("--ha-card-background", cb); else this._grid.style.removeProperty("--ha-card-background");
       if (this._grid.parentNode !== this._body) this._body.appendChild(this._grid);
       this._applyWidth(); this._mode(); this._bd.hidden = false; this._panel.hidden = false; this._body.scrollTop = 0;
+      this._bd.style.pointerEvents = ""; this._panel.inert = false;
       const sheet = this._panel.classList.contains("sheet"), W = innerWidth + 40;
       this._panel.style.transform = ""; this._panel.style.opacity = "";
       if (!sheet) this._applyPos();
@@ -549,7 +557,10 @@
       this._cancelMove();
       const seq = ++this._seq; this._open = false; this._g = null;
       const sheet = this._panel.classList.contains("sheet"), W = innerWidth + 40, swiped = !!this._swipeOut; this._swipeOut = false;
-      if (kind.swap || kind.stack) run(this._bd, { opacity: "0" }, 0); else run(this._bd, { opacity: "0" }, 220, "ease-in");
+      if (kind.swap || kind.stack) {
+        this._bd.style.pointerEvents = "none"; this._panel.inert = true;
+        run(this._bd, { opacity: "0" }, 0);
+      } else run(this._bd, { opacity: "0" }, 220, "ease-in");
       const p = kind.swap ? run(this._panel, { transform: `translateX(${-kind.swap * W}px)` }, 380, EASE)
         : sheet ? run(this._panel, { transform: "translateY(105%)" }, 230, "ease-in")
           : swiped ? run(this._panel, { transform: `translateY(${innerHeight}px)`, opacity: "1" }, 260, "ease-in")   // window swiped down: off the bottom, like the phone sheet

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Close only the top pop-up on an outside tap and keep that tap from activating controls underneath. This includes music search and the Apple TV and LG volume controls.
+- Add desktop Chromium and iPhone WebKit pop-up fixtures and make the install, upgrade and device checks explicit for each release.
+
 - Keep the Home carousel visible when a location-based player points to a missing entity.
 - Use the same position for dragging and sliding the media carousel to keep it from jumping during a swipe.
 - Keep the selected slide when the carousel layout updates during a swipe.

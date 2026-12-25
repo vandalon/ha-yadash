@@ -2,7 +2,7 @@
 
 The demo is a Home Assistant container at http://localhost:8124 (user `demo`). `up.sh` builds or starts it. `update.sh` installs YADASH from a branch or a checkout. `reset.sh` returns it to the clean test state.
 
-For beta checks on a fresh worker, set `YADASH_INSTANCE` to an unused worker number and `YADASH_BETA_FIXTURES=1` before the first `up.sh`. This adds the Office light group, domain tabs, a main music player, cars and energy prices. Keep both variables set for the browser checks. The snapshot predates the extra cars and energy data.
+For release checks on a fresh worker, set `YADASH_INSTANCE` to an unused worker number and `YADASH_BETA_FIXTURES=1` before the first `up.sh`. This adds the Office light group, domain tabs, a main music player, cars and energy prices. Keep both variables set for the browser checks. Follow the [release checklist](../CHECKLIST.md#shared-demo) for shared demo backup and restore.
 
 The demo loads the Apple TV and LG webOS touchpads with simulated sources. It does not pair with a TV. A reading lamp gives Slaapkamer Achter a room pop-up. Beta checks fail if either remote lacks a source tile or the room pop-up is missing. Use a fresh worker for older demos because `update.sh` preserves their configuration and demo devices.
 
@@ -45,7 +45,7 @@ The demo-only integration `yadash_demo_extras` (in `template/custom_components`)
 
 - Doors and windows for the doors tile. Ground floor: Front door (Entrance), Back door (Kitchen), Sliding door (Living Room) and Kitchen window, which has a Tilt sensor. First floor: Bedroom window and Office window. Inside doors: Hal door and Bedroom door. A 3D printer (Hobbykamer) has a door and a camera image, so its door starts hidden. Each one follows `input_boolean.demo_open_<key>` (the tilt sensor `input_boolean.demo_tilt_kitchen_window`): turn it on to open it. At the start the back door, the kitchen window (tilted), the office window, the Hal door and the printer door are open. Two group helpers, `Outside` and `Critical`, hold the outside ones and the three doors. YADASH does not use them until you pick them in the doors tile settings.
 
-`up.sh` adds the extras to the main demo after it saves the test snapshot. The e2e tests and `reset.sh` use the state without the extras. `update.sh` keeps them.
+`up.sh` adds the extras to the main demo and beta fixture workers before saving the seed snapshot. On those instances, `reset.sh` reapplies the extras after restoring an older snapshot that lacks them. `update.sh` keeps existing demo settings.
 
 To add the extras again, for example after `reset.sh`, run this from this folder while the demo runs:
 

@@ -69,6 +69,13 @@
       const seen = new Set(), rows = KINDS.map((k) => opts.find((x) => x.k === k)).filter((x) => x && !seen.has(x.k) && seen.add(x.k));
       const cs = getComputedStyle(this), v = (n, d) => cs.getPropertyValue(n).trim() || d;
       const pop = this._pop = document.createElement("div");
+      const backdrop = this._backdrop = document.createElement("div");
+      backdrop.style.cssText = "position:fixed;inset:0;z-index:9999";
+      backdrop.addEventListener("click", e => {
+        if (e.target !== backdrop) return;
+        e.stopPropagation();
+        this._close();
+      });
       const b = btn.getBoundingClientRect(), up = b.bottom + 8 + rows.length * 36 + 10 > innerHeight;
       pop.style.cssText = `position:fixed;z-index:9999;width:210px;white-space:nowrap;box-sizing:border-box;padding:5px;border-radius:14px;font:14px var(--ha-font-family-body,Roboto,sans-serif);`
         + `left:${Math.max(8, Math.min(innerWidth - 218, b.right - 210))}px;${up ? `bottom:${innerHeight - b.top + 8}px` : `top:${b.bottom + 8}px`};`
@@ -81,22 +88,16 @@
         row.addEventListener("click", (e) => { e.stopPropagation(); this._close(); if (!cur) this._hass.callService("select", "select_option", { entity_id: me.entity_id, option: o }); });
         pop.appendChild(row);
       });
-      document.body.appendChild(pop);
-      this._off = e => {
-        if (e.type === "pointerdown") {
-          const path = e.composedPath();
-          if (path.includes(pop) || path.includes(btn)) return;
-        }
-        this._close();
-      };
+      backdrop.appendChild(pop);
+      document.body.appendChild(backdrop);
+      this._off = () => this._close();
       this._key = (e) => { if (e.key === "Escape") this._close(); };
-      addEventListener("pointerdown", this._off, true);
       addEventListener("scroll", this._off, true);
       addEventListener("keydown", this._key);
     }
     _close() {
-      if (!this._pop) return; this._pop.remove(); this._pop = null;
-      removeEventListener("pointerdown", this._off, true); removeEventListener("scroll", this._off, true); removeEventListener("keydown", this._key);
+      if (!this._pop) return; this._backdrop.remove(); this._pop = this._backdrop = null;
+      removeEventListener("scroll", this._off, true); removeEventListener("keydown", this._key);
     }
     disconnectedCallback() { this._close(); }
   }
