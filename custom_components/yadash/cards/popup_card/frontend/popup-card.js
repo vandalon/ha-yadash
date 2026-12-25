@@ -326,6 +326,7 @@
       }
     }
     _drop() { for (const n of this._lifted || []) { const e = LIFT.get(n); if (!e || --e.n > 0) continue; LIFT.delete(n); if (e.v) n.style.setProperty("z-index", e.v, e.pr); else n.style.removeProperty("z-index"); } this._lifted = []; }
+    static get activePopup() { return openInst(); }
     open() { if (!this._c) return; history.pushState(history.state, "", location.pathname + location.search + (this._c.yadash_popup_ref || this._c.hash)); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
     close() {
       if (!this._open) return;
