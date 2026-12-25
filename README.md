@@ -33,6 +33,8 @@ Add YADASH as a custom repository. The built-in Marketplace needs Home Assistant
 
 The Marketplace offers stable updates by default. For betas, follow the [Marketplace pre-release instructions](https://www.home-assistant.io/integrations/marketplace/#keeping-installations-up-to-date). Restart Home Assistant after updating YADASH.
 
+After updating to 0.5.0, YADASH automatically moves saved Home pop-up definitions into **YADASH edit mode → Settings → Custom pop-ups**. Their existing buttons keep working. If you added a definition only in Home Assistant's dashboard editor, [copy it into Custom pop-ups before rebuilding](docs/REFERENCE.md#add-a-custom-pop-up).
+
 Manual install: download `yadash.zip` from a [release](https://github.com/vandalon/ha-yadash/releases), unpack it into `custom_components/yadash` in your Home Assistant configuration so `manifest.json` is directly inside that folder, then follow steps 5 and 6.
 
 ## Before you start
