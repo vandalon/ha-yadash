@@ -51,7 +51,7 @@ def own_chips_pass(node):
 from .climate import resolve as climate_resolve, default_card as climate_default_card, mhi_prefix
 from .ev import SEM_TAB, car_climates, car_setups, cars_of, charge_setups, detect_chargers, home_car_climates, sem_installed, sem_view, setup_for
 from .room_icons import guess as room_icon_guess
-from .options import BEHAVIOUR, COLOR_TYPES, GENERAL as GENERAL_DEFAULTS, INPUT_ICONS, MAX_COLOR_DOTS, is_white_preset, group_keys, input_source, room_carousel, tts_available, tts_players_of
+from .options import BEHAVIOUR, COLOR_TYPES, GENERAL as GENERAL_DEFAULTS, INPUT_ICONS, MAX_COLOR_DOTS, is_white_preset, group_keys, input_source, popup_definition_hash, room_carousel, tts_available, tts_players_of
 from .textwidth import text_px
 from .timing import Laps
 
@@ -2381,15 +2381,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         top[:] = [c for c in top if id(c) not in _gone]
     _body = lambda c: (c.get("card", c) if c.get("type") == "conditional" else c)
 
-    def popup_hash(p):
-        if not isinstance(p, dict): return None
-        h = p.get("hash")
-        if isinstance(h, str) and h and (p.get("type") == "custom:popup-card"
-                                        or (p.get("type") == "custom:bubble-card" and p.get("card_type") == "pop-up")):
-            return h if h.startswith("#") else "#" + h
-        return None
-
-    home_popups = []   # pop-ups added with Add card are navigation targets, independent of the visible Home groups
     _xi = []   # per home.extra_cards entry: its card on the page (the unit of each, for the edit mode)
     _xc = []   # cards added to the Home column in edit mode (home.extra_cards): units after the generated ones; a heading starts a group (one unit: the heading + the cards after it)
     home_groups = [k for k, _ in group_keys(H.get("extra_cards"))]
@@ -2405,10 +2396,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
     def gend(g):   # the end of a group you made: the next card starts on a new row (yadash-fold.js), never beside the group's cards under its heading
         _xc.append({"type": "custom:yadash-group-end", "grid_options": {"columns": 12}, "_grp": "home:" + g})
     for c in H.get("extra_cards") or []:
-        if popup_hash(_body(c)):
-            home_popups.append(c)
-            _xi.append(None)
-            continue
         if c.get("type") == "heading":
             if gk: gend(gk)
             gk = next(gks, None)
@@ -2496,7 +2483,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
 
     def popup_hashes(node):
         if isinstance(node, dict):
-            if h := popup_hash(node): yield h   # child pop-ups are rendered separately below
+            if h := popup_definition_hash(node): yield h   # child pop-ups are rendered separately below
             else:
                 for value in node.values(): yield from popup_hashes(value)
         elif isinstance(node, list):
@@ -2504,10 +2491,11 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
 
     # The saved options are the source for own pop-ups. Never recover them from an older dashboard build.
     own_popups = {}
-    for c in [*(ADV.get("custom_popups") or []), *home_popups]:
-        if isinstance(c, dict) and (h := popup_hash(_body(c))):
+    for c in ADV.get("custom_popups") or []:
+        if h := popup_definition_hash(c):
             own_popups[h] = c   # last saved definition wins, including hashes written without a leading #
     used_hashes = set(popup_hashes(top))
+    custom_popup_conflicts = sorted(used_hashes & own_popups.keys())
 
     def append_own_popup(h, c, inherited=()):
         c = copy.deepcopy(c); p = _body(c); p["hash"] = h
@@ -2521,6 +2509,12 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             restrict(p, linked_users.get(h))
             p.update({k: copy.deepcopy(v) for k, v in (PO.get(h) or {}).items() if k not in ("type", "hash", "cards")})
         if inherited: p["visibility"] = [*inherited, *(p.get("visibility") or [])]
+        for node in (c,) if c is p else (c, p):
+            layout = node.get("view_layout")
+            if isinstance(layout, dict):
+                layout.pop("yadash_id", None)
+                if not layout: node.pop("view_layout")
+        p["yadash_popup_definition"] = True
         top.append(c)
         used_hashes.add(h)
 
@@ -2537,7 +2531,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         kept = []
         for c in cards:
             p = _body(c)
-            if h := popup_hash(p):
+            if h := popup_definition_hash(c):
                 # The editor still needs the saved card's ID in its original parent.
                 if _editor_card_id(c) or _editor_card_id(p):
                     marker = {k: p[k] for k in ("name", "view_layout", "grid_options", "visibility", "yadash_owners") if k in p}
@@ -2545,11 +2539,6 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                     kept.append(marker if c is p else {**c, "card": marker})
                 if h not in used_hashes:
                     child = copy.deepcopy(c)
-                    for node in (child, _body(child)):
-                        layout = node.get("view_layout")
-                        if isinstance(layout, dict):
-                            layout.pop("yadash_id", None)
-                            if not layout: node.pop("view_layout")
                     if conditions:
                         if child.get("type") == "conditional": child["conditions"] = conditions + (child.get("conditions") or [])
                         else: child = {"type": "conditional", "conditions": conditions, "card": child}
@@ -2711,7 +2700,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             n = st.get(e, {}).get("attributes", {}).get("friendly_name"); m = fname(e) if n else None   # your own name, else the name without the device (Home Assistant puts the device before both)
             return m if m and m != n else None
         for _x in (conf, RAW_POPS, MEDIA_POPS): entity_names_pass(_x, _own)
-    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "offline_scan": OFFLINE_SCAN, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST, "geo_sensors": geo}
+    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "offline_scan": OFFLINE_SCAN, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "custom_popup_conflicts": custom_popup_conflicts, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST, "geo_sensors": geo}
 
 
 def _no_hue(x):

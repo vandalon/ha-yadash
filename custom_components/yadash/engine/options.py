@@ -66,8 +66,63 @@ HOME_HIDE = {"people": {"people": []}, "weather": {"weather": None}, "cameras": 
              "outside": {"outdoor_temperature": None, "outdoor_humidity": None}, "power": {"power": {}}, "ev": {"ev": {}}, "locks": {"locks": None}, "alarm": {"alarm": None}}
 
 
+def popup_definition_hash(card):
+    """The navigation hash of a popup definition, including a direct conditional wrapper."""
+    if isinstance(card, dict) and card.get("type") == "conditional":
+        card = card.get("card")
+    if not isinstance(card, dict):
+        return None
+    h = card.get("hash")
+    if not isinstance(h, str) or not h:
+        return None
+    if card.get("type") == "custom:popup-card" or (
+        card.get("type") == "custom:bubble-card" and card.get("card_type") == "pop-up"
+    ):
+        return h if h.startswith("#") else "#" + h
+    return None
+
+
+def migrate_home_popups(o: dict) -> None:
+    """Move saved Home popup definitions to Settings, preserving their order and wrappers."""
+    home = o.get("home") or {}
+    cards = home.get("extra_cards")
+    if not isinstance(cards, list):
+        return
+    moved = [card for card in cards if popup_definition_hash(card)]
+    if not moved:
+        return
+    kept = [card for card in cards if not popup_definition_hash(card)]
+    advanced = o["advanced"] = o.get("advanced") or {}
+    advanced["custom_popups"] = [*(advanced.get("custom_popups") or []), *moved]
+    if kept:
+        home["extra_cards"] = kept
+    else:
+        home.pop("extra_cards")
+
+    # Older layouts can still have an order or size for the old tile. A Bubble
+    # button can share its unit ID, so leave a key in place when a tile still uses it.
+    from .generator import uid
+    removed = {f"home:{uid(card)}" for card in moved}
+    removed.difference_update(f"home:{uid(card)}" for card in kept if isinstance(card, dict))
+
+    def stale(key):
+        return isinstance(key, str) and (key in removed or re.sub(r"#[0-9]+$", "", key) in removed)
+
+    for key in ("order", "top_order"):
+        if isinstance(home.get(key), list):
+            home[key] = [item for item in home[key] if not stale(item)]
+            if not home[key]:
+                home.pop(key)
+    if isinstance(home.get("sizes"), dict):
+        home["sizes"] = {key: value for key, value in home["sizes"].items() if not stale(key)}
+        if not home["sizes"]:
+            home.pop("sizes")
+    if not home:
+        o.pop("home")
+
+
 def migrate_options(opts: dict[str, Any] | None) -> dict[str, Any]:
-    """Version 1 -> 2: the per-user settings move into one `access` section (Card access page). Idempotent."""
+    """Bring stored settings up to date. Idempotent."""
     o = copy.deepcopy(dict(opts or {}))
     A = dict(o.get("access") or {})
     g = o.get("general") or {}; m = o.get("media") or {}; h = o.get("home") or {}
@@ -102,6 +157,7 @@ def migrate_options(opts: dict[str, Any] | None) -> dict[str, Any]:
         if isinstance(cc, dict) and cc.get("type"):
             cc = copy.deepcopy(cc); cc.setdefault("grid_options", {"columns": 12})
             r["extra_cards"] = list(r.get("extra_cards") or []) + [cc]
+    migrate_home_popups(o)
     _normalise_lists(o)
     for sec, d in (("general", g), ("media", m), ("home", h)):
         if sec in o and not d: o.pop(sec)

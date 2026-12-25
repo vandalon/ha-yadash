@@ -258,7 +258,7 @@
       }
     }
     static getStubConfig() { return { hash: "#popup", name: "Pop-up", cards: [] }; }
-    getCardSize() { return this._isEdit() ? 1 : 0; }
+    getCardSize() { return this._isEdit() && !this._c?.yadash_popup_definition ? 1 : 0; }
     getGridOptions() { return { columns: 12, rows: "auto" }; }
     set preview(v) { this._flag = !!v; this._layoutHost(); }
     set editMode(v) { this._flag = !!v; this._layoutHost(); }
@@ -326,6 +326,7 @@
       }
     }
     _drop() { for (const n of this._lifted || []) { const e = LIFT.get(n); if (!e || --e.n > 0) continue; LIFT.delete(n); if (e.v) n.style.setProperty("z-index", e.v, e.pr); else n.style.removeProperty("z-index"); } this._lifted = []; }
+    static get activePopup() { return openInst(); }
     open() { if (!this._c) return; history.pushState(history.state, "", location.pathname + location.search + (this._c.yadash_popup_ref || this._c.hash)); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
     close() {
       if (!this._open) return;
@@ -401,7 +402,7 @@
     _unstyle(el) { ["position", "width", "height", "min-height", "margin", "padding", "overflow"].forEach(k => el.style.removeProperty(k)); }
     _layoutHost() {
       if (!this.isConnected || !this._c) return;
-      const edit = this._isEdit() && !this._editor; this._ph.hidden = !edit;
+      const edit = this._isEdit() && !this._editor && !this._c.yadash_popup_definition; this._ph.hidden = !edit;
       if (this._editor) return;
       const it = this._item && this._item.isConnected ? this._item : (this._item = this._findItem());
       if (edit) { this._unstyle(it); return; }

@@ -71,3 +71,90 @@ def test_ws_home_cards_set_and_reset():
     assert c.results[-1]["cards"] == 2
     asyncio.run(ws.ws_home_cards_set(hass, c, {"id": 4, "cards": []}))
     assert entry.options["home"] == {"person_popups": False} and c.results[-1] == {"ok": True}
+
+
+def test_legacy_home_popup_moves_out_of_the_group_without_losing_its_config():
+    popup = {
+        "type": "custom:popup-card", "hash": "maintenance", "name": "Maintenance",
+        "view_layout": {"yadash_id": "old"}, "width": "630px",
+        "cards": [{"type": "markdown", "content": "Fixture", "view_layout": {"yadash_id": "inside"}}],
+        "visibility": [{"condition": "user", "users": ["owner"]}],
+    }
+    conditions = [{"condition": "state", "entity": "light.living_lamp", "state": "on"}]
+    wrapped = {"type": "conditional", "conditions": conditions, "card": popup}
+    nav = {"type": "button", "name": "Open", "tap_action": {"action": "navigate", "navigation_path": "#maintenance"}}
+    visible = {"type": "custom:bubble-card", "card_type": "button", "hash": "#visible"}
+    nested = {"type": "vertical-stack", "cards": [nav, dict(popup, hash="#inside-stack")]}
+    options = {
+        "home": {"extra_cards": [HEAD, wrapped, nav, visible, nested],
+                 "order": ["home:custom:popup-card|", "home:grp:Garden"],
+                 "sizes": {"home:custom:popup-card|#2": 4, "home:grp:Garden": 6}},
+        "advanced": {"other": True, "custom_popups": [dict(popup, name="Old copy")]},
+    }
+    original = copy.deepcopy(options)
+    migrated = T.options.migrate_options(options)
+    assert migrated["home"]["extra_cards"] == [HEAD, nav, visible, nested]
+    assert migrated["home"]["order"] == ["home:grp:Garden"]
+    assert migrated["home"]["sizes"] == {"home:grp:Garden": 6}
+    assert migrated["advanced"] == {"other": True, "custom_popups": [dict(popup, name="Old copy"), wrapped]}
+    assert T.options.migrate_options(migrated) == migrated and options == original
+
+    first = T.gen(migrated)
+    saved = next(c for c in _col(first) if c.get("card", {}).get("hash") == "#maintenance")
+    assert saved["conditions"] == conditions
+    rendered = saved["card"]
+    assert rendered["yadash_popup_definition"] and "view_layout" not in rendered
+    for key in ("name", "width", "visibility", "cards"):
+        assert rendered[key] == popup[key]
+    assert len(first["home_units"]["extra"]) == 4
+    assert T.gen(migrated)["config"] == first["config"]
+
+
+def test_custom_popup_edit_checks_the_list_and_removing_the_winner_does_not_restore_duplicates():
+    import test_yadash_edit as E
+    ws = E._load_ws()
+
+    def own(h, name):
+        return {"type": "custom:popup-card", "hash": h, "name": name, "cards": [MD]}
+
+    older = own("#controls", "Advanced original")
+    middle = own("controls", "Earlier Home copy")
+    winner = own("#controls", "Last Home copy")
+    other = own("#lights", "Other pop-up")
+    options = {
+        "advanced": {"custom_popups": [older, other], "custom_setting": True},
+        "home": {"extra_cards": [HEAD, middle, winner]},
+    }
+    entry = types.SimpleNamespace(options=options)
+    mgr = types.SimpleNamespace(entry=entry, result={}, url="home-b")
+    writes = []
+
+    def update(e, options):
+        writes.append(options)
+        e.options = options
+
+    hass = types.SimpleNamespace(data={"yadash": {"x": mgr}}, config_entries=types.SimpleNamespace(async_update_entry=update))
+    conn = E.Conn()
+    errors = []
+    conn.send_error = lambda _id, code, _message: errors.append(code)
+    ws.ws_custom_popups_get(hass, conn, {"id": 1})
+    before = conn.results[-1]["cards"]
+    assert before == [older, other, middle, winner]
+    assert T.popups(T.gen(options))["#controls"]["name"] == winner["name"]
+
+    entry.options = {**entry.options, "general": {"title": "Changed on another device"}}
+    renamed_content = dict(winner, cards=[dict(MD, content="Edit from Settings")])
+    asyncio.run(ws.ws_custom_popups_set(hass, conn, {"id": 2, "before": before, "index": 3, "card": renamed_content}))
+    assert entry.options["general"]["title"] == "Changed on another device"
+    assert entry.options["advanced"]["custom_popups"][-1] == renamed_content
+
+    asyncio.run(ws.ws_custom_popups_set(hass, conn, {"id": 3, "before": before, "index": 3}))
+    assert errors == ["stale"]
+    assert len(writes) == 1
+
+    current = entry.options["advanced"]["custom_popups"]
+    asyncio.run(ws.ws_custom_popups_set(hass, conn, {"id": 4, "before": current, "index": 3}))
+    assert entry.options["advanced"] == {"custom_popups": [other], "custom_setting": True}
+    assert entry.options["home"]["extra_cards"] == [HEAD]
+    for _ in range(2):
+        assert "#controls" not in T.popups(T.gen(entry.options))

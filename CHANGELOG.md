@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Move saved Home pop-up definitions into **Settings → Custom pop-ups**. Their buttons, hashes, content and conditions keep working, and their hidden tiles no longer appear while editing Home.
+- Keep the media player help inside its card so nearby controls stay usable. Hide the help while another pop-up covers the player.
 - Close only the top pop-up on an outside tap and keep that tap from activating controls underneath. This includes music search and the Apple TV and LG volume controls.
 - Add desktop Chromium and iPhone WebKit pop-up fixtures and make the install, upgrade and device checks explicit for each release.
 

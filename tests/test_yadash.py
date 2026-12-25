@@ -499,7 +499,8 @@ def test_external_popup_card_settings_survive_two_rebuilds():
         pops = popups(build)
         assert pops[popup_hash]["cards"] == [remote]
         assert pops[popup_hash]["width"] == "440px" and pops[popup_hash]["movable"] is False
-        assert pops[popup_hash]["view_layout"] == own["view_layout"]
+        assert pops[popup_hash]["yadash_popup_definition"] and "view_layout" not in pops[popup_hash]
+        assert options.migrate_options(o)["advanced"]["custom_popups"] == [own]
         assert "yadash_fold" not in pops[popup_hash]
         assert any(c.get("content") == "Control card" and c.get("yadash_fold") for c in _walk(build["config"]))
         assert sum(c.get("hash") == popup_hash for c in _walk(build["config"])) == 1
@@ -572,6 +573,7 @@ def test_custom_popup_hashes_are_unique_and_saved_edits_win():
     assert pops["#manual"]["cards"][0]["content"] == "Edited"
     assert pops["#vacuum"]["cards"][0]["type"] == "custom:yadash-vacuum-card"
     assert pops["#another"]["cards"][0]["content"] == "Legacy"
+    assert first["custom_popup_conflicts"] == ["#vacuum"]
     assert sum(c.get("hash") == "#manual" for c in _walk(first["config"])) == 1
     assert sum(c.get("hash") == "#vacuum" for c in _walk(first["config"])) == 1
     o["home"].pop("extra_cards")

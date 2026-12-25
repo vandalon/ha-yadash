@@ -116,7 +116,7 @@ module.exports = { name: "beta-flows", viewports: ["desktop", "phone"], async ru
     if (JSON.stringify(after.options) !== JSON.stringify(before.options)) await p.evaluate(async ([o, r]) => document.querySelector("home-assistant").hass.callWS({ type: "yadash/edit/restore", options: o, base_revision: r }), [before.options, after.revision]).catch((e) => t.ok(false, "restore the settings after Done", String(e)));
   }
 
-  // 10. Every card in the Add card list (HA, YADASH, HACS) gets a frame and an x in edit mode, on Home and in a room pop-up (desktop only: it adds ~100 cards).
+  // 10. Check the edit frames on Home and in a room. Home pop-up definitions are saved in Settings (desktop only: adds ~100 cards).
   // The cards are saved straight through the websocket, then all settings are put back as they were.
   if (vp === "desktop") {
     const snap = await getOpts(p); const ws = (m) => p.evaluate((x) => document.querySelector("home-assistant").hass.callWS(x), m);
@@ -151,7 +151,16 @@ module.exports = { name: "beta-flows", viewports: ["desktop", "phone"], async ru
       const now = (await getOpts(p)).options;
       const ids = (l, n) => l.slice(n).map((c) => [c.type, (c.view_layout || {}).yadash_id]);
       const homeIds = ids(now.home.extra_cards, homeOld.length), roomIds = ids(now.rooms[area].extra_cards, roomOld.length);
-      t.ok(homeIds.length === cfgs.length && homeIds.every((x) => x[1]) && roomIds.every((x) => x[1]), "every saved card got its own id", JSON.stringify(homeIds.filter((x) => !x[1])));
+      const previousPopupCount = snap.options.advanced?.custom_popups?.length || 0;
+      const popupIds = ids(now.advanced?.custom_popups || [], previousPopupCount);
+      const popupTypes = cfgs.filter(c => typeof c.hash === "string" && c.hash &&
+        (c.type === "custom:popup-card" || (c.type === "custom:bubble-card" && c.card_type === "pop-up"))).map(c => c.type);
+      t.ok(JSON.stringify(popupIds.map(([type]) => type)) === JSON.stringify(popupTypes),
+        "Home pop-up definitions are saved in Settings", JSON.stringify(popupIds));
+      const allIds = [...homeIds, ...popupIds, ...roomIds].map(([, id]) => id);
+      t.ok(homeIds.length + popupIds.length === cfgs.length && roomIds.length === cfgs.length &&
+        allIds.every(Boolean) && new Set(allIds).size === allIds.length, "every saved card got its own id",
+        JSON.stringify({ home: homeIds.length, popups: popupIds.length, room: roomIds.length, expected: cfgs.length }));
       const check = (list) => p.evaluate((list) => {   // per card: ok, or what is missing
         const api = window.__yadashEditApi, idOf = (n) => ((api.cfgOf(n) || {}).view_layout || {}).yadash_id;
         const up = (n) => n.parentElement || (n.parentNode && n.parentNode.host);
@@ -173,7 +182,7 @@ module.exports = { name: "beta-flows", viewports: ["desktop", "phone"], async ru
         t.ok(await p.evaluate(() => window.__deep(".hd-modal ha-yaml-editor").length > 0), "a tap on it opens its code editor");
         await p.evaluate(() => { const b = window.__deep(".hd-modal .hd-btn").find((x) => /Cancel/.test(x.textContent)); if (b) b.click(); }); await L.sleep(800);
       }
-      t.ok(badHome.length === 0, "on Home every added card type has a frame and an x", JSON.stringify(badHome));
+      t.ok(badHome.length === 0, "on Home every added visible card has a frame and an x", JSON.stringify(badHome));
       await L.setHash(p, "#" + slug); await L.sleep(4000);
       const badRoom = await check(roomIds);
       t.ok(badRoom.length === 0, "in the " + slug + " pop-up every added card type has a frame and an x", JSON.stringify(badRoom));

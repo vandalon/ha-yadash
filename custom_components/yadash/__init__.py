@@ -42,7 +42,7 @@ from .const import DOMAIN, EXTRA_CARDS, HACS_CARDS, missing_own_cards, HUE_ICONS
 from .engine.generator import PRICE_ACTIONS, generate
 from .engine.timing import Laps
 from .engine.remote_keep import merge_remote_cards
-from .engine.options import general_options, migrate_options, resolve
+from .engine.options import general_options, migrate_home_popups, migrate_options, resolve
 from .engine.energy_today import ENTITY as ENERGY_TODAY
 
 _LOGGER = logging.getLogger(__name__)
@@ -611,6 +611,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[EDIT_KEY] = True
     try: _migrate_fold_switches(hass, entry)
     except Exception: _LOGGER.exception("YADASH: migrating the old hide switches failed (ignored)")
+    opts = copy.deepcopy(dict(entry.options))
+    migrate_home_popups(opts)
+    if opts != entry.options:
+        hass.config_entries.async_update_entry(entry, options=opts)
     old = hass.data[DOMAIN].get(entry.entry_id)   # a reload: its panel is still there, take it over
     mgr = Manager(hass, entry)
     if old:

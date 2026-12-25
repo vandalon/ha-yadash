@@ -3,7 +3,7 @@
  * through X, an object of the editor's own functions and constants (the list in the destructuring below is checked by scripts/validate.py). Edit it like the editor: bump BUILD
  * in yadash-edit.js with every change of this file. */
 window.__yadashDialogs = function (X) {
-  const { BUILD, S, BUILTIN, hass, el, info, label, openRoom, homeCards, nameOf, hintsOn, onMove, dr, hideKey, applyDraftHides, cancelDraftHide, flushDraft, addMark, draw, groupTiles, roomGetLite, loadRoomCards, setEdit, modal, closeDialog, dropUndo, undoToast, leaveEdit, fail, confirmDialog, dbgOn, dbgSet, dbgShow, gridCell, run, open, lovelacePanel, phOn, phOff, phPend, phAdded, phRemoved, watchUpdates, nextUpdate, refreshSoon } = X;
+  const { BUILD, S, BUILTIN, hass, el, info, label, openRoom, homeCards, nameOf, hintsOn, onMove, dr, hideKey, applyDraftHides, cancelDraftHide, flushDraft, addMark, draw, groupTiles, roomGetLite, loadRoomCards, setEdit, modal, closeDialog, dropUndo, undoToast, leaveEdit, fail, confirmDialog, dbgOn, dbgSet, dbgShow, gridCell, run, open, lovelacePanel, phOn, phOff, phPend, phAdded, phRemoved, popupDefinition, watchUpdates, nextUpdate, refreshSoon } = X;
   const get_RUNNING = () => X.RUNNING;
 
 
@@ -515,9 +515,9 @@ window.__yadashDialogs = function (X) {
     };
     return F[type] ? F[type]() : {};
   }
-  async function editCard(area, roomName, cards, index, config, type, replaces, appliance) {   // replaces: the pop-up's hidden list when this card takes the place of a generated one
+  async function editCard(area, roomName, cards, index, config, type, replaces, appliance, definition) {   // replaces: the pop-up's hidden list when this card takes the place of a generated one
     type = type || config.type;
-    const { cls, helpers } = await editorFor(type);
+    const { cls, helpers } = definition ? { helpers: await window.loadCardHelpers() } : await editorFor(type);
     let cfg = config;
     if (!cfg) {
       const ents = Object.keys(hass().states);
@@ -528,6 +528,7 @@ window.__yadashDialogs = function (X) {
     const body = el("div", {});
     const preview = el("div", { class: "hd-preview" });
     const showPreview = () => {
+      if (definition) return check(!!popupDefinition(cfg), "Enter a pop-up card with a hash.");
       try {
         const c = helpers.createCardElement(cfg); c.hass = hass(); preview.replaceChildren(c);
         if (cfg.type === "tile" && !cfg.entity?.trim()) return check(false, "Specify an entity.");
@@ -559,7 +560,7 @@ window.__yadashDialogs = function (X) {
       });
       yaml = true; slot.replaceChildren(y);
     };
-    const hasUi = !!(cls && cls.getConfigElement), hasYaml = !!customElements.get("ha-yaml-editor");
+    const hasUi = !definition && !!(cls && cls.getConfigElement), hasYaml = !!customElements.get("ha-yaml-editor");
     const swap = hasUi && hasYaml ? el("button", { class: "hd-btn link", onclick: async () => {
       if (!syntaxOk) return;
       try { if (yaml) await showUi(); else showYaml(); } catch (e) { err.textContent = "The visual editor cannot show these settings."; }
@@ -572,23 +573,33 @@ window.__yadashDialogs = function (X) {
     owners.hass = hass(); owners.schema = [ownerField()]; owners.data = { owners: cfg.yadash_owners || [] };
     owners.computeLabel = () => "Belongs to"; owners.computeHelper = () => ownerHelp;
     owners.addEventListener("value-changed", (e) => { owners.data = e.detail.value; });
-    body.append(slot, err, owners);
+    body.append(slot, err);
+    if (!definition) body.append(owners);
     // Automatic height (owner 2026-12-11: a camera card with a fixed height lost its bottom row on a wider tablet, and only Delete on the resize handle gave the automatic height back, with the width reset too).
     // On = no fixed height (the card is as tall as its content, on every screen width). A drag on the resize handle sets a fixed height and turns this off. One-line tiles and buttons have no height to set.
-    const canH = !/^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-chips-card|custom:bubble-card|custom:yadash-entity|custom:yadash-room-tile)$/.test(type || "");
+    const canH = !definition && !/^(tile|button|heading|entity|custom:mushroom-(template|entity|chips|title)-card|custom:yadash-chips-card|custom:bubble-card|custom:yadash-entity|custom:yadash-room-tile)$/.test(type || "");
     let autoH = typeof ((cfg.grid_options || {}).rows) !== "number";
     const sized = (c) => { if (!canH) return c; const g = { ...(c.grid_options || {}) }; if (autoH) delete g.rows; else if (typeof g.rows !== "number") g.rows = 4; const o = { ...c }; if (Object.keys(g).length) o.grid_options = g; else delete o.grid_options; return o; };
     if (canH) { const ah = el("input", { type: "checkbox" }); ah.checked = autoH; ah.addEventListener("change", () => { autoH = ah.checked; });
       body.append(el("div", { style: "margin:8px 0" }, [el("label", { style: "display:flex;gap:8px;align-items:center" }, [ah, "Automatic height"]), el("div", { class: "hd-sub", style: "margin:2px 0 0 26px" }, "The card is as tall as its content on every screen. Off: a fixed height, which you set by dragging the corner of the card.")])); }
-    body.append(preview); showPreview();
-    const put = (list, quick, draft) => { const undo = quick && !replaces ? quick() : null; if (draft) requestAnimationFrame(() => addMark("first paint after Add")); if (draft) addMark(undo ? "card shown (placeholder)" : "no placeholder (no grid found)"); if (draft && !undo && S.edit) { const tn = el("div", { class: "hd-toast" }, index == null && !replaces ? "Card added. It shows when you press Done." : "Card saved. It shows when you press Done."); document.body.append(tn); setTimeout(() => tn.remove(), 3500); } const call = replaces ? { type: "yadash/edit/popup/set", hash: area, added: list, hidden: replaces } : area.startsWith("#") ? { type: "yadash/edit/popup/set", hash: area, added: list } : cardsCall(area, list); if (draft) call.__draft = true; return save(call, panel, null, !!(undo && S.ph) || !!call.__draft).then((ok) => { if (!ok && undo) undo(); }); };   // quick: the optimistic placeholder change (undone when the save fails); replaces: the card takes the place of a generated one (both drafted like an add)
+    if (!definition) body.append(preview);
+    showPreview();
+    const saveDefinition = (card) => {
+      const call = { type: "yadash/edit/custom_popups/set", before: cards };
+      if (index != null) call.index = index;
+      if (card) call.card = card;
+      return save(call, panel).then((ok) => { if (ok) definition.refresh(); });
+    };
+    const put = (list, quick, draft) => { const undo = quick && !replaces ? quick() : null; if (draft) requestAnimationFrame(() => addMark("first paint after Add")); if (draft) addMark(undo ? "card shown (placeholder)" : "no placeholder (no grid found)"); if (draft && !undo && S.edit) { const tn = el("div", { class: "hd-toast" }, area === "home" && popupDefinition(cfg) ? "Pop-up saved in Settings when you press Done." : index == null && !replaces ? "Card added. It shows when you press Done." : "Card saved. It shows when you press Done."); document.body.append(tn); setTimeout(() => tn.remove(), 3500); } const call = replaces ? { type: "yadash/edit/popup/set", hash: area, added: list, hidden: replaces } : area.startsWith("#") ? { type: "yadash/edit/popup/set", hash: area, added: list } : cardsCall(area, list); if (draft) call.__draft = true; return save(call, panel, null, !!(undo && S.ph) || !!call.__draft).then((ok) => { if (!ok && undo) undo(); }); };   // quick: the optimistic placeholder change (undone when the save fails); replaces: the card takes the place of a generated one (both drafted like an add)
     const buttons = [];
     if (index != null) {
-      buttons.push(el("button", { class: "hd-btn warn", onclick: armed("Tap again to remove", () => put(cards.filter((_, i) => i !== index), () => phRemoved(area, index))) }, "Remove"));
+      const confirmRemove = definition?.removeAll ? "Tap again to remove all copies of this hash" : "Tap again to remove";
+      buttons.push(el("button", { class: "hd-btn warn", onclick: armed(confirmRemove, () => definition ? saveDefinition() : put(cards.filter((_, i) => i !== index), () => phRemoved(area, index))) }, "Remove"));
     }
     buttons.push(swap, el("span", { class: "hd-grow" }), el("button", { class: "hd-btn", onclick: () => closeDialog() }, "Cancel"));   // the YAML switch stays in view in the footer, however long the editor is
     if (hasUi || hasYaml) buttons.push(saveBtn = el("button", { class: "hd-btn primary", onclick: () => {
       if (!valid) return;
+      if (definition) return saveDefinition(cfg);
       const out = { ...sized(cfg) }, l = cards.slice();
       if (owners.data.owners?.length) out.yadash_owners = owners.data.owners; else delete out.yadash_owners;
       if (appliance) { appliance.apply(out); closeDialog(); return; }
@@ -598,8 +609,10 @@ window.__yadashDialogs = function (X) {
       put(l, index == null ? () => phAdded(area, added) : null, true);
     } }, appliance ? "Use card" : index == null && !replaces ? "Add" : "Save"));
     if (saveBtn) saveBtn.disabled = !valid;
-    const panel = modal((index == null && !replaces ? "New card in " : "Card in ") + roomName, cardName(cfg), body, buttons.filter(Boolean));
+    const title = definition ? (index == null ? "New pop-up" : "Edit pop-up") : (index == null && !replaces ? "New card in " : "Card in ") + roomName;
+    const panel = modal(title, definition ? popupDefinition(cfg)?.name : cardName(cfg), body, buttons.filter(Boolean));
     if (appliance) S.dialog.roomDialog = appliance.parent;
+    if (definition) S.dialog.roomDialog = definition.parent;
   }
 
   const FORMS = { floors: ["room_groups", "Room groups", "Change the order of the groups, add a group, or go back to one group per floor. For the settings of one group, tap its heading on the dashboard."],
@@ -906,6 +919,37 @@ window.__yadashDialogs = function (X) {
   }
 
   function sMark(label, reset) { if (reset || !S.setT) { S.setT = []; S.setT.t0 = performance.now(); } const t = S.setT; t.push(label + " +" + Math.round(performance.now() - t.t0)); console.info("YADASH edit: settings " + t[t.length - 1]); if (dbgOn()) dbgSet("settings", t.slice()); }
+  function customPopupsSettings() {
+    const rows = el("div", { class: "hd-cards" });
+    const refresh = async () => {
+      rows.replaceChildren(el("div", { class: "hd-sub" }, "Loading…"));
+      let cards, conflicts;
+      try { ({ cards, conflicts } = await hass().callWS({ type: "yadash/edit/custom_popups/get" })); }
+      catch (e) { rows.replaceChildren(el("div", { class: "hd-error", role: "alert" }, e.message || "Could not load pop-ups.")); return; }
+      const entries = cards.map((card, index) => ({ index, pc: popupDefinition(card) })).filter(({ pc }) => pc);
+      const hashOf = (pc) => pc.hash.startsWith("#") ? pc.hash : "#" + pc.hash;
+      const edit = (index, card, removeAll = false) => run(() => editCard("home", "Custom pop-ups", cards, index, card, null, null, null, { parent: S.dialog, refresh, removeAll }));
+      rows.replaceChildren(...entries.map(({ index, pc }) => {
+        const hash = hashOf(pc);
+        const shadowed = entries.some((entry) => entry.index > index && hashOf(entry.pc) === hash);
+        const copies = entries.filter((entry) => hashOf(entry.pc) === hash).length;
+        const status = shadowed ? " · overridden by a later definition" :
+          conflicts.includes(hash) ? " · hash already used on the dashboard" : "";
+        return el("div", { class: "row" }, [
+          el("span", { class: "hd-grow" }, [pc.name || hash, el("div", { class: "hd-sub" }, hash + status)]),
+          el("button", { class: "hd-btn", onclick: () => edit(index, cards[index], !shadowed && copies > 1) }, "Edit"),
+        ]);
+      }), el("button", { class: "hd-btn", onclick: () => edit(null, { type: "custom:popup-card", hash: "#my-popup", name: "My pop-up", cards: [] }) }, "Add pop-up"));
+    };
+    const details = el("details", {}, [
+      el("summary", { style: "font-weight:500;padding:8px 0" }, "Custom pop-ups"),
+      el("div", { class: "hd-sub", style: "margin:0 0 8px" }, "Use a button with a Navigate action and the same hash to open a pop-up."),
+      rows,
+    ]);
+    details.addEventListener("toggle", () => { if (details.open) refresh(); });
+    return details;
+  }
+
   async function settingsDialog() {   // the global settings: Rooms, Dashboard, Style, Texts (same option keys as before in Configure)
     sMark("click", true); const W = (m) => hass().callWS(m);   // every server read starts now, in parallel (they were asked one after the other)
     const pHs = W({ type: "yadash/edit/home_sections/get" }).catch(() => W({ type: "yadash/edit/form/get", form: "home" }));
@@ -1062,6 +1106,7 @@ window.__yadashDialogs = function (X) {
     drawHidden();
     const hDet = el("details", {}, [hSum, el("div", { class: "hd-sub", style: "margin:0 0 8px" }, "Everything you hid with an x in edit mode. Tap Show to bring it back."), hBox]);
     hDet.addEventListener("toggle", () => { if (hDet.open) drawHidden(); });   // read again on every open: a hide undone in Home Assistant meanwhile shows at once
+    if (hass().user.is_admin) body.append(customPopupsSettings());
     body.append(hDet);
     const panel = modal("Settings", "Settings for the whole dashboard. Rooms, main screen sections and pop-ups have their own: tap them.", body, [
       el("button", { class: "hd-btn warn", title: "Reset everything", onclick: async () => {

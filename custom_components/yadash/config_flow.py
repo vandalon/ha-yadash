@@ -28,7 +28,7 @@ from .engine.backgrounds import PRESETS, current, LIGHT_ONLY, DARK_ONLY
 from .engine.climate import found as climate_found, resolve as climate_resolve, default_card as climate_default_card, default_main as climate_default_main, default_acs as climate_default_acs
 from .engine.ev import charge_setups, detect_cars, detect_chargers, home_car_climates
 from .engine.discovery import HIDDEN_NOTE, area_warning, candidates, link_how, ma_in_use, ma_twin, sonos_link, speaker_link, default_hidden, device_groups, registry_map_cached, room_entities
-from .engine.options import INPUT_ICONS, input_source, default_players as _default_players, player_area, assist_available, assistant_card_available, default_tts_players, default_weather, effective_home, weather_entities
+from .engine.options import INPUT_ICONS, input_source, default_players as _default_players, player_area, assist_available, assistant_card_available, default_tts_players, default_weather, effective_home, popup_definition_hash, weather_entities
 from .engine.options import (BEHAVIOUR, UI_COLORS, GENERAL, group_keys, ROOM, apply_devices, apply_groups, device_ticked, floors_view, found_players, guess_type, home_carousel,
                              migrate_options, resolve, room_carousel)
 
@@ -869,6 +869,12 @@ def reset_all(o: dict, remove_cards: bool = False) -> dict:
     if hk: out["home"] = hk
     for k, v in o.items():   # everything else (access, unknown keys) stays
         if k not in ("general", "rooms", "home", "floors", "media"): out[k] = v
+    advanced = out.get("advanced") or {}
+    if remove_cards and isinstance(advanced.get("custom_popups"), list):
+        kept = [card for card in advanced["custom_popups"] if not popup_definition_hash(card)]
+        if kept: advanced["custom_popups"] = kept
+        else: advanced.pop("custom_popups")
+        if not advanced: out.pop("advanced")
     return out
 
 

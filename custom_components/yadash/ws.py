@@ -27,7 +27,7 @@ from homeassistant.helpers import config_validation as cv
 from .const import DOMAIN
 from .engine.generator import slug, uid
 from .engine.discovery import light_group_members, room_entities
-from .engine.options import card_shown, groups_overview, hidden_items, hide_group, hide_room, migrate_options, set_power_total, set_room_always, move_room, set_card_order_to, set_card_shown, set_room_cards
+from .engine.options import card_shown, groups_overview, hidden_items, hide_group, hide_room, migrate_home_popups, migrate_options, popup_definition_hash, set_power_total, set_room_always, move_room, set_card_order_to, set_card_shown, set_room_cards
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -173,7 +173,7 @@ def _may_edit(mgr, connection) -> bool:
     return not ((_raw(mgr).get("general") or {}).get("admin_edit", True))
 
 
-ADMIN_ONLY = frozenset({"remote/set", "restore", "reset_all", "settings/set", "home_cards/set", "room_cards/set", "color_presets/set", "doors_group/set", "doors_group/create", "top_tiles/set"})   # administrators only, whatever admin_edit says
+ADMIN_ONLY = frozenset({"remote/set", "restore", "reset_all", "settings/set", "home_cards/set", "room_cards/set", "custom_popups/get", "custom_popups/set", "color_presets/set", "doors_group/set", "doors_group/create", "top_tiles/set"})   # administrators only, whatever admin_edit says
 
 
 def _admin_needed(t: str, msg: dict) -> bool:
@@ -784,6 +784,7 @@ async def ws_home_cards_set(hass: HomeAssistant, connection, msg: dict[str, Any]
     if msg["cards"]: home["extra_cards"] = _with_ids(msg["cards"])
     else: home.pop("extra_cards", None)
     if not home: o.pop("home")
+    migrate_home_popups(o)
     _write_all(hass, mgr, o)
     connection.send_result(msg["id"], {"ok": True, **({"undo": undo} if undo is not None else {})})
 
@@ -1659,10 +1660,73 @@ async def ws_reset_all(hass: HomeAssistant, connection, msg: dict[str, Any]) -> 
     from .config_flow import RESET_LIST, reset_all
     mgr = _mgr(hass); o = _opts(mgr)
     if msg["preview"]:
-        cards = sum(len(r.get("extra_cards") or []) + len(r.get("appliance_cards") or {}) for r in (o.get("rooms") or {}).values()) + sum(len(p.get("cards") or []) for p in ((o.get("home") or {}).get("popups") or {}).values()) + len((o.get("home") or {}).get("extra_cards") or [])
+        cards = sum(len(r.get("extra_cards") or []) + len(r.get("appliance_cards") or {}) for r in (o.get("rooms") or {}).values()) + sum(len(p.get("cards") or []) for p in ((o.get("home") or {}).get("popups") or {}).values()) + len((o.get("home") or {}).get("extra_cards") or []) + sum(bool(popup_definition_hash(c)) for c in _custom_popups(o))
         connection.send_result(msg["id"], {"resets": RESET_LIST, "cards": cards}); return
     undo = copy.deepcopy(o)
     _write_all(hass, mgr, reset_all(o, bool(msg["remove_cards"])))
+    connection.send_result(msg["id"], {"ok": True, "undo": undo})
+
+
+def _custom_popups(o):
+    return (o.get("advanced") or {}).get("custom_popups") or []
+
+
+@websocket_api.websocket_command({vol.Required("type"): "yadash/edit/custom_popups/get"})
+@callback
+def ws_custom_popups_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    mgr = _mgr(hass)
+    connection.send_result(msg["id"], {"cards": _custom_popups(_opts(mgr)),
+                                       "conflicts": (mgr.result or {}).get("custom_popup_conflicts") or []})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "yadash/edit/custom_popups/set", vol.Required("before"): list,
+    vol.Optional("index"): vol.All(int, vol.Range(min=0)), vol.Optional("card"): dict,
+})
+@websocket_api.async_response
+async def ws_custom_popups_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Apply one change to the current options, provided the list is still the one the editor opened."""
+    mgr = _mgr(hass)
+    o = _opts(mgr)
+    cards = list(_custom_popups(o))
+    if msg["before"] != cards:
+        connection.send_error(msg["id"], "stale", "The pop-up list changed. Reopen it and try again.")
+        return
+    index = msg.get("index")
+    if index is not None and (index >= len(cards) or not popup_definition_hash(cards[index])):
+        raise vol.Invalid("Unknown custom pop-up.")
+    old_hash = popup_definition_hash(cards[index]) if index is not None else None
+    matches = [i for i, old in enumerate(cards) if old_hash and popup_definition_hash(old) == old_hash]
+    effective = bool(matches and matches[-1] == index)
+    card = msg.get("card")
+    if "card" not in msg:
+        if index is None:
+            raise vol.Invalid("Select a custom pop-up to remove.")
+        # Removing the effective definition must not bring a shadowed copy back.
+        if effective:
+            cards = [old for old in cards if popup_definition_hash(old) != old_hash]
+        else:
+            del cards[index]
+    else:
+        h = popup_definition_hash(card)
+        if not h:
+            raise vol.Invalid("A pop-up card with a hash is required.")
+        if h != old_hash:
+            if effective and len(matches) > 1:
+                raise vol.Invalid("Remove the older definitions for this hash before renaming it.")
+            if any(popup_definition_hash(old) == h for old in cards):
+                raise vol.Invalid("A custom pop-up already uses that hash.")
+        if index is None:
+            cards.append(card)
+        else:
+            cards[index] = card
+    undo = copy.deepcopy(o)
+    advanced = o["advanced"] = o.get("advanced") or {}
+    if cards:
+        advanced["custom_popups"] = cards
+    else:
+        advanced.pop("custom_popups", None)
+    _write_all(hass, mgr, o)
     connection.send_result(msg["id"], {"ok": True, "undo": undo})
 
 
@@ -1879,7 +1943,7 @@ def async_register(hass: HomeAssistant) -> None:
     for ev in _WATCH:
         hass.bus.async_listen(ev, _drop, event_filter=_registry_filter(hass, ev))
     for h in (ws_remote_set, ws_opening_hide, ws_batch, ws_alert_ignore, ws_room_hide, ws_room_always, ws_power_total, ws_top_power, ws_top_power_get, ws_ev_group, ws_group_hide, ws_groups_get, ws_hidden_get, ws_device_hide, ws_player_show, ws_part_name, ws_rooms, ws_info, ws_room_get, ws_room_set, ws_card_get, ws_card_set, ws_room_cards_set, ws_room_own_place, ws_home_cards_set, ws_room_place, ws_room_move, ws_group_place, ws_list_place, ws_options_get, ws_part_place, ws_part_hide, ws_home_place, ws_home_sections_get, ws_home_sections_place, ws_top_tiles_set, ws_home_section_show, ws_resize, ws_form_get, ws_form_set, ws_player_get, ws_player_set, ws_players_detect, ws_talk_get, ws_talk_set, ws_appliances_get, ws_appliances_set,
-              ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_color_presets_set, ws_popup_get, ws_popup_set,
+              ws_carousel_get, ws_carousel_set, ws_home_section_get, ws_home_section_set, ws_settings_get, ws_settings_set, ws_custom_popups_get, ws_custom_popups_set, ws_reset_all, ws_restore, ws_presets_get, ws_presets_set, ws_color_presets_set, ws_popup_get, ws_popup_set,
               ws_doors_group_get, ws_doors_group_set, ws_doors_group_create, ws_revert):
         websocket_api.async_register_command(hass, h if h is ws_rooms else _replying(h))
     websocket_api.async_register_command(hass, ws_ev_control)

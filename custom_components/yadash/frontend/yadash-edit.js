@@ -17,7 +17,7 @@
     const sc = [...document.querySelectorAll("script[src]")].find((x) => /yadash-edit\.js/.test(x.src)); if (sc && q(sc.src)) return q(sc.src);
     const pe = performance.getEntriesByType("resource").find((x) => /yadash-edit\.js/.test(x.name)); return (pe && q(pe.name)) || "?";
   })();
-  const BUILD = "2026-12-22-358";   // bumped on every push of this file: Settings > General shows it
+  const BUILD = "2026-12-25-359";   // bumped on every push of this file: Settings > General shows it
   let RUNNING = VERSION;   // the hash of the file actually served now (the URL's ?v= is fixed at Home Assistant's start; the file is revalidated on every load)
   (async () => {
     try {
@@ -635,6 +635,11 @@
   }
 
   const holdsPopup = (c) => !!c && typeof c === "object" && (c.type === "custom:popup-card" || holdsPopup(c.card) || (Array.isArray(c.cards) && c.cards.some(holdsPopup)));   // a pop-up, also inside a conditional card or a stack
+  const popupDefinition = (cfg) => {
+    const c = cfg?.type === "conditional" ? cfg.card : cfg;
+    return typeof c?.hash === "string" && c.hash &&
+      (c.type === "custom:popup-card" || (c.type === "custom:bubble-card" && c.card_type === "pop-up")) ? c : null;
+  };
   const popHash = (n) => { const c = cfgOf(n); return c && c.type === "custom:popup-card" && typeof c.hash === "string" ? c.hash : null; };
   function foreignPop() {   // a pop-up we do not edit is open (climate, locks, personal ones...): nothing behind or inside it is outlined
     const h = location.hash || ""; if (!h || h === "#" || !S.info || openRoom() || openPop() || lightsRoom()) return false;
@@ -664,7 +669,8 @@
       if (n === root) return;
       const c = cfgOf(n);
       if (c && c.type && n.localName === "hui-card" && !holdsPopup(c)) inertOn(n);   // not a pop-up's own host: its handle (swipe down to close), X and backdrop keep working; the cards inside it are inert themselves
-      if (c && c.type === "custom:popup-card" && c.hash !== location.hash && !idOf(c)) return false;   // other pop-ups (a pop-up card you added is a card of your own: it gets its frame)
+      if (c?.yadash_popup_definition || (c?.type === "conditional" && c.card?.yadash_popup_definition)) return false;
+      if (c && c.type === "custom:popup-card" && c.hash !== location.hash && !idOf(c)) return false;   // generated pop-ups outside the one being edited
       const t = lr ? (c && (/^custom:(mushroom-light-card|yadash-light-slider)$/.test(c.type) || (c.type === "custom:bubble-card" && c.button_type === "slider")) && c.entity ? { kind: "card", key: "e" + c.entity, area: lr.area_id, entity: c.entity, node: n, fixed: true } : null) : classify(n, room);
       if (!t) { if (idOf(c) && n.localName === "hui-card") noFrame(c); return; }
       if (keys.has(t.key) && t.kind === "room" && !room) { const b = n.getBoundingClientRect().width < 1 ? sizedBox(n) : null; const r = (b || n).getBoundingClientRect(); if (r.width >= 30 && r.height >= 20) (dupRooms[t.key] = dupRooms[t.key] || []).push({ ...t, box: b, rect: r }); return false; }   // the same room opened from elsewhere (a top tile): kept aside, the group's own tile is chosen below
@@ -2820,7 +2826,7 @@
       const fail1 = (e) => { dlgP = null; fail("Could not open this. Reload the page and try again.", e); res(gone); };
       if (!DLG_URL) return fail1(new Error("no script url"));
       const s = document.createElement("script"); s.src = DLG_URL;
-      s.onload = () => { try { res(window.__yadashDialogs({ BUILD, S, BUILTIN, hass, el, info, label, openRoom, homeCards, nameOf, hintsOn, onMove, dr, hideKey, applyDraftHides, cancelDraftHide, flushDraft, addMark, draw, groupTiles, roomGetLite, loadRoomCards, setEdit, modal, closeDialog, dropUndo, undoToast, leaveEdit, fail, confirmDialog, dbgOn, dbgSet, dbgShow, gridCell, run, open, lovelacePanel, phOn, phOff, phPend, phAdded, phRemoved, watchUpdates, nextUpdate, refreshSoon, get RUNNING() { return RUNNING; } })); } catch (e) { fail1(e); } };
+      s.onload = () => { try { res(window.__yadashDialogs({ BUILD, S, BUILTIN, hass, el, info, label, openRoom, homeCards, nameOf, hintsOn, onMove, dr, hideKey, applyDraftHides, cancelDraftHide, flushDraft, addMark, draw, groupTiles, roomGetLite, loadRoomCards, setEdit, modal, closeDialog, dropUndo, undoToast, leaveEdit, fail, confirmDialog, dbgOn, dbgSet, dbgShow, gridCell, run, open, lovelacePanel, phOn, phOff, phPend, phAdded, phRemoved, popupDefinition, watchUpdates, nextUpdate, refreshSoon, get RUNNING() { return RUNNING; } })); } catch (e) { fail1(e); } };
       s.onerror = () => fail1(new Error("load failed")); document.head.append(s);
     }));
   }
@@ -3180,6 +3186,7 @@
   const PH_BASE = new WeakMap();   // an added card's config: how many cards like it the page showed when it was added
   const phReal = (cfg) => { const u = uidOf(cfg); return (S.items || []).filter((x) => x.t && x.t.node && x.t.node.isConnected && !x.t.node.closest(".hd-new") && uidOf(cfgOf(x.t.node) || {}) === u).length; };   // real cards (not a stand-in) of this kind and entity on the page now
   function phAdded(area, cfg, again) {   // again: a stand-in the page dropped is put back (draw): no scrolling   // also with the real cards on: a stand-in until Done saves the card and the page rebuilds
+    if (area === "home" && popupDefinition(cfg)) return null;
     try {
       if (!again && !PH_BASE.has(cfg)) PH_BASE.set(cfg, phReal(cfg));
       const slug = area.startsWith("#") ? area.slice(1) : (location.hash || "").slice(1); const pop = findPopup(slug);

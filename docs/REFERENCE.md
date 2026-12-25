@@ -260,7 +260,11 @@ For example, add a button in the Robot vacuum pop-up (`#vacuum`) that opens a se
 
 To change or remove the pop-up later, open the parent's **Cards** list in edit mode, select **Edit** beside the added pop-up, then choose **Save** or **Remove**. Select **Done** to apply the change. Remove the navigation button too if you no longer need it.
 
-For a pop-up linked from the main screen, use **Add card** there. YADASH saves the definition in its settings and keeps it available after a rebuild or when a group is folded. Give every pop-up its own hash. Built-in pop-ups keep their hashes. A pop-up saved on the main screen or in `advanced.custom_popups` takes precedence over a nested pop-up with the same hash. If a custom pop-up only exists in Home Assistant's dashboard editor, save it in YADASH edit mode so a rebuild can keep it.
+For a pop-up linked from the main screen, open **YADASH edit mode → Settings → Custom pop-ups**. Administrators can add, edit or remove definitions with the card's code editor. Add a Button on Home and set its tap action to **Navigate** with the pop-up's hash. The definition takes up no space on Home and still works after a rebuild or when a group is folded.
+
+YADASH moves existing definitions saved through Home's **Add card** into **Custom pop-ups**. This includes a Pop-up Card or Bubble Card pop-up saved directly on Home, or immediately inside a conditional card. Definitions already in `advanced.custom_popups` also appear in the list. Navigation buttons, other visible cards and definitions inside other cards retain their scope. A definition saved only in Home Assistant's dashboard editor needs to be copied into **Custom pop-ups** before a rebuild.
+
+Give every pop-up its own hash. A built-in pop-up keeps its hash, and a definition in **Custom pop-ups** takes precedence over a nested pop-up with the same hash. Older duplicates appear in the list, with the last definition taking precedence. Removing that definition also removes its older copies so they do not return on the next rebuild.
 
 ## Domain tabs
 
