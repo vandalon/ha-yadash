@@ -1226,7 +1226,8 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         out = []; eet = []
         if DEV_AREA:
             for p in MUSIC:
-                if p["entity"] == MAIN or not p.get("location_areas"): continue
+                # An old entity ID cannot replace the Home carousel. Keep the saved assignment.
+                if p["entity"] == MAIN or p["entity"] not in st or not p.get("location_areas"): continue
                 cond = [{"condition": "state", "entity": DEV_AREA, "state": [areas.get(a, {}).get("name", a) for a in p["location_areas"]]}]
                 eet.append({"condition": "and", "conditions": cond})
                 out += sonos_home(p["entity"], cond, **sonos_kw(p["entity"]))

@@ -93,7 +93,8 @@
       if (this._c && JSON.stringify(this._c) === JSON.stringify(c)) return;
       const same = this._c && this._c.entity === c.entity && this._c.static === c.static &&
         JSON.stringify(this._c.slides) === JSON.stringify(c.slides);
-      this._resetInteraction();
+      // Keep the swipe and pending selection while the same slides are still mounted.
+      if (!same) this._resetInteraction();
       this._c = c;
       if (c.gap !== undefined) this.style.setProperty("--media-carousel-gap", typeof c.gap === "number" ? c.gap + "px" : c.gap); else this.style.removeProperty("--media-carousel-gap");
       if (!same) this._build(); else this._sync();

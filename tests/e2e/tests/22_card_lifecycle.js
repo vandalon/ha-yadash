@@ -152,6 +152,7 @@ module.exports = { name: "card-lifecycle", viewports: ["desktop"], async run(t, 
         const left = el => el.getBoundingClientRect().left;
         let oldX = left(old), nextX = left(next), continuous = true;
         pointer("pointerup", 250);
+        c.setConfig({ ...c._c, grid_options: { columns: 10 } });
         if (c._motion?.animations.length !== 2) return false;
         const deadline = performance.now() + 1200;
         while (c._anim && performance.now() < deadline) {
@@ -161,7 +162,8 @@ module.exports = { name: "card-lifecycle", viewports: ["desktop"], async run(t, 
           continuous &&= x >= oldX - 2 && y >= nextX - 2;
           oldX = x; nextX = y;
         }
-        // The previous helper state can still be delivered while the service call is in flight.
+        // A layout update can arrive while the helper still reports the old slide.
+        c.setConfig({ ...c._c, grid_options: { columns: 12 } });
         c.hass = state("Sonos");
         const staysOnTV = c._cur === 2 && !!c._pend && !c._anim;
         c.hass = state("TV");
@@ -169,7 +171,7 @@ module.exports = { name: "card-lifecycle", viewports: ["desktop"], async run(t, 
           c._cur === 2 && requests.join() === "TV";
       } finally { c.remove(); }
     });
-    t.ok(swipe, "carousel swipe moves once and stays on the new player while the select helper catches up");
+    t.ok(swipe, "carousel swipe survives a layout update while the select helper catches up");
 
     const cost = await page.evaluate(() => {
       const c = document.createElement("yadash-ev-card");

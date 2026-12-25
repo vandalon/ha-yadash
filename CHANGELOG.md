@@ -2,7 +2,9 @@
 
 ## Unreleased
 
+- Keep the Home carousel visible when a location-based player points to a missing entity.
 - Use the same position for dragging and sliding the media carousel to keep it from jumping during a swipe.
+- Keep the selected slide when the carousel layout updates during a swipe.
 
 - Keep saved remote settings when the dashboard cannot be read. Respect owners and duplicate hashes for older Bubble pop-ups added to rooms.
 - Stop stalled Apple TV gestures from blocking later commands. Retry failed Up next lookups on the same song and report when Music Assistant takes over an Apple Music station after Sonos rejects it.
