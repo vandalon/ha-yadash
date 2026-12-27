@@ -250,7 +250,7 @@ window.yadashArt = window.yadashArt || (() => {   // album art through Home Assi
   return f;
 })();
 const sfTag = (it, c, domains) => {   // the chip carries its MA domain (data-d) or, for a library item not looked up yet, its uri (data-u): the text is redone once the names / services are known
-  const t = c && c.show_source_tags !== false && !((it.vers || []).length > 1) && sfLabel(it, domains); if (!t) return "";
+  const t = c && c.show_source_tags !== false && (it.service || !((it.vers || []).length > 1)) && sfLabel(it, domains); if (!t) return "";
   const ma = t.startsWith("MA"), d = ma ? sfDom(it, domains) : "";
   return `<i class="sb"${ma ? ` data-d="${sfQ(d)}"` : ""}${sfOpen(it, domains) ? ` data-u="${sfQ(it.media_content_id)}"` : ""}>${sfQ(t)}</i>`;
 };   // a tile merged from several versions keeps its versions chip instead
@@ -774,13 +774,7 @@ class SonosFavorites extends HTMLElement {
     })();
     return true;
   }
-  _svVer(it) {   // a service is chosen (Local, Spotify, ...) and this merged tile's own version is not from it: that service's version (open and play exactly what the filter shows)
-    const sv = this._sv && this._sv !== "all" ? this._sv : "", hit = v => (v.doms || []).includes(sv) || (v.maps || []).some(m => m.p === sv);
-    const own = (it.vers || []).find(v => v.id === it.id && v.prov === it.prov) || it, v = sv && it.ma && !hit(own) ? (it.vers || []).find(hit) : null;
-    return v ? { ...it, id: v.id, prov: v.prov, media_content_id: v.media_content_id, maps: v.maps, doms: v.doms } : it;
-  }
   async _play(it, ctx) {
-    if (!ctx || !ctx.src) it = this._svVer(it);
     if (it.kind === "top" || (ctx && ctx.src && ctx.src.kind === "top")) return this._playList((ctx && ctx.src && ctx.src.uris) || it.uris || [], it.kind === "track" ? it.media_content_id : null);   // an artist's top songs: no list of its own in MA, so the songs go in the queue
     const k = it.kind === "station" ? "radio" : it.kind || it.media_content_type;   // albums / playlists / stations go in the play history (Recent)
     if (it.ma && it.media_content_id && ["album", "playlist", "radio"].includes(k)) sfPlayed([{ title: it.title, media_content_id: it.media_content_id, media_content_type: it.media_content_type, thumbnail: /^https:/.test(it.thumbnail || "") ? it.thumbnail : undefined, kind: k, sub: it.sub, t: Date.now() }]);
@@ -788,7 +782,15 @@ class SonosFavorites extends HTMLElement {
     const playback = this._playScope(it.son || S || this._c.entity);
     window.dispatchEvent(new CustomEvent("sonos-loading", { detail: { entities: [this._c.entity, this._me(), S].filter(Boolean), watch: S } }));   // spinner in the player card (sonos-loading); watch: the Sonos entity changes too (a native start leaves the MA player as it was)
     if (it.ma) {
-      const ok = S && this._sonosOnly(), src = ok && ctx && ctx.src && it.kind === "track" ? await this._amLink(ctx.src) : null, link = ok ? await this._amLink(it) : null;
+      if (it.service && it.kind === "artist") {
+        const tracks = await this._ma("music/artists/artist_tracks", { item_id: it.id, provider_instance_id_or_domain: it.prov }).catch(() => []);
+        if (!playback.active()) return;
+        const uris = this._mk(tracks, "track", it.service).map(t => t.media_content_id);
+        if (uris.length) return this._playList(uris, null, playback);
+        this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "No songs found on this service." }, bubbles: true, composed: true }));
+        return;
+      }
+      const ok = S && (!it.service || it.doms.includes("apple_music")) && this._sonosOnly(), src = ok && ctx && ctx.src && it.kind === "track" ? await this._amLink(ctx.src) : null, link = ok ? await this._amLink(it) : null;
       if (!playback.current()) return;
       let nativeFailed = false;
       if (src) try { await this._fromList(S, src, it, ctx.list, playback); return; } catch (e) { nativeFailed = true; }
@@ -1042,18 +1044,38 @@ class SonosFavorites extends HTMLElement {
     const scope = this._source;
     if (!this._pd) this._ma("providers").then(l => { if (scope !== this._source) return; const mp = (l || []).filter(p => p.type === "music" && !["library", "builtin", "ambient_sounds", "tunein"].includes(p.domain) && p.available !== false); this._pi = mp.map(p => ({ id: p.instance_id, d: p.domain, n: p.name || "" })); this._pd = [...new Set(mp.map(p => p.domain))]; if (this._sv && this._sv !== "all" && !this._pd.includes(this._sv) && !this._pi.some(x => x.id === this._sv)) this._sv = "all"; this._sRes(); }).catch(() => { this._pd = []; });
   }
-  _mk(l, kind) {   // MA media items -> tiles (doms = the services that carry the item, for the service filter)
+  _serviceTile(t, service) {   // bind the badge, browse ID and playback URI to the same available mapping
+    const sameId = m => String(m.i) === String(t.id);
+    const own = t.maps.find(m => m.p === t.prov && sameId(m)) || t.maps.find(m => m.d === t.prov && sameId(m));
+    const domain = own?.d || (this._pi || []).find(p => p.id === t.prov)?.d || t.prov;
+    const exact = t.prov !== "library" && t.id != null && t.id !== "" && (t.prov === service || domain === service);
+    const matches = t.maps.filter(m => m.available !== false && m.p && m.i != null && m.i !== "" && (m.p === service || m.d === service));
+    const primary = exact && own?.available !== false ? own || matches[0] || { p: t.prov, i: t.id, d: domain } : matches[0];
+    if (!primary) return null;
+    return { ...t, service, id: primary.i, prov: primary.p, doms: [primary.d], maps: [primary],
+      media_content_id: `${primary.p}://${t.media_content_type}/${primary.i}` };
+  }
+  _mk(l, kind, service) {   // MA media items -> tiles
     const art = i => [i.image, ...((i.metadata && i.metadata.images) || []).filter(m => m.type === "thumb" || m.type === "front"), i.album && i.album.image, ...((i.artists || []).map(a => a.image))].map(m => m && m.path).find(p => /^https:/.test(p || ""));   // library items often only have a local file / LAN image: fall back to the streaming provider's artwork in metadata.images
     const at = i => (!i.album_type || i.album_type === "album") && /(^|[\s\-–(])EP\)?$/i.test(i.name || "") ? "ep" : i.album_type;   // "Opiate - EP" is typed album by the provider
     if (kind === "album") {   // real albums first, then EPs / singles, then compilations, live, soundtracks and bootlegs; each group oldest first
       const rank = a => /^\d{4}[.\-]\d\d[.\-]\d\d/.test(a.name || "") ? 4 : { album: 0, ep: 1, single: 2 }[at(a)] ?? 3, when = a => (a.metadata && a.metadata.release_date) || String(a.year || "9999");
       l = [...(l || [])].sort((x, y) => rank(x) - rank(y) || when(x).localeCompare(when(y)));
     }
-    const out = (l || []).filter(i => i.uri).map(i => ({ kind, id: i.item_id, prov: i.provider, at: at(i), title: i.name, sub: kind === "artist" ? "Artist" : (i.artists || []).map(a => a.name).join(", ") || (i.owner || ""),
+    let out = (l || []).filter(i => i.uri).map(i => ({ kind, id: i.item_id, prov: i.provider, at: at(i), title: i.name, sub: kind === "artist" ? "Artist" : (i.artists || []).map(a => a.name).join(", ") || (i.owner || ""),
       media_content_id: i.uri, media_content_type: kind, thumbnail: art(i), yr: i.year || "", ver: kind === "album" ? i.version || "" : "", alb: kind === "track" ? (i.album && i.album.name) || "" : "", ma: true, doms: [...new Set((i.provider_mappings || []).map(m => m.provider_domain))], maps: (i.provider_mappings || []).map(m => ({ available: m.available, p: m.provider_instance, i: m.item_id, d: m.provider_domain, l: m.in_library, u: m.url })) }));
+    if (service) {
+      const byUri = new Map();
+      for (const t of out) {
+        const v = this._serviceTile(t, service);
+        if (v && (!byUri.has(v.media_content_id) || t.prov === v.prov)) byUri.set(v.media_content_id, v);
+      }
+      out = [...byUri.values()];
+    }
     if (kind === "playlist") { const fo = this._source.cache.foreign?.ids || new Set(); for (let n = out.length - 1; n >= 0; n--) if (out[n].maps.length && out[n].maps.every(m => m.d === "apple_music" && fo.has(m.p) && (m.l || /^p\./.test(m.i || "")))) out.splice(n, 1); }   // only another person's own library playlists stay out of search; catalogue playlists (not in any library) are shown
     if (kind === "playlist") out.forEach(t => { if (/^ra\./.test(t.id || "")) t.kind = "station"; });   // Apple Music radio stations are typed playlist but hold one or two items: play on press
     out.forEach(t => { t.vers = [{ ...t }]; });   // every version of an item that gets merged below (the chip lists them)
+    if (service && kind === "artist") return out;   // already deduped by provider URI, so separate artist profiles with the same name stay separate
     if (!["album", "artist", "track"].includes(kind)) return out;
     const sc = sfScore;   // preferred version: Apple Music catalog original > other cloud service > local > Apple Music upload
     const by = new Map();   // same album / artist / song from several services or editions: one tile, services + artwork merged (the badge and the service filter use them)
@@ -1066,15 +1088,18 @@ class SonosFavorites extends HTMLElement {
     return [...by.values()];
   }
   _svc(d) { return /^filesystem/.test(d) ? "Local" : d.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()); }
-  async _artistAlbums(a) {   // raw MA artist -> every album from all its non-local service mappings (+ the library entry), deduped by name+year
+  async _artistAlbums(a) {   // a scoped tile uses a single catalog; All uses all non-local mappings and the library
+    if (a.service) return this._ma("music/artists/artist_albums", { item_id: a.id, provider_instance_id_or_domain: a.prov });
     const qs = [{ item_id: a.item_id, provider_instance_id_or_domain: a.provider }, ...(a.provider_mappings || []).filter(m => !/^filesystem/.test(m.provider_domain)).map(m => ({ item_id: m.item_id, provider_instance_id_or_domain: m.provider_instance }))];
     const all = await Promise.all(qs.map(q => this._ma("music/artists/artist_albums", q).catch(() => [])));
     const seen = new Set(); return [].concat(...all.map(x => x || [])).filter(x => { const k = (x.name || "").toLowerCase() + "|" + (x.year || "") + "|" + (x.version || "").toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
   }
-  async _playList(uris, start) {   // a list of song uris (an artist's top songs) in the queue of the MA player, from start (or the first)
+  async _playList(uris, start, playback) {   // a list of song URIs in the queue of the MA player, from start (or the first)
     if (!uris.length) return;
-    const playback = this._playScope(this._sonos() || this._c.entity);
-    window.dispatchEvent(new CustomEvent("sonos-loading", { detail: { entities: [this._c.entity, this._me()].filter(Boolean) } }));
+    if (!playback) {
+      playback = this._playScope(this._sonos() || this._c.entity);
+      window.dispatchEvent(new CustomEvent("sonos-loading", { detail: { entities: [this._c.entity, this._me()].filter(Boolean) } }));
+    }
     const q = ((this._h.states[this._me()] || {}).attributes || {}).active_queue;
     if (q) try { await this._ma("player_queues/play_media", { queue_id: q, media: uris, option: "replace", ...(start ? { start_item: start } : {}) }); return; } catch (e) { /* plain play below */ }
     if (!playback.active()) return;
@@ -1085,17 +1110,24 @@ class SonosFavorites extends HTMLElement {
     const n = this._sn = (this._sn || 0) + 1; const gs = this._root && this._root.querySelector("#res"); this._nav = [...(this._nav || []), { title: it.title, items: null, from: gs ? gs.scrollTop : 0 }]; this._sl = true; this._sRes();   // from: where the list behind it was scrolled to
     try {
       let r;
-      if (it.kind === "artist") {   // the library artist only lists library albums: ask every service mapping (Apple Music has the full discography) and merge
-        const am = (it.maps || []).find(m => m.d === "apple_music" && /^\d+$/.test(m.i));   // the artist's top songs (Apple Music gives 10): one "Top songs" tile above the albums (owner 2026-12-10)
-        const [al, tt] = await Promise.all([this._artistAlbums({ item_id: it.id, provider: it.prov, provider_mappings: (it.maps || []).map(m => ({ provider_instance: m.p, item_id: m.i, provider_domain: m.d })) }),
+      let tracks = [];
+      if (it.kind === "artist") {
+        const am = it.service ? { p: it.prov, i: it.id } : (it.maps || []).find(m => m.d === "apple_music" && /^\d+$/.test(m.i));
+        [r, tracks] = await Promise.all([this._artistAlbums(it.service ? it : { item_id: it.id, provider: it.prov, provider_mappings: (it.maps || []).map(m => ({ provider_instance: m.p, item_id: m.i, provider_domain: m.d })) }),
           am ? this._ma("music/artists/top_tracks", { item_id: am.i, provider_instance_id_or_domain: am.p }).catch(() => []) : []]);
-        r = al; it._top = (tt || []).filter(x => x && x.uri);
       } else if (it.kind === "top") r = it.tracks || [];
-      else { const v = this._svVer(it); r = (await this._ma(cmd, { item_id: v.id, provider_instance_id_or_domain: v.prov })) || []; }   // a service is chosen: the songs of that service's version (it opened the Apple Music one and the Local filter then hid every song)
+      else r = (await this._ma(cmd, { item_id: it.id, provider_instance_id_or_domain: it.prov })) || [];
       if (n !== this._sn) return;
       const k = it.kind === "artist" ? "album" : "track", nav = this._nav[this._nav.length - 1];
-      nav.items = this._mk(r, k); nav.kind = k; if (it.kind !== "artist") { nav.src = it; if (it.kind !== "top") this._amLink(it).catch(() => {}); }
-      if (it.kind === "artist" && it._top && it._top.length) nav.items.unshift({ kind: "top", title: "Top songs", sub: it._top.length + " songs", thumbnail: it.thumbnail, tracks: it._top, uris: it._top.map(x => x.uri), ma: true, doms: ["apple_music"], maps: [] }); this._se = "";   // warm the list's share-link lookup: the first song tap starts as fast as the next
+      nav.items = this._mk(r, k, it.service); nav.kind = k;
+      if (it.kind !== "artist") {
+        nav.src = it;
+        if (it.kind !== "top" && (!it.service || it.doms.includes("apple_music"))) this._amLink(it).catch(() => {});
+      }
+      const top = (tracks || []).filter(x => x?.uri);
+      const uris = it.service ? this._mk(top, "track", it.service).map(t => t.media_content_id) : top.map(x => x.uri);
+      if (uris.length) nav.items.unshift({ kind: "top", title: "Top songs", sub: uris.length + " songs", thumbnail: it.thumbnail, tracks: top, uris, ma: true, service: it.service, doms: it.service ? it.doms : ["apple_music"], maps: [] });
+      this._se = "";
     } catch (e) { if (n !== this._sn) return; this._nav[this._nav.length - 1].items = []; this._se = String(e.message || e); }
     this._sl = false; this._sRes();
   }
@@ -1125,27 +1157,35 @@ class SonosFavorites extends HTMLElement {
   async _doSearch(force) {
     this._rc = false;
     const scope = this._source, cache = scope.cache;
+    const service = this._sv && this._sv !== "all" ? this._sv : "", providerArgs = service ? { providers: [service] } : {}, type = this._st;
     const q = (this._q || "").trim(), n = this._sn = (this._sn || 0) + 1, dn = this._dn = (this._dn || 0) + 1;   // dn: only a newer search makes this one stale; opening an artist / album (bumps _sn) must not throw a running refresh away
-    if (this._st === "station") {   // Apple Music radio stations live in the provider's "Radio Stations" folder (browse), not in search
+    if (type === "station") {   // Apple Music radio stations live in the provider's "Radio Stations" folder (browse), not in search
       this._sl = true; this._sRes();
       try {
-        if (!cache.stations) { const fo = await this._foreign(scope), ap = ((await this._ma("providers", undefined, scope)) || []).find(x => x.domain === "apple_music" && x.available !== false && !fo.has(x.instance_id)); cache.stations = ap ? ((await this._ma("music/browse", { path: ap.instance_id + "://stations" }, scope)) || []).filter(x => x.uri && x.media_type !== "folder") : []; }
-        const [rad, lib] = q.length >= 2 ? await Promise.all([this._ma("music/search", { search_query: q, media_types: ["radio"], limit: 40 }).then(x => (x && x.radio) || []).catch(() => []), this._radLib()]) : [[], new Map()];   // radio stations (TuneIn, Radio Browser ...) come from the normal search
+        let stations = [];
+        if (!service || service === "apple_music" || this._pi?.some(p => p.id === service && p.d === "apple_music")) {
+          const fo = await this._foreign(scope);
+          const ap = ((await this._ma("providers", undefined, scope)) || []).find(x => x.domain === "apple_music" && x.available !== false && !fo.has(x.instance_id) && (!service || service === x.domain || service === x.instance_id));
+          if (ap) {
+            const C = cache.stationsByProvider ||= {};
+            stations = C[ap.instance_id] ||= ((await this._ma("music/browse", { path: ap.instance_id + "://stations" }, scope)) || []).filter(x => x.uri && x.media_type !== "folder");
+          }
+        }
+        const [rad, lib] = q.length >= 2 ? await Promise.all([this._ma("music/search", { search_query: q, media_types: ["radio"], limit: 40, ...providerArgs }).then(x => (x && x.radio) || []).catch(() => []), this._radLib()]) : [[], new Map()];   // radio stations (TuneIn, Radio Browser ...) come from the normal search
         if (dn !== this._dn) return;
         const ql = q.toLowerCase();
-        const radio = this._mk(rad, "radio").map(t => ({ ...t, kind: "station", radio: true, lib: t.maps.map(m => lib.get(m.p + "|" + m.i)).find(Boolean) || null, sub: "Radio · " + [...new Set(t.doms.map(d => d === "tunein" ? "TuneIn" : this._svc(d)))].join(", ") }));
-        this._sr = [...radio, ...this._mk(cache.stations.filter(x => !ql || (x.name || "").toLowerCase().includes(ql)), "playlist").map(t => ({ ...t, kind: "station", sub: "Apple Music station", doms: ["apple_music"] }))]; this._se = ""; if (n === this._sn) this._nav = []; this._fresh = false;
+        const radio = this._mk(rad, "radio", service).map(t => ({ ...t, kind: "station", radio: true, lib: t.maps.map(m => lib.get(m.p + "|" + m.i)).find(Boolean) || null, sub: "Radio · " + [...new Set(t.doms.map(d => d === "tunein" ? "TuneIn" : this._svc(d)))].join(", ") }));
+        this._sr = [...radio, ...this._mk(stations.filter(x => !ql || (x.name || "").toLowerCase().includes(ql)), "playlist", service).map(t => ({ ...t, kind: "station", sub: "Apple Music station", doms: ["apple_music"] }))]; this._se = ""; if (n === this._sn) this._nav = []; this._fresh = false;
       } catch (e) { if (dn !== this._dn) return; this._sr = []; this._se = String(e.message || e); }
       this._sl = false; this._sRes(); return;
     }
-    const local = this._sv && this._sv !== "all";   // a service chosen (Apple Music, Local, ...): with no query, list that service's part of the library (artists by default), no search
-    if (q.length < 2 && local) {   // service chosen: its library (one letter filters it by first letter)
-      const kind = ["album", "track", "playlist"].includes(this._st) ? this._st : "artist";
+    if (q.length < 2 && service) {   // service chosen: its library (one letter filters it by first letter)
+      const kind = ["album", "track", "playlist"].includes(type) ? type : "artist";
       this._sl = true; this._sRes();
       try {
         const C = cache.library ||= {};   // the library list is the same for every letter typed: keep it a minute
         if (!C[kind] || Date.now() - C[kind].t > 60000) C[kind] = { t: Date.now(), l: (await this._ma("music/" + kind + "s/library_items", { limit: 3000, order_by: "name" })) || [] };
-        if (dn !== this._dn) return; this._sr = this._mk(C[kind].l, kind);
+        if (dn !== this._dn) return; this._sr = this._mk(C[kind].l, kind, service);
         if (q.length === 1) { const nz = x => String(x || "").toLowerCase().replace(/^the\s+/, ""), c = q.toLowerCase(); this._sr = this._sr.filter(t => nz(t.title).startsWith(c) || String(t.title || "").toLowerCase().startsWith(c)); }   // one letter = names starting with it
         this._se = ""; if (n === this._sn) this._nav = []; this._fresh = false;
       }
@@ -1155,19 +1195,30 @@ class SonosFavorites extends HTMLElement {
     if (q.length < 1) { this._sr = null; this._sl = false; this._se = ""; this._nav = []; this._fresh = false; this._sRes(); return; }
     this._sl = true; this._sRes();
     try {
+      const mediaTypes = type && type !== "all" ? (type === "album" ? ["album", "artist"] : [type]) : ["artist", "album", "track", "playlist"];
+      const withLibrary = service && mediaTypes.includes("artist");
+      const providers = withLibrary ? { providers: [service, "library"] } : providerArgs;
       // MA caches provider searches (Apple Music: @use_cache keyed on the args), so Refresh sends a limit that differs from earlier ones = fresh search; Apple itself caps at 25 per type
-      const r = (await this._ma("music/search", { search_query: q, media_types: this._st && this._st !== "all" ? (this._st === "album" ? ["album", "artist"] : [this._st]) : ["artist", "album", "track", "playlist"], limit: (this._sv && this._sv !== "all" ? 100 : 40) + (force ? 1 + Math.floor(Math.random() * 900) : 0) })) || {};
+      const r = (await this._ma("music/search", { search_query: q, media_types: mediaTypes, limit: (service ? 100 : 40) + (force ? 1 + Math.floor(Math.random() * 900) : 0), ...providers })) || {};
+      if (dn !== this._dn) return;
+      const ql = q.toLowerCase(), exactName = name => String(name || "").trim().toLowerCase() === ql;
+      if (withLibrary && r.artists) {   // a catalog search can omit familiar artists linked in the library; _mk keeps only the selected service's mappings
+        const known = x => x.provider === "library" && exactName(x.name);
+        r.artists = [...r.artists].sort((a, b) => Number(known(b)) - Number(known(a)));
+      }
       // an album search only matches album titles ("Nirvana" misses "Bleach", Apple caps results at 25): also pull the full discography of the artists that match the query
-      if (!this._st || this._st === "all" || this._st === "album") {
-        const ql = q.toLowerCase(), top = (r.artists || []).filter(x => { const nm = (x.name || "").toLowerCase(); return nm && (nm.includes(ql) || ql.includes(nm)); }).slice(0, 2);
+      if (!type || type === "all" || type === "album") {
+        const artists = service ? this._mk(r.artists, "artist", service) : r.artists || [];
+        const exact = service ? artists.filter(x => exactName(x.title)) : [];
+        // Give same-name artists a chance to surface their albums while keeping the number of lookups bounded.
+        const top = exact.length ? exact.slice(0, 5) : artists.filter(x => { const nm = (x.title || x.name || "").toLowerCase(); return nm && (nm.includes(ql) || ql.includes(nm)); }).slice(0, 2);
         const extra = [].concat(...await Promise.all(top.map(x => this._artistAlbums(x).catch(() => []))));
         const have = new Set((r.albums || []).map(x => (x.name || "").toLowerCase() + "|" + (x.year || "") + "|" + (x.version || "").toLowerCase()));
-        r.albums = [...(r.albums || []), ...extra.filter(x => { const k = (x.name || "").toLowerCase() + "|" + (x.year || "") + "|" + (x.version || "").toLowerCase(); if (have.has(k)) return false; have.add(k); return true; })];
+        r.albums = [...(r.albums || []), ...(service ? extra : extra.filter(x => { const k = (x.name || "").toLowerCase() + "|" + (x.year || "") + "|" + (x.version || "").toLowerCase(); if (have.has(k)) return false; have.add(k); return true; }))];
       }
-      if (this._st === "album") r.artists = [];
+      if (type === "album") r.artists = [];
       if (dn !== this._dn) return;
-      const art = i => [i.image, i.album && i.album.image, ...((i.artists || []).map(a => a.image))].map(m => m && m.path).find(p => /^https:/.test(p || ""));
-      this._hist({ q, sv: this._sv || "all", st: this._st || "artist" }); this._fresh = !!force; this._sr = [...this._mk(r.artists, "artist"), ...this._mk(r.albums, "album"), ...this._mk(r.tracks, "track"), ...this._mk(r.playlists, "playlist")]; this._se = ""; if (n === this._sn) this._nav = [];   // drilled into an artist / album meanwhile: stay there, the list behind it is updated
+      this._hist({ q, sv: service || "all", st: type || "artist" }); this._fresh = !!force; this._sr = [...this._mk(r.artists, "artist", service), ...this._mk(r.albums, "album", service), ...this._mk(r.tracks, "track", service), ...this._mk(r.playlists, "playlist", service)]; this._se = ""; if (n === this._sn) this._nav = [];   // drilled into an artist / album meanwhile: stay there, the list behind it is updated
     } catch (e) { if (dn !== this._dn) return; this._sr = []; this._se = String(e.message || e); }
     if (n === this._sn) this._sl = false; this._sRes();
   }
@@ -1270,15 +1321,20 @@ class SonosFavorites extends HTMLElement {
     const nb = this._root.querySelector("#note"); if (nb) { nb.style.marginLeft = dir ? "auto" : ""; nb.style.display = top || this._sr ? "flex" : "none"; const rf = nb.querySelector("[data-refresh]"); if (rf) rf.style.display = top ? "none" : ""; }   // view toggle + icon-only refresh (MA caches provider searches; Refresh forces a new one)
     const hd = this._root.querySelector("#hd"), hdt = this._root.querySelector("#hdt"); if (hdt) hdt.textContent = top ? top.title : ""; if (hd) hd.style.display = top ? "flex" : "none";
     const kb = this._root.querySelector("#kinds"); if (kb) kb.style.display = top ? "none" : "";
-    const k = top ? "all" : (this._st || "artist"); let sv = this._sv || "all";
+    const k = top ? "all" : (this._st || "artist"); let sv = dir ? "all" : this._sv || "all";
     const doms = [...new Set([...(this._pd || []), ...src.flatMap(i => i.doms || [])])].sort();   // services known from Music Assistant, so the filter can be set before searching
-    const sb = this._root.querySelector("#svcs"); if (sb) { sb.style.display = doms.length > 1 ? "" : "none"; const rw = this._root.querySelector("#row"); if (rw) rw.style.display = doms.length > 1 ? "flex" : "none"; const keys = ["all"];   // one chip per service (Apple Music accounts are one combined "Music")
+    const sb = this._root.querySelector("#svcs"); if (sb) { sb.style.display = !dir && doms.length > 1 ? "" : "none"; const rw = this._root.querySelector("#row"); if (rw) rw.style.display = !dir && doms.length > 1 ? "flex" : "none"; const keys = ["all"];   // one chip per service (Apple Music accounts are one combined "Music")
       doms.forEach(d => keys.push(d));
-      if (!top && !keys.includes(this._sv || "all")) { this._sv = sv = "all"; this._savePrefs({ sv }); }   // drilled into an artist / album: the chosen service stays
+      if (!top && this._pd && !keys.includes(sv) && !this._pi?.some(p => p.id === sv)) { this._sv = sv = "all"; this._savePrefs({ sv }); }
       const lab = d => d === "apple_music" ? `<ha-icon icon="mdi:apple"></ha-icon>Music` : sfQ(this._svc(d));
       sb.innerHTML = keys.map(d => `<button class="chip ${d === sv ? "on" : ""}" data-v="${sfQ(d)}">${d === "all" ? "All" : lab(d)}</button>`).join("") + `<button class="chip ${this._rc ? "on" : ""}" data-rc><ha-icon icon="mdi:history"></ha-icon>Recent</button>`;
       sb.querySelector("[data-rc]").onclick = () => { haptic(); this._rc = !this._rc; if (this._rc) this._nav = []; this._sRes(); };   // opened from inside an album/artist: leave it first (the history list only shows at the top level)   // Recent chip: just the recent searches
-      sb.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { this._rc = false; this._sv = b.dataset.v; this._savePrefs({ sv: this._sv }); if (!(this._nav || []).length && ((this._q || "").trim().length >= 1 || (this._sv && this._sv !== "all") || this._st === "station")) this._doSearch(); else this._sRes(); }); }   // a service picked: search again with a bigger limit
+      sb.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
+        this._sv = b.dataset.v;
+        this._savePrefs({ sv: this._sv });
+        this._nav = [];
+        this._doSearch();
+      }); }
     const nb2 = this._root.querySelector("#note");   // the list / refresh icons live on the line of the title when drilled into an artist / album, else on the service chip row, else beside the search field
     const chips = doms.length > 1, sb3 = this._root.querySelector("#svcs"); if (sb3) 
     if (nb2) { const rw2 = this._root.querySelector("#row"), host = top ? hd : chips ? rw2 : this._root.querySelector(".sfs > .bar"); if (nb2.parentNode !== host) host.appendChild(nb2); nb2.style.cssText = `display:${top || this._sr ? "flex" : "none"};align-items:center;gap:6px;flex:none;` + (!top && chips ? "margin-left:6px" : ""); }

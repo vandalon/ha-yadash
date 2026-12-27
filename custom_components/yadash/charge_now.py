@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 from typing import Any
 
 import voluptuous as vol
@@ -16,21 +15,14 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.storage import Store
 
+from .engine.ev import CHARGING_POWER_W, charger_watts as _watts
+
 _LOGGER = logging.getLogger(__name__)
 KEY = "yadash_charge_now"
-DONE_W, DONE_S = 100, 300   # below 100 W for 5 minutes = the car takes no more: done
+DONE_W, DONE_S = CHARGING_POWER_W, 300   # below 100 W for 5 minutes = the car takes no more: done
 SCHEMA = vol.Schema({vol.Required("mode"): cv.entity_id, vol.Optional("switch"): cv.entity_id, vol.Optional("pause"): cv.entity_id,
                      vol.Optional("connected"): cv.entity_id, vol.Optional("power"): cv.entity_id})
 BAD = ("unknown", "unavailable", None)
-
-
-def _watts(state) -> float | None:
-    if state is None: return None
-    scale = {"mW": 0.001, "W": 1, "kW": 1000, "MW": 1000000}.get(state.attributes.get("unit_of_measurement"))
-    if scale is None: return None
-    try: watts = float(state.state) * scale
-    except (ValueError, TypeError): return None
-    return watts if math.isfinite(watts) else None
 
 
 class ChargeNow:

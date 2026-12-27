@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.1
+
+- Move Spotify playback between Music Assistant and native Sonos while keeping the queue in order and resuming at the current track and position.
+- Keep Music Assistant search, artist and album browsing, and playback on the selected service. Keep different artists with the same name separate.
+- Use a linked charger switch to decide if the car is charging, then the measured power, then the car's own status. Show measured charger input in W or kW.
+
 ## 0.5.0
 
 - Move saved Home pop-up definitions into **Settings → Custom pop-ups**. Their buttons, hashes, content and conditions keep working, and their hidden tiles no longer appear while editing Home.

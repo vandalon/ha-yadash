@@ -2,6 +2,7 @@
  * type: custom:yadash-ev-card
  *   battery: sensor.xxx        (required: the battery level of the car)
  *   range, charging, plug, limit, time_to_full: entity ids (optional: found on the same device as the battery sensor)
+ *   charger_meter: generated sensor with charger status and optional input in watts
  *   name: text                 (optional: the device name)
  *   cost: sensor.yadash_ev_charge_cost (optional: the charge cost of the session, today and this month)
  * Nothing is hardcoded: the other entities are looked up by device class on the device of the battery sensor.
@@ -58,13 +59,18 @@
     _render() {
       const h = this._hass, c = this._c; if (!h || !c) return;
       if (!this._root) this._root = this.attachShadow({ mode: "open" });
-      const e = this._eff(); const st = h.states[c.battery];
-      if (!st) { this._key = null; this._root.innerHTML = `<ha-card><div style="padding:16px">Not found: ${esc(c.battery)}</div></ha-card>`; return; }
+      const e = this._eff(), st = h.states[c.battery], meter = h.states[c.charger_meter];
+      const inputWatts = meter?.attributes.watts, watts = Number.isFinite(inputWatts) && inputWatts >= 0 ? inputWatts : null;
+      const vehicle = h.states[e.charging], carCharging = vehicle?.state === "on";
+      const chargerOff = meter?.state === "off";
+      const chargerOn = meter?.state === "charging";
+      const charging = chargerOn || (carCharging && !chargerOff);
+      if (!st && watts == null && !chargerOff && !chargerOn) { this._key = null; this._root.innerHTML = `<ha-card><div style="padding:16px">Not found: ${esc(c.battery)}</div></ha-card>`; return; }
       const level = num(h, c.battery), pct = level == null ? null : Math.max(0, Math.min(100, level));
       const rng = num(h, e.range), lim = num(h, e.limit), ttf = minutes(h, e.time_to_full);
-      const charging = h.states[e.charging]?.state === "on", plug = h.states[e.plug]?.state;
+      const plug = h.states[e.plug]?.state;
       const rangeUnit = e.range ? (h.states[e.range] || { attributes: {} }).attributes.unit_of_measurement || "" : "";
-      const name = c.name || (st.attributes.friendly_name || c.battery).replace(/ battery( level)?$/i, "");
+      const name = c.name || (st?.attributes.friendly_name || c.battery).replace(/ battery( level)?$/i, "");
       const cs = c.cost && h.states[c.cost], ca = (cs && cs.attributes) || {}, cv = cs ? parseFloat(cs.state) : NaN, cu = (cs && cs.attributes.unit_of_measurement) || "";
       const money = (v) => { if (v == null || !Number.isFinite(+v)) return "–"; try { return new Intl.NumberFormat((h.locale && h.locale.language) || undefined, { style: "currency", currency: cu, maximumFractionDigits: 2 }).format(+v); } catch (err) { return (+v).toFixed(2) + (cu ? " " + cu : ""); } };   // EUR -> € in the user's language; a symbol as unit stays as it is
       const cost = cs ? [
@@ -72,10 +78,11 @@
         [c.cost_total ? "All chargers · today" : "Today", cv],
         [(c.cost_total ? "All chargers · this month" : "This month") + (ca.month_complete === false && ca.month_cost != null ? " (partial)" : ""), ca.month_cost]
       ] : null;
-      const status = charging ? "Charging" + (ttf != null ? " · " + (ttf >= 60 ? Math.floor(ttf / 60) + " h " + ttf % 60 + " min" : ttf + " min") + " to full" : "")
-        : plug === "on" ? "Plugged in" : plug === "off" ? "Not plugged in"
-        : !e.plug && h.states[e.charging]?.state === "off" ? "Not charging" : e.plug || e.charging ? "Unavailable" : "";
-      const key = JSON.stringify([pct, rng, rangeUnit, lim, status, name, cost]); if (key === this._key) return; this._key = key;
+      const status = charging ? "Charging" + (carCharging && ttf != null ? " · " + (ttf >= 60 ? Math.floor(ttf / 60) + " h " + ttf % 60 + " min" : ttf + " min") + " to full" : "")
+        : chargerOff ? "Not charging" : plug === "on" ? "Plugged in" : plug === "off" ? "Not plugged in"
+        : !e.plug && vehicle?.state === "off" ? "Not charging" : e.plug || e.charging ? "Unavailable" : "";
+      const input = watts == null ? "" : watts >= 1000 ? `${Math.round(watts / 10) / 100} kW` : `${Math.round(watts * 10) / 10} W`;
+      const key = JSON.stringify([pct, rng, rangeUnit, lim, status, input, name, cost]); if (key === this._key) return; this._key = key;
       const R = 54, C = 2 * Math.PI * R, col = pct != null && pct < 20 ? "var(--error-color,#db4437)" : charging ? "var(--success-color,#43a047)" : "var(--primary-color)";
       this._root.innerHTML = `<style>
         ha-card{padding:16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
@@ -88,6 +95,7 @@
         <ha-card><div class="ring"><svg width="128" height="128" viewBox="0 0 128 128"><circle cx="64" cy="64" r="${R}" fill="none" stroke="var(--divider-color)" stroke-width="10"/><circle cx="64" cy="64" r="${R}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - (pct ?? 0) / 100)}"/></svg>
         <div class="t"><span class="p">${pct == null ? "–" : Math.round(pct) + "%"}</span><span class="u">${pct == null ? "Unavailable" : charging ? "⚡ charging" : "battery"}</span></div></div>
         <div class="info"><div class="n">${esc(name)}</div>${rng != null ? `<div class="r">${Math.round(rng)} ${esc(rangeUnit)}</div>` : ""}<div class="s">${status}</div>
+        ${input ? `<div class="s">Charger input · ${input}</div>` : ""}
         ${lim != null ? `<div><div class="bar"><i style="width:${pct ?? 0}%"></i><b style="left:calc(${Math.max(0, Math.min(100, lim))}% - 1px)"></b></div><div class="l">Charge limit ${Math.round(lim)}%</div></div>` : ""}</div>
         ${cost ? `<div class="cost" title="Charge cost: solar power counts as free">${cost.map(([k, v]) => `<div><b>${esc(money(v))}</b><span>${k}</span></div>`).join("")}</div>` : ""}</ha-card>`;
       const cb = this._root.querySelector(".cost"); if (cb) { cb.style.cursor = "pointer"; cb.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: c.cost } }))); }   // a tap: the cost sensor (its history)

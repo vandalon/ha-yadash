@@ -49,7 +49,7 @@ def own_chips_pass(node):
             if isinstance(x, dict) and x.get("type") == "custom:mushroom-chips-card": node[k] = x = own_chips(x)
             own_chips_pass(x)
 from .climate import resolve as climate_resolve, default_card as climate_default_card, mhi_prefix
-from .ev import SEM_TAB, car_climates, car_setups, cars_of, charge_setups, detect_chargers, home_car_climates, sem_installed, sem_view, setup_for
+from .ev import SEM_TAB, car_climates, car_setups, cars_of, charge_setups, charger_evidence, detect_chargers, home_car_climates, sem_installed, sem_view, setup_for
 from .room_icons import guess as room_icon_guess
 from .options import BEHAVIOUR, COLOR_TYPES, GENERAL as GENERAL_DEFAULTS, INPUT_ICONS, MAX_COLOR_DOTS, is_white_preset, group_keys, input_source, popup_definition_hash, room_carousel, tts_available, tts_players_of
 from .textwidth import text_px
@@ -2226,14 +2226,28 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if "plan" in E: out.append({"type": "custom:yadash-ev-plan-card", "entity": E["plan"], "demand": "ev:" + s["id"].split(":", 1)[1], "grid_options": {"columns": 12}})
         return ([{"type": "heading", "heading": "Charging", "grid_options": {"columns": "full"}}] + out) if out else []
 
+    EV_METERS = {}
+
     def ev_stuff():
         """Electric cars (found by device, or the cars chosen in the options): a Home tile + a pop-up per car. A personal car tile (home.car) keeps its own."""
         E = H.get("ev") or {}
         if "ev" in (H.get("hidden") or []): return [], []
         if (H.get("car") or {}).get("entity") and not E.get("cars"): return [], []
         cars = cars_of(snap, E); CC = car_climates(snap, E)
-        chargers = detect_chargers(snap); setups = charge_setups(snap)
+        chargers = detect_chargers(snap, include_switch_only=True); setups = charge_setups(snap)
         listed = set(E["chargers"]) if E.get("chargers") is not None else None
+        linked, selected_setups, meters, charging_states = {}, {}, {}, {}
+        for car in cars:
+            battery, area = car["battery"], car.get("area_id")
+            linked[battery] = [ch for ch in chargers if
+                               (bool({ch.get("power"), ch["device_id"]} & listed) if listed is not None else
+                                ch.get("area_id") == area and (area or (len(cars) == 1 and len(chargers) == 1)))]
+            setup = selected_setups[battery] = setup_for(setups, battery, len(cars), (E.get("control") or {}).get(battery))
+            controls = setup["entities"] if setup else {}
+            unique_area = area and sum(other.get("area_id") == area for other in cars) == 1
+            meters[battery] = charger_evidence(snap, linked[battery], listed, controls.get("start_stop") or controls.get("charger_switch"),
+                                              len(cars) == 1 or unique_area, area if len(cars) > 1 else None)
+        used_power, used_switches = zip(*meters.values()) if meters else ((), ())
         tiles, pops = [], []
         names = {c["battery"]: (E.get("names") or {}).get(c["battery"]) or c["name"] for c in cars}
         hashes = {b: "#ev-" + (re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "car") for b, name in names.items()}
@@ -2247,6 +2261,17 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if car_key in POPS or h in reserved or list(hashes.values()).count(h) > 1:
                 h = car_key
             CH = ("is_state('" + c["charging"] + "','on')") if c.get("charging") else "false"; BAT = "states('" + b + "') | float(0)"
+            power, switch = meters[b]
+            meter_config = {}
+            unique_charger = (power or switch) and (not power or used_power.count(power) == 1) and (not switch or used_switches.count(switch) == 1)
+            if unique_charger and re.fullmatch(r"sensor\.[a-z0-9_]+", b):
+                meter = "sensor.yadash_ev_meter_" + b.removeprefix("sensor.")
+                EV_METERS[meter] = {"power": power, "switch": switch}
+                meter_config["charger_meter"] = meter
+                if c.get("charging"):
+                    meter_config["charging"] = c["charging"]
+                CH = f"(not is_state('{meter}', 'off') and (is_state('{meter}', 'charging') or {CH}))"
+            charging_states[b] = CH
             tiles.append({"type": "custom:mushroom-template-card", "layout": "vertical", "fill_container": True, "grid_options": {"columns": 2, "rows": 1}, "entity": b, "icon": "mdi:car-electric",   # the look of the personal car tile: icon + battery badge
                           "icon_color": "{% set b = " + BAT + " %}{{ 'green' if " + CH + " else 'red' if b < 20 else 'orange' if b < 40 else 'blue' }}",
                           "badge_icon": car_badge(CH, "is_state('" + c["plug"] + "','on')" if c.get("plug") else "false"), "badge_color": car_badge_color(CH),
@@ -2259,21 +2284,18 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if c.get("lock"): tl.append({"type": "tile", "entity": c["lock"], "name": "Lock", "features": [{"type": "lock-commands"}]})
             for b2 in c.get("buttons") or []:
                 tl.append({"type": "tile", "entity": b2, "name": fname(b2).replace(name, "", 1).strip() or fname(b2), "tap_action": {"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": b2}}})
-            for ch in chargers:
-                automatic = ch.get("area_id") == c.get("area_id") and (c.get("area_id") or (len(cars) == 1 and len(chargers) == 1))
-                selected = automatic if listed is None else bool({ch.get("power"), ch.get("device_id")} & listed)
-                if selected:
-                    for k, nm in (("charge_switch", ch["name"]), ("power", ch["name"] + " power"), ("energy", ch["name"] + " energy")):
-                        if ch.get(k): tl.append({"type": "tile", "entity": ch[k], "name": nm})
+            for ch in linked[b]:
+                for k, nm in (("charge_switch", ch["name"]), ("power", ch["name"] + " power"), ("energy", ch["name"] + " energy")):
+                    if ch.get(k): tl.append({"type": "tile", "entity": ch[k], "name": nm})
             GR = ((E.get("groups") or {}).get(b) or {}); CSW = (E.get("connected_switch") or {}).get(b)   # entities added to a group in edit mode; the Connected switch picked there
             tl += [entity_card(e) for e in GR.get("car") or [] if e in st]
-            cards = [{"type": "custom:yadash-ev-card", "battery": b, **({"name": name} if (E.get("names") or {}).get(b) else {}), **({"cost": EVC, **({"cost_total": True} if len(cars) > 1 or len(EV_COST["energy"]) > 1 else {})} if EVC else {}), "grid_options": {"columns": 12}}]
+            cards = [{"type": "custom:yadash-ev-card", "battery": b, **meter_config, **({"name": name} if (E.get("names") or {}).get(b) else {}), **({"cost": EVC, **({"cost_total": True} if len(cars) > 1 or len(EV_COST["energy"]) > 1 else {})} if EVC else {}), "grid_options": {"columns": 12}}]
             if tl: cards.append({"type": "grid", "columns": 2, "square": False, "cards": tl, "grid_options": {"columns": 12}, "yadash_group": {"battery": b, "group": "car", "name": "Car", "entities": GR.get("car") or []}})
             if CC.get(b): cards.append({"type": "tile", "entity": CC[b], "name": "Climate", "features": [{"type": "climate-hvac-modes"}, {"type": "target-temperature"}], "features_position": "bottom", "grid_options": {"columns": 12}})   # the car's air conditioning: on / off and target temperature
             if c.get("limit"): cards.append({"type": "tile", "entity": c["limit"], "name": "Charge limit", "features": [{"type": "numeric-input", "style": "slider"}], "features_position": "bottom", "grid_options": {"columns": 12}})
             tr = (E.get("trackers") or {}).get(b) or c.get("tracker")   # the chosen one, else the car device's own
             if tr: cards.append({"type": "map", "entities": [tr], "default_zoom": 14, "aspect_ratio": "16:9", "grid_options": {"columns": 12}})
-            s = setup_for(setups, b, len(cars), (E.get("control") or {}).get(b))
+            s = selected_setups[b]
             if s and CSW: s = dict(s, entities=dict(s["entities"], connected_switch=CSW))
             if s:
                 ctl = ev_charge(s)
@@ -2291,7 +2313,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             pops.append({"type": "custom:popup-card", "card_type": "pop-up", "hash": h, "name": name, "icon": "mdi:car-electric", "full_width_on_mobile": True, "cards": cards, "grid_options": {"columns": 12}})
         if len(pops) > 1:   # two or more cars: one tile (the first car's entity, so its stored place stays) and one pop-up with a car switch at the top
             def combined(cars, base):
-                CHS = [("is_state('" + c["charging"] + "','on')") for c in cars if c.get("charging")]
+                CHS = [charging_states[c["battery"]] for c in cars]
                 CH = "(" + " or ".join(CHS) + ")" if CHS else "false"   # any car charging
                 BAT = "[" + ", ".join("states('" + c["battery"] + "')" for c in cars) + "] | select('is_number') | map('float') | list"   # else the car with the lowest battery (a car with no value is left out)
                 BAT = "(" + BAT + ") | min if (" + BAT + ") else 0"
@@ -2700,7 +2722,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             n = st.get(e, {}).get("attributes", {}).get("friendly_name"); m = fname(e) if n else None   # your own name, else the name without the device (Home Assistant puts the device before both)
             return m if m and m != n else None
         for _x in (conf, RAW_POPS, MEDIA_POPS): entity_names_pass(_x, _own)
-    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "offline_scan": OFFLINE_SCAN, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "custom_popup_conflicts": custom_popup_conflicts, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST, "geo_sensors": geo}
+    return {"home_units": {"items": ITEMS, "tiles": TILES, "map": _umap, "sections": {"tiles": SEC_TILES, "items": SEC_ITEMS}, **({"extra": XU} if XU else {})}, "room_parts": ROOM_PARTS, "room_lists": ROOM_LISTS, "config": conf, "room_sensors": ROOM_SENS, "alerts": ALERT_TPL, "offline_scan": OFFLINE_SCAN, "warnings": warnings, "picks": PICKS, "popup_raw": RAW_POPS, "media_popups": MEDIA_POPS, "custom_popup_conflicts": custom_popup_conflicts, "power_total_rooms": POWER_TOTAL, "top_power_hidden": TOP_HIDDEN, "ev_cost": EV_COST, "ev_meters": EV_METERS, "geo_sensors": geo}
 
 
 def _no_hue(x):

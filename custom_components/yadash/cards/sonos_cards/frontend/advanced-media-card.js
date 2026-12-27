@@ -239,9 +239,19 @@ const nativeOf = (h, c, shown) => {   // the Sonos-integration player (option na
 const sonosQueue = async (h, e) => {   // the Sonos's own queue: index of the playing item + items (Apple Music song id from the content id, for artwork)
   const r = await h.connection.sendMessagePromise({ type: "call_service", domain: "sonos", service: "get_queue", service_data: { entity_id: e }, return_response: true });
   const l = ((r.response || r) || {})[e] || [], a = (h.states[e] || {}).attributes || {};
-  const qp = +a.queue_position || 1; let ci = qp - 1; if (l[qp] && l[qp].media_title === a.media_title && (!l[ci] || l[ci].media_title !== a.media_title)) ci = qp;   // the attribute is 1-based (HA 2026.11); a 0-based one is caught by the title
-  const station = /^x-sonosprog-|^x-sonosapi-(radio|stream|hls)|^x-rincon-mp3radio|^aac:|^hls-radio:/i.test(String(a.media_content_id || "")) || (!!a.media_title && !!l.length && !(l[ci] && l[ci].media_title === a.media_title));   // a station (Apple Music radio, TuneIn...) does not play from the queue: the queue is an old list and queue_position points into it
-  return { ci: station ? -1 : ci, station, items: l.map(x => ({ title: x.media_title || "", artist: x.media_artist || "", album: x.media_album_name || "", am: (/(?:song|librarytrack)%3a(?:a\.)?(\d+)/i.exec(x.media_content_id || "") || [])[1] })) };
+  const identity = x => {
+    const uri = String(x.media_content_id || "").replace(/%(?:25)?3a/gi, ":");
+    const am = /(?:song|librarytrack):(?:a\.)?(\d+)/i.exec(uri)?.[1];
+    const sp = /(?:^|:)spotify:track:([a-z0-9]{22})(?=$|[?&#])/i.exec(uri)?.[1];
+    return { am, maUri: sp ? "spotify://track/" + sp : am ? "apple_music://track/" + am : undefined };
+  };
+  const items = l.map(x => ({ title: x.media_title || "", artist: x.media_artist || "", album: x.media_album_name || "", ...identity(x) }));
+  const current = identity(a).maUri;
+  const matches = i => current ? items[i]?.maUri === current : l[i]?.media_title === a.media_title;
+  const qp = +a.queue_position || 1; let ci = qp - 1; if (l[qp] && matches(qp) && !matches(ci)) ci = qp;
+  const station = (!current && /^x-sonosprog-|^x-sonosapi-(radio|stream|hls)|^x-rincon-mp3radio|^aac:|^hls-radio:/i.test(String(a.media_content_id || "")))
+    || (!!(current || a.media_title) && !!l.length && !matches(ci));
+  return { ci: station ? -1 : ci, station, items };
 };
 const sonosSvc = (h, e, service, data) => h.callService("sonos", service, { entity_id: (((h.states[e] || {}).attributes || {}).group_members || [])[0] || e, ...data });   // queue positions are 0-based; play_queue / remove_from_queue only work on the group coordinator (first group member)
 const itunesArt = async ids => { const A = {}; ids = [...new Set(ids.filter(Boolean))]; if (!ids.length) return A; try { const j = await (await fetch("https://itunes.apple.com/lookup?country=" + (window.__amcCC || "us") + "&entity=song&id=" + ids.join(","))).json(); (j.results || []).forEach(x => { if (x.trackId && x.artworkUrl100) A[x.trackId] = x.artworkUrl100.replace("100x100bb", "200x200bb"); }); } catch (x) {} return A; };
@@ -340,7 +350,7 @@ const openQueue = (h, qid, toNative) => {   // toNative: () => Promise<number of
   if (toNative) {   // move Music Assistant's playback back to the Sonos itself (same song, position, rest of the queue)
     const b = document.createElement("button"); b.textContent = "Play on Sonos"; b.title = "Move playback to the Sonos itself: faster skipping and scrubbing";
     b.style.cssText = "border:0;border-radius:14px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;background:var(--primary-color,#03a9f4);color:#fff;cursor:pointer";
-    b.onclick = async e => { e.stopPropagation(); if (b.disabled) return; b.disabled = true; b.textContent = "Moving…"; let n = 0, err = false; try { n = await toNative(); } catch (x) { err = true; } if (n) w.remove(); else { b.textContent = err ? "Move failed" : "Not possible: no Apple Music version"; b.style.background = "rgba(127,127,127,.35)"; } };
+    b.onclick = async e => { e.stopPropagation(); if (b.disabled) return; b.disabled = true; b.textContent = "Moving…"; let n = 0, err = false; try { n = await toNative(); } catch (x) { err = true; } if (n) w.remove(); else { b.textContent = err ? "Move failed" : "Move unavailable"; b.style.background = "rgba(127,127,127,.35)"; } };
     sh.querySelector(".na").appendChild(b);
   }
   w.style.overscrollBehavior = "contain"; sh.style.overscrollBehavior = "contain";
@@ -772,13 +782,13 @@ class AdvancedMediaCard extends HTMLElement {
         const b = this._src.querySelector("span"), t0 = t00; b.textContent = "Moving…"; this._moving = true;
         const kp = await this._keepState(); let n = 0, err = false; try { n = was ? await this._toMA() : await this._toNative(); } catch (x) { n = 0; err = true; console.warn("YADASH move failed:", (x && (x.message || x.code)) || x); }
         if (n) this._keepSet(kp);
-        b.textContent = t0; this._moving = false; if (!n) { this._s.textContent = err ? "Move failed" : was ? "Not possible: no Apple Music song" : "Not possible: no Apple Music version"; this._s.classList.remove("hide"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 3000); }
+        b.textContent = t0; this._moving = false; if (!n) { this._s.textContent = err ? "Move failed" : was ? "Not possible: no Apple Music song" : "Move unavailable"; this._s.classList.remove("hide"); clearTimeout(this._ppT); this._ppT = setTimeout(() => { this._k = null; if (this._hass) this.hass = this._hass; }, 3000); }
       };
       const ask = (extra) => askMove(was ? { title: "Play via Music Assistant?", text: "Move the music from the Sonos itself to Music Assistant (same song, same spot, rest of the queue).", yes: "Move", no: "Cancel", ok: go }
                   : { title: "Play on Sonos?", text: "Move the music from Music Assistant to the Sonos itself (same song, same spot, rest of the queue): faster skipping and scrubbing." + (extra || ""), yes: "Move", no: "Cancel", ok: go });
       if (was) { ask(); return; }
       const ask2 = x => { sp.textContent = t00; this._moving = false; ask(x); }; this._moving = true; sp.textContent = "…";   // the question needs the queue first: show that something happens
-      Promise.race([this._skipNote(), new Promise((_, no) => setTimeout(no, 5000))]).then(ask2, () => ask2());   // at most 5 s for the queue check   // Sonos can only play Apple Music songs: say first how many of the queue are left behind
+      Promise.race([this._skipNote(), new Promise((_, no) => setTimeout(no, 5000))]).then(ask2, () => ask2());   // at most 5 s for the queue check
     });
     this._src.addEventListener("keydown", ev => { if ((ev.key === "Enter" || ev.key === " ") && this._src.classList.contains("sw")) { ev.preventDefault(); ev.stopPropagation(); this._src.click(); } });   // keyboard: the badge is a button while it can move the music
     r.querySelectorAll("button:not(.fs)").forEach(b => { b.onclick = e => { e.stopPropagation(); this._btn(b.dataset.a); }; b.onpointerdown = e => e.stopPropagation(); });
@@ -1025,15 +1035,25 @@ class AdvancedMediaCard extends HTMLElement {
     if (!m || !(m.state === "playing" || m.state === "paused") || (a.mass_player_type && a.mass_player_type !== "player") || /^library:\/\/radio|\/radio\//.test(a.media_content_id || "")) return false;
     return (a.group_members && a.group_members.length ? a.group_members : [ma]).every(x => this._twinOf(x));
   }
-  async _skipNote() {   // text for the "Play on Sonos?" question: songs of the Music Assistant queue without an Apple Music version stay behind
+  async _skipNote() {   // warn about songs without a compatible Apple Music or Spotify track
     const h = this._hass, q = await this._maQ(); if (!q) return "";
     const g = (await window.maApi(h, "player_queues/get", { queue_id: q })) || {}, ci = Number(g.current_index) || 0;
     const items = (await window.maApi(h, "player_queues/items", { queue_id: q, limit: 100, offset: ci })) || [];
-    const apple = it => { const mi = (it && it.media_item) || {}; return (mi.provider_mappings || []).some(m => m.provider_domain === "apple_music" && m.available !== false && /^\d+$/.test(String(m.item_id || ""))) || (mi.provider_domain === "apple_music" && /^\d+$/.test(String(mi.item_id || ""))); };
-    const miss = items.filter(it => !apple(it)), n = miss.length;
+    const domain = p => String(p || "").split("--")[0];
+    const valid = (d, id) => d === "apple_music" ? /^\d+$/.test(id) : d === "spotify" && /^[A-Za-z0-9]{22}$/.test(id);
+    const compatible = it => {
+      const mi = it?.media_item || {}, maps = mi.provider_mappings || [];
+      if (mi.media_type && mi.media_type !== "track") return false;
+      const stream = domain(it?.streamdetails?.provider), direct = domain(mi.provider || mi.provider_domain);
+      const source = ["apple_music", "spotify"].includes(stream || direct) ? stream || direct : "";
+      const accepts = (d, x) => (!source || d === source) && x.available !== false && valid(d, String(x.item_id || ""));
+      return maps.some(m => accepts(domain(m.provider_domain || m.provider_instance), m))
+        || (!maps.some(m => domain(m.provider_domain || m.provider_instance) === direct) && accepts(direct, mi));
+    };
+    const miss = items.filter(it => !compatible(it)), n = miss.length;
     if (!n || n >= items.length) return "";
     const nm = it => { const mi = it.media_item || {}, ar = (mi.artists || []).map(x => x.name).join(", ") || mi.artist || ""; return "• " + (ar ? ar + " - " : "") + (it.name || mi.name || "?"); };
-    return `\n\n${n} of ${items.length} song${items.length > 1 ? "s" : ""} have no Apple Music version and will not be moved:\n` + miss.slice(0, 10).map(nm).join("\n") + (n > 10 ? `\n… and ${n - 10} more` : "");
+    return `\n\n${n} of ${items.length} songs have no compatible Apple Music or Spotify track and will stay in Music Assistant.\n` + miss.slice(0, 10).map(nm).join("\n") + (n > 10 ? `\n… and ${n - 10} more` : "");
   }
   async _maQ() { return this._maQOf(this._maE(true)); }   // the Music Assistant queue of this card's player
   async _maQOf(ma) {   // the queue of a Music Assistant player: its attribute, else its own queue (queue id = player id = the entity's registry unique_id), else the queue with the same room name
@@ -1067,8 +1087,8 @@ class AdvancedMediaCard extends HTMLElement {
     const q = await this._maQOf(ma); if (!q) return warn("no queue found for " + ma);
     const at = (h.states[nat] || {}).attributes || {}, r = await sonosQueue(h, nat);
     if (r.station || !Number.isInteger(r.ci) || r.ci < 0) return warn("no current queue track");
-    const ids = r.items.slice(r.ci).map(x => x.am);
-    if (!ids[0]) return warn("the playing song has no Apple Music id (queue item " + r.ci + " of " + r.items.length + ")");   // nothing to find in Music Assistant
+    const uris = r.items.slice(r.ci).map(x => x.maUri);
+    if (!uris[0]) return warn("the playing song has no supported service ID (queue item " + r.ci + " of " + r.items.length + ")");
     let pos = (+at.media_position || 0) + (at.media_position_updated_at && ["playing"].includes((h.states[nat] || {}).state) ? (Date.now() - new Date(at.media_position_updated_at).getTime()) / 1000 : 0);
     if (+at.media_duration && pos > +at.media_duration - 3) { console.warn("YADASH move to Music Assistant: position " + Math.round(pos) + " s is past the song (" + at.media_duration + " s), old position of the song before: start at 0"); pos = 0; }   // a seek past the end makes Music Assistant play the next song
     // pause, move, then play: the Sonos pauses, Music Assistant loads the queue muted, is paused at once, goes to the spot and only then plays (no start from 0:00 to be heard)
@@ -1077,7 +1097,7 @@ class AdvancedMediaCard extends HTMLElement {
     try {
       await h.callService("media_player", "media_pause", { entity_id: nat });
       if (!wasMuted) await h.callService("media_player", "volume_mute", { entity_id: ma, is_volume_muted: true });
-      await call("player_queues/play_media", { queue_id: q, media: ids.filter(Boolean).map(i => "apple_music://track/" + i), option: "replace" });
+      await call("player_queues/play_media", { queue_id: q, media: uris.filter(Boolean), option: "replace" });
       for (let i = 0; i < 50 && !(["playing", "buffering", "paused"].includes(state()) && (String(mat().media_content_id || "") !== c0 || mat().media_title === song)); i++) await new Promise(r => setTimeout(r, 200));   // the new song loaded, not an old "paused" state
       await call("player_queues/pause", { queue_id: q });
       if (!wasMuted) [ma, nat].forEach(e => h.callService("media_player", "volume_mute", { entity_id: e, is_volume_muted: false }).catch(() => {}));   // paused, so silent: unmute now, the sound is there as soon as it plays
@@ -1094,7 +1114,7 @@ class AdvancedMediaCard extends HTMLElement {
     } finally {   // whatever happened: the speaker is not left muted (the Sonos and its Music Assistant player both, again a moment later)
       if (!wasMuted) { const un = () => [ma, nat].forEach(e => h.callService("media_player", "volume_mute", { entity_id: e, is_volume_muted: false }).catch(() => {})); un(); setTimeout(un, 1500); }
     }
-    return ids.filter(Boolean).length;
+    return uris.filter(Boolean).length;
   }
   async _toNative() {   // the yadash.sonos_takeover service; resolves to the number of songs moved (0 = not possible)
     const ma = this._maE(), k = ma, W = window.__amcNat = window.__amcNat || new Map(), o = W.get(k);   // per player: several cards / one tap = one move

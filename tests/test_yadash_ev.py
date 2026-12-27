@@ -153,6 +153,187 @@ def test_charger_uses_device_area():
     assert charger["area_id"] == "garage"
 
 
+def test_ev_popup_uses_a_linked_measured_charger_only():
+    from test_yadash import _with_car, gen, popups, snap
+
+    s = _with_car(snap())
+    plug = build({"plug": PLUG})
+    for key in ("entities", "devices"):
+        s[key].extend(plug[key])
+    s["states"].update(plug["states"])
+
+    def generate(ev_options=None):
+        out = gen({"home": {"ev": ev_options or {}}}, s)
+        return popups(out)["#ev-model-y"]["cards"][0], out["ev_meters"]
+
+    assert "charger_meter" not in generate()[0]
+    card, meters = generate({"chargers": ["sensor.plug_power"]})
+    assert meters[card["charger_meter"]] == {"power": "sensor.plug_power", "switch": None}
+    assert ev.charger_evidence(s, [], None, "switch.plug", False, None) == ("sensor.plug_power", "switch.plug")
+    assert ev.charger_evidence(s, [], {"sensor.plug_power"}, None, False, None) == (None, None)
+
+    next(e for e in s["entities"] if e["entity_id"] == "sensor.plug_power")["platform"] = "powercalc"
+    assert "charger_meter" not in generate({"chargers": ["sensor.plug_power"]})[0]
+    assert ev.charger_evidence(s, [], None, "switch.plug", False, None) == (None, "switch.plug")
+
+
+def test_ev_charger_switch_can_be_linked_without_a_meter():
+    from test_yadash import _with_car, gen, popups, snap
+
+    s = _with_car(snap())
+    extra = build({"wallbox": ("Wall charger", {"switch.wallbox_charge": ("off", {})}),
+                   "plug": ("Smart plug", {"switch.plug": ("off", {})})})
+    for key in ("entities", "devices"):
+        s[key].extend(extra[key])
+    s["states"].update(extra["states"])
+
+    def evidence(opts=None):
+        result = gen(opts or {}, s)
+        card = popups(result)["#ev-model-y"]["cards"][0]
+        return result["ev_meters"].get(card.get("charger_meter"))
+
+    assert evidence() == {"power": None, "switch": "switch.wallbox_charge"}
+    assert evidence({"home": {"ev": {"chargers": []}}}) is None
+
+    eid = "sensor.ev_smart_charging_charging"
+    s["states"][eid] = S("off")
+    s["entities"].append({"entity_id": eid, "platform": "ev_smart_charging", "unique_id": "abc.sensor"})
+    s["ev_entries"] = {"abc": {"ev_soc_sensor": "sensor.car_battery", "charger_entity": "switch.plug"}}
+    assert evidence() == {"power": None, "switch": "switch.plug"}
+    assert evidence({"home": {"ev": {"chargers": []}}}) == {"power": None, "switch": "switch.plug"}
+    other = build({"other": VW})
+    s["states"].update(other["states"])
+    for key in ("entities", "devices"):
+        s[key].extend(other[key])
+    opts = {"home": {"ev": {"control": {"sensor.id3_soc": "evsc:abc"}}}}
+    assert not gen(opts, s)["ev_meters"]  # the same explicitly picked relay cannot stop both cars
+
+
+def test_ev_popup_does_not_assign_a_shared_meter_to_multiple_cars():
+    from test_yadash import _with_car, gen, popups, snap
+
+    s = _with_car(snap())
+    extra = build({"other_car": VW, "charger": CHARGER})
+    for key in ("entities", "devices"):
+        s[key].extend(extra[key])
+    s["states"].update(extra["states"])
+    for device in s["devices"]:
+        if device["id"] in {"d_car", "other_car", "charger"}:
+            device["area_id"] = "garage"
+    opts = {"home": {"ev": {"chargers": ["sensor.wc_power"]}}}
+
+    def meters():
+        out = gen(opts, s)
+        cars = popups(out)["#ev-cars"]["cards"][0]["cars"]
+        return {car["name"]: out["ev_meters"].get(car["cards"][0].get("charger_meter")) for car in cars}
+
+    assert meters() == {"ID.3": None, "Model Y": None}
+    next(d for d in s["devices"] if d["id"] == "other_car")["area_id"] = "driveway"
+    assert meters() == {"ID.3": None, "Model Y": {"power": "sensor.wc_power", "switch": "switch.wc_charging"}}
+
+
+def test_ev_charger_evidence_uses_the_configured_sem_relay():
+    from test_yadash import _with_car, gen, snap
+
+    s = _with_car(snap())
+    switch = "switch.plug"
+    charger = build({"plug": PLUG})
+    s["states"].update(charger["states"])
+    for key in ("entities", "devices"):
+        s[key].extend(charger[key])
+    for eid, uid in (("select.sem_charger_wallbox_charge_mode", "sem_charger_wallbox_charge_mode"),
+                     ("binary_sensor.sem_charger_wallbox_connected", "sem_charger_wallbox_connected")):
+        s["states"][eid] = S("off")
+        s["entities"].append({"entity_id": eid, "platform": "solar_energy_management", "unique_id": uid})
+    s["ev_entries"] = {"sem": {"ev_chargers": [{"id": "wallbox", "vehicle_soc_entity": "sensor.car_battery", "ev_start_stop_entity": switch}]}}
+
+    [source] = gen({}, s)["ev_meters"].values()
+    assert source == {"power": "sensor.plug_power", "switch": switch}
+
+
+def test_ev_charger_status_prefers_switch_then_fresh_power(monkeypatch):
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace as NS
+    from test_yadash_energy_sensor import _cleanup, _load
+
+    mod, saved = _load()
+    try:
+        now = datetime.now(timezone.utc)
+        power, switch = "sensor.plug_power", "switch.plug"
+        manager = NS(entry=NS(entry_id="entry"))
+        hass = NS(states={})
+        hooks, watchers = {}, []
+        monkeypatch.setattr(mod.dt_util, "utcnow", lambda: now)
+
+        def watch(_hass, entities, update):
+            watchers.append(entities)
+            hooks["change"] = update
+            return lambda: None
+
+        def interval(_hass, update, period):
+            assert period == timedelta(minutes=1)
+            hooks["poll"] = update
+            return lambda: None
+
+        monkeypatch.setattr(mod, "async_track_state_change_event", watch)
+        monkeypatch.setattr(mod, "async_track_time_interval", interval)
+
+        def add(meter_power):
+            sensor = mod.EvChargerMeterSensor(manager, "sensor.yadash_ev_meter_car", meter_power, switch)
+            sensor.hass = hass
+            sensor.async_on_remove = lambda _: None
+            sensor.async_write_ha_state = lambda: None
+            asyncio.run(sensor.async_added_to_hass())
+            return sensor
+
+        sensor = add(power)
+        assert watchers == [[power, switch]]
+        assert sensor._attr_native_value is None
+
+        def reading(value, unit="W", age=0):
+            hass.states[power] = NS(state=value, attributes={"unit_of_measurement": unit},
+                                    last_reported=now-timedelta(seconds=age), last_updated=now-timedelta(hours=1))
+            hooks["change"](None)
+            return sensor._attr_native_value, sensor._attr_extra_state_attributes
+
+        assert reading("0") == ("off", {"watts": 0})  # no history needed for a low reading at startup
+        assert reading("100") == ("charging", {"watts": 100})
+        assert reading("0.099", "kW") == ("off", {"watts": 99})
+        assert reading("2.2", "kW") == ("charging", {"watts": 2200})
+        assert reading("8") == ("off", {"watts": 8})
+        assert reading("1", "kWh") == (None, {})
+
+        hass.states[switch] = NS(state="on")
+        assert reading("0") == ("charging", {"watts": 0})
+        assert reading("unknown") == ("charging", {})
+        hass.states[switch] = NS(state="off")
+        hooks["change"](None)
+        assert sensor._attr_native_value == "off"
+        assert reading("2200") == ("off", {"watts": 2200})
+        assert reading("2200", age=301) == ("off", {})
+
+        for state in ("unknown", "unavailable"):
+            hass.states[switch] = NS(state=state)
+            assert reading("2200") == ("charging", {"watts": 2200})
+            assert reading("0") == ("off", {"watts": 0})
+            assert reading("unavailable") == (None, {})
+        assert reading("150") == ("charging", {"watts": 150})
+        now += timedelta(seconds=301)
+        hooks["poll"](now)
+        assert sensor._attr_native_value is None and sensor._attr_extra_state_attributes == {}
+
+        hooks.clear()
+        switch_only = add(None)
+        assert watchers[-1] == [switch] and "poll" not in hooks
+        for state, expected in (("on", "charging"), ("off", "off"), ("unavailable", None)):
+            hass.states[switch] = NS(state=state)
+            hooks["change"](None)
+            assert switch_only._attr_native_value == expected and switch_only._attr_extra_state_attributes == {}
+    finally:
+        _cleanup(saved)
+
+
 def test_unassigned_chargers_are_not_interchangeable():
     systems = [{"id": "evsc:a", "system": "evsc", "battery": "sensor.a"},
                {"id": "sem:b", "system": "sem", "battery": None},

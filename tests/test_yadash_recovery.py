@@ -193,8 +193,8 @@ def test_sonos_avoids_unavailable_apple_tracks():
     track = {"provider_mappings": [unavailable, playable]}
     assert topup.similar_ids([track], "", "1", 1) == ["22"]
     blocked = {"provider_domain": "apple_music", "item_id": "11", "provider_mappings": [unavailable]}
-    assert takeover.apple_ids([{"media_item": blocked}]) == []
-    assert takeover.apple_ids([{"media_item": track}]) == ["22"]
+    assert takeover._native_tracks([{"media_item": blocked}]) == []
+    assert takeover._native_tracks([{"media_item": track}]) == [("apple_music", "22")]
 
 
 def test_room_delivery_survives_one_closed_connection():

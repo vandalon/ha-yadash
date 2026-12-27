@@ -33,6 +33,7 @@ KEY = "sonos_cards_ma_call"   # hass.data: the call below, for other integration
 READ_COMMANDS = frozenset({
     "providers", "providers/manifests", "music/browse", "music/search", "music/recommendations", "music/recently_played_items",
     "music/item_by_uri", "music/artists/artist_albums", "music/albums/album_tracks", "music/playlists/playlist_tracks",
+    "music/artists/artist_tracks", "music/artists/top_tracks",
     "music/artists/library_items", "music/albums/library_items", "music/tracks/library_items", "music/playlists/library_items",
     "music/radios/library_items", "player_queues/all", "player_queues/get", "player_queues/items",
 })

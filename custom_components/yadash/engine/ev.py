@@ -7,10 +7,23 @@ and energy sensors and a charging / plug state (or a name that says so) but no b
 from __future__ import annotations
 
 import copy
+import math
 import re
 from typing import Any
 
 CHARGER_WORDS = re.compile(r"charger|wallbox|evse|laad|charge ?point|charging station", re.I)
+POWER_TO_WATTS = {"mW": 0.001, "W": 1, "kW": 1000, "MW": 1_000_000}
+CHARGING_POWER_W = 100
+CHARGER_POWER_MAX_AGE_S = 300
+
+
+def charger_watts(state) -> float | None:
+    if state is None: return None
+    scale = POWER_TO_WATTS.get(state.attributes.get("unit_of_measurement"))
+    if scale is None: return None
+    try: watts = float(state.state) * scale
+    except (ValueError, TypeError): return None
+    return watts if math.isfinite(watts) else None
 
 
 def _device(snap: dict[str, Any], device_id: str) -> dict[str, Any]:
@@ -83,7 +96,7 @@ def detect_cars(snap: dict[str, Any]) -> list[dict[str, Any]]:
     return copy.deepcopy(got)
 
 
-def detect_chargers(snap: dict[str, Any]) -> list[dict[str, Any]]:
+def detect_chargers(snap: dict[str, Any], *, include_switch_only: bool = False) -> list[dict[str, Any]]:
     out = []
     devices = {d["id"]: d for d in snap.get("devices", [])}
     calc = {e["entity_id"] for e in snap.get("entities", []) if e.get("platform") == "powercalc"}   # Powercalc estimates (e.g. the own use of the charger's switch): the device's real meters go first (owner 2026-12-11: the cost counted the estimate, 0 kWh)
@@ -92,13 +105,59 @@ def detect_chargers(snap: dict[str, Any]) -> list[dict[str, Any]]:
         for e in sorted(ents, key=lambda x: (x in calc, x)):
             r = role(snap, e)
             if r and r not in roles: roles[r] = e
-        if "battery" in roles or "power" not in roles: continue
         device = devices.get(d, {})
         name = device.get("name") or ""
+        if "battery" in roles: continue
+        if "power" not in roles and not (include_switch_only and "charge_switch" in roles and CHARGER_WORDS.search(name)): continue
         if not ({"charging", "plug"} & set(roles) or CHARGER_WORDS.search(name)): continue
-        area = device.get("area_id") or next((e.get("area_id") for e in snap.get("entities", []) if e["entity_id"] == roles["power"]), None)
-        out.append({"device_id": d, "name": name or roles["power"], "area_id": area, **roles})
+        entity = roles.get("power") or roles["charge_switch"]
+        area = device.get("area_id") or next((e.get("area_id") for e in snap.get("entities", []) if e["entity_id"] == entity), None)
+        out.append({"device_id": d, "name": name or entity, "area_id": area, **roles})
     return sorted(out, key=lambda c: c["name"].lower())
+
+
+def charger_evidence(snap, linked, listed, setup_switch, allow_linked, area) -> tuple[str | None, str | None]:
+    """Find the real power meter and relay of one charger linked to this car."""
+    rows = {e["entity_id"]: e for e in snap.get("entities", [])}
+
+    def usable_power(e):
+        row = rows.get(e, {})
+        return (isinstance(e, str) and re.fullmatch(r"sensor\.[a-z0-9_]+", e) and not row.get("disabled_by")
+                and row.get("platform") != "powercalc")
+
+    if not (setup_switch and setup_switch.startswith("switch.") and not rows.get(setup_switch, {}).get("disabled_by")):
+        setup_switch = None
+    setup_device = rows.get(setup_switch, {}).get("device_id")
+
+    def charger_switch(device):
+        if setup_switch and device and setup_device == device:
+            return setup_switch
+        switches = [e for e in _device_entities(snap).get(device, []) if role(snap, e) == "charge_switch"]
+        return switches[0] if len(switches) == 1 else None
+
+    selected_device = setup_device and any(e == setup_device or rows.get(e, {}).get("device_id") == setup_device for e in listed or ())
+    if setup_switch and (not listed or selected_device):
+        meters = [e for e in _device_entities(snap).get(setup_device, [])
+                  if (listed is None or e in listed or setup_device in listed) and usable_power(e) and role(snap, e) == "power"]
+        return (meters[0] if len(meters) == 1 else None), setup_switch
+
+    if not allow_linked:
+        return None, None
+    sources = set()
+    for ch in linked:
+        if area and ch.get("area_id") != area:
+            continue
+        power = ch.get("power")
+        sources.add((power if usable_power(power) else None, charger_switch(ch["device_id"])))
+    for e in listed or ():
+        if not usable_power(e) or any(power == e for power, _ in sources):
+            continue
+        row = rows.get(e, {})
+        device = row.get("device_id")
+        if area and (_device(snap, device).get("area_id") or row.get("area_id")) != area:
+            continue
+        sources.add((e, charger_switch(device)))
+    return next(iter(sources)) if len(sources) == 1 else (None, None)
 
 
 def car_for_battery(snap: dict[str, Any], battery: str) -> dict[str, Any] | None:

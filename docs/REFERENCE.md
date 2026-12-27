@@ -136,6 +136,8 @@ The media player shows a star next to the song title: filled when the song is a 
 changes it. For Apple Music playing directly on Sonos, YADASH uses the Apple song ID to find the exact track in Music Assistant. The star changes your Music Assistant favorites. It stays hidden if the track cannot be identified. Radio, TV,
 AirPlay and the Sonos's local files have no star. Turn it off with "Show favorite star" in the card editor.
 
+When you move Spotify playback between Music Assistant and the linked Sonos speaker, YADASH carries over the queue, the track and its position. In Music Assistant search, choose a service to browse and play its results. Artists with the same name keep their own discographies.
+
 Album art cache: Home Assistant keeps album covers on its own disk, so every phone and browser loads them fast. You set
 the size in the settings of a music player in edit mode (default 100 MB, 0 turns it off). The size counts for the whole
 server. The settings also show how big the cache is now, and an administrator can clear it there. When the cache is
@@ -302,6 +304,8 @@ lock. A device with only a battery (a phone) is not a car. Chargers are devices 
 or plug state (or a name that says charger / wallbox), and are shown in the pop-up of a car in the same area or listed by you.
 
 Tap the Home car tile to see the selected car. The **Electric car** card shows battery level, range, plug and charging state, time to full and the charge limit. The pop-up can also show charging controls, the lock, a linked charger, climate controls, a charge limit slider and a map. Each block needs a matching entity. Use **Add card** to add your own cards.
+
+When a charger is linked to the car, its switch sets the charging status while the switch is available. If the switch is unavailable or missing, YADASH uses a current power reading, then the car's own charging status. **Charger input** shows the measured draw in W or kW when a reading is available.
 
 A car's climate control is in its pop-up and not in the Home climate list. YADASH finds it on the same device as the car's
 battery, range, charging or location entity. Else it takes a climate entity of a car integration (for example Tesla, Audi,

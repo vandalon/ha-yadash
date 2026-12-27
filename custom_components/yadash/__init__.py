@@ -772,7 +772,7 @@ def _remove_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if e.domain != "sensor" or e.disabled_by or not e.unique_id.startswith(prefix):
             continue
         key = e.unique_id.removeprefix(prefix)
-        if key.startswith("room_") or (key in static_helpers and e.unique_id not in mgr.sensor_ids):
+        if key.startswith("room_") or ((key in static_helpers or key.startswith("ev_meter_")) and e.unique_id not in mgr.sensor_ids):
             reg.async_remove(e.entity_id)
 
 
@@ -782,7 +782,7 @@ def _helpers(res: dict[str, Any]) -> str:
     evc = res.get("ev_cost") or {}
     return json.dumps([G.get("room_sensor"), G.get("alert_sensors"), G.get("fold_entity"), bool(res.get("alerts")), res.get("offline_scan") is not None,
                        bool(evc.get("price") and evc.get("energy")), bool(res.get("profile", {}).get("home", {}).get("people")),
-                       res.get("folds")], sort_keys=True, default=str)
+                       res.get("folds"), res.get("ev_meters") or {}], sort_keys=True, default=str)
 
 
 RELOADING = f"{DOMAIN}_reloading"
