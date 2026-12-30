@@ -90,8 +90,8 @@ class EvChargerMeterSensor(SensorEntity):
         if watts is None or watts < 0 or (dt_util.utcnow() - meter.last_reported).total_seconds() >= CHARGER_POWER_MAX_AGE_S:
             watts = None
 
-        if switch_state in ("on", "off"):
-            status = "charging" if switch_state == "on" else "off"
+        if switch_state == "off":
+            status = "off"
         elif watts is not None:
             status = "charging" if watts >= CHARGING_POWER_W else "off"
         else:

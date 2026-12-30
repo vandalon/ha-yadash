@@ -136,20 +136,22 @@ module.exports = { name: "card-state", viewports: ["desktop"], async run(t, brow
         return { status: root.querySelector(".info .s").textContent, text: root.querySelector("ha-card").innerText };
       };
       const result = {
-        switchOnLow: read("charging", 0, "off"), switchOffHigh: read("off", 2200, "on"),
-        switchOnlyOn: read("charging", null, "off"), switchOnlyOff: read("off", null, "on"),
+        standby: read("off", 2.8, "off"), switchOffHigh: read("off", 2200, "on"),
+        switchOnNoMeterCarOff: read("unknown", null, "off"), switchOnNoMeterCarOn: read("unknown", null, "on"),
+        switchOnlyOff: read("off", null, "on"),
         meterHigh: read("charging", 100, "off"), meterLow: read("off", 8, "on"),
         missing: read(null, null, "on"), unknown: read("unknown", null, "on"), unavailable: read("unavailable", null, "off"),
       };
       card.remove();
       return result;
     });
-    t.ok(meter.switchOnLow.status === "Charging" && meter.switchOnLow.text.includes("Charger input · 0 W"),
-      "EV shows charging and the measured zero draw when the linked switch is on");
+    t.ok(meter.standby.status === "Not charging" && meter.standby.text.includes("Charger input · 2.8 W"),
+      "EV shows measured standby draw without charging when the linked switch is on");
     t.ok(meter.switchOffHigh.status === "Not charging" && meter.switchOffHigh.text.includes("Charger input · 2.2 kW"),
       "EV shows stopped and the measured high draw when the linked switch is off");
-    t.ok(meter.switchOnlyOn.status === "Charging" && meter.switchOnlyOff.status === "Not charging"
-      && !meter.switchOnlyOff.text.includes("Charger input"), "EV accepts the switch even without a meter");
+    t.ok(meter.switchOnNoMeterCarOff.status === "Plugged in" && meter.switchOnNoMeterCarOn.status === "Charging"
+      && meter.switchOnlyOff.status === "Not charging" && !meter.switchOnlyOff.text.includes("Charger input"),
+      "EV falls back to the car with the switch on and no meter, and respects switch-off without a meter");
     t.ok(meter.meterHigh.status === "Charging" && meter.meterHigh.text.includes("Charger input · 100 W")
       && meter.meterLow.status === "Not charging" && meter.meterLow.text.includes("Charger input · 8 W"),
       "EV uses high and low meter decisions without a valid switch");

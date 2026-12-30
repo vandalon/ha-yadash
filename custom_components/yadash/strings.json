@@ -705,6 +705,22 @@
     }
   },
   "issues": {
+    "music_assistant_connection_missing": {
+      "title": "Connect Music Assistant",
+      "description": "Open Settings → Devices & services → YADASH and add a Music Assistant connection. Use a dedicated token from your Music Assistant account."
+    },
+    "music_assistant_connection_failed": {
+      "title": "Check Music Assistant setup",
+      "description": "Open Settings → Devices & services → YADASH and reconfigure Music Assistant. Check the server address, access token, account and provider permissions."
+    },
+    "sonos_connection_missing": {
+      "title": "Connect a Sonos speaker",
+      "description": "Open Settings → Devices & services → YADASH and add a Sonos speaker connection for each player that leads a queue transfer."
+    },
+    "sonos_connection_failed": {
+      "title": "Check Sonos speaker setup",
+      "description": "Open Settings → Devices & services → YADASH and check the connection for the speaker leading the transfer. Verify its LAN address and group."
+    },
     "stale_card_entries": {
       "title": "YADASH: old card entries",
       "description": "These standalone card integrations still have entries, but their files are missing. YADASH uses its bundled cards where needed.\n\n{entries}\n\nTo clean up, review and remove these entries in **Settings → Devices & services → Integrations**. Restart Home Assistant to clear this notice."
@@ -872,6 +888,79 @@
           "name": "TV",
           "description": "The LG webOS TV. Empty means the TV of the card."
         }
+      }
+    }
+  },
+  "config_subentries": {
+    "music_assistant_connection": {
+      "title": "Music Assistant connection",
+      "step": {
+        "user": {
+          "title": "Connect Music Assistant",
+          "description": "Create a dedicated access token in Music Assistant. Use an account that can access the intended players and music providers.",
+          "data": {
+            "url": "Music Assistant server URL",
+            "username": "Music Assistant username",
+            "token": "Dedicated access token",
+            "stream_port": "Music Assistant stream port",
+            "provider": "Music provider ID (optional)"
+          }
+        },
+        "reconfigure": {
+          "title": "Update Music Assistant",
+          "description": "Enter a token for the selected account. The saved connection stays active if this verification fails.",
+          "data": {
+            "url": "Music Assistant server URL",
+            "username": "Music Assistant username",
+            "token": "Dedicated access token",
+            "stream_port": "Music Assistant stream port",
+            "provider": "Music provider ID (optional)"
+          }
+        }
+      },
+      "error": {
+        "transfer_active": "Wait for the current queue transfer to finish and try again.",
+        "no_server": "Set up one enabled Music Assistant integration in Home Assistant first.",
+        "invalid_settings": "Check the server URL, username, token and stream port.",
+        "identity_or_access": "The server, account, player or music provider could not be verified. Check the URL, token, username and provider access.",
+        "cannot_connect": "Could not connect to Music Assistant. Check its address and availability."
+      },
+      "abort": {
+        "unavailable": "The bundled Sonos cards must be active. Disable the older standalone Sonos Cards integration and restart Home Assistant before setting up these connections.",
+        "already_configured": "This connection is already configured. Open its menu to reconfigure it.",
+        "changed": "The connection changed while this form was open. Reopen it and try again.",
+        "reconfigure_successful": "The verified connection was updated."
+      }
+    },
+    "sonos_connection": {
+      "title": "Sonos speaker connection",
+      "step": {
+        "user": {
+          "title": "Connect a Sonos speaker",
+          "description": "Choose the native Sonos media player and enter its reserved LAN address.",
+          "data": {
+            "entity_id": "Native Sonos media player",
+            "address": "Sonos IPv4 address"
+          }
+        },
+        "reconfigure": {
+          "title": "Update Sonos speaker",
+          "description": "Enter the speaker’s current LAN address. The saved address stays active if verification fails.",
+          "data": {
+            "address": "Sonos IPv4 address"
+          }
+        }
+      },
+      "error": {
+        "transfer_active": "Wait for the current queue transfer to finish and try again.",
+        "invalid_target": "Choose a registered Sonos speaker and its private IPv4 address. The address must be unique.",
+        "cannot_connect": "Could not verify this speaker or read its queue at the supplied address."
+      },
+      "abort": {
+        "unavailable": "The bundled Sonos cards must be active. Disable the older standalone Sonos Cards integration and restart Home Assistant before setting up these connections.",
+        "already_configured": "This connection is already configured. Open its menu to reconfigure it.",
+        "changed": "The connection changed while this form was open. Reopen it and try again.",
+        "reconfigure_successful": "The verified connection was updated."
       }
     }
   }

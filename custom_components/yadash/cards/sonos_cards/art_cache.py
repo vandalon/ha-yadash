@@ -30,6 +30,8 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .ma_api import own_ma_connection
+
 _LOGGER = logging.getLogger(__name__)
 
 ART_KEY_TTL = 1800
@@ -71,7 +73,7 @@ def snap_size(s: Any) -> int:
 
 def ma_bases(hass: HomeAssistant) -> list[str]:
     """Music Assistant server addresses (its image proxy serves local files and provider art)."""
-    return [str((e.data or {}).get("url") or "").rstrip("/") for e in hass.config_entries.async_entries("music_assistant") if (e.data or {}).get("url")]
+    return [connection.url] if (connection := own_ma_connection(hass)) else []
 
 
 def allowed(u: str, ma: list[str] | tuple = ()) -> str | None:

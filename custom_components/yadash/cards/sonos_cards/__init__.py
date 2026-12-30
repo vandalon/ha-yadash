@@ -20,11 +20,13 @@ from homeassistant.helpers.typing import ConfigType
 
 from .frontend_serve import async_serve
 from .art_cache import async_setup_art_cache
+from .connections import MA_SUBENTRY, OWNER, SONOS_SUBENTRY, clear_connection_issues, connection_issue, own_subentries
 from .autonative import async_setup_auto_native
 from .ma_api import async_setup_ma_api
 from homeassistant.components import websocket_api
 
 from .takeover import async_takeover
+from .handback import async_handback
 from .topup import async_setup_listener, async_top_up, ws_keep_playing
 
 _LOGGER = logging.getLogger(__name__)
@@ -62,14 +64,22 @@ class _LogoIndex(HomeAssistantView):
 def async_setup_backend(hass: HomeAssistant) -> None:
     """The server part of the cards: the Music Assistant API proxy, Play on Sonos (takeover) and Keep the music going (top_up).
     Also called by the YADASH bundle, which serves the card scripts itself."""
-    async_setup_ma_api(hass)   # Music Assistant API for the cards (sonos_cards/ma_api)
+    async_setup_ma_api(hass)
 
     try:   # a failure in these extras must never stop the integration or the card scripts from loading
         async def _takeover(call: ServiceCall) -> dict:   # Play on Sonos: the card calls it, the answer is how many songs moved
-            return {"moved": await async_takeover(hass, call.data["entity_id"])}
+            return {"moved": await async_takeover(hass, call.data["entity_id"], context=call.context)}
         hass.services.async_register("yadash", "sonos_takeover", _takeover,   # under yadash: HA reads the descriptions from custom_components/<domain>/services.yaml
                                      schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}),
                                      supports_response=SupportsResponse.ONLY)
+
+        async def _handback(call: ServiceCall) -> dict:
+            return {"moved": await async_handback(
+                hass, call.data["entity_id"], call.data["media_player_entity_id"], context=call.context,
+            )}
+        hass.services.async_register("yadash", "sonos_handback", _handback, schema=vol.Schema({
+            vol.Required("entity_id"): cv.entity_id, vol.Required("media_player_entity_id"): cv.entity_id,
+        }), supports_response=SupportsResponse.ONLY)
 
         async def _top_up(call: ServiceCall) -> dict:   # keep the music going: similar songs onto the Sonos queue (only with the YADASH switch on)
             d = call.data
@@ -94,6 +104,34 @@ async def async_setup_server(hass: HomeAssistant) -> None:
     try: await async_setup_auto_native(hass)   # "When the other speakers leave": per Music Assistant player, the move runs here (also with no screen open)
     except Exception:  # noqa: BLE001
         _LOGGER.exception("Sonos cards: When the other speakers leave could not be set up")
+
+
+def async_attach_connections(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    hass.data[OWNER] = entry
+    _update_issues(hass)
+
+
+def _update_issues(hass: HomeAssistant) -> None:
+    has_ma = bool(hass.config_entries.async_entries("music_assistant", include_disabled=False))
+    if has_ma and not own_subentries(hass, MA_SUBENTRY):
+        connection_issue(hass, MA_SUBENTRY, "missing")
+    if has_ma and hass.config_entries.async_entries("sonos", include_disabled=False) and not own_subentries(hass, SONOS_SUBENTRY):
+        connection_issue(hass, SONOS_SUBENTRY, "missing")
+
+
+async def async_connections_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    if hass.data.get(OWNER) is entry:
+        from ... import MA_APPLE_KEY
+        hass.data.pop(MA_APPLE_KEY, None)
+        _update_issues(hass)
+
+
+def async_detach_connections(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    if hass.data.get(OWNER) is entry:
+        from ... import MA_APPLE_KEY
+        clear_connection_issues(hass)
+        hass.data.pop(OWNER)
+        hass.data.pop(MA_APPLE_KEY, None)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

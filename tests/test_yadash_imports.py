@@ -9,8 +9,9 @@ from pathlib import Path
 
 CC = Path(__file__).parent.parent / "custom_components"
 HA_CORE = {"homeassistant", "voluptuous", "aiohttp", "yarl", "PIL", "multidict", "attr", "jinja2", "orjson", "awesomeversion", "yaml", "hass_frontend"}   # hass_frontend: the frontend integration's own package (home-assistant-frontend), always there
-# a bundled card that is loaded only when a core integration has a config entry (bundle.NEEDS) may use that integration's library
-FROM_CORE = {"apple_tv_remote": {"pyatv"}}
+# Remotes load pyatv through Core Apple TV. The opt-in Sonos transport uses
+# codecs supplied by the already configured Core Sonos integration.
+FROM_CORE = {"apple_tv_remote": {"pyatv"}, "sonos_cards": {"soco"}}
 
 
 def _imports(path):

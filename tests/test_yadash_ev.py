@@ -158,22 +158,30 @@ def test_ev_popup_uses_a_linked_measured_charger_only():
 
     s = _with_car(snap())
     plug = build({"plug": PLUG})
+    car_plug = "binary_sensor.car_plug"
+    s["states"][car_plug] = S("on", device_class="plug")
+    s["entities"].append({"entity_id": car_plug, "device_id": "d_car"})
     for key in ("entities", "devices"):
         s[key].extend(plug[key])
     s["states"].update(plug["states"])
 
     def generate(ev_options=None):
         out = gen({"home": {"ev": ev_options or {}}}, s)
-        return popups(out)["#ev-model-y"]["cards"][0], out["ev_meters"]
+        return popups(out)["#ev-model-y"]["cards"], out["ev_meters"]
 
-    assert "charger_meter" not in generate()[0]
-    card, meters = generate({"chargers": ["sensor.plug_power"]})
-    assert meters[card["charger_meter"]] == {"power": "sensor.plug_power", "switch": None}
+    cards, _ = generate()
+    assert "charger_meter" not in cards[0] and any(card.get("entity") == car_plug for card in cards[1]["cards"])
+    cards, meters = generate({"chargers": ["sensor.plug_power"]})
+    helper = cards[0]["charger_meter"]
+    assert meters[helper] == {"power": "sensor.plug_power", "switch": None}
+    [plug_row] = [card for card in cards[1]["cards"] if card.get("card", {}).get("entity") == car_plug]
+    assert plug_row["type"] == "conditional"
+    assert plug_row["conditions"] == [{"condition": "state", "entity": helper, "state_not": ["off", "charging"]}]
     assert ev.charger_evidence(s, [], None, "switch.plug", False, None) == ("sensor.plug_power", "switch.plug")
     assert ev.charger_evidence(s, [], {"sensor.plug_power"}, None, False, None) == (None, None)
 
     next(e for e in s["entities"] if e["entity_id"] == "sensor.plug_power")["platform"] = "powercalc"
-    assert "charger_meter" not in generate({"chargers": ["sensor.plug_power"]})[0]
+    assert "charger_meter" not in generate({"chargers": ["sensor.plug_power"]})[0][0]
     assert ev.charger_evidence(s, [], None, "switch.plug", False, None) == (None, "switch.plug")
 
 
@@ -251,7 +259,7 @@ def test_ev_charger_evidence_uses_the_configured_sem_relay():
     assert source == {"power": "sensor.plug_power", "switch": switch}
 
 
-def test_ev_charger_status_prefers_switch_then_fresh_power(monkeypatch):
+def test_ev_charger_status_vetoes_switch_off_then_uses_fresh_power(monkeypatch):
     import asyncio
     from datetime import datetime, timedelta, timezone
     from types import SimpleNamespace as NS
@@ -305,8 +313,12 @@ def test_ev_charger_status_prefers_switch_then_fresh_power(monkeypatch):
         assert reading("1", "kWh") == (None, {})
 
         hass.states[switch] = NS(state="on")
-        assert reading("0") == ("charging", {"watts": 0})
-        assert reading("unknown") == ("charging", {})
+        assert reading("2.8") == ("off", {"watts": 2.8})
+        assert reading("0") == ("off", {"watts": 0})
+        assert reading("0.1", "kW") == ("charging", {"watts": 100})
+        assert reading("2200", age=301) == (None, {})
+        assert reading("unknown") == (None, {})
+        assert reading("unavailable") == (None, {})
         hass.states[switch] = NS(state="off")
         hooks["change"](None)
         assert sensor._attr_native_value == "off"
@@ -326,7 +338,7 @@ def test_ev_charger_status_prefers_switch_then_fresh_power(monkeypatch):
         hooks.clear()
         switch_only = add(None)
         assert watchers[-1] == [switch] and "poll" not in hooks
-        for state, expected in (("on", "charging"), ("off", "off"), ("unavailable", None)):
+        for state, expected in (("on", None), ("off", "off"), ("unavailable", None)):
             hass.states[switch] = NS(state=state)
             hooks["change"](None)
             assert switch_only._attr_native_value == expected and switch_only._attr_extra_state_attributes == {}

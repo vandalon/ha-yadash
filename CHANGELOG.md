@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.3-beta01
+
+- Edit custom pop-ups visually in dashboard settings and switch to YAML for advanced edits.
+- Keep a charger in standby when it only draws idle power, even if the car still reports that it is plugged in.
+- Add administrator-managed Music Assistant and Sonos connections in YADASH. Verify Spotify queue order, track identity and position when moving playback between the two. See the [connection and rollback guide](docs/SONOS-CONNECTIONS.md).
+
 ## 0.5.2
 
 - Fix drag and drop on the LG remote's source strip and in its settings, including when some sources are hidden.

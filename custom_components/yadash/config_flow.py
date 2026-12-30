@@ -1624,6 +1624,17 @@ class YadashConfigFlow(_Base, ConfigFlow, domain=DOMAIN):
         data = {"make_default": True} if self.make_default else {}
         return await self._finish(lambda kw: self.async_create_entry(title="YADASH", data=data, options=_clean(self.o), **kw))
 
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(cls, config_entry: ConfigEntry):
+        from .cards.sonos_cards.connection_flow import MusicAssistantConnectionFlow, SonosConnectionFlow
+        from .cards.sonos_cards.connections import MA_SUBENTRY, SONOS_SUBENTRY
+
+        return {
+            MA_SUBENTRY: MusicAssistantConnectionFlow,
+            SONOS_SUBENTRY: SonosConnectionFlow,
+        }
+
     @staticmethod
     @callback
     def async_get_options_flow(entry: ConfigEntry) -> OptionsFlow:

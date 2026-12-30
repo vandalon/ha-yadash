@@ -136,7 +136,7 @@ The media player shows a star next to the song title: filled when the song is a 
 changes it. For Apple Music playing directly on Sonos, YADASH uses the Apple song ID to find the exact track in Music Assistant. The star changes your Music Assistant favorites. It stays hidden if the track cannot be identified. Radio, TV,
 AirPlay and the Sonos's local files have no star. Turn it off with "Show favorite star" in the card editor.
 
-When you move Spotify playback between Music Assistant and the linked Sonos speaker, YADASH carries over the queue, the track and its position. In Music Assistant search, choose a service to browse and play its results. Artists with the same name keep their own discographies.
+When you move Spotify playback between Music Assistant and the linked Sonos speaker, YADASH carries over the queue, the track and its position. In Music Assistant search, choose a service to browse and play its results. Artists with the same name keep their own discographies. Home Assistant administrators can give YADASH its own accounts and speaker connections for these features. See [Sonos and Music Assistant connections](SONOS-CONNECTIONS.md).
 
 Album art cache: Home Assistant keeps album covers on its own disk, so every phone and browser loads them fast. You set
 the size in the settings of a music player in edit mode (default 100 MB, 0 turns it off). The size counts for the whole
@@ -259,7 +259,9 @@ For example, add a button in the Robot vacuum pop-up (`#vacuum`) that opens a se
 
 To change or remove the pop-up later, open the parent's **Cards** list in edit mode, select **Edit** beside the added pop-up, then choose **Save** or **Remove**. Select **Done** to apply the change. Remove the navigation button too if you no longer need it.
 
-For a pop-up linked from the main screen, open **YADASH edit mode → Settings → Custom pop-ups**. Administrators can add, edit or remove definitions with the card's code editor. Add a Button on Home and set its tap action to **Navigate** with the pop-up's hash. The definition takes up no space on Home and still works after a rebuild or when a group is folded.
+For a pop-up linked from the main screen, open **YADASH edit mode → Settings → Custom pop-ups**. Administrators can use **Add pop-up** or **Edit** to set the name, hash, height, and closing behavior. Add and edit cards in the **Cards** list, and drag the handles to change their order. Changes to cards are saved with the pop-up.
+
+Use **Show code editor** for other options, such as a conditional pop-up's conditions or a card's grid size. Bubble pop-ups and cards without a compatible visual editor open in YAML. On Home, add a Button with a **Navigate** tap action and use the pop-up's hash as its path. Update that path if you change the hash. The definition takes up no space on Home and still works after a rebuild or when a group is folded.
 
 YADASH moves existing definitions saved through Home's **Add card** into **Custom pop-ups**. This includes a Pop-up Card or Bubble Card pop-up saved directly on Home, or immediately inside a conditional card. Definitions already in `advanced.custom_popups` also appear in the list. Navigation buttons, other visible cards and definitions inside other cards retain their scope. A definition saved only in Home Assistant's dashboard editor needs to be copied into **Custom pop-ups** before a rebuild.
 
@@ -337,7 +339,7 @@ The People pop-up shows where each person is. For a person who is away, YADASH s
 
 - `yadash.regenerate` builds the dashboard again.
 - `yadash.charge_now` starts the charging of a car with SEM.
-- `yadash.sonos_takeover` and `yadash.sonos_top_up` are for the Sonos players.
+- `yadash.sonos_takeover` moves the Music Assistant queue to native Sonos playback. `yadash.sonos_handback` moves the native Sonos queue to Music Assistant. `yadash.sonos_top_up` adds related tracks. [Set up the player connections](SONOS-CONNECTIONS.md).
 - `yadash.webos_move`, `webos_click`, `webos_scroll`, `webos_clear_channels`, `webos_scan_channels` and `webos_sort_channels` are for an LG TV.
 
 The services `sonos_cards.*` and `webos_pointer.*` from before 0.4.9 no longer work. Change an automation or script that calls them to the new names.

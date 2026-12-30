@@ -23,7 +23,7 @@ def test_native_apple_song_favorite_refreshes_after_reconnect():
         const classes = new Map(), requests = [];
         global.customElements = {get: k => classes.get(k), define: (k,v) => classes.set(k,v)};
         global.HTMLElement = class {};
-        global.window = {addEventListener(){}, removeEventListener(){}, maApi(cmd, op, args) {
+        global.window = {addEventListener(){}, removeEventListener(){}, yadashMaApi(cmd, op, args) {
             return new Promise(resolve => requests.push({uri:args.uri, resolve}));
         }};
         require(process.argv[1]);
@@ -95,26 +95,6 @@ def test_top_up_rechecks_playback_after_lookup_and_each_add(monkeypatch):
         asyncio.run(verify(change))
 
 
-def test_explicit_music_assistant_entry_never_falls_through_to_another_server():
-    import asyncio
-    from types import SimpleNamespace as NS
-    from unittest.mock import AsyncMock, MagicMock
-
-    import ha_stub
-    api = ha_stub.load("custom_components.yadash.cards.sonos_cards.ma_api")
-    main, secondary = AsyncMock(return_value="main"), AsyncMock(return_value="secondary")
-    def entry(entry_id, handler):
-        return NS(entry_id=entry_id, disabled_by=None, runtime_data=NS(mass=NS(send_command=handler)), data={})
-    hass = NS(config_entries=NS(async_entries=lambda _: [entry("main", main), entry("secondary", secondary)]),
-              services=MagicMock())
-    assert asyncio.run(api.ma_call(hass, "providers", entry_id="secondary")) == "secondary"
-    with pytest.raises(api.MaUnavailable, match="selected"):
-        asyncio.run(api.ma_call(hass, "providers", entry_id="retired"))
-    main.assert_not_awaited()
-    secondary.assert_awaited_once()
-    hass.services.has_service.assert_not_called()
-
-
 def test_simultaneous_preference_writes_compare_and_commit_per_user(monkeypatch):
     import asyncio
     import sys
@@ -161,42 +141,80 @@ def test_simultaneous_preference_writes_compare_and_commit_per_user(monkeypatch)
                        "second": {"sonos_favorites": {"list": "Playlists"}}}
 
 
-def test_playlist_advance_never_retried_after_lost_reply(monkeypatch):
+@pytest.mark.parametrize("outcome", ["spotify", "denied", "lost_reply", "wrong_entry", "multiple", "redirect", "missing"])
+def test_operator_music_assistant_connection_never_borrows_core_credentials(monkeypatch, outcome):
     import asyncio
+    from dataclasses import asdict
     from types import SimpleNamespace as NS
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, MagicMock
+
     import ha_stub
 
     api = ha_stub.load("custom_components.yadash.cards.sonos_cards.ma_api")
-    client = NS(send_command=AsyncMock(side_effect=ConnectionResetError("lost reply")))
-    entry = NS(disabled_by=None, runtime_data=NS(mass=client), data={})
-    hass = NS(config_entries=NS(async_entries=lambda _: [entry]),
-              services=NS(has_service=lambda *a: True, async_call=AsyncMock(return_value={"content": "fallback"})))
-    with pytest.raises(ConnectionResetError):
-        asyncio.run(api.ma_call(hass, "player_queues/next"))
+
+    class Entry:
+        entry_id = "chosen"
+        unique_id = "server"
+        disabled_by = None
+
+        @property
+        def data(self):
+            pytest.fail("The YADASH connection accessed credentials from the Core entry")
+
+        @property
+        def runtime_data(self):
+            pytest.fail("The YADASH connection accessed the Core client")
+
+    entries = [Entry()] * (2 if outcome == "multiple" else 1)
+    args = {"search_query": "Underworld", "providers": ["library", "spotify"], "media_types": ["artist"]}
+    command = "music/search"
+    entry_id = "wrong" if outcome == "wrong_entry" else "chosen"
+    payload = {"artists": [{"uri": "spotify://artist/chosen"}]}
+    status = {"denied": 403, "redirect": 307}.get(outcome, 200)
+    post = MagicMock()
+    post.return_value.__aenter__.return_value = NS(status=status, json=AsyncMock(return_value=payload))
+    check_server = AsyncMock()
+    monkeypatch.setattr(api, "_check_server", check_server)
+    monkeypatch.setattr(api, "async_get_clientsession", lambda hass: NS(post=post))
+    if outcome == "lost_reply":
+        command = "player_queues/next"
+        args = {"queue_id": "selected"}
+        post.return_value.__aenter__.side_effect = TimeoutError
+    connections = api.own_subentries.__globals__
+    candidate = api.MaConnection("https://ma.example.test", "synthetic-token", "chosen", 8097, "server", "account", "user")
+    owner = NS(subentries={"test": NS(subentry_type=connections["MA_SUBENTRY"], data=asdict(candidate))})
+    hass = NS(data={} if outcome == "missing" else {connections["OWNER"]: owner},
+              config_entries=NS(async_entries=lambda *args, **kwargs: entries), services=MagicMock())
+    assert "synthetic-token" not in repr(candidate)
+    if outcome == "spotify":
+        assert asyncio.run(api.ma_call(hass, command, args, entry_id)) == payload
+    else:
+        with pytest.raises((api.MaUnavailable, api.MaCommandError)) as error:
+            asyncio.run(api.ma_call(hass, command, args, entry_id))
+        assert "synthetic-token" not in str(error.value)
     hass.services.async_call.assert_not_called()
-    assert asyncio.run(api.ma_call(hass, "providers")) == "fallback"
-    assert api._may_retry("player_queues/next", ConnectionRefusedError())
+    if outcome in ("wrong_entry", "multiple", "missing"):
+        post.assert_not_called()
+        check_server.assert_not_awaited()
+    else:
+        post.assert_called_once_with("https://ma.example.test/api", json={"command": command, "args": args},
+                                     headers={"Authorization": "Bearer synthetic-token"}, allow_redirects=False)
 
 
-def test_stream_host_recovers_after_partial_settings_response(monkeypatch):
+def test_stream_port_only_comes_from_owned_connection(monkeypatch):
     import asyncio
     from types import SimpleNamespace as NS
-    from unittest.mock import AsyncMock
     import ha_stub
 
     api = ha_stub.load("custom_components.yadash.cards.sonos_cards.ma_api", websocket_handlers=True)
-    now = [1000]
-    monkeypatch.setattr(api, "time", NS(monotonic=lambda: now[0]))
-    lookup = AsyncMock(side_effect=[8111, TimeoutError(), 8111, "demo.local"])
-    monkeypatch.setattr(api, "ma_call", lookup)
-    hass = NS(data={})
-    assert asyncio.run(api.ma_stream(hass))["port"] == 8111
-    assert api.stream_port(hass) == 8111
-    assert asyncio.run(api.ma_stream(hass))["port"] == 8111
-    assert lookup.await_count == 2
-    now[0] += api.RETRY_S + 1
-    assert asyncio.run(api.ma_stream(hass))["host"] == "demo.local"
+    monkeypatch.setattr(api, "own_ma_connection", lambda hass: hass.owned)
+    hass = NS(owned=None)
+    assert asyncio.run(api.ma_stream(hass)) == {"port": None, "host": None}
+    assert api.stream_port(hass) == 8097
+    hass.owned = NS(stream_port=8111)
+    assert asyncio.run(api.ma_stream(hass)) == {"port": 8111, "host": None}
+    hass.owned = NS(stream_port=8112)
+    assert api.stream_port(hass) == 8112
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='needs node')
@@ -209,7 +227,7 @@ def test_up_next_retries_failed_lookup_and_cancels_stale_retry():
         global.customElements = {get:k=>classes.get(k), define:(k,v)=>classes.set(k,v)};
         global.window = {addEventListener(){}, removeEventListener(){}};
         let calls = 0;
-        window.maApi = async (h, cmd) => {
+        window.yadashMaApi = async (h, cmd) => {
           calls++;
           if (calls === 1) throw Error('offline');
           if (cmd === 'player_queues/get') return {current_index:0};

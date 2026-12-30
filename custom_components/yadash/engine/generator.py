@@ -2238,7 +2238,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
         cars = cars_of(snap, E); CC = car_climates(snap, E)
         chargers = detect_chargers(snap, include_switch_only=True); setups = charge_setups(snap)
         listed = set(E["chargers"]) if E.get("chargers") is not None else None
-        linked, selected_setups, meters, charging_states = {}, {}, {}, {}
+        linked, selected_setups, meters, charging_states, plug_states = {}, {}, {}, {}, {}
         for car in cars:
             battery, area = car["battery"], car.get("area_id")
             linked[battery] = [ch for ch in chargers if
@@ -2263,6 +2263,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
             if car_key in POPS or h in reserved or list(hashes.values()).count(h) > 1:
                 h = car_key
             CH = ("is_state('" + c["charging"] + "','on')") if c.get("charging") else "false"; BAT = "states('" + b + "') | float(0)"
+            PL = ("is_state('" + c["plug"] + "','on')") if c.get("plug") else "false"
             power, switch = meters[b]
             meter_config = {}
             unique_charger = (power or switch) and (not power or used_power.count(power) == 1) and (not switch or used_switches.count(switch) == 1)
@@ -2273,16 +2274,22 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 if c.get("charging"):
                     meter_config["charging"] = c["charging"]
                 CH = f"(not is_state('{meter}', 'off') and (is_state('{meter}', 'charging') or {CH}))"
-            charging_states[b] = CH
+                if c.get("plug"):
+                    PL = f"({PL} and not is_state('{meter}', 'off') and not is_state('{meter}', 'charging'))"
+            charging_states[b], plug_states[b] = CH, PL
             tiles.append({"type": "custom:mushroom-template-card", "layout": "vertical", "fill_container": True, "grid_options": {"columns": 2, "rows": 1}, "entity": b, "icon": "mdi:car-electric",   # the look of the personal car tile: icon + battery badge
                           "icon_color": "{% set b = " + BAT + " %}{{ 'green' if " + CH + " else 'red' if b < 20 else 'orange' if b < 40 else 'blue' }}",
-                          "badge_icon": car_badge(CH, "is_state('" + c["plug"] + "','on')" if c.get("plug") else "false"), "badge_color": car_badge_color(CH),
+                          "badge_icon": car_badge(CH, PL), "badge_color": car_badge_color(CH),
                           "tap_action": {"action": "navigate", "navigation_path": h}, **car_ring(BAT)})
             tl = []
             for k, nm in (("charge_switch", "Charging"), ("charge_button", "Start charging")):
                 if c.get(k):
                     tl.append({"type": "tile", "entity": c[k], "name": nm, "tap_action": {"action": "toggle"} if k == "charge_switch" else {"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": c[k]}}})
-            if c.get("plug"): tl.append({"type": "tile", "entity": c["plug"], "name": "Plug"})
+            if c.get("plug"):
+                plug_card = {"type": "tile", "entity": c["plug"], "name": "Plug"}
+                if linked_meter := meter_config.get("charger_meter"):
+                    plug_card = {"type": "conditional", "conditions": [{"condition": "state", "entity": linked_meter, "state_not": ["off", "charging"]}], "card": plug_card}
+                tl.append(plug_card)
             if c.get("lock"): tl.append({"type": "tile", "entity": c["lock"], "name": "Lock", "features": [{"type": "lock-commands"}]})
             for b2 in c.get("buttons") or []:
                 tl.append({"type": "tile", "entity": b2, "name": fname(b2).replace(name, "", 1).strip() or fname(b2), "tap_action": {"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": b2}}})
@@ -2320,7 +2327,7 @@ def generate(snap: dict[str, Any], P: dict[str, Any]) -> dict[str, Any]:
                 BAT = "[" + ", ".join("states('" + c["battery"] + "')" for c in cars) + "] | select('is_number') | map('float') | list"   # else the car with the lowest battery (a car with no value is left out)
                 BAT = "(" + BAT + ") | min if (" + BAT + ") else 0"
                 col = "{% set b = " + BAT + " %}{{ 'green' if " + CH + " else 'red' if b < 20 else 'orange' if b < 40 else 'blue' }}"
-                PLS = [("is_state('" + c["plug"] + "','on')") for c in cars if c.get("plug")]
+                PLS = [plug_states[c["battery"]] for c in cars if c.get("plug")]
                 return dict(base, icon_color=col, badge_color=car_badge_color(CH), **car_ring(BAT), tap_action={"action": "navigate", "navigation_path": "#ev-cars"},
                               badge_icon=car_badge(CH, "(" + " or ".join(PLS) + ")" if PLS else "false"))
             tile = combined(cars, tiles[0])

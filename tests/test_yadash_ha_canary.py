@@ -89,7 +89,12 @@ def test_call_signatures_we_use():
     assert {"frontend_url_path", "require_admin", "config", "update", "sidebar_title", "sidebar_icon"} <= _params(frontend.async_register_built_in_panel)
     assert {"hass", "config"} <= _params(LovelaceStorage.__init__)
     assert {"async_load", "async_save"} <= {n for n in dir(LovelaceStorage)}
-    assert "entity_id" in _params(RestoreStateData.async_get_stored_state)
+    if getter := getattr(RestoreStateData, "async_get_stored_state", None):
+        assert "entity_id" in _params(getter)
+    else:
+        # The 2026.9 implementation uses the same last_states mapping as the legacy fold migration.
+        assert "last_states" in RestoreStateData.__init__.__code__.co_names
+        assert _params(RestoreStateData.async_get_stored_states) == {"self"}
     assert {"cooldown", "immediate", "function"} <= _params(Debouncer.__init__)
     assert {"is_fixable", "severity", "translation_key", "translation_placeholders", "data"} <= _params(async_create_issue)
 

@@ -29,6 +29,24 @@ sonos_takeover:
         entity:
           domain: media_player
           integration: music_assistant
+sonos_handback:
+  name: Move the native Sonos queue to Music Assistant
+  description: Transfer the verified active queue at its current track and position.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: sonos
+              domain: media_player
+    media_player_entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: music_assistant
+              domain: media_player
 sonos_top_up:
   fields:
     entity_id:

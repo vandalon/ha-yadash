@@ -64,18 +64,17 @@ MA_APPLE_KEY = f"{DOMAIN}_ma_apple"
 
 
 async def async_ma_apple(hass: HomeAssistant, force: bool = False) -> bool | None:
-    """Is an Apple Music provider set up in Music Assistant? Asked through the cards' Music Assistant API (sonos_cards ma_api: the
-    integration's own connection, else rest_command.ma_api), cached for 10 minutes. None = unknown (no Music Assistant or no answer): nothing is hidden because of it."""
+    """Read providers through the YADASH-owned Music Assistant account, cached for ten minutes."""
     import time
     c = hass.data.setdefault(MA_APPLE_KEY, {})
     if not force and c.get("t") and time.time() - c["t"] < 600: return c.get("v")
     c["t"] = time.time()
-    call = hass.data.get("sonos_cards_ma_call")   # set by sonos_cards (standalone or bundled)
-    if not hass.config_entries.async_entries("music_assistant") or not call:
+    from .cards.sonos_cards.ma_api import ma_call, own_ma_connection
+    if own_ma_connection(hass) is None:
         c.update(t=None, v=None, sonos=None)
         return None   # not ready yet: ask again next time
     try:
-        prov = await call(hass, "providers")
+        prov = await ma_call(hass, "providers")
         if isinstance(prov, list): c["sonos"] = any(str(p.get("domain", "")).startswith("sonos") for p in prov)
         if isinstance(prov, list): c["v"] = any(str(p.get("domain", "")).startswith("apple_music") and p.get("type") == "music" and p.get("available", True) for p in prov)
     except Exception:  # noqa: BLE001 - unknown stays None
@@ -599,7 +598,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.async_on_unload(async_at_started(hass, check_bubble_version))
         g = general_options(entry.options)
         hass.data[CARDS_KEY] = await async_load_cards(hass, {"webos_pointer": {"side_channel": bool(g["side_channel"]), "side_port": int(g["side_port"])}})
-    hass.async_create_task(async_ma_apple(hass))   # after the cards: their Music Assistant API asks it
     if EDIT_KEY not in hass.data:   # edit mode: own guard, set only when it worked (a failed setup can be retried by a reload)
         from .ws import async_register as ws_register, own_card_types
         ws_register(hass); await hass.async_add_executor_job(own_card_types)   # read the own card types once, off the event loop (edit/info sends them)
@@ -622,6 +620,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         mgr._own_edits = getattr(old, "_own_edits", None)
         mgr._log = getattr(old, "_log", [])
     hass.data[DOMAIN][entry.entry_id] = mgr
+    if hass.data.get(CARDS_KEY, {}).get("sonos_cards") == "bundle":
+        from .cards.sonos_cards import async_attach_connections, async_connections_updated
+        async_attach_connections(hass, entry)
+        entry.async_on_unload(entry.add_update_listener(async_connections_updated))
+    hass.async_create_task(async_ma_apple(hass))
     running = hass.state is CoreState.running
     if running: await mgr.async_regenerate()
     else: await mgr.async_register_saved()   # the saved dashboard is in the sidebar now, its content is made after the start
@@ -827,6 +830,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     reloading = entry.entry_id in hass.data.get(RELOADING, ())
     mgr: Manager | None = (hass.data.get(DOMAIN, {}).get if reloading else hass.data.get(DOMAIN, {}).pop)(entry.entry_id, None)   # a reload: setup replaces it
     if mgr: await mgr.async_unload(keep_panel=reloading)   # no gap in the sidebar: a browser would jump to Home
+    if hass.data.get(CARDS_KEY, {}).get("sonos_cards") == "bundle":
+        from .cards.sonos_cards import async_detach_connections
+        async_detach_connections(hass, entry)
     if not reloading and not hass.data.get(DOMAIN):
         hass.services.async_remove(DOMAIN, "regenerate")
     return ok

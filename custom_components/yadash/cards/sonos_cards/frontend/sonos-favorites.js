@@ -8,19 +8,25 @@
    "Library" opens the player's normal more-info (with the full media browser).
    Auto-loaded by custom_components/sonos_cards (no dashboard resource).
    Theme hooks: chips + search field use glass-control-fill / glass-control-rim (fallback secondary-background-color). */
-// Music Assistant server API: the integration's proxy (sonos_cards/ma_api: Home Assistant's own Music Assistant connection), else rest_command.ma_api
-// on an older server. Resolves to the command's result; rejects with a plain-English message.
-window.maApi = window.maApi || ((h, command, args, entryId) => h.connection.sendMessagePromise({ type: "sonos_cards/ma_api", command, args: args || {}, ...(entryId ? { entry_id: entryId } : {}) }).then(r => r && r.content, e => {
-  if (!entryId && e && e.code === "unknown_command" && h.services && h.services.rest_command && h.services.rest_command.ma_api)
-    return h.connection.sendMessagePromise({ type: "call_service", domain: "rest_command", service: "ma_api", service_data: { command, args: args || {} }, return_response: true }).then(r => (r.response || r).content);
-  throw new Error((e && e.message) || "Music Assistant could not be reached");
+// The bundled cards use the connection configured in YADASH.
+window.yadashMaApi = window.yadashMaApi || ((h, command, args, entryId) => h.connection.sendMessagePromise({
+  type: "yadash/ma_api", command, args: args || {}, ...(entryId ? { entry_id: entryId } : {})
+}).then(r => r && r.content, e => {
+  throw new Error((e && e.message) || "Set up the Music Assistant connection in YADASH");
 }));
-// Music Assistant stream server port (sonos_cards/ma_stream reads it from Music Assistant's settings): a speaker that plays a URL on this
-// port plays a Music Assistant stream. Asked once, with the first hass given; 8097 (Music Assistant's default) until then or when it cannot be read.
-window.maStreamPort = window.maStreamPort || (() => { const S = { port: 8097, asked: false }; return h => {
-  if (!S.asked && h && h.connection) { S.asked = true; h.connection.sendMessagePromise({ type: "sonos_cards/ma_stream" }).then(r => { if (r && r.port) S.port = Number(r.port); }, () => { /* older server: keep the default */ }); }
-  return S.port; }; })();
-window.maStreamUrl = window.maStreamUrl || ((u, h) => new RegExp("^https?://[^/]+:" + window.maStreamPort(h) + "/").test(String(u || "")));
+window.yadashMaStreamPort = window.yadashMaStreamPort || (() => {
+  const state = { port: 8097, next: 0 };
+  return h => {
+    if (Date.now() >= state.next && h && h.connection) {
+      state.next = Date.now() + 30000;
+      h.connection.sendMessagePromise({ type: "yadash/ma_stream" }).then(r => {
+        state.port = Number(r && r.port) || 8097;
+      }, () => {});
+    }
+    return state.port;
+  };
+})();
+window.yadashMaStreamUrl = window.yadashMaStreamUrl || ((u, h) => new RegExp("^https?://[^/]+:" + window.yadashMaStreamPort(h) + "/").test(String(u || "")));
 // RadioDB: station list from luisterradio.fm (cached in memory + localStorage 1 day), matched by stream URL or name.
 const RadioDB = {
   list: [], _p: null, _time: 0,
@@ -372,7 +378,7 @@ class SonosFavorites extends HTMLElement {
   async _ma(command, args, scope = this._source) {
     const entry = await this._entry(scope);
     if (scope !== this._source) throw new Error("The card's player changed.");
-    return window.maApi(scope.hass, command, args, entry);
+    return window.yadashMaApi(scope.hass, command, args, entry);
   }
   async _foreign(scope = this._source) {   // other people's accounts of a service with several accounts (e.g. a second "Apple Music" account of another person in the house): the instance whose name contains the logged-in user's first name is theirs, the others are foreign. No match = nothing is foreign.
     const who = String((scope.hass.user?.name) || "").toLowerCase().split(/\s+/)[0];
@@ -608,7 +614,7 @@ class SonosFavorites extends HTMLElement {
   }
   _now() {   // what this card's player plays: {st, ids (Apple Music song ids), uri, title, artist}. Native Sonos (coordinator) first, else the Music Assistant player
     const h = this._h, S = this._sonos(), co = S && ((((h.states[S] || {}).attributes || {}).group_members || [])[0] || S), sn = co && h.states[co], sa = (sn && sn.attributes) || {}, cid = String(sa.media_content_id || "");
-    if (sn && (sn.state === "playing" || sn.state === "paused") && cid && sa.media_playlist !== "Music Assistant" && !window.maStreamUrl(cid, h) && !/^x-sonos-(htastream|vli):/.test(cid))
+    if (sn && (sn.state === "playing" || sn.state === "paused") && cid && sa.media_playlist !== "Music Assistant" && !window.yadashMaStreamUrl(cid, h) && !/^x-sonos-(htastream|vli):/.test(cid))
       return { st: sn.state, ids: [(/song%3a(\d+)/i.exec(cid) || [])[1]].filter(Boolean), uri: "", title: sa.media_title, artist: sa.media_artist };
     const m = h.states[this._me()], a = (m && m.attributes) || {}, u = String(a.media_content_id || "");
     if (!m || !(m.state === "playing" || m.state === "paused")) return null;

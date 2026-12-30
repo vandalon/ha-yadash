@@ -11,13 +11,18 @@ import logging
 import math
 import re
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .ma_api import DEFAULT_STREAM_PORT, ma_call, ma_stream, stream_port
+from .connections import SONOS_SUBENTRY, TRANSFER_LOCK, SonosBinding, SonosConnection, connection_issue, own_subentries
+from .ma_api import DEFAULT_STREAM_PORT, ma_call, ma_stream, own_ma_connection, stream_port
+
+if TYPE_CHECKING:
+    from homeassistant.core import Context
 
 _LOGGER = logging.getLogger(__name__)
 APPLE_URL = "https://music.apple.com/us/song/x/{}"
@@ -26,7 +31,7 @@ _TRACK_IDS = {"apple_music": re.compile(r"\d+"), "spotify": re.compile(r"[A-Za-z
 MUTE_ON_MOVE = True   # muted while the Sonos starts the song at 0:00 and seeks; unmuted at the spot, 2 s after the seek at most
 POLL_S = 0.25   # state polling while a speaker settles (tests make it tiny)
 NATIVE_SETTLE_S = 2
-_LOCK_KEY = "sonos_cards_takeover_lock"
+_LOCK_KEY = TRANSFER_LOCK
 _NOT_NATIVE = ("x-sonos-htastream:", "x-sonos-vli:")
 
 
@@ -174,20 +179,31 @@ async def _sonos_queue(hass: HomeAssistant, entity: str) -> list[dict]:
     return queue
 
 
+def _sonos_uids(hass: HomeAssistant, members) -> set[str]:
+    registry = er.async_get(hass)
+    entities = [registry.async_get(entity) for entity in members]
+    if any(entry is None or entry.platform != "sonos" or not entry.unique_id for entry in entities):
+        raise RuntimeError("The Sonos group could not be verified against Home Assistant")
+    return {entry.unique_id for entry in entities}
+
+
 def _sonos_speaker(hass: HomeAssistant, entity: str):
-    """Get the Sonos integration's registered speaker, when available."""
+    """Bind this coordinator by its native Sonos registry UID."""
     registry = er.async_get(hass).async_get(entity)
-    if registry is None or registry.platform != "sonos" or not registry.config_entry_id:
-        return None
-    entry = hass.config_entries.async_get_entry(registry.config_entry_id)
-    data = getattr(entry, "runtime_data", None)
-    speakers = getattr(data, "unique_id_speaker_mappings", {})
-    return speakers.get(registry.unique_id)
+    state = hass.states.get(entity)
+    if registry and registry.platform == "sonos" and registry.domain == "media_player" and not registry.disabled_by and state:
+        for sub in own_subentries(hass, SONOS_SUBENTRY):
+            if sub.unique_id == registry.unique_id:
+                binding = SonosBinding(**sub.data)
+                if binding.uid == registry.unique_id:
+                    members = state.attributes.get("group_members") or (entity,)
+                    return SonosConnection(binding, _sonos_uids(hass, members))
+    connection_issue(hass, SONOS_SUBENTRY, "missing")
+    raise RuntimeError("Set up the Sonos speaker connection in Settings → Devices & services → YADASH")
 
 
 def _require_sonos_coordinator(speaker) -> None:
-    if not speaker.available or (speaker.coordinator or speaker) is not speaker:
-        raise RuntimeError("The Sonos coordinator changed during the transfer")
+    speaker.require_coordinator()
 
 
 def _positioned_sonos_add(speaker, link: str, position: int) -> int:
@@ -198,22 +214,23 @@ def _positioned_sonos_add(speaker, link: str, position: int) -> int:
 def _remove_sonos_suffix(speaker, expected: list[dict], prepared: int) -> None:
     """Remove the old entries after the active tracks without moving the playhead."""
     _require_sonos_coordinator(speaker)
-    soco = speaker.soco
-    playing = soco.get_current_track_info()
+    playing = speaker.get_current_track_info()
     position = int(playing.get("playlist_position") or 0)
     track = _track_on_sonos({"media_content_id": playing.get("uri")})
     if not track or not 1 <= position <= prepared or track != _track_on_sonos(expected[position - 1]):
         raise RuntimeError("Sonos did not confirm playback in the prepared queue")
-    snapshot = soco.get_queue(max_items=0)
+    snapshot = speaker.get_queue(max_items=0)
     uris = [item["media_content_id"] for item in expected]
     if [track.get_uri() for track in snapshot] != uris:
         raise RuntimeError("The Sonos queue changed during the transfer")
-    response = soco.avTransport.RemoveTrackRangeFromQueue(
+    if snapshot.update_id <= 0:
+        raise RuntimeError("Sonos did not return a usable queue update ID")
+    response = speaker.avTransport.RemoveTrackRangeFromQueue(
         [("InstanceID", 0), ("UpdateID", snapshot.update_id),
          ("StartingIndex", prepared + 1), ("NumberOfTracks", len(uris) - prepared)],
         timeout=10,
     )
-    remaining = soco.get_queue(max_items=0)
+    remaining = speaker.get_queue(max_items=0)
     if (remaining.update_id != int(response["NewUpdateID"])
             or [track.get_uri() for track in remaining] != uris[:prepared]):
         raise RuntimeError("Sonos did not confirm removal of the previous queue entries")
@@ -255,70 +272,32 @@ def _ma_queue_keys(items: list) -> list:
     return keys
 
 
-def _spotify_source(queue: Any) -> tuple[str, str, str] | None:
-    if not isinstance(queue, dict) or queue.get("shuffle_enabled") is not False:
-        return None
-    sources = queue.get("sources")
-    if not isinstance(sources, list) or len(sources) != 1 or not isinstance(sources[0], dict):
-        return None
-    source = sources[0]
-    kind, provider, item_id = source.get("media_type"), source.get("provider"), source.get("item_id")
-    if (source.get("available") is not False and kind in ("album", "playlist") and _domain(provider) == "spotify"
-            and _TRACK_IDS["spotify"].fullmatch(str(item_id or ""))):
-        return kind, provider, str(item_id)
-    return None
-
-
-def _spotify_sequence(media_items: list) -> list[tuple[str, str]]:
-    tracks = []
-    for media in media_items:
-        candidates = {t for t in _native_candidates(media) if t[0] == "spotify"}
-        if len(candidates) != 1:
-            return []
-        tracks.append(candidates.pop())
-    return tracks
-
-
-async def _spotify_collection(
-    hass: HomeAssistant, queue: Any, args: dict, items: list, tracks: list[tuple[str, str]],
-) -> tuple[tuple[str, str, str], list[tuple[str, str]], list] | None:
-    """Verify the unshuffled Spotify collection at the start of the MA queue."""
-    source = _spotify_source(queue)
-    if not source or len(tracks) < 2:
-        return None
-    total, offset = queue.get("items"), args["offset"]
-    if not isinstance(total, int) or not offset < total <= args["limit"]:
-        return None
-    kind, provider, item_id = source
-    try:
-        full = items
-        if offset:
-            full = await ma_call(hass, "player_queues/items", args | {"offset": 0, "limit": args["limit"] + 1})
-        catalog = await ma_call(hass, f"music/{kind}s/{kind}_tracks", {
-            "item_id": item_id, "provider_instance_id_or_domain": provider,
+async def _remaining_ma_items(hass, queue_id: str, offset: int, total: int, first=None) -> list:
+    """Read every remaining item, in its server order, before editing either queue."""
+    remaining = total - offset
+    items = list(first) if isinstance(first, list) else []
+    if remaining <= 0 or len(items) > remaining:
+        raise RuntimeError("Music Assistant did not provide a complete transferable Spotify queue")
+    while len(items) < remaining:
+        count = min(100, remaining - len(items))
+        page = await ma_call(hass, "player_queues/items", {
+            "queue_id": queue_id, "limit": count, "offset": offset + len(items),
         })
-    except Exception:
-        return None
-    if (not isinstance(full, list) or not isinstance(catalog, list) or len(full) != total
-            or not offset < len(catalog) <= total
-            or _ma_queue_keys(full[offset:]) != _ma_queue_keys(items)):
-        return None
-    sequence = _spotify_sequence(catalog)
-    spotify_queue = _spotify_sequence([item.get("media_item") if isinstance(item, dict) else None for item in full])
-    if not sequence or sequence != spotify_queue[:len(sequence)] or spotify_queue[offset:] != tracks:
-        return None
-    return source, sequence, _ma_queue_keys(full)
+        if not isinstance(page, list) or not 1 <= len(page) <= count:
+            raise RuntimeError("Music Assistant did not provide a complete transferable Spotify queue")
+        items.extend(page)
+    return items
 
 
-async def async_takeover(hass: HomeAssistant, ma: str) -> int:
+async def async_takeover(hass: HomeAssistant, ma: str, *, context: Context | None = None) -> int:
     """Move the Music Assistant player `ma` to its Sonos speakers; returns the number of songs queued (0 = nothing done)."""
     lock = hass.data.setdefault(_LOCK_KEY, asyncio.Lock())
     if lock.locked(): return 0   # one move at a time (a second tap or card)
     async with lock:
-        return await _takeover(hass, ma)
+        return await _takeover(hass, ma, context=context)
 
 
-async def _takeover(hass: HomeAssistant, ma: str) -> int:
+async def _takeover(hass: HomeAssistant, ma: str, *, context: Context | None = None) -> int:
     st = hass.states.get(ma)
     if st is None or st.state not in ("playing", "paused"): return 0
     a = st.attributes
@@ -357,7 +336,8 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
         current = hass.states.get(coord)
         return current is not None and str(current.attributes.get("media_content_id") or "") == cid
 
-    await ma_stream(hass)   # the real stream port, read once
+    authorized = own_ma_connection(hass)
+    await ma_stream(hass)
     if cs and is_native(cs.state, cs.attributes, stream_port(hass)): return 0   # already playing on the Sonos itself
     vli = cid.startswith("x-sonos-vli:")
     vols: dict[str, float] = {}   # the Sonos's own volume, but MA's for a speaker MA was syncing over AirPlay (the Sonos then reads 0)
@@ -375,11 +355,27 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
     items = await ma_call(hass, "player_queues/items", items_args)
     tracks = _native_tracks(items)
     if not tracks or not same_source(): return 0
+    speaker = None
+    if any(domain == "spotify" for domain, _ in tracks):
+        count = qg.get("items")
+        if type(count) is not int:
+            raise RuntimeError("Music Assistant did not provide a complete transferable Spotify queue")
+        items = await _remaining_ma_items(hass, qid, ci, count, items)
+        tracks = _native_tracks(items)
+        if len(tracks) != len(items):
+            raise RuntimeError("Music Assistant did not provide a complete transferable Spotify queue")
+        speaker = _sonos_speaker(hass, coord)
+        try:
+            await hass.async_add_executor_job(speaker.require_coordinator)
+        except Exception:
+            connection_issue(hass, SONOS_SUBENTRY, "failed")
+            raise RuntimeError("The authorized Sonos speaker could not be verified. Check its YADASH connection") from None
+        connection_issue(hass, SONOS_SUBENTRY)
     item_keys = _ma_queue_keys(items)
-    speaker = _sonos_speaker(hass, coord) if any(domain == "spotify" for domain, _ in tracks) else None
-    # Sonos can expand a Spotify album in a different order from Music Assistant.
-    # When exact positions are available, stage the planned tracks themselves.
-    collection = await _spotify_collection(hass, qg, items_args, items, tracks) if speaker is None else None
+    if context and (user_id := getattr(context, "user_id", None)):
+        user = await hass.auth.async_get_user(user_id)
+        if user is None or any(not user.permissions.check_entity(entity, POLICY_CONTROL) for entity in targets | {ma}):
+            raise RuntimeError("You do not have permission to control all speakers in the transfer")
     # The lookups can outlive a regrouping or a switch to native playback.
     if groups != [members_of(t) for t in twins]: return 0
     if not same_sonos_source(): return 0
@@ -389,7 +385,7 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
         return bool(group) and group[0] == coord and set(group) == targets
 
     def require_target_group():
-        if not target_group():
+        if own_ma_connection(hass) != authorized or not target_group():
             raise RuntimeError("The Sonos group changed during the transfer")
 
     def require_original_groups():
@@ -410,6 +406,8 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
             raise RuntimeError("The Sonos queue changed during the transfer")
 
     def require_staging() -> None:
+        if own_ma_connection(hass) != authorized:
+            raise RuntimeError("The YADASH Music Assistant connection changed during the transfer")
         require_original_groups()
         if not same_source() or not same_sonos_source():
             raise RuntimeError("Playback changed while preparing the Sonos queue")
@@ -420,14 +418,12 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
             return False
         if stopped and latest.get("state") != "idle":
             return False
-        if collection and check_tracks:
-            source, _, full_keys = collection
-            if _spotify_source(latest) != source or latest.get("items") != len(full_keys):
+        if speaker is not None:
+            if latest.get("items") != qg.get("items") or latest.get("sources") != qg.get("sources"):
                 return False
-            full = await ma_call(hass, "player_queues/items", items_args | {"offset": 0, "limit": items_args["limit"] + 1})
-            return (isinstance(full, list) and _ma_queue_keys(full) == full_keys
-                    and _native_tracks(full[ci:]) == tracks)
-        upcoming = await ma_call(hass, "player_queues/items", items_args)
+            upcoming = await _remaining_ma_items(hass, qid, ci, qg["items"])
+        else:
+            upcoming = await ma_call(hass, "player_queues/items", items_args)
         return (isinstance(upcoming, list) and _ma_queue_keys(upcoming) == item_keys
                 and (not check_tracks or _native_tracks(upcoming) == tracks))
 
@@ -608,27 +604,6 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
             start_index, prepared = 0, len(tracks)
             for index, track in enumerate(tracks):
                 await add(track, require_staging, index)
-        elif collection:
-            (kind, _, item_id), sequence, _ = collection
-            queued = [_track_on_sonos(row) for row in queue]
-            matches = [i for i in range(len(queued) - len(sequence) + 1) if queued[i:i + len(sequence)] == sequence]
-            if len(matches) > 1:
-                raise RuntimeError("Sonos already has multiple copies of the Spotify collection in its queue")
-            index = matches[0] if matches else await add_items(
-                f"https://open.spotify.com/{kind}/{item_id}", sequence, require_staging,
-            )
-            start_index = index + ci
-            prepared = len(tracks)
-            # Music Assistant can extend the album with autoplay or enqueued tracks.
-            # Keep the entire remainder in order before interrupting playback.
-            prefix = len(sequence) - ci
-            for row, track in zip(queue[index + len(sequence):], tracks[prefix:]):
-                if _track_on_sonos(row) != track:
-                    break
-                prefix += 1
-            if prefix < prepared and await stage(range(prefix, prepared), start_index, prefix) is None:
-                details = " | ".join(staging_failures)
-                raise RuntimeError(f"Sonos could not stage the tracks after the Spotify {kind} in order ({details})")
         else:
             start_index, prepared = await stage_tracks()
         require_staging()
@@ -691,6 +666,7 @@ async def _takeover(hass: HomeAssistant, ma: str) -> int:
                 try: await _svc(hass, "media_player", "volume_mute", {"entity_id": to_mute, "is_volume_muted": False})
                 except Exception: _LOGGER.warning("Could not restore Sonos mute state", exc_info=True)
         if speaker is not None:
+            speaker.group = _sonos_uids(hass, targets)
             if prepared < len(queue):
                 require_transfer()
                 await hass.async_add_executor_job(_remove_sonos_suffix, speaker, queue, prepared)
