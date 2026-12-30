@@ -12,7 +12,7 @@
 window.yadashMaApi = window.yadashMaApi || ((h, command, args, entryId) => h.connection.sendMessagePromise({
   type: "yadash/ma_api", command, args: args || {}, ...(entryId ? { entry_id: entryId } : {})
 }).then(r => r && r.content, e => {
-  throw new Error((e && e.message) || "Set up the Music Assistant connection in YADASH");
+  throw Object.assign(new Error(e?.message || "Set up the Music Assistant connection in YADASH"), { code: e?.code });
 }));
 window.yadashMaStreamPort = window.yadashMaStreamPort || (() => {
   const state = { port: 8097, next: 0 };

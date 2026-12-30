@@ -132,9 +132,7 @@ with its picture cache), the chat assistant card, the glass theme, the vacuum ca
 such a TV; the plain TV remote card works with any TV), the light slider card (`custom:yadash-light-slider`) and the
 master switch card (`custom:yadash-master-card`) and the chips card (`custom:yadash-chips-card`, the group headings and the chips on the music cards).
 
-The media player shows a star next to the song title: filled when the song is a Music Assistant favorite, and a tap
-changes it. For Apple Music playing directly on Sonos, YADASH uses the Apple song ID to find the exact track in Music Assistant. The star changes your Music Assistant favorites. It stays hidden if the track cannot be identified. Radio, TV,
-AirPlay and the Sonos's local files have no star. Turn it off with "Show favorite star" in the card editor.
+The media player shows a filled star when the song is a favorite in Music Assistant. Tap the star to add or remove the favorite. For Apple Music or Spotify playing directly on Sonos, YADASH uses the service's track ID to find the exact song in Music Assistant. If the Music Assistant connection is missing or unavailable, tap the dimmed star for setup help. The star stays hidden if the track cannot be identified or **Show favorite star** is off.
 
 When you move Spotify playback between Music Assistant and the linked Sonos speaker, YADASH carries over the queue, the track and its position. In Music Assistant search, choose a service to browse and play its results. Artists with the same name keep their own discographies. Home Assistant administrators can give YADASH its own accounts and speaker connections for these features. See [Sonos and Music Assistant connections](SONOS-CONNECTIONS.md).
 

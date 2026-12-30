@@ -16,7 +16,11 @@ def test_player_card_queue_edits_are_allowed():
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
-def test_native_apple_song_favorite_refreshes_after_reconnect():
+@pytest.mark.parametrize(("content_id", "track_uri"), [
+    ("x-sonos:song%253A123", "apple_music://track/123"),
+    ("x-sonos-spotify:spotify%253Atrack%253A" + "C" * 22 + "?sid=9", "spotify://track/" + "C" * 22),
+])
+def test_native_track_favorite_refreshes_after_reconnect(content_id, track_uri):
     card = Path(__file__).parent.parent / "custom_components/yadash/cards/sonos_cards/frontend/advanced-media-card.js"
     subprocess.run(["node", "-e", """
         const assert = require("node:assert/strict");
@@ -28,7 +32,8 @@ def test_native_apple_song_favorite_refreshes_after_reconnect():
         }};
         require(process.argv[1]);
         const Card = classes.get("advanced-media-card"), player = new Card();
-        const entity = "media_player.sonos", attrs = {media_title:"Song", media_content_id:"x-sonos:song%253A123"};
+        const [contentId, trackUri] = process.argv.slice(2);
+        const entity = "media_player.sonos", attrs = {media_title:"Song", media_content_id:contentId};
         const h = {states:{[entity]:{attributes:attrs}}};
         Object.assign(player, {_root:{}, _nat:entity, _ps:()=>entity, _ctl:()=>entity, _sk:()=>entity,
             _prog(){}, _ms(){}, _fs:{classList:{remove(){}}}, _favShow(f){this.result = f;}});
@@ -41,11 +46,11 @@ def test_native_apple_song_favorite_refreshes_after_reconnect():
         player.hass = h;
         player.disconnectedCallback();
         player.connectedCallback();
-        assert.deepEqual(requests.map(r=>r.uri), ["apple_music://track/123", "apple_music://track/123"]);
-        requests[1].resolve({favorite:true});
-        requests[0].resolve({favorite:false});
+        assert.deepEqual(requests.map(r=>r.uri), [trackUri, trackUri]);
+        requests[1].resolve({uri: trackUri, media_type:"track", favorite:true});
+        requests[0].resolve({uri: trackUri, media_type:"track", favorite:false});
         setImmediate(()=>assert.equal(player.result.on, true));
-    """, str(card.resolve())], check=True)
+    """, str(card.resolve()), content_id, track_uri], check=True)
 
 
 def test_merged_favorite_tag():

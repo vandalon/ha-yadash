@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.5.3-beta02
+
+- Restore the media player's favorite star for supported Spotify and Apple Music tracks playing directly on Sonos. Keep the star tied to the current track when Music Assistant plays through Sonos.
+- Show how to set up or reconnect Music Assistant when YADASH cannot read favorites.
+
 ## 0.5.3-beta01
 
 - Edit custom pop-ups visually in dashboard settings and switch to YAML for advanced edits.

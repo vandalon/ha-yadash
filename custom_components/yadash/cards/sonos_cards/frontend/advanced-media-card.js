@@ -18,7 +18,7 @@
            Next on the last song of the Sonos queue = Music Assistant radio from that song (similar songs, like MA's own "keep playing").
            While Music Assistant plays on Sonos speakers only, the Up next sheet offers "Play on Sonos" (the built-in yadash.sonos_takeover service moves the same song, position and rest of the queue);
            auto_native: off | ask (default: a centred "Play on Sonos again?" dialog when the last non-Sonos speaker leaves the group) | auto (move at once). Visual editor: all options.
-   show_fav: star next to the song title (default true): filled = the song is a Music Assistant favourite, tap to change. Songs played by Music Assistant and Apple Music
+   show_fav: star next to the song title (default true): filled = the song is a Music Assistant favourite, tap to change. Songs played by Music Assistant or by Apple Music or Spotify
            songs on the Sonos itself; none for radio, TV, AirPlay or the Sonos's local files.
    show_source: badge with where the music comes from (default true): "Sonos" while the card follows the Sonos itself (native), "Music Assistant" while MA streams to it
            ("· AirPlay" while MA syncs the Sonos with AirPlay speakers); none while idle, on the TV input / line-in, or for players that are neither. source_pos: top (default: small, above the title) | controls (after the buttons).
@@ -37,7 +37,7 @@
 window.yadashMaApi = window.yadashMaApi || ((h, command, args, entryId) => h.connection.sendMessagePromise({
   type: "yadash/ma_api", command, args: args || {}, ...(entryId ? { entry_id: entryId } : {})
 }).then(r => r && r.content, e => {
-  throw new Error((e && e.message) || "Set up the Music Assistant connection in YADASH");
+  throw Object.assign(new Error(e?.message || "Set up the Music Assistant connection in YADASH"), { code: e?.code });
 }));
 window.yadashMaStreamPort = window.yadashMaStreamPort || (() => {
   const state = { port: 8097, next: 0 };
@@ -185,18 +185,30 @@ const stationArt = (a, cb) => {
   return undefined;
 };
 // native Sonos play (e.g. an Apple Music share link started on the Sonos itself): the Music Assistant twin keeps its last track, so the card follows the Sonos entity for everything
-// Sonos may escape the Apple Music id again when it wraps a share link.
-const appleSongId = id => {
+// Sonos may escape service track IDs twice.
+const sonosFavoriteUri = id => {
   for (let i = 0; i < 2 && id.includes("%"); i++) {
     try { id = decodeURIComponent(id); } catch { break; }
   }
+  const spotify = /(?:^|:)spotify:track:([a-z0-9]{22})(?=$|[?&#])/i.exec(id)
+    || /^https?:\/\/open\.spotify\.com\/track\/([a-z0-9]{22})(?=$|[?&#])/i.exec(id);
+  if (spotify) return "spotify://track/" + spotify[1];
   const song = /(?:^|[^a-z])song:(\d+)\b/i.exec(id);
-  if (song) return song[1];
+  if (song) return "apple_music://track/" + song[1];
   const link = /https?:\/\/music\.apple\.com\/[^\s#]+/i.exec(id);
   if (!link) return "";
-  const url = new URL(link[0]), track = url.searchParams.get("i");
-  if (track && /^\d+$/.test(track)) return track;
-  return /\/song\/(?:[^/]+\/)?(\d+)\/?$/.exec(url.pathname)?.[1] || "";
+  try {
+    const url = new URL(link[0]), track = url.searchParams.get("i");
+    const id = /^\d+$/.test(track || "") ? track : /\/song\/(?:[^/]+\/)?(\d+)\/?$/.exec(url.pathname)?.[1];
+    return id ? "apple_music://track/" + id : "";
+  } catch { return ""; }
+};
+const isFavoriteTrack = (item, uri) => {
+  if (!item || item.available === false || (item.media_type && item.media_type !== "track")) return false;
+  const [service, id] = uri.split("://track/");
+  return item.uri === uri || (String(item.provider || "").split("--")[0] === service && String(item.item_id) === id)
+    || (Array.isArray(item.provider_mappings) && item.provider_mappings.some(m =>
+      m?.provider_domain === service && String(m.item_id) === id && m.available !== false));
 };
 const maStream = a => /music assistant/i.test(a.media_playlist || "") || window.yadashMaStreamUrl(a.media_content_id) || /^x-sonos-vli:/.test(a.media_content_id || "");   // x-sonos-vli: MA syncing the Sonos with AirPlay speakers (line-in)   // what Music Assistant streams to a Sonos
 // results of the scans over all states (twins, names), kept per entity registry object (it changes when an entity is added / renamed);
@@ -214,6 +226,19 @@ const sonosTwin0 = (h, e) => {   // Music Assistant player -> the Sonos-integrat
   if (t !== e && son(t)) return t;
   const same = a.friendly_name ? Object.keys(h.states).filter(x => x !== e && x.startsWith("media_player.") && h.states[x].attributes.friendly_name === a.friendly_name && son(x)) : [];
   return same.length === 1 ? same[0] : null;
+};
+const sameMaStreamTrack = (player, speaker) => {
+  const a = player.attributes, b = speaker.attributes;
+  if (!["playing", "paused"].includes(player.state) || !maStream(b)) return false;
+  if (a.media_title !== b.media_title || ["media_artist", "media_album_name"].some(k => a[k] && b[k] && a[k] !== b[k])) return false;
+  // A skip can leave the same title on both players. Compare the start times when both clocks run.
+  if (player.state === "playing" && speaker.state === "playing") {
+    const start = x => Number.isFinite(x.media_position)
+      ? Date.parse(x.media_position_updated_at) - x.media_position * 1000 : NaN;
+    const skew = Math.abs(start(a) - start(b));
+    if (Number.isFinite(skew) && skew > 5000) return false;
+  }
+  return true;
 };
 // "When the other speakers leave" (auto_native) lives on the server per Music Assistant player (sonos_cards/auto_native, autonative.py), so "Move at once"
 // also works with no screen open. AN: Music Assistant player -> {mode, srv}; srv = the server has the setting (and does the move itself for "auto")
@@ -744,7 +769,7 @@ class AdvancedMediaCard extends HTMLElement {
       .nobg .art{display:none}
       .tx{position:absolute;left:18px;right:18px;top:22px;pointer-events:none;text-shadow:var(--tsh,0 1px 6px rgba(0,0,0,.25))}
       .t{font:500 20px/1.25 var(--paper-font-body1_-_font-family,system-ui,sans-serif);white-space:nowrap;overflow:hidden;max-width:calc(50% + 18px)}.t span{display:inline-block}@media (prefers-reduced-motion:reduce){.t{text-overflow:ellipsis}.t span{display:inline}}   /* title: at most half the card (.tx starts 18px in on both sides); longer scrolls */
-      .th{display:flex;align-items:center;gap:8px}.th .t{min-width:0}.c .fs{display:none;flex:none;position:relative;width:26px;height:25px;pointer-events:auto}.c .fs.on{display:flex}.c .fs::after{content:'';position:absolute;inset:-8px}.c .fs svg{width:26px;height:26px;flex:none}.c.mini .fs{width:22px;height:20px}.c.mini .fs svg{width:22px;height:22px}
+      .th{display:flex;align-items:center;gap:8px}.th .t{min-width:0}.c .fs{display:none;flex:none;position:relative;width:26px;height:25px;pointer-events:auto}.c .fs.on{display:flex}.c .fs.setup{opacity:.55}.c .fs::after{content:'';position:absolute;inset:-8px}.c .fs svg{width:26px;height:26px;flex:none}.c.mini .fs{width:22px;height:20px}.c.mini .fs svg{width:22px;height:22px}
       .s{font:400 16px/1.3 var(--paper-font-body1_-_font-family,system-ui,sans-serif);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:78%}
       .ctl{position:absolute;left:6px;bottom:12px;display:flex;align-items:center}
       button{all:unset;box-sizing:border-box;width:46px;height:46px;display:flex;align-items:center;justify-content:center;border-radius:50%;cursor:pointer;color:inherit;-webkit-tap-highlight-color:transparent}
@@ -1155,37 +1180,41 @@ class AdvancedMediaCard extends HTMLElement {
     if (window.ResizeObserver) { const ro = new ResizeObserver(run); ro.observe(box); ro.observe(t); }
     new MutationObserver(run).observe(t, { childList: true });
   }
-  _favSync(h, c, a, title) {   // star next to the song title: is the playing song a Music Assistant favourite (option show_fav)
-    let uri = "";
-    if (c.show_fav !== false && title && title === a.media_title) for (const e of [c.entity, this._ps(), this._ctl(), this._sk()]) {   // a player that shows this very song: Music Assistant's track uri, or the Apple Music song id of a Sonos playing by itself
-      const x = (h.states[e] || {}).attributes || {}, id = String(x.media_content_id || ""); if (x.media_title !== title) continue;
-      const am = (this._nat === e || !maStream(x)) && appleSongId(id);
-      uri = /^[\w-]+:\/\/track\//.test(id) ? id : am ? "apple_music://track/" + am : "";
-      if (uri) break;
-    }
+  _favSync(h, c, a, title) {
+    const show = c.show_fav !== false && title && title === a.media_title;
+    const id = show ? String(a.media_content_id || "") : "";
+    const direct = /^[\w-]+:\/\/track\//.test(id);
+    const native = id && !direct && !maStream(a) ? sonosFavoriteUri(id) : "";
+    const uri = direct ? id : native;
     if (uri === this._favUri) return;
     clearTimeout(this._favRetry);
-    this._favUri = uri; this._fav = null; this._fs.classList.remove("on");
+    this._favUri = uri; this._fav = null; this._fs.classList.remove("on", "setup");
     const request = this._favRequest = {};
     if (!uri) return;
     const current = () => this._favRequest === request && this._favUri === uri;
+    const matches = item => native ? isFavoriteTrack(item, uri) : item && item.available !== false;
     const lookup = async attempt => {
       if (!current()) return;
       const call = (cmd, args) => window.yadashMaApi(this._hass || h, cmd, args);
       let r;
-      try { r = await call("music/item_by_uri", { uri }); } catch { /* retry below */ }
+      try {
+        r = await call("music/item_by_uri", { uri });
+      } catch (error) {
+        if (error?.code === "ma_unavailable") {
+          if (current()) this._favSetup(() => lookup(0));
+          return;
+        }
+      }
       if (!current()) return;
-      if (!r && attempt === 1 && uri.startsWith("apple_music://track/")) {
-        // A provider may require an instance URI. Only accept the exact Apple catalogue id.
-        const id = uri.split("/").pop();
+      if (!matches(r) && attempt === 1 && uri.startsWith("apple_music://track/")) {
+        // A provider may require an instance URI. Search results must match the exact Apple catalogue ID.
         try {
           const hits = await call("music/search", { search_query: [a.media_artist, title].filter(Boolean).join(" "), media_types: ["track"], limit: 15 });
-          r = hits?.tracks?.find(t => t.uri && (t.uri === uri || t.provider_mappings?.some(m =>
-            m.provider_domain === "apple_music" && String(m.item_id) === id && m.available !== false)));
+          r = hits?.tracks?.find(t => t?.uri && isFavoriteTrack(t, uri));
         } catch { /* one final direct lookup below */ }
       }
       if (!current()) return;
-      if (r) {
+      if (matches(r)) {
         this._favShow({ item: r.uri || uri, on: !!r.favorite, lib: r.provider === "library" ? r.item_id : null });
       } else if (attempt < 2 && this.isConnected) {
         this._favRetry = setTimeout(() => lookup(attempt + 1), attempt ? 8000 : 2000);
@@ -1193,12 +1222,30 @@ class AdvancedMediaCard extends HTMLElement {
     };
     lookup(0);
   }
+  _favSetup(retry) {
+    this._fav = { retry };
+    const label = this._hass?.user?.is_admin
+      ? "Favorites need a Music Assistant connection. Check Settings → Devices & services → YADASH."
+      : "Ask a Home Assistant administrator to check the Music Assistant connection in YADASH.";
+    this._fs.querySelector("path").setAttribute("d", STAR.off);
+    this._fs.removeAttribute("aria-pressed");
+    this._fs.setAttribute("aria-label", label);
+    this._fs.title = label;
+    this._fs.classList.add("on", "setup");
+  }
   _favShow(f) {
     this._fav = f; this._fs.querySelector("path").setAttribute("d", f.on ? STAR.on : STAR.off);
-    this._fs.setAttribute("aria-label", f.on ? "Remove from favorites" : "Add to favorites"); this._fs.setAttribute("aria-pressed", String(f.on)); this._fs.classList.add("on");
+    this._fs.setAttribute("aria-label", f.on ? "Remove from favorites" : "Add to favorites"); this._fs.setAttribute("aria-pressed", String(f.on));
+    this._fs.removeAttribute("title"); this._fs.classList.remove("setup"); this._fs.classList.add("on");
   }
   async _favToggle() {
     const f = this._fav, uri = this._favUri, h = this._hass; if (!f || f.busy) return;
+    if (f.retry) {
+      this._flash(h?.user?.is_admin ? "Check the Music Assistant connection in YADASH" : "Ask an administrator to connect Music Assistant");
+      f.busy = true;
+      try { await f.retry(); } finally { f.busy = false; }
+      return;
+    }
     window.dispatchEvent(new CustomEvent("haptic", { detail: "light" }));
     const n = { ...f, on: !f.on, busy: true }; this._favShow(n);
     try {
@@ -1211,7 +1258,12 @@ class AdvancedMediaCard extends HTMLElement {
       else { const r = await window.yadashMaApi(h, "music/library/add_item", { item: f.item || uri }); n.lib = r.item_id; await window.yadashMaApi(h, "music/favorites/add_item", { item: r.uri }); }
       n.busy = false;
       window.dispatchEvent(new CustomEvent("yadash-track-favorite", { detail: { uri, favorite: n } }));
-    } catch (e) { if (this._favUri === uri) { this._favShow(f); this._flash("Favorite not saved"); } }
+    } catch (error) {
+      if (this._favUri === uri) {
+        this._favShow(f);
+        this._flash(error?.code === "ma_unavailable" ? "Check the Music Assistant connection in YADASH" : "Favorite not saved");
+      }
+    }
   }
   _showOpt(it) {
     const o = this._opt = { title: it.title, until: Date.now() + 8000, from: this._opt && "from" in this._opt ? this._opt.from : this._pt, sk: this._opt && "sk" in this._opt ? this._opt.sk : (((this._hass.states[this._config.skip] || {}).attributes || {}).media_title) };
@@ -1337,9 +1389,15 @@ class AdvancedMediaCard extends HTMLElement {
     let a = s.attributes || {};
     if (this._nat) a = { ...a, active_queue: "sonos:" + this._nat };   // Up next / next-track prefetch from the Sonos queue
     else if (!a.active_queue) { const mq = h.states[this._sk()]; if (mq && mq.attributes && mq.attributes.active_queue) a = { ...a, active_queue: mq.attributes.active_queue }; }   // the real Sonos entity has no queue id: take it from the Music Assistant twin
+    let favoriteAttrs = a;
     if (c.skip && c.skip !== c.entity && c.nobg && !/^library:\/\/radio/.test(a.media_content_id || "")) {   // card shows the Music Assistant player (which lags ~3 s behind a skip) but skips on the Sonos entity: take the track info from the Sonos entity, which changes at once
       const sk = h.states[c.skip], sa = sk && sk.attributes;
-      if (sk && (sk.state === "playing" || sk.state === "paused") && sa.media_title) a = { ...a, media_title: sa.media_title, media_artist: sa.media_artist, media_album_name: sa.media_album_name, entity_picture: sa.entity_picture, entity_picture_local: sa.entity_picture_local, media_duration: sa.media_duration, media_position: sa.media_position, media_position_updated_at: sa.media_position_updated_at };
+      if (sk && (sk.state === "playing" || sk.state === "paused") && sa.media_title) {
+        // The paired MA player owns the track URI of its stream. Never borrow an unrelated player's URI.
+        const paired = this._maE(true) === c.entity && this._twinOf(c.entity) === c.skip;
+        favoriteAttrs = paired && sameMaStreamTrack(s, sk) ? a : sa;
+        a = { ...a, media_title: sa.media_title, media_artist: sa.media_artist, media_album_name: sa.media_album_name, entity_picture: sa.entity_picture, entity_picture_local: sa.entity_picture_local, media_duration: sa.media_duration, media_position: sa.media_position, media_position_updated_at: sa.media_position_updated_at };
+      }
     }
     const ca = (cs && cs.attributes) || {}, tvin = !!cs && cs.state !== "unavailable" && (/^x-sonos-htastream:/.test(ca.media_content_id || "") || ca.source === "TV");
     this._extras(h, tvin);   // the speaker's source is its TV (HDMI / optical) input, so nothing else can be playing on it: show that, whatever the shown entity still holds (any state)
@@ -1365,7 +1423,7 @@ class AdvancedMediaCard extends HTMLElement {
     if (this._opt) {
       const ps = h.states[this._ps()], real = this._ps() === c.entity || !ps || (ps.attributes || {}).media_title === this._opt.title;   // confirmed = MA and the Sonos twin both show it
       if ((title === this._opt.title && real) || (c.skip && ((h.states[c.skip] || {}).attributes || {}).media_title !== this._opt.sk) || Date.now() > this._opt.until || !live || tvin) { this._carry = (this._nx || []).slice(this._skips); this._opt = null; this._skips = 0; this._k = null; } else { this._pp.setAttribute("d", play ? ICON.pause : ICON.play); this._ppb.setAttribute("aria-label", play ? "Pause" : "Play"); return; } }   // a stop or the TV input ends the guess; play / pause shows at once   // optimistic next track on screen until the player confirms it
-    this._favSync(h, c, live && !tvin ? a : {}, title);
+    this._favSync(h, c, live && !tvin ? favoriteAttrs : {}, title);
     const an = ((a.app_name || a.source || "") + "").toLowerCase(), ap = s.state !== "off" && s.state !== "standby" && !(c.keep_name && s.state === "idle") && !(s.state === "paused" && !a.media_title && !a.media_duration) && ((tvin ? c.tv_apps : c.apps) || []).find(x => { const m = String(x.match || "").toLowerCase(); return m && (x.exact ? an === m : an.includes(m)); });
     this._root.classList.toggle("q", live && !!c.queue && !!a.active_queue && this._hasApi() && !/^library:\/\/radio/.test(a.media_content_id || "") && !c.nobg);
     const tg = h.states[this._tgt(0, c.skip || this._ctl())], tf = tg ? +(tg.attributes || {}).supported_features || 0 : 0;   // the player that gets the buttons cannot skip: no prev / next

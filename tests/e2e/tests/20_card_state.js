@@ -177,7 +177,7 @@ module.exports = { name: "card-state", viewports: ["desktop"], async run(t, brow
         if (type !== "yadash/ma_api") throw new Error("Unexpected Music Assistant request: " + type);
         if (command === "music/favorites/add_item" && args.item === uri) favorite = true;
         if (command === "music/favorites/remove_item" && args.media_type === "track" && args.library_item_id === 12345) favorite = false;
-        return { content: { uri, item_id: 12345, provider: "library", favorite } };
+        return { content: { uri: command === "music/item_by_uri" ? args.uri : uri, item_id: 12345, provider: "library", favorite } };
       } };
       window.yadashArt.init = () => null;
       const player = (id, state, duration, pos = 0, age = 0) => ({ entity_id: id, state, attributes: {
@@ -203,9 +203,27 @@ module.exports = { name: "card-state", viewports: ["desktop"], async run(t, brow
       split._hold = { f: .8, t: Date.now(), u: time, item: split._seekItem() };
       const next = { ...h.states[ctl], attributes: { ...h.states[ctl].attributes, media_title: "Another song", media_position: 5 } };
       split.hass = { ...h, states: { ...h.states, [ctl]: next } };
-      return { added, removed, max, text, pos, next: split._rg.getAttribute("aria-valuenow") };
+      const ma = "media_player.ma_speaker", sonos = "media_player.speaker";
+      const stream = (track, maPos, sonosPos) => {
+        const maState = player(ma, "playing", 180, maPos), sonosState = player(sonos, "playing", 180, sonosPos);
+        Object.assign(maState.attributes, { media_content_id: track, active_queue: "queue" });
+        sonosState.attributes.media_content_id = "http://127.0.0.1:8097/test-stream";
+        return { ...hass(), states: { [ma]: maState, [sonos]: sonosState },
+          entities: { [ma]: { platform: "music_assistant" }, [sonos]: { platform: "sonos" } } };
+      };
+      const firstUri = "library://track/10", nextUri = "library://track/11";
+      const compact = make({ entity: ma, skip: sonos, ps: sonos, nobg: true }, stream(firstUri, 37, 37));
+      await new Promise(requestAnimationFrame);
+      const firstFavorite = compact._fav?.item;
+      compact.hass = stream(firstUri, 37, 1);   // Sonos has moved on, with the same title, while MA still has the old URI.
+      const hiddenDuringSkip = !compact._fs.classList.contains("on");
+      compact.hass = stream(nextUri, 1, 1);
+      await new Promise(requestAnimationFrame);
+      const compactFavorites = firstFavorite === firstUri && hiddenDuringSkip && compact._fav?.item === nextUri;
+      return { added, removed, max, text, pos, next: split._rg.getAttribute("aria-valuenow"), compactFavorites };
     });
     t.ok(media.added && media.removed, "both media cards follow successful favorite changes");
+    t.ok(media.compactFavorites, "compact media card follows the paired MA stream and hides the old favorite during a same-title skip");
     t.ok(media.max === "245" && media.text === "0:00 of 4:05", "seek duration updates while position stays at zero");
     t.ok(media.pos === "30", "paused seek target does not gain elapsed time", media.pos);
     t.ok(media.next === "5", "seek hold clears when a new track has the same position timestamp", media.next);
