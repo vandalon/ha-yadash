@@ -172,16 +172,18 @@ module.exports = { name: "card-state", viewports: ["desktop"], async run(t, brow
     const media = await p.evaluate(async () => {
       let favorite = false;
       const uri = "apple_music://track/12345", entity = "media_player.display", ctl = "media_player.control";
-      window.maApi = async (_, cmd) => {
-        if (cmd === "music/favorites/add_item") favorite = true;
-        if (cmd === "music/favorites/remove_item") favorite = false;
-        return { uri, item_id: 12345, provider: "library", favorite };
-      };
-      window.maStreamPort = () => {}; window.maStreamUrl = () => false; window.yadashArt.init = () => null;
+      const connection = { async sendMessagePromise({ type, command, args }) {
+        if (type === "yadash/ma_stream") return { port: 8097 };
+        if (type !== "yadash/ma_api") throw new Error("Unexpected Music Assistant request: " + type);
+        if (command === "music/favorites/add_item" && args.item === uri) favorite = true;
+        if (command === "music/favorites/remove_item" && args.media_type === "track" && args.library_item_id === 12345) favorite = false;
+        return { content: { uri, item_id: 12345, provider: "library", favorite } };
+      } };
+      window.yadashArt.init = () => null;
       const player = (id, state, duration, pos = 0, age = 0) => ({ entity_id: id, state, attributes: {
         media_title: "Song", media_content_id: uri, media_content_type: "music", media_duration: duration,
         media_position: pos, media_position_updated_at: new Date(Date.now() - age * 1000).toISOString(), supported_features: 2 } });
-      const hass = (duration = 120) => ({ states: { [entity]: player(entity, "paused", duration) }, entities: {}, config: {}, locale: { language: "en" } });
+      const hass = (duration = 120) => ({ connection, states: { [entity]: player(entity, "paused", duration) }, entities: {}, config: {}, locale: { language: "en" } });
       const make = (config, h) => {
         const c = document.createElement("advanced-media-card"); c.setConfig(config); document.body.append(c); c.hass = h; return c;
       };
