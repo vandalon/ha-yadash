@@ -91,6 +91,13 @@ customElements.whenDefined("yadash-webos-touchpad-base").then(Card => {
       super.setConfig(config);
     }
 
+    _build() {
+      super._build();
+      if (this._c.style === "transparent") {
+        this.shadowRoot.querySelector("ha-card").style.setProperty("border-radius", "0", "important");
+      }
+    }
+
     _prefsOpen(open) {
       super._prefsOpen(open);
       if (!open) this._managedSettings?.flush();
