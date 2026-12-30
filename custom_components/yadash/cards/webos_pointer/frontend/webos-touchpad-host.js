@@ -68,6 +68,8 @@ class ManagedSettings {
   }
 }
 
+const GEAR_EVENTS = ["location-changed", "popstate", "resize"];
+
 customElements.whenDefined("yadash-webos-touchpad-base").then(Card => {
   if (customElements.get("yadash-webos-touchpad")) return;
   customElements.define("yadash-webos-touchpad", class extends Card {
@@ -94,7 +96,36 @@ customElements.whenDefined("yadash-webos-touchpad-base").then(Card => {
       if (!open) this._managedSettings?.flush();
     }
 
+    _syncGear = () => this._gearSeen();
+
+    _gearSeen() {
+      let popup = this;
+      while (popup && popup.localName !== "popup-card") popup = popup.parentNode || popup.host;
+      if ((popup?._config || popup?.config)?.hash !== location.hash) {
+        super._gearSeen(false);
+        return;
+      }
+
+      const panel = popup.shadowRoot?.querySelector(".panel")?.getBoundingClientRect();
+      const cog = document.querySelector(".hd-cog")?.getBoundingClientRect();
+      // The hidden gear has no layout box. Use its normal bottom-right position.
+      const gear = cog?.width ? cog : {
+        left: innerWidth - 60, top: innerHeight - 60, right: innerWidth - 16, bottom: innerHeight - 16,
+      };
+      const margin = 8;
+      super._gearSeen(!panel?.width || (
+        panel.left < gear.right + margin && panel.right > gear.left - margin &&
+        panel.top < gear.bottom + margin && panel.bottom > gear.top - margin
+      ));
+    }
+
+    connectedCallback() {
+      super.connectedCallback();
+      for (const event of GEAR_EVENTS) window.addEventListener(event, this._syncGear);
+    }
+
     disconnectedCallback() {
+      for (const event of GEAR_EVENTS) window.removeEventListener(event, this._syncGear);
       this._managedSettings?.flush();
       super.disconnectedCallback();
     }
