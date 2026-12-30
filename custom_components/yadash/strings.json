@@ -893,6 +893,8 @@
   },
   "config_subentries": {
     "music_assistant_connection": {
+      "entry_type": "Music Assistant connection",
+      "initiate_flow": "Add Music Assistant connection",
       "title": "Music Assistant connection",
       "step": {
         "user": {
@@ -933,6 +935,8 @@
       }
     },
     "sonos_connection": {
+      "entry_type": "Sonos speaker connection",
+      "initiate_flow": "Add Sonos speaker connection",
       "title": "Sonos speaker connection",
       "step": {
         "user": {
