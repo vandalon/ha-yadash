@@ -150,12 +150,9 @@ Configure, under Dashboard behaviour: slider guard, loading big cards only when 
 preparing pop-ups in the background and keeping floating buttons in place. They are always on in edit mode. They act only on the YADASH dashboard. When one of them is also
 installed as its own integration, that one is used and the bundled copy is not loaded, so nothing loads twice.
 
-LG TV pointer side channel: the LG touchpad can send pointer movement over its own connection, which can feel smoother.
-It is off by default. To turn it on, open Configure, then Dashboard behaviour, and restart Home Assistant. The port is
-8124 by default, and your device must be able to reach it. The side channel uses HTTPS when Home Assistant has its own
-certificate, else HTTP. If only a proxy adds HTTPS, the side channel cannot connect. If the connection fails,
-the touchpad uses the normal Home Assistant connection. If you also installed `webos_pointer` as its own integration,
-turn the side channel on or off in that integration instead.
+In the LG remote, drag an app to reorder the sources. Use the gear to hide sources or bring them back. When you close the settings, YADASH saves the order and visibility for that TV on the dashboard.
+
+The LG touchpad uses the normal Home Assistant connection by default. You can turn on its faster pointer connection in Configure under Dashboard behaviour, then restart Home Assistant. If you installed `webos_pointer` separately, use that integration's setting. The faster connection needs HTTPS and access to its port, 8124 by default. If it cannot connect, the touchpad uses the normal connection.
 
 ## Energy pop-up
 

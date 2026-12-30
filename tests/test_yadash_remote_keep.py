@@ -81,6 +81,19 @@ def test_duplicates_follow_their_popup_after_reordering_or_removal():
     assert removed[0]["button_rows"] == [["b"]]
 
 
+def test_migrating_lg_to_the_managed_element_keeps_its_id_and_settings():
+    stored = first_write(lg())
+    old = cards(stored)[0]
+    old.update(source_order=["Netflix", "HDMI 1"], hide_sources=["YouTube"])
+    new = lg()
+    new["type"] = _m.MANAGED_LG
+    migrated = cards(merge_remote_cards(stored, dash(new)))[0]
+    assert migrated["type"] == _m.MANAGED_LG
+    assert migrated[_m.REMOTE_ID] == old[_m.REMOTE_ID]
+    assert migrated["source_order"] == ["Netflix", "HDMI 1"]
+    assert migrated["hide_sources"] == ["YouTube"]
+
+
 def test_types_do_not_mix():
     stored = first_write(lg()); cards(stored)[0]["button_rows"] = [["a"]]
     atv = {"type": ATV, "entity": "media_player.lg", "volume_row": "top"}

@@ -9,13 +9,13 @@ ROOM_BURST = 20   # seconds a room stays active after a push
 SENSOR_FAST_ATTRS =("playing", "alert")   # media and alert changes apply at once
 SENSOR_JITTER = (0.05, 0.25)   # seconds: the first template render of the sensors is spread over this window (avoids a render burst at startup / regenerate)
 # own cards that are not bundled (bundle.py): card type -> the integration that provides it (Repairs issue when used but missing)
-EXTRA_CARDS = {"atv-touchpad": "apple_tv_remote", "webos-touchpad": "webos_pointer", "chat-assistant": "chat_assistant",
+EXTRA_CARDS = {"atv-touchpad": "apple_tv_remote", "webos-touchpad": "webos_pointer", "yadash-webos-touchpad": "webos_pointer", "chat-assistant": "chat_assistant",
                "trail-map-card": "ble_map", "ble-map": "ble_map", "mhi-ac-card": "mhi_ac_card", "vacuum-rooms": "vacuum_tools"}
 # the card types each bundled own card provides (custom:<type>): a missing card is only reported when the generated dashboard really uses one of them
 CARD_TYPES = {"popup_card": ("popup-card",), "media_carousel": ("media-carousel",), "sonos_cards": ("sonos-favorites", "sonos-radio-banner", "sonos-station", "sonos-loading", "advanced-media-card", "sonos-player"),
               "weather_cards": ("weather-chart-card", "weather-panel", "weather-icon"), "alert_glance": ("alert-glance", "alert-list"), "price_bars": ("price-bars",),
               "blind_dual_card": ("blind-dual-card", "blind-panels-card"), "tts_pill": ("tts-pill",), "camera_tools": ("camera-snapshot-card",), "tv_remote": ("tv-remote-card",),
-              "webos_pointer": ("webos-touchpad",), "apple_tv_remote": ("atv-touchpad",)}   # front_door_tools and card_styles have no card type: never reported
+              "webos_pointer": ("webos-touchpad", "yadash-webos-touchpad"), "apple_tv_remote": ("atv-touchpad",)}   # front_door_tools and card_styles have no card type: never reported
 
 
 def missing_own_cards(cards: dict, used: set) -> list:

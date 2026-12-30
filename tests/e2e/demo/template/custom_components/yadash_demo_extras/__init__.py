@@ -83,7 +83,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         remote = registry.async_get_or_create("remote", platform, f"yadash_demo_{platform}",
                                               suggested_object_id=f"demo_{platform}")
         hass.states.async_set(remote.entity_id, "on", {"friendly_name": f"Demo {platform} remote"})
-        await frontend.async_serve(hass, [(f"/{card}/{script}", cards / card / "frontend" / script)])
+        assets = (
+            [(f"/yadash/{name}", cards / card / "frontend" / name) for name in (script, "webos-touchpad-host.js")]
+            if platform == "webostv" else [(f"/{card}/{script}", cards / card / "frontend" / script)]
+        )
+        await frontend.async_serve(hass, assets)
         if platform == "apple_tv":
             stock = cards / card / "frontend" / "stock"
             await hass.http.async_register_static_paths([StaticPathConfig(f"/{card}/stock", str(stock), cache_headers=True)])

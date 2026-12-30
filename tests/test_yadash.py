@@ -873,7 +873,7 @@ def test_tvs_and_apple_tvs_are_detected_with_derived_settings():
     assert P["media_player.lg"]["atv_source"] == "Apple TV 4K" and P["media_player.living_speaker"]["tv"] is True and P["media_player.lg"]["room"] == "living"
     txt = json.dumps(generator.generate(s, out))
     assert "#remote-tv" in txt and "#remote-atv" in txt and "mushroom-media-player-card" not in txt
-    for h, t in (("#remote-tv", "custom:webos-touchpad"), ("#remote-tv-home", "custom:webos-touchpad"), ("#remote-atv", "custom:atv-touchpad"), ("#remote-atv-home", "custom:atv-touchpad")):
+    for h, t in (("#remote-tv", "custom:yadash-webos-touchpad"), ("#remote-tv-home", "custom:yadash-webos-touchpad"), ("#remote-atv", "custom:atv-touchpad"), ("#remote-atv-home", "custom:atv-touchpad")):
         assert f'"hash": "{h}", "name"' in txt and t in txt   # the remote pop-ups come from the detected players
     assert '"navigation_path": "#remote-tv-home"' in txt and '"navigation_path": "#remote-atv-home"' in txt   # the media card tap opens them
 

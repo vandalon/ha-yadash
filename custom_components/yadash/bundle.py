@@ -43,7 +43,7 @@ CARDS: dict[str, tuple[tuple[str, ...], tuple[str, ...], str | None]] = {
     "tts_pill": ((), (), "intercom:async_setup_intercom"),
     "camera_tools": ((), (), "views:SnapshotView"),
     "tv_remote": ((), (), None),              # generic TV remote card (pure frontend)
-    "webos_pointer": ((), ("webos-touchpad.js",), "__init__:async_setup_backend"),   # LG TV pointer / touchpad (its backend serves the card)
+    "webos_pointer": ((), ("webos-touchpad.js", "webos-touchpad-host.js", "webos-touchpad-legacy.js"), "__init__:async_setup_backend"),   # LG TV pointer / touchpad (its backend serves the card)
     "apple_tv_remote": ((), ("atv-touchpad.js",), "__init__:async_setup_backend"),   # Apple TV touchpad remote (its backend serves the card)
 }
 # Bundled only when the TV integration they drive has a config entry (else nothing is loaded): card -> core integration
@@ -69,6 +69,12 @@ async def async_load_cards(hass: HomeAssistant, conf: dict[str, dict] | None = N
     out: dict[str, str] = {}
     stale = []
     for card, (lazy, skip, backend) in CARDS.items():
+        if card == "webos_pointer" and hass.config_entries.async_entries("webostv"):
+            # The managed remote owns its element even when standalone provides the shared backend.
+            source = await hass.async_add_executor_job(_source, card)
+            if source is not None:
+                files = ("webos-touchpad.js", "webos-touchpad-host.js")
+                await async_serve(hass, [(f"/yadash/{name}", source / "frontend" / name) for name in files])
         if hass.data.get(card) or card in hass.config.components:
             out[card] = "standalone"; continue
         entries = hass.config_entries.async_entries(card)

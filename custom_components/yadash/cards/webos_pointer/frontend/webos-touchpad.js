@@ -18,7 +18,7 @@
      - { name: Live TV, app_id: com.webos.app.livetv, icon: mdi:antenna }
      - { name: AV, app_id: com.webos.app.externalinput.av1 }
    tv_controls: auto                 # live-TV controls (channel +/-, recall, guide, zap channels, keypad): auto = only while Live TV is on, always, never
-   channels: [News 1, { name: Sports 2, number: 4 }]   # zap buttons: tap = switch to that channel (by name or number as the TV knows it)
+   channels: [NPO 1, { name: RTL 4, number: 4 }]   # zap buttons: tap = switch to that channel (by name or number as the TV knows it)
    channel_sort: manual              # manual (default): the order of your channel list (never reordered automatically; use "Sort by number" in the editor); number: always show the buttons sorted by number
    # The zap buttons come from YOUR channel list, stored in Home Assistant per TV (fill it with "Scan now" in the card editor
    # and edit it there). `channels` below is an optional fixed list that is shown first.
@@ -79,7 +79,7 @@ const cardStyle = c => ["card", "flat", "transparent"].includes(c.style) ? c.sty
 const STYLE_CSS = {
   card: "--rs:var(--remote-surface,var(--secondary-background-color));",
   flat: "border:none !important;box-shadow:none !important;--ha-card-border-width:0px;--rs:var(--remote-surface,var(--secondary-background-color));",
-  transparent: "background:none !important;border:none !important;box-shadow:none !important;border-radius:0 !important;--ha-card-border-width:0px;-webkit-backdrop-filter:none;backdrop-filter:none;--rs:var(--remote-surface,rgba(127,127,127,.14));",
+  transparent: "background:none !important;border:none !important;box-shadow:none !important;--ha-card-border-width:0px;-webkit-backdrop-filter:none;backdrop-filter:none;--rs:var(--remote-surface,rgba(127,127,127,.14));",
 };
 const PALETTE = ["#ef5350", "#ff7043", "#ffa726", "#ffca28", "#9ccc65", "#26a69a", "#26c6da", "#42a5f5", "#5c6bc0", "#7e57c2", "#ab47bc", "#ec407a"];
 const hash = n => { let h = 5381; for (const ch of n) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0; return h; };
@@ -257,43 +257,74 @@ function rowsEditor(host, layout, def, meta, onChange, st, buzz) {
   };
   draw();
 }
-// A mouse cannot swipe the paged tile strip like a finger: a sideways mouse drag of more than 8 px moves it, and on release it goes to the
-// previous / next page (a drag over 30 px) or back. The click that follows such a drag is swallowed (no app starts). skip(): another gesture owns the strip.
-// the port the side channel really runs on, asked once per page (0: switched off or not started, so no card connects; until the answer: none)
-let SIDE_Q = null, SIDE_PORT;
-function sidePort(hass) {
-  if (!SIDE_Q && hass && hass.connection) SIDE_Q = hass.connection.sendMessagePromise({ type: "webos_pointer/side" }).then(r => { SIDE_PORT = (r && r.port) || 0; }, () => { SIDE_PORT = 0; });
-  return SIDE_PORT;
-}
-function mousePages(strip, skip) {
-  strip.addEventListener("pointerdown", e => {
-    if (e.pointerType !== "mouse" || e.button || skip() || !strip.classList.contains("paged")) return;
-    const x0 = e.clientX, sl0 = strip.scrollLeft; let on = false;
-    const starts = () => { const sr = strip.getBoundingClientRect(); return [...strip.querySelectorAll(".pgs")].map(t => t.getBoundingClientRect().left - sr.left + strip.scrollLeft).sort((a, b) => a - b); };
-    const move = ev => {
-      const dx = ev.clientX - x0;
-      if (!on && Math.abs(dx) < 8) return;
-      if (!on) { on = true; strip.style.scrollSnapType = "none"; }
-      ev.preventDefault(); ev.stopPropagation(); strip.scrollLeft = sl0 - dx;
-    };
-    const up = ev => {
-      window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true);
-      if (!on) return;
-      ev.stopPropagation();
-      const dx = ev.clientX - x0, s0 = starts(), s = s0.map(x => x - (s0[0] || 0)), k = s.reduce((m, x, i) => Math.abs(x - sl0) < Math.abs(s[m] - sl0) ? i : m, 0);
-      const n = Math.max(0, Math.min(s.length - 1, k + (dx < -30 ? 1 : dx > 30 ? -1 : 0)));
-      strip.style.scrollSnapType = ""; strip.scrollTo({ left: s[n] || 0, behavior: "smooth" });
-      const eat = c => { c.stopPropagation(); c.preventDefault(); }; window.addEventListener("click", eat, true); setTimeout(() => window.removeEventListener("click", eat, true), 0);
-    };
-    window.addEventListener("pointermove", move, { capture: true, passive: false }); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
-  });
-}
+const QUICK_OPTIONS = [
+  "pointer_speed", "air_speed", "swipe_step", "volume_repeat_delay", "volume_repeat_ms", "volume_repeat_steps",
+  "haptics", "tv_controls", "source_rows", "screen_radius", "source_order", "hide_sources", "volume_slider", "button_rows",
+];
 class WebosTouchpad extends HTMLElement {
   setConfig(c) {
     if (!c || !c.entity) throw new Error("entity (the LG webOS media player) is required");
-    if (this._raw && this._c && stableJson(c) === stableJson(this._raw)) return;   // the dashboard handing back what the cogwheel just saved: nothing to rebuild
-    this._raw = JSON.parse(JSON.stringify(c)); this._saved = JSON.parse(JSON.stringify(c));
-    this._merge(c); this._build();
+    const signature = stableJson(c);
+    if (signature === this._configSignature) return;
+    this._configSignature = signature;
+    this._base = JSON.parse(signature);
+    this._loadQuickSettings();
+  }
+  // A dashboard can opt in per card. It still supplies the current settings through setConfig.
+  set quickSettingsHost(host) {
+    if (host != null && host.readOnly !== true && typeof host.save !== "function") throw new TypeError("quickSettingsHost.save must be a function");
+    host = host ?? null;
+    if (this._quickSettingsHost === host) return;
+    this._quickSettingsHost = host;
+    if (this._base) this._loadQuickSettings();
+  }
+  _quickKey() {
+    if (this._quickSettingsHost) return null;
+    const user = this._hass?.user?.id;
+    return user && this._base ? "webosTouchpadSettings:" + JSON.stringify([user, location.pathname, this._configSignature]) : null;
+  }
+  _loadQuickSettings() {
+    this._quickHostEdit = null;
+    this._quickStorageKey = this._quickKey();
+    const config = { ...this._base };
+    try {
+      const saved = this._quickStorageKey ? JSON.parse(this._ls(this._quickStorageKey)) : null;
+      if (saved) for (const key of QUICK_OPTIONS) {
+        if (saved[key] === null) delete config[key];
+        else if (Object.hasOwn(saved, key)) config[key] = saved[key];
+      }
+    } catch (e) {}   // unavailable storage or invalid saved preferences
+    this._raw = config;
+    this._merge(config);
+    this._build();
+  }
+  _saveQuickSettings(before) {
+    const host = this._quickSettingsHost;
+    if (!host && !this._quickStorageKey) return;
+    const base = host ? before : this._base, patch = {};
+    for (const key of QUICK_OPTIONS) {
+      if (stableJson(this._raw[key]) !== stableJson(base[key])) patch[key] = this._raw[key] ?? null;
+    }
+    if (!host) {
+      this._ls(this._quickStorageKey, JSON.stringify(patch));
+      return;
+    }
+    if (!Object.keys(patch).length) return;
+    const config = this._base, edit = this._quickHostEdit = {};
+    const failed = () => {
+      if (this._quickSettingsHost === host && this._base === config) this._say("Could not save managed remote settings");
+    };
+    const restore = authoritative => {
+      if (this._quickHostEdit !== edit) return false;
+      // The host can restore even an unchanged server config, but only until the next edit or remount.
+      if (stableJson(authoritative) === this._configSignature) this._loadQuickSettings();
+      else this.setConfig(authoritative);
+      return true;
+    };
+    try {
+      // The host queues its writes and owns the target. Give it values without references into the card.
+      Promise.resolve(host.save(JSON.parse(JSON.stringify(patch)), restore)).catch(failed);
+    } catch (e) { failed(); }
   }
   _merge(c) {   // the card's options with their defaults
     this._c = { settings_button: true, pointer: true, air_pointer: true, sources: true, haptics: true, keep_screen_on: true, side_port: 8124, live_tv: true, tv_controls: "auto", channels: [], channel_sort: "manual", keypad: true, hdmi_inputs: 3, inputs: [], source_order: [], source_style: "tiles", source_colors: true, source_rows: 1, source_icons: {}, pointer_speed: 1, pointer_invert_x: false, pointer_invert_y: false, air_speed: 1, air_invert_x: false, air_invert_y: false, air_swap_axes: false, air_deadzone: 1, swipe_step: 46, height: "auto", pad_ratio: 1.3, hide_sources: [], ...c };
@@ -302,9 +333,13 @@ class WebosTouchpad extends HTMLElement {
       this._c = { ...this._c, source_icons: m };
     }
   }
-  set hass(h) { this._hass = h; this._refresh(); }
+  set hass(h) {
+    this._hass = h;
+    if (this._base && this._quickKey() !== this._quickStorageKey) this._loadQuickSettings();
+    else this._refresh();
+  }
   getCardSize() { return 6; }
-  static getConfigElement() { return document.createElement("webos-touchpad-editor"); }
+  static getConfigElement() { return document.createElement("yadash-webos-touchpad-editor"); }
   static getStubConfig(hass) {
     const e = Object.keys(hass.states).find(i => i.startsWith("media_player.") && hass.states[i].attributes.source_list);
     return { entity: e || "media_player.lg_tv" };
@@ -410,75 +445,84 @@ class WebosTouchpad extends HTMLElement {
   // hd-remote, set while at least one remote card is visible (window.__hdRemotes is shared by the remote cards; a closed, hidden or faded-out pop-up does not count)
   _gearSeen(io) {
     if (io !== undefined) this._gearIo = io;
-    let on = false;   // only in a pop-up that is open now: its hash is the page's hash (not its fade in / out, which lags behind)
-    if (this.isConnected) for (let n = this; n; n = n.parentNode || n.host) if (n.nodeType === 1 && n.localName === "popup-card") { const h = (n._config || n.config || {}).hash; on = typeof h === "string" && h === location.hash && this._gearUnder(n); break; }
+    let on = !!this._gearIo && this.isConnected && getComputedStyle(this).visibility !== "hidden";
+    for (let n = this; on && n; n = n.parentNode || n.host) if (n.nodeType === 1 && getComputedStyle(n).opacity === "0") on = false;
     const s = window.__hdRemotes = window.__hdRemotes || new Set();
     if (on) s.add(this); else s.delete(this);
     if (document.body) document.body.classList.toggle("hd-remote", s.size > 0);
-  }
-  _gearUnder(pop) {   // does the open pop-up's panel cover the gear (bottom right)? A wide screen with the remote in the middle: no, the gear stays
-    const p = pop.shadowRoot && pop.shadowRoot.querySelector(".panel"); if (!p) return true;
-    const q = p.getBoundingClientRect(); if (!(q.width > 0)) return true;
-    const c = document.querySelector(".hd-cog"), cr = c && c.getBoundingClientRect(), m = 8;
-    const g = cr && cr.width ? cr : { left: innerWidth - 60, top: innerHeight - 60, right: innerWidth - 16, bottom: innerHeight - 16 };   // hidden now: its usual place (right 16, bottom 16, 44 px)
-    return q.left < g.right + m && q.right > g.left - m && q.top < g.bottom + m && q.bottom > g.top - m;
   }
   _gearWatch(on) {   // connected: watch the card (on screen + pop-up opened / closed); disconnected: stop and no longer count it
     if (this._gearOff) { this._gearOff(); this._gearOff = null; }
     if (!on || typeof IntersectionObserver !== "function") { this._gearSeen(false); return; }
     const io = new IntersectionObserver((es) => this._gearSeen(es[es.length - 1].isIntersecting)); io.observe(this);
     let t = 0; const ev = () => { this._gearSeen(); clearTimeout(t); t = setTimeout(() => this._gearSeen(), 450); };   // a pop-up fading in or out: once now, once after its animation
-    const evs = ["popup-card-opened", "popup-card-closed", "hashchange", "location-changed", "popstate", "resize"]; evs.forEach((k) => window.addEventListener(k, ev));
+    const evs = ["popup-card-opened", "popup-card-closed", "hashchange"]; evs.forEach((k) => window.addEventListener(k, ev));
     this._gearOff = () => { io.disconnect(); clearTimeout(t); evs.forEach((k) => window.removeEventListener(k, ev)); };
   }
-  connectedCallback() { this._poll(false); this._gearWatch(true);
-    const run = () => { this._wake(); this._corners(); this._side(); };   // the card moves (pop-up sliding in): checked now and then, only reads positions, and only while the card is on screen (a closed pop-up polls nothing)
-    if (typeof IntersectionObserver === "function") { this._io && this._io.disconnect(); this._io = new IntersectionObserver(es => { const on = es.some(e => e.isIntersecting); if (on) { run(); this._poll(true, run); } else { this._poll(false); this._wakeOff(); this._dropSide(); } }); this._io.observe(this); }
-    else this._poll(true, run);
-    // app suspended (iOS): the side-channel socket dies silently but still reads OPEN, so pointer moves vanish until the card is rebuilt -> drop it on every hide/resume
+  connectedCallback() {
+    this._gearWatch(true);
+    const run = () => { this._wake(); this._corners(); };
+    if (typeof IntersectionObserver === "function") {
+      this._io = new IntersectionObserver(es => {
+        this._onScreen = es[es.length - 1].isIntersecting;
+        this._poll(this._onScreen, run);
+        if (this._onScreen) run(); else this._inputOff();
+      });
+      this._io.observe(this);
+    } else this._poll(true, run);
     this._popupClosed = e => {
       for (let n = this; n; n = n.parentNode || n.host) if (n.localName === "popup-card") {
-        if ((n._config || n._c)?.hash === e.detail?.hash) {
-          this._stopHolds(); this._volClose(); this._dropSide(); this._setAir(false);
-        }
+        if (e.detail?.hash && (n._config || n.config)?.hash === e.detail.hash) this._inputOff();
         break;
       }
     };
+    this._onHide = () => {
+      if (document.visibilityState === "hidden") { this._inputOff(); }
+      else this._dropSide();
+    };
     window.addEventListener("popup-card-closed", this._popupClosed);
-    if (!this._onHide) this._onHide = () => { if (document.visibilityState === "hidden") { this._stopHolds(); this._saveNow(); } this._dropSide(); };
-    document.addEventListener("visibilitychange", this._onHide); window.addEventListener("pageshow", this._onHide); }
-  // pointer traffic prefers the optional side channel (ws(s)://<host>:<side_port>/pointer as the page is http(s), own thread on HA); falls back to the HA websocket.
-  // Opened only while the card is on screen (a remote pop-up that is open), closed when it leaves: no tries at all while no remote shows.
-  // A dropped or failed connection is tried again soon (1.5 s), never minutes later.
-  async _side() {
-    const port = this._raw && this._raw.side_port != null ? this._raw.side_port : sidePort(this._hass), auth = this._hass && this._hass.auth;   // a port set in the card wins; else the one the server reports
-    if (!port || !auth || this._sideBusy || document.visibilityState === "hidden" || (this._sideWs && this._sideWs.readyState <= 1) || (this._sideFail && Date.now() - this._sideFail < (this._sideRetry || 1500))) return;
-    const r = this.getBoundingClientRect(); if (!this.isConnected || !r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight) return;   // not on screen (a closed pop-up): no socket
-    this._sideBusy = true;
-    try {
-      if (auth.expired) await auth.refreshAccessToken();   // after a long sleep the token is old: the server would refuse it
-      const token = auth.data && auth.data.access_token;
-      if (!token || !this.isConnected || document.visibilityState === "hidden") return;
-      const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.hostname + ":" + port + "/pointer"); this._sideWs = ws; this._sideReady = false;
-      ws.onopen = () => ws.send(JSON.stringify({ auth: token, entity_id: this._c.entity }));
-      let done = false;
-      ws.onmessage = e => { if (e.data === "ready" && this._sideWs === ws) { this._sideReady = true; this._sideFail = this._sideRetry = 0; this._sideMark(); } };
-      ws.onclose = ws.onerror = () => { if (done) return; done = true; if (!ws._dropped) this._sideFailure(); if (this._sideWs === ws) { this._sideReady = false; this._sideWs = null; this._sideMark(); } };
-    } catch (e) { this._sideFailure(); }
-    finally { this._sideBusy = false; }
+    document.addEventListener("visibilitychange", this._onHide);
+    window.addEventListener("pageshow", this._onHide);
+    if (this._ro) this._ro.observe(this.shadowRoot.querySelector("ha-card"));
   }
-  _sideFailure() { this._sideFail = Date.now(); this._sideRetry = this._sideRetry ? Math.min(30000, 2 * this._sideRetry) : 1500; }
-  _dropSide() { const w = this._sideWs; this._sideWs = null; this._sideReady = false; if (w) { if (w.readyState === 0) { w._dropped = true; w.onopen = () => w.close(); } else { w.onclose = w.onerror = null; try { w.close(); } catch (e) {} } } this._sideMark(); }   // a socket still connecting closes once open (closing it now logs "closed before the connection is established")
-  _sideMark() { const i = this.shadowRoot && this.shadowRoot.querySelector("#sidei"); if (i) i.classList.toggle("on", !!this._sideReady); }   // lightning bolt: only while the side channel is connected
+  _inputOff(immediate = false) {
+    this._stopHolds();
+    this._padStop?.();
+    this._volClose(immediate);
+    this._setAir(false);
+    this._wakeOff();
+    this._dropSide();
+  }
+  _dropSide() {
+    const ws = this._sideWs;
+    this._sideWs = null; this._sideReady = false;
+    clearTimeout(this._sideTimer);
+    if (!ws) return;
+    ws.onmessage = ws.onclose = ws.onerror = null;
+    if (ws.readyState === 0) ws.onopen = () => ws.close();
+    else { ws.onopen = null; ws.close(); }
+  }
   _poll(on, fn) { clearInterval(this._cornT); this._cornT = on ? setInterval(fn, 600) : 0; }
-  disconnectedCallback() { this._stopHolds(); window.removeEventListener("popup-card-closed", this._popupClosed); this._gearWatch(false); this._poll(false); if (this._io) { this._io.disconnect(); this._io = null; } this._wakeOff(); this._volClose(); if (this._air) this._setAir(false); document.removeEventListener("visibilitychange", this._onHide); window.removeEventListener("pageshow", this._onHide); this._dropSide(); this._saveNow(); }
-  // Quick settings (the cogwheel on the pad, settings_button): they change the card's own options in the dashboard, saved when the panel
-  // closes (saving redraws the dashboard, which would close the panel). Needs an administrator. pointer / air / swipe = pointer_speed,
-  // air_speed, swipe_step; rows = source_rows; the tiles shown and their order = source_order (and hide_sources).
+  disconnectedCallback() {
+    this._quickHostEdit = null;
+    this._gearWatch(false);
+    this._poll(false);
+    this._io?.disconnect(); this._io = null; this._onScreen = undefined;
+    this._ro?.disconnect();
+    this._inputOff(true);
+    window.removeEventListener("popup-card-closed", this._popupClosed);
+    document.removeEventListener("visibilitychange", this._onHide);
+    window.removeEventListener("pageshow", this._onHide);
+  }
+  // Quick settings override the card's defaults for this account in this browser.
   _prefs(p) {
     const r = this._raw || {};
     if (p === undefined) return { radius: this._radiusOwn(), pointer: r.pointer_speed, air: r.air_speed, swipe: r.swipe_step, vdelay: r.volume_repeat_delay, vms: r.volume_repeat_ms, vsteps: r.volume_repeat_steps, haptics: r.haptics, tvc: r.tv_controls, rows: r.source_rows, apps: {}, order: [] };
-    const n = { ...r }, set = (k, v, dflt) => { if (v === undefined || v === null || v === dflt) delete n[k]; else n[k] = v; };
+    if (this._quickSettingsHost?.readOnly === true) return false;
+    const n = { ...r }, set = (k, v, dflt) => {
+      if (this._quickSettingsHost && v === r[k]) return;
+      if (v === undefined || v === null || v === dflt) delete n[k]; else n[k] = v;
+    };
     set("pointer_speed", p.pointer, 1); set("air_speed", p.air, 1); set("swipe_step", p.swipe, 46); set("volume_repeat_delay", p.vdelay, 400); set("volume_repeat_ms", p.vms, 200); set("volume_repeat_steps", p.vsteps, 1); set("haptics", p.haptics, true); set("tv_controls", p.tvc, "auto"); set("source_rows", p.rows);
     if (p.radius !== undefined && p.radius !== this._radiusOwn()) {   // per screen size (other phones keep theirs); null = automatic by model
       const m = r.screen_radius && typeof r.screen_radius === "object" ? { ...r.screen_radius } : {}, k = screenKey();
@@ -494,7 +538,7 @@ class WebosTouchpad extends HTMLElement {
     }
     if (p.vslider !== undefined) n.volume_slider = p.vslider;   // volume slider button instead of volume - / +
     if (p.brows !== undefined) { if (p.brows === null) delete n.button_rows; else n.button_rows = p.brows; }   // button rows from the cogwheel (null = back to the standard rows)
-    this._raw = n; this._merge(n); if (p.brows) this._applyRows(); this._refresh(); this._saveSoon();
+    this._raw = n; this._merge(n); if (p.brows) this._applyRows(); this._refresh(); this._saveQuickSettings(r);
   }
   _tileRows() {   // every tile (shown first, in order, then the hidden ones); key = what source_order stores (HDMI tiles by "HDMI n", they keep it when the TV renames them)
     const st = withSources(this._c, this._st(), this._ls.bind(this)), names = learnedNames(this._c, this._ls.bind(this)), all = buildItems({ ...this._c, source_order: [], hide_sources: [] }, st, names), shown = buildItems(this._c, st, names);
@@ -514,7 +558,7 @@ class WebosTouchpad extends HTMLElement {
     strip.addEventListener("selectstart", e => { if (this._panelOn()) e.preventDefault(); });
     let busy = false;
     strip.addEventListener("pointerdown", e => {
-      if (busy || !this._panelOn() || e.button || e.isPrimary === false) return;
+      if (busy || !this.classList.contains("pedit") || e.button || e.isPrimary === false) return;
       const b = e.target.closest && e.target.closest("button[data-k]"); if (!b || b.parentElement !== strip) return;
       busy = true;
       const pid = e.pointerId, touch = e.pointerType !== "mouse", x0 = e.clientX, y0 = e.clientY, sl0 = strip.scrollLeft;
@@ -586,7 +630,7 @@ class WebosTouchpad extends HTMLElement {
         if (cur !== from) {
           order.forEach((t, n) => { strip.appendChild(t); t.style.gridRow = cells[n][0]; t.style.gridColumn = cells[n][1]; t.classList.toggle("pgs", cells[n][2]); });   // the tiles take the places of the list in their new order
           settle();
-          const keys = [...strip.querySelectorAll("button[data-k]")].map(t => t.dataset.k), rest = this._appRows().map(r => r.k).filter(k => !keys.includes(k));
+          const keys = [...strip.querySelectorAll("button[data-k]")].map(t => t.dataset.k), rest = this._tileRows().map(r => r.k).filter(k => !keys.includes(k));
           const q = this._prefs(); q.order = keys.concat(rest); this._prefs(q);
           const box = this.shadowRoot.querySelector("#prefs"), top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top;
         }
@@ -598,42 +642,21 @@ class WebosTouchpad extends HTMLElement {
   }
   _isAdmin() { return !!(this._hass && this._hass.user && this._hass.user.is_admin); }
   _say(t) { this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: t }, bubbles: true, composed: true })); }
-  _saveSoon() { clearTimeout(this._saveT); this._unsaved = true; if (this._panelOn()) return; this._saveT = setTimeout(() => this._saveNow(), 700); }
-  _saveNow() { clearTimeout(this._saveT); if (!this._unsaved) return; this._unsaved = false; this._saveDashboard(); }
   _panelOn() { const b = this.shadowRoot && this.shadowRoot.querySelector("#prefs"); return !!(b && b.classList.contains("on")); }
-  async _saveDashboard() {   // write this card's options into the dashboard it is on (the card that had the options as last saved)
-    if (!this._isAdmin()) { this._say("Only an administrator can change the card's settings"); return; }
-    const conn = this._hass.connection, seg = (location.pathname.split("/")[1] || "").trim(), url = !seg || seg === "lovelace" ? null : seg;
-    try {
-      if (this._raw.yadash_remote_id && url) {
-        const result = await conn.sendMessagePromise({
-          type: "yadash/edit/remote/set", url_path: url, remote_id: this._raw.yadash_remote_id,
-          before: this._saved, card: this._raw,
-        });
-        this._saved = result.card;
-        return;
-      }
-      const conf = await conn.sendMessagePromise({ type: "lovelace/config", url_path: url, force: false });
-      const before = stableJson(conf), want = stableJson(this._saved || {}), hits = [];
-      const walk = o => { if (Array.isArray(o)) { o.forEach(walk); return; } if (!o || typeof o !== "object") return;
-        if (o.type === "custom:webos-touchpad" && o.entity === this._raw.entity) hits.push(o); Object.values(o).forEach(walk); };
-      walk(conf);
-      const same = hits.filter(h => stableJson(h) === want), target = same.length === 1 ? same : [];
-      if (!target.length) { this._say("Could not find this card in the dashboard to save"); return; }
-      target.forEach(h => { Object.keys(h).forEach(k => delete h[k]); Object.assign(h, JSON.parse(JSON.stringify(this._raw))); });
-      const current = await conn.sendMessagePromise({ type: "lovelace/config", url_path: url, force: false });
-      if (stableJson(current) !== before) { this._unsaved = true; this._say("The dashboard changed. Reopen the remote and try again."); return; }
-      await conn.sendMessagePromise({ type: "lovelace/config/save", url_path: url, config: conf });
-      this._saved = JSON.parse(JSON.stringify(this._raw));
-    } catch (e) { this._unsaved = true; this._say("Saving the card's settings failed: " + (e && e.message || e)); }
-  }
   _prefsOpen(open) {
-    const box = this.shadowRoot.querySelector("#prefs"); box.classList.toggle("on", open); this.classList.toggle("pedit", open); if (!open) { this._saveNow(); return; }
+    const box = this.shadowRoot.querySelector("#prefs"), readOnly = this._quickSettingsHost?.readOnly === true;
+    box.classList.toggle("on", open); this.classList.toggle("pedit", open && !readOnly); if (!open) return;
+    const header = `<div class="ph">Settings<button class="pclose" title="Close"><ha-icon icon="mdi:check"></ha-icon></button></div>`;
+    if (readOnly) {
+      box.innerHTML = header + `<div class="pnote">Only an administrator can change this managed remote's settings.</div>`;
+      box.querySelector(".pclose").onclick = () => this._prefsOpen(false);
+      return;
+    }
     const c = this._c;
     const row = (k, label, min, max, step, val, fmt) => `<label>${label}<span id="pv-${k}">${fmt(val)}</span><input type="range" data-pk="${k}" min="${min}" max="${max}" step="${step}" value="${val}"></label>`;
     const x1 = v => "x" + Number(v).toFixed(1), FMT = { pointer: x1, air: x1, swipe: v => v + " px", vdelay: v => v + " ms", vms: v => v + " ms", vsteps: v => String(v), rows: v => Number(v) ? String(v) : "all", radius: v => v + " px" };
     const rows = this._tileRows(), nr = Math.max(0, Math.floor(Number(c.source_rows))) || 0;
-    box.innerHTML = `<div class="ph">Settings<button class="pclose" title="Close"><ha-icon icon="mdi:check"></ha-icon></button></div>` +
+    box.innerHTML = header +
       (c.pointer ? row("pointer", "Pointer speed", 0.2, 4, 0.1, Number(c.pointer_speed) || 1, FMT.pointer) : "") +
       (c.pointer && c.air_pointer ? row("air", "Motion pointer speed", 0.2, 4, 0.1, Number(c.air_speed) || 1, FMT.air) : "") +
       row("swipe", "Swipe distance per arrow (lower = more sensitive)", 15, 120, 1, Number(c.swipe_step) || 46, FMT.swipe) +
@@ -649,7 +672,8 @@ class WebosTouchpad extends HTMLElement {
         (this._radiusOwn() !== null ? row("radius", `Screen corner for this phone (${screenKey()}): match the buttons below to the screen's curve`, 30, 80, 1, this._radius(), FMT.radius) : "") : "") +
       (rows.length && c.sources ? `<div class="psec">Sources</div>` + row("rows", "Rows of tiles", 0, 4, 1, nr, FMT.rows) +
         rows.map(r => `<div class="papp${r.vis ? "" : " off"}"><input type="checkbox" data-app="${esc(r.k)}" ${r.vis ? "checked" : ""}><span class="pname">${esc(r.name)}</span><span class="pdrag" title="Hold and drag to reorder"><ha-icon icon="mdi:drag-horizontal-variant"></ha-icon></span></div>`).join("") : "") +
-      (this._isAdmin() ? `<div class="pnote">Changes are saved in the card's settings on this dashboard, for everyone.</div>` : `<div class="pnote">Only an administrator can change the card's settings.</div>`);
+      (this._quickSettingsHost ? `<div class="pnote">Settings are managed by this dashboard.</div>` :
+        `<div class="pnote">Settings apply to your account in this browser.</div>`);
     this._brSt = this._brSt || {};   // button rows: drag the buttons; the selection survives a redraw
     rowsEditor(box.querySelector("#brows"), Array.isArray(c.button_rows) && c.button_rows.length ? c.button_rows : DEFAULT_ROWS, DEFAULT_ROWS, btnMeta(this._sliderOn() && this._volLevel() !== null, (c.tv_controls || "auto") !== "never"), L => {
       const q = this._prefs(); q.brows = L; this._prefs(q);
@@ -687,25 +711,30 @@ class WebosTouchpad extends HTMLElement {
         let off = 0; if (s.to > s.i) for (let k = s.i + 1; k <= s.to; k++) off += s.h[k] + GAP; else for (let k = s.to; k < s.i; k++) off -= s.h[k] + GAP;
         rowEl.style.transition = "transform .22s " + EASE; rowEl.style.transform = "translateY(" + off + "px) scale(1)";
         setTimeout(() => {
-          if (s.to !== s.i) { const ks = this._tileRows().map(r => r.k), [it] = ks.splice(s.i, 1); ks.splice(s.to, 0, it); const q = this._prefs(); q.order = ks; this._prefs(q); }
+          if (s.to !== s.i) {
+            // A visibility toggle can reorder _tileRows() while the settings list keeps its DOM order.
+            const keys = apps.map(row => row.querySelector("input[data-app]").dataset.app);
+            const [key] = keys.splice(s.i, 1);
+            keys.splice(s.to, 0, key);
+            const q = this._prefs(); q.order = keys; this._prefs(q);
+          }
           const top = box.scrollTop; this._prefsOpen(true); box.scrollTop = top;
         }, 240);
       };
     });
     box.querySelector(".pclose").onclick = () => this._prefsOpen(false);
-    if (!this._isAdmin()) box.querySelectorAll("input, .pdrag").forEach(x => { x.disabled = true; x.style.pointerEvents = "none"; x.style.opacity = ".5"; });
   }
 
-  _stopHolds() { for (const stop of this._holdStops || []) stop(); }
+  _stopHolds() { for (const stop of this._holdStops || []) stop(); this._stopChannelHold?.(); }
   _build() {
-    this._stopHolds(); this._holdStops = [];
-    this._volClose(); this._vp = null;
+    this._inputOff(true);
+    this._holdStops = []; this._vp = null;
     this.classList.remove("pedit");   // a rebuild closes the settings panel: the edit-mode look (x on the tiles) goes with it
     const c = this._c;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `
 <style>
-ha-card{${STYLE_CSS[cardStyle(c)]}padding:${Number(c.top_padding) >= 0 && c.top_padding !== "" && c.top_padding !== null && c.top_padding !== undefined ? Number(c.top_padding) : 12}px ${Number(c.side_padding) >= 0 && c.side_padding !== "" && c.side_padding !== null && c.side_padding !== undefined ? Number(c.side_padding) : 12}px ${Number(c.bottom_padding) >= 0 && c.bottom_padding !== "" && c.bottom_padding !== null && c.bottom_padding !== undefined ? Number(c.bottom_padding) : 12}px;display:flex;flex-direction:column;gap:10px;height:${c.height};box-sizing:border-box;overflow:hidden;position:relative;--ratio:${Number(c.pad_ratio) > 0 ? Number(c.pad_ratio) : 1.3}}
+ha-card{${STYLE_CSS[cardStyle(c)]}padding:${Number(c.top_padding) >= 0 && c.top_padding !== "" && c.top_padding !== null && c.top_padding !== undefined ? Number(c.top_padding) : 12}px ${Number(c.side_padding) >= 0 && c.side_padding !== "" && c.side_padding !== null && c.side_padding !== undefined ? Number(c.side_padding) : 12}px ${Number(c.bottom_padding) >= 0 && c.bottom_padding !== "" && c.bottom_padding !== null && c.bottom_padding !== undefined ? Number(c.bottom_padding) : 12}px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box;overflow:hidden;position:relative;--ratio:${Number(c.pad_ratio) > 0 ? Number(c.pad_ratio) : 1.3}}
 ha-card.auto #pad,ha-card.auto #keys{flex:none;min-height:0;aspect-ratio:var(--ratio)}   /* height: auto = content-sized card, pad and keypad share one ratio-based box */
 button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var(--primary-text-color);font:500 13px var(--paper-font-body1_-_font-family,system-ui)}
 .src{display:grid;grid-template-columns:repeat(var(--cols,1),max-content);justify-content:start;align-content:start;gap:8px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;touch-action:pan-x pan-y;scrollbar-width:none;flex:0 0 auto}   /* source_rows lines, evenly filled; more tiles than fit scroll sideways, a whole page at a time */
@@ -727,7 +756,6 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
 #pad .u{top:10px;left:50%;margin-left:-13px}#pad .d{bottom:10px;left:50%;margin-left:-13px}
 #pad .l{left:10px;top:50%;margin-top:-13px}#pad .r{right:10px;top:50%;margin-top:-13px}
 #pad.flash{background:color-mix(in srgb,var(--primary-color) 25%,var(--rs))}
-#pad #sidei{left:10px;bottom:10px;--mdc-icon-size:12px;width:12px;height:12px;display:none}#pad #sidei.on{display:flex}
 #pad.ptr .u,#pad.ptr .d,#pad.ptr .l,#pad.ptr .r{opacity:0}
 .tg{position:absolute;top:8px;width:38px;height:38px;border-radius:50%;background:rgba(127,127,127,.15);opacity:.75;display:none;align-items:center;justify-content:center;padding:0}
 #ptr{right:8px}#air{right:54px}#cog{left:8px}
@@ -754,13 +782,13 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
 .row button.off{color:var(--error-color)}
 .row button[hidden]{display:none}
 .src button{position:relative}.src button .tx{display:none}:host(.pedit) .src button .tx{display:flex;position:absolute;top:4px;right:4px;width:22px;height:22px;box-sizing:border-box;border-radius:50%;align-items:center;justify-content:center;background:rgba(20,20,20,.78);border:1.5px solid rgba(255,255,255,.85);z-index:2;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.45)}:host(.pedit) .src button .tx ha-icon{--mdc-icon-size:13px;width:13px;height:13px;color:#fff !important;opacity:1 !important;filter:none;pointer-events:none;position:static;display:flex}:host(.pedit) .src button{cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}:host(.pedit) .src img,:host(.pedit) .src ha-icon{-webkit-user-drag:none;-webkit-touch-callout:none;pointer-events:none}
-#vpop{position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;background:rgba(0,0,0,.18);backdrop-filter:var(--yadash-lite-blur,blur(6px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(6px));color:#fff;font:600 14px system-ui,sans-serif;text-align:center;overflow:hidden;transition:opacity .4s;touch-action:none;user-select:none;-webkit-user-select:none}
-#vpop .b{position:absolute;left:50%;transform:translateX(-50%);width:min(60vw,calc(76vh * .47));top:12%;height:76%;border-radius:32px;background:rgba(46,51,60,.6);backdrop-filter:var(--yadash-lite-blur,blur(10px));-webkit-backdrop-filter:var(--yadash-lite-blur,blur(10px));box-shadow:0 4px 18px rgba(0,0,0,.45);overflow:hidden}
+#vpop{position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;background:rgba(0,0,0,.18);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;font:600 14px system-ui,sans-serif;text-align:center;overflow:hidden;transition:opacity .4s;touch-action:none;user-select:none;-webkit-user-select:none}
+#vpop .b{position:absolute;left:50%;transform:translateX(-50%);width:min(60vw,calc(76vh * .47));top:12%;height:76%;border-radius:32px;background:rgba(46,51,60,.6);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 18px rgba(0,0,0,.45);overflow:hidden}
 #vpop .f{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(rgba(125,190,255,.6),rgba(60,130,240,.6))}
 #vpop .n{position:absolute;left:0;right:0;top:14px;text-shadow:0 1px 4px #000;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #vpop .v{position:absolute;left:0;right:0;bottom:16px;text-shadow:0 1px 5px #000;font-size:44px;font-variant-numeric:tabular-nums}
 </style>
-<ha-card class="${String(c.height).trim() === "auto" ? "auto" : ""}">
+<ha-card>
   <div id="chn"></div>
   <div class="src" id="src"></div>
   <div class="row" id="vrow">
@@ -778,7 +806,6 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     <ha-icon class="u" icon="mdi:chevron-up"></ha-icon><ha-icon class="d" icon="mdi:chevron-down"></ha-icon>
     <ha-icon class="l" icon="mdi:chevron-left"></ha-icon><ha-icon class="r" icon="mdi:chevron-right"></ha-icon>
     <ha-icon class="logo" icon="mdi:television-classic"></ha-icon>
-    <ha-icon id="sidei" icon="mdi:lightning-bolt"></ha-icon>
   </div>
   <div id="keys"></div>
   <div class="tv" id="tv">
@@ -799,19 +826,23 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
   </div>
 </ha-card>`;
     const $ = s => this.shadowRoot.querySelector(s);
+    const card = $("ha-card"), height = String(c.height).trim();
+    card.style.height = CSS.supports("height", height) ? height : "auto";
+    card.classList.toggle("auto", card.style.height === "auto");
     this.shadowRoot.querySelectorAll("[data-k]").forEach(b => {
       const k = b.dataset.k;
       if (k !== "vup" && k !== "vdown") { b.onclick = () => { this._buzz(); this._send(k); }; return; }
       let t1, t2; const stop = () => { clearTimeout(t1); clearInterval(t2); t1 = t2 = null; };   // volume: hold = repeat (volume_repeat, _delay, _ms, _steps)
-      this._holdStops.push(stop);
       const num = (v, d, lo, hi) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+      this._holdStops.push(stop);
       b.onpointerdown = e => {
-        if (e.button || !e.isPrimary) return; this._buzz(); this._send(k); stop();
+        if (e.button || !e.isPrimary) return;
+        this._stopHolds(); this._buzz(); this._send(k);
         const c = this._c || {}; if (c.volume_repeat === false) return;
         const steps = Math.round(num(c.volume_repeat_steps, 1, 1, 10)), ms = num(c.volume_repeat_ms, 200, 50, 2000);
         t1 = setTimeout(() => { t2 = setInterval(() => { for (let i = 0; i < steps; i++) this._send(k); }, ms); }, num(c.volume_repeat_delay, 400, 100, 3000));
       };
-      ["pointerup", "pointerleave", "pointercancel"].forEach(ev => b.addEventListener(ev, e => { if (e.isPrimary) stop(); }));
+      ["pointerup", "pointerleave", "pointercancel", "lostpointercapture"].forEach(ev => b.addEventListener(ev, e => { if (e.isPrimary) stop(); }));
       b.onclick = e => { if (e.detail === 0) { this._buzz(); this._send(k); } };   // keyboard (Enter / Space): one step; a pointer press was already sent on pointerdown
       b.oncontextmenu = e => e.preventDefault();
     });
@@ -835,11 +866,9 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     ["touchstart", "touchmove", "touchend", "touchcancel", "pointerdown", "pointermove", "pointerup", "wheel"].forEach(t =>
       strip.addEventListener(t, e => { if (strip.scrollWidth > strip.clientWidth + 1) e.stopPropagation(); }, { passive: true }));
     this._pad($("#pad"));
-    this._sideMark();
     if (this._ro) this._ro.disconnect();
     if (window.ResizeObserver) { this._ro = new ResizeObserver(() => { const w = this.shadowRoot.querySelector("ha-card").clientWidth; if (w === this._lw) return; this._lw = w; this._layout(); this._sizePad(this.shadowRoot.querySelector("#tv").classList.contains("on")); }); this._ro.observe(this.shadowRoot.querySelector("ha-card")); }
     this._tilesDrag(this.shadowRoot.querySelector("#src"));
-    mousePages(this.shadowRoot.querySelector("#src"), () => this._panelOn());   // a mouse drags the app pages like a finger swipes them
     this._btn = null; this._applyRows();
     this._refresh();
   }
@@ -885,13 +914,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     const t0 = Date.now();
     this._onWait = setInterval(() => { if (on()) { clearInterval(this._onWait); setTimeout(fn, 1500); } else if (Date.now() - t0 > 20000) clearInterval(this._onWait); }, 500);
   }
-  _svc(d, s, data = {}) {
-    this._hass?.callService(d, s, { entity_id: this._c.entity, ...data }).catch(e => {
-      if (Date.now() - (this._serviceErrorAt || 0) < 3000) return;
-      this._serviceErrorAt = Date.now();
-      this._say("LG TV: " + (e?.message || "command failed"));
-    });
-  }
+  _svc(d, s, data = {}) { if (this._hass) this._hass.callService(d, s, { entity_id: this._c.entity, ...data }); }
   _buzz() {
     if (!this._c.haptics) return;
     try { window.dispatchEvent(new CustomEvent("haptic", { detail: "light" })); } catch (e) {}
@@ -906,11 +929,13 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
 
   // air pointer: turning the phone moves the cursor (gyro rotation speed)
   async _setAir(on) {
+    const request = this._airRequest = {};
     if (on && typeof DeviceMotionEvent === "undefined") on = false;
     if (on && typeof DeviceMotionEvent.requestPermission === "function") {   // iOS asks once (needs this tap)
       try { if (await DeviceMotionEvent.requestPermission() !== "granted") on = false; } catch (e) { on = false; }
     }
-    this._air = on; this.shadowRoot.querySelector("#air").classList.toggle("on", on);
+    if (request !== this._airRequest) return;
+    this._air = on; this.shadowRoot?.querySelector("#air")?.classList.toggle("on", on);
     if (on && !this._ptr) this._setPtr(true);
     if (on && !this._airH) { this._airH = e => this._gyro && this._gyro(e); window.addEventListener("devicemotion", this._airH); }
     if (!on && this._airH) { window.removeEventListener("devicemotion", this._airH); this._airH = null; }
@@ -928,7 +953,6 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     if (!show && this._air) this._setAir(false);
     const want = show && this._ptrPref;
     this._setPtr(want, false);
-    $("#air").classList.toggle("on", !!this._air);
     $("#pwr").classList.toggle("off", !!st && st.state === "off");
     { const lvl = this._volLevel(), vs = this._sliderOn() && lvl !== null;   // volume slider button instead of volume - / +
     if (this._dyn && this._vsLast !== vs) { this._vsLast = vs; this._applyRows(); }   // button_rows: the layout follows the slider / volume - + choice
@@ -938,7 +962,9 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
       if (h.getAttribute("icon") !== ic) h.setAttribute("icon", ic);
       if (!vs) this._volClose(); else if (this._vp && this._vp.open && !this._vp.drag && Date.now() - (this._vp.last || 0) > 1500) this._vp.draw(lvl); }
     // live-TV controls
-    const live = !!st && st.attributes.app_id === "com.webos.app.livetv", mode = c.tv_controls || "auto";
+    const app = st?.attributes.app_id;
+    const live = app ? app === "com.webos.app.livetv" : st?.attributes.media_content_type === "channel";
+    const mode = c.tv_controls || "auto";
     const tvOn = mode === "always" || (mode !== "never" && mode !== false && live);
     $("#tv").classList.toggle("on", tvOn);
     $("#kpbtn").style.display = c.keypad === false ? "none" : "";
@@ -954,7 +980,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     if (!this._srv) this._fetchSrv();   // your channel list lives on the server (shared by all devices; filled by the scan, edited in the editor)
     const pinned = (Array.isArray(c.channels) ? c.channels : []).map(x => typeof x === "string" || typeof x === "number" ? { name: String(x) } : x).filter(x => x && (x.name || x.number));
     const have = new Set(pinned.map(x => String(x.name || "").toLowerCase()));
-    const mine = ((this._srv && this._srv.list) || []).filter(x => x.name && x.enabled !== false && !have.has(x.name.toLowerCase())).map(x => ({ name: x.name, number: x.number || "", own: true }));
+    const mine = ((this._srv && this._srv.list) || []).filter(x => x.name && x.enabled !== false && !have.has(x.name.toLowerCase())).map(x => ({ name: x.name, number: x.number || "", savedNumber: x.number || "", own: true }));
     const num = n => this._srv && this._srv.numbers[String(n || "").toLowerCase()];   // channel numbers from the TV's own list, when it has one
     pinned.forEach(p => { if (!p.number && p.name && num(p.name)) p.number = num(p.name); });
     mine.forEach(l => { if (!l.number && num(l.name)) l.number = num(l.name); });
@@ -963,16 +989,22 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
       const n = x => { const v = parseFloat(String(x.number || "").replace(",", ".")); return Number.isFinite(v) ? v : Infinity; };
       zl = zl.map((x, i) => [x, i]).sort((a, b) => n(a[0]) - n(b[0]) || a[1] - b[1]).map(x => x[0]);
     }
-    const zk = JSON.stringify(zl), zap = $("#zap");
+    const canEditChannels = this._isAdmin(), zk = JSON.stringify([zl, canEditChannels]), zap = $("#zap");
     if (zap.dataset.k !== zk) {
+      this._stopChannelHold?.();
       zap.dataset.k = zk; zap.textContent = "";
       zl.forEach(z => {
-        const b = document.createElement("button"); b.title = z.name || String(z.number); if (z.own) b.title += " (hold to hide)";
+        const b = document.createElement("button"); b.title = z.name || String(z.number); if (z.own && canEditChannels) b.title += " (hold to hide)";
         b.innerHTML = (z.number ? "<b></b>" : "") + "<span></span>"; if (z.number) b.firstChild.textContent = z.number; b.lastChild.textContent = z.name || "";
         let hold = null, held = false;
-        if (z.own) {   // a long press hides a channel (it stays in your list, switched off)
-          b.onpointerdown = () => { held = false; hold = setTimeout(() => { held = true; this._buzz(); this._disableChannel(z.name); }, 700); };
-          b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(hold);
+        if (z.own && canEditChannels) {   // a long press hides a channel (it stays in your list, switched off)
+          const stop = () => { clearTimeout(hold); if (this._stopChannelHold === stop) this._stopChannelHold = null; };
+          b.onpointerdown = e => {
+            if (e.button || !e.isPrimary) return;
+            this._stopChannelHold?.(); this._stopChannelHold = stop;
+            held = false; hold = setTimeout(() => { stop(); held = true; this._buzz(); this._disableChannel(z.name, z.savedNumber); }, 700);
+          };
+          b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
         }
         b.onclick = () => { if (held) return; this._buzz(); this._svc("media_player", "play_media", { media_content_type: "channel", media_content_id: String(z.number || z.name) }); };
         zap.appendChild(b);
@@ -1030,9 +1062,9 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     const now = Date.now(); if (!this._hass || (!force && this._srvT && now - this._srvT < 20000)) return; this._srvT = now;
     try { this._srv = await fetchChannels(this._hass, this._c.entity); this._refresh(); } catch (e) { this._srv = null; }
   }
-  async _disableChannel(name) {   // switch a channel off: it stays in the list (turn it on again in the editor)
-    if (!this._srv) return;
-    this._srv.list = this._srv.list.map(x => x.name === name ? { ...x, enabled: false } : x); this._refresh();
+  async _disableChannel(name, number) {   // switch a channel off: it stays in the list (turn it on again in the editor)
+    if (!this._isAdmin() || !this._srv) return;
+    this._srv.list = this._srv.list.map(x => x.name === name && (x.number || "") === number ? { ...x, enabled: false } : x); this._refresh();
     try { await this._hass.connection.sendMessagePromise({ type: "webos_pointer/set_channels", entity_id: this._c.entity, list: this._srv.list }); } catch (e) {}
   }
 
@@ -1085,36 +1117,73 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
       const el = document.createElement("div"); el.id = "vpop"; el.setAttribute("popover", "manual");
       el.innerHTML = '<div class="b"><div class="f"></div><div class="n"></div><div class="v"></div></div>'; sr.appendChild(el);
       const bar = el.querySelector(".b");
-      p = this._vp = { el, open: false, drag: false, last: 0, cur: 0, want: null, pend: null };
+      p = this._vp = { el, open: false, drag: false, pointer: null, last: 0, cur: 0, want: null, pend: null };
       p.draw = v => { p.cur = Math.min(1, Math.max(0, v)); el.querySelector(".f").style.height = p.cur * 100 + "%"; el.querySelector(".v").textContent = Math.round(p.cur * 100) + "%"; };
-      const go = again => {   // plain throttle while moving; on release the final level goes again shortly after (a call that lands mid-change can be dropped)
-        p.pend = null; if (p.want === null) return; const v = p.want, e = this._volEnt(); p.last = Date.now();
-        this._hass.callService("media_player", "volume_set", { entity_id: e, volume_level: v }).catch(() => {});
-        if (again) setTimeout(() => this._hass.callService("media_player", "volume_set", { entity_id: e, volume_level: v }).catch(() => {}), 600); else p.want = null;
+      const send = (entity, level) => this._hass.callService("media_player", "volume_set", { entity_id: entity, volume_level: level }).catch(() => {});
+      const go = (again = false) => {
+        p.pend = null;
+        if (!p.open || p.want === null) return;
+        const level = p.want, entity = this._volEnt();
+        p.last = Date.now(); p.want = null;
+        send(entity, level);
+        if (again) p.retry = setTimeout(() => send(entity, level), 600);
       };
-      const set = (v, fin) => {
+      const set = (v, final) => {
+        clearTimeout(p.retry);
         p.draw(v); p.want = Math.round(p.cur * 1000) / 1000;
-        if (fin) { clearTimeout(p.pend); p.pend = null; go(true); p.want = null; }
-        else if (Date.now() - p.last > 260) go(); else if (!p.pend) p.pend = setTimeout(go, Math.max(20, 260 - (Date.now() - p.last)));
+        if (final) { clearTimeout(p.pend); go(true); }
+        else if (Date.now() - p.last > 260) go();
+        else if (!p.pend) p.pend = setTimeout(go, Math.max(20, 260 - (Date.now() - p.last)));
       };
       p.arm = () => { clearTimeout(p.t); p.t = setTimeout(() => this._volClose(), 5000); };
       let y0 = 0, p0 = 0, out = false, tick = -1;
-      el.onpointerdown = ev => {
-        ev.preventDefault(); ev.stopPropagation(); clearTimeout(p.t);
-        if (!ev.composedPath().includes(bar)) { out = true; return; }   // close after the tap's click
-        out = false; p.drag = true; y0 = ev.clientY; p0 = p.cur; try { bar.setPointerCapture(ev.pointerId); } catch (x) {}
+      p.reset = () => {
+        const id = p.pointer;
+        p.pointer = null; out = false; p.drag = false; p.want = null;
+        clearTimeout(p.t); clearTimeout(p.pend); clearTimeout(p.retry); clearTimeout(p.wheel);
+        p.pend = null;
+        if (bar.hasPointerCapture(id)) bar.releasePointerCapture(id);
+        if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
       };
-      el.onpointermove = ev => { if (!p.drag) return; ev.preventDefault(); set(p0 + (y0 - ev.clientY) / bar.getBoundingClientRect().height);
-        const pc = Math.round(p.cur * 100); if (pc !== tick && pc % 5 === 0) this._buzz(); tick = pc; };   // a light tick every 5 %
-      el.onpointerup = el.onpointercancel = ev => { ev.preventDefault(); ev.stopPropagation(); if (ev.type === "pointercancel") out = false; if (p.drag) { p.drag = false; set(p.cur, true); } p.arm(); };
-      el.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); if (out && ev.target === el) this._volClose(); out = false; };
-      ["touchstart", "touchmove", "touchend"].forEach(t => el.addEventListener(t, ev => { ev.stopPropagation(); if (t === "touchmove" || (t === "touchend" && !out)) ev.preventDefault(); }, { passive: false }));   // keep the backdrop click, block page gestures
-      let wT;   // mouse wheel / trackpad scroll sets the volume, as in the media player card: up = louder, about 2 % per wheel notch; the final level goes 400 ms after the last scroll
+      el.onpointerdown = ev => {
+        ev.stopPropagation();
+        if (!p.open || ev.button || !ev.isPrimary) return;
+        ev.preventDefault(); clearTimeout(p.t); clearTimeout(p.wheel);
+        p.pointer = ev.pointerId;
+        out = !ev.composedPath().includes(bar);
+        p.drag = !out; y0 = ev.clientY; p0 = p.cur; tick = -1;
+        try { (out ? el : bar).setPointerCapture(ev.pointerId); } catch (x) {}
+      };
+      el.onpointermove = ev => {
+        if (!p.drag || ev.pointerId !== p.pointer) return;
+        ev.preventDefault();
+        set(p0 + (y0 - ev.clientY) / bar.getBoundingClientRect().height);
+        const pc = Math.round(p.cur * 100); if (pc !== tick && pc % 5 === 0) this._buzz(); tick = pc;
+      };
+      el.onpointerup = el.onpointercancel = el.onlostpointercapture = ev => {
+        ev.stopPropagation();
+        if (ev.pointerId !== p.pointer) return;
+        ev.preventDefault();
+        if (ev.type === "pointerup") {
+          p.pointer = null;
+          if (p.drag) { p.drag = false; set(p.cur, true); }
+        } else p.reset();
+        p.arm();
+      };
+      el.onclick = ev => {
+        ev.preventDefault(); ev.stopPropagation();
+        if (out && ev.target === el) this._volClose();
+        out = false;
+      };
+      ["touchstart", "touchmove", "touchend", "touchcancel"].forEach(t => el.addEventListener(t, ev => {
+        ev.stopPropagation();
+        if (t === "touchmove" || (t === "touchend" && !out)) ev.preventDefault();
+      }, { passive: false }));
       el.addEventListener("wheel", ev => {
-        ev.preventDefault(); ev.stopPropagation(); if (p.drag) return;
+        ev.preventDefault(); ev.stopPropagation(); if (p.pointer != null) return;
         const dy = ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaMode === 2 ? ev.deltaY * 400 : ev.deltaY;
-        clearTimeout(p.t); set(p.cur - (ev.webkitDirectionInvertedFromDevice ? -dy : dy) * 0.0002);   // natural scrolling (Safari tells)
-        clearTimeout(wT); wT = setTimeout(() => { set(p.cur, true); p.arm(); }, 400);
+        clearTimeout(p.t); set(p.cur - (ev.webkitDirectionInvertedFromDevice ? -dy : dy) * 0.0002);
+        clearTimeout(p.wheel); p.wheel = setTimeout(() => { set(p.cur, true); p.arm(); }, 400);
       }, { passive: false });
     }
     const s = this._hass && this._hass.states[this._volEnt()];
@@ -1123,9 +1192,13 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     try { if (!p.el.matches(":popover-open")) p.el.showPopover(); } catch (x) {}
     p.el.style.opacity = "1"; p.el.style.pointerEvents = ""; p.open = true; p.arm();
   }
-  _volClose() {
-    const p = this._vp; if (!p || !p.open) return; p.open = false; p.drag = false; clearTimeout(p.t); p.el.style.opacity = "0"; p.el.style.pointerEvents = "none";
-    p.hideT = setTimeout(() => { try { if (!p.open && p.el.matches(":popover-open")) p.el.hidePopover(); } catch (x) {} }, 400);   // fades out, then leaves the top layer
+  _volClose(immediate = false) {
+    const p = this._vp;
+    if (!p || (!p.open && !immediate)) return;
+    p.open = false; p.reset(); clearTimeout(p.hideT);
+    p.el.style.opacity = "0"; p.el.style.pointerEvents = "none";
+    const hide = () => { if (p.el.matches(":popover-open")) p.el.hidePopover(); };
+    if (immediate) hide(); else p.hideT = setTimeout(hide, 400);
   }
   _vsOn() { return this._sliderOn() && this._volLevel() !== null; }   // the slider button is what shows now (setting on and the player reports a level)
   _sliderOn() { const v = this._c.volume_slider; return v === undefined || v === null ? !!this._volOwn() : v !== false; }   // default: on with a volume player of its own
@@ -1143,12 +1216,39 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
     if (k === "vdown") return this._svc("media_player", "volume_down", to);
   }
 
+  // Use the TLS side channel when available. Commands use HA's websocket while it connects or recovers.
+  _side() {
+    const port = this._c.side_port, token = this._hass?.auth?.data?.access_token;
+    if (!port || !token || location.protocol !== "https:" || !this.isConnected || this._onScreen === false
+        || document.visibilityState === "hidden" || this._sideWs || Date.now() < (this._sideRetryAt || 0)) return;
+    const failed = () => {
+      this._sideRetry = Math.min(30000, (this._sideRetry || 750) * 2);
+      this._sideRetryAt = Date.now() + this._sideRetry;
+      this._dropSide();
+    };
+    try {
+      const ws = this._sideWs = new WebSocket("wss://" + location.hostname + ":" + port + "/pointer");
+      this._sideTimer = setTimeout(failed, 5000);
+      ws.onopen = () => {
+        try { ws.send(JSON.stringify({ auth: token, entity_id: this._c.entity })); } catch (e) { failed(); }
+      };
+      ws.onmessage = e => {
+        if (e.data !== "ready") return;
+        clearTimeout(this._sideTimer);
+        this._sideReady = true; this._sideRetry = this._sideRetryAt = 0;
+      };
+      ws.onclose = ws.onerror = failed;
+    } catch (e) { failed(); }
+  }
   _pad(el) {
     let id = null, x0 = 0, y0 = 0, sx = 0, sy = 0, t0 = 0, moved = 0, px = 0, py = 0, pt = 0, pdx = 0, pdy = 0, ptm = null, gt = 0;
     const flash = () => { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 90); };
     const send = (txt, fallback) => {
       this._side();
-      if (this._sideReady && this._sideWs.readyState === 1) this._sideWs.send(txt); else this._hass.connection.sendMessage(fallback);
+      if (this._sideReady && this._sideWs?.readyState === 1) {
+        try { this._sideWs.send(txt); return; } catch (e) { this._dropSide(); }
+      }
+      this._hass?.connection.sendMessage(fallback);
     };
     const flush = () => {
       ptm = null; const dx = Math.round(pdx), dy = Math.round(pdy); pdx -= dx; pdy -= dy;
@@ -1167,7 +1267,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
       if (!ptm) ptm = setTimeout(flush, 16);
     };
     el.addEventListener("pointerdown", e => {
-      if (e.target.closest && (e.target.closest(".tg") || e.target.closest("#prefs"))) return;
+      if (e.button || !e.isPrimary || e.target.closest?.(".tg, #prefs")) return;
       px = e.clientX; py = e.clientY; pt = e.timeStamp;
       id = e.pointerId; x0 = sx = e.clientX; y0 = sy = e.clientY; t0 = Date.now(); moved = 0;
       try { el.setPointerCapture(id); } catch (err) {}
@@ -1200,7 +1300,15 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
       if (k === "ok") this._buzz();
       flash(); this._send(k);
     });
-    el.addEventListener("pointercancel", () => { id = null; });
+    this._padStop = () => {
+      const pointer = id;
+      id = null; gt = pdx = pdy = 0;
+      clearTimeout(ptm); ptm = null;
+      if (pointer !== null && el.hasPointerCapture(pointer)) el.releasePointerCapture(pointer);
+    };
+    const cancel = e => { if (e.pointerId === id) this._padStop(); };
+    el.addEventListener("pointercancel", cancel);
+    el.addEventListener("lostpointercapture", cancel);
     // A pop-up around the card must not react to swipes on the pad: custom_components/tv_touchpad (swipe down to close, side swipes) skips gestures that
     // start on an element flagged __ptzOn, and the touch/pointer events stay on the pad for handlers further up. Harmless without that component.
     el.__ptzOn = true;
@@ -1208,7 +1316,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
       .forEach(t => el.addEventListener(t, e => e.stopPropagation(), { passive: true }));
   }
 }
-if (!customElements.get("webos-touchpad")) customElements.define("webos-touchpad", WebosTouchpad);
+if (!customElements.get("yadash-webos-touchpad-base")) customElements.define("yadash-webos-touchpad-base", WebosTouchpad);
 
 // Visual editor (card picker / "Edit card"): HA's ha-form with selectors, so no YAML is needed.
 const DEFAULTS = { screen_corners: true, settings_button: true, pointer: true, air_pointer: true, sources: true, haptics: true, keep_screen_on: true, style: "card", pointer_speed: 1, pointer_invert_x: false, pointer_invert_y: false,
@@ -1242,7 +1350,7 @@ const LABELS = {
   bottom_padding: ["Bottom margin (px)", "Space below the last row of buttons; 0 = none."],
   screen_corners: ["Follow the screen's corners", "On a phone with rounded screen corners (iOS), when the bottom button row sits in the bottom corners of the screen (a pop-up), its outer buttons follow the screen's curve."],
   screen_radius: ["Screen corner radius (px)", "Usually leave empty: the card knows the iPhone screen sizes, and the cogwheel sets it for the phone you use. One number = for every screen; or per screen size, for example 402x874: 62."],
-  settings_button: ["Settings button", "A cogwheel on the touchpad with quick settings: pointer, motion and swipe speed, haptics, tile rows, which tiles show and their order. Changes are saved in these options (administrators only)."],
+  settings_button: ["Settings button", "A cogwheel on the touchpad with quick settings: pointer, motion and swipe speed, haptics, tile rows, which tiles show and their order. Changes apply to your account in this browser."],
   style: ["Card style", "Card = normal card. Flat = no border or shadow (for a pop-up or stack with its own frame). Transparent = no card background and see-through buttons, so the remote blends into a pop-up or blurred background."],
   pointer_speed: ["Touch pointer speed", "1 = default, lower = slower and more precise, higher = faster."],
   pointer_invert_x: ["Invert left / right", "Flip the horizontal direction of the touch pointer."],
@@ -1635,6 +1743,6 @@ class WebosTouchpadEditor extends HTMLElement {
     this._form.data = this._formCh.data = this._formB.data = d;
   }
 }
-if (!customElements.get("webos-touchpad-editor")) customElements.define("webos-touchpad-editor", WebosTouchpadEditor);
+if (!customElements.get("yadash-webos-touchpad-editor")) customElements.define("yadash-webos-touchpad-editor", WebosTouchpadEditor);
 window.customCards = window.customCards || [];
-window.customCards.push({ type: "webos-touchpad", name: "LG webOS remote", description: "Touchpad, Magic Remote pointer and phone-motion pointer for an LG webOS TV" });
+window.customCards.push({ type: "yadash-webos-touchpad", name: "LG webOS remote", description: "Touchpad, Magic Remote pointer and phone-motion pointer for an LG webOS TV" });

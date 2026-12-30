@@ -1,6 +1,6 @@
 """LG webOS touchpad: Magic Remote pointer (move / click / scroll) services + the `custom:webos-touchpad` card.
 
-Uses the client of the core webostv integration. Config (all optional):
+Uses the public webostv command action. Config (all optional):
     webos_pointer:
       side_channel: true   # low-latency wss side channel in its own thread (only when HA itself serves https)
       side_port: 8124
@@ -12,21 +12,35 @@ import json
 import logging
 import ssl
 import threading
+from concurrent.futures import Future
 from pathlib import Path
 
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
-
 from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Context, HomeAssistant, ServiceCall, State, callback
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.storage import Store
 
-from .frontend_serve import async_serve
 from .channels import same_channel, sort_by_number, zap_scan
+from .frontend_serve import async_serve
+from .remote import (
+    CLICK_FRAME,
+    GET_CHANNEL_LIST,
+    GET_CURRENT_CHANNEL,
+    PointerSocket,
+    check_control,
+    connect_pointer,
+    move_frame,
+    pointer_url,
+    query,
+    resolve_tv,
+    scroll_frame,
+)
 
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "webos_pointer"
@@ -51,25 +65,13 @@ def _bounded_move(value: int) -> int:
     return max(-MAX_MOVE, min(MAX_MOVE, value))
 
 
-def _client(hass: HomeAssistant, entity_id: str | None = None):
-    """The aiowebostv client of the webostv config entry that owns `entity_id` (default: the first loaded one)."""
-    entries = hass.config_entries.async_entries("webostv")
-    if entity_id:
-        reg = er.async_get(hass).async_get(entity_id)
-        if reg is None or reg.config_entry_id is None:
-            raise HomeAssistantError(f"{entity_id} is not a known LG webOS TV entity")
-        entries = [e for e in entries if e.entry_id == reg.config_entry_id]
-    for entry in entries:
-        data = getattr(entry, "runtime_data", None)   # the webostv coordinator; the aiowebostv client is its .client
-        client = getattr(data, "client", data)
-        if client is not None and hasattr(client, "move"):
-            return client
-    raise HomeAssistantError("LG webOS TV is not loaded")
+def _step_count(dx: int, dy: int) -> int:
+    return max(1, (max(abs(dx), abs(dy)) + 29) // 30)
 
 
 def _steps(dx: int, dy: int):
     """Split at integer boundaries so each frame moves at most 30 px without reversing."""
-    n = max(1, (max(abs(dx), abs(dy)) + 29) // 30)
+    n = _step_count(dx, dy)
     for i in range(n):
         yield (dx * (i + 1) // n - dx * i // n, dy * (i + 1) // n - dy * i // n)
 
@@ -80,21 +82,29 @@ def _start_side_server(hass: HomeAssistant, port: int) -> None:
 
     cert = getattr(hass.http, "ssl_certificate", None)
     key = getattr(hass.http, "ssl_key", None)
+    stopped = Future()
+
+    @callback
+    def stop_side(_event):
+        stopped.set_result(None)
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop_side)
 
     def on_hass(coro):   # run something on HA's loop and wait for it (only used once per connection)
         return asyncio.wrap_future(asyncio.run_coroutine_threadsafe(coro, hass.loop))
 
-    async def check_token(token):
-        return hass.auth.async_validate_access_token(token) is not None
-
-    async def sock_path(entity_id):
-        res = await _client(hass, entity_id).request("com.webos.service.networkinput/getPointerInputSocket")
-        return res["socketPath"]
+    async def sock_path(token, entity_id):
+        refresh_token = hass.auth.async_validate_access_token(token)
+        if refresh_token is None:
+            raise Unauthorized()
+        entity_id = resolve_tv(hass, entity_id)
+        check_control(refresh_token.user, entity_id)
+        return await pointer_url(hass, entity_id, Context(user_id=refresh_token.user.id))
 
     async def handler(request):
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
-        tv = pump = None
+        tv = pump = watch = None
         acc = [0, 0]
 
         async def run_pump():
@@ -105,21 +115,25 @@ def _start_side_server(hass: HomeAssistant, port: int) -> None:
                     if not (dx or dy):
                         continue
                     for sx, sy in _steps(dx, dy):
-                        await tv.send_str(f"type:move\ndx:{sx}\ndy:{sy}\ndown:0\n\n")
+                        await tv.send_str(move_frame(sx, sy))
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 - the TV socket broke: close the browser side, the card falls back to the HA connection
                 _LOGGER.debug("webos_pointer: TV pointer socket failed", exc_info=True)
                 await ws.close()
 
+        async def watch_tv():
+            async for _ in tv:
+                pass
+            await ws.close()
+
         try:
             first = await asyncio.wait_for(ws.receive_str(), 10)
             hello = json.loads(first)
-            if not await on_hass(check_token(hello.get("auth", ""))):
-                await ws.close()
-                return ws
-            tv = await request.app["session"].ws_connect(await on_hass(sock_path(hello.get("entity_id"))), ssl=False, max_msg_size=0)
+            url = await on_hass(sock_path(hello.get("auth", ""), hello.get("entity_id")))
+            tv = await connect_pointer(request.app["session"], url)
             pump = asyncio.create_task(run_pump())
+            watch = asyncio.create_task(watch_tv())
             await ws.send_str("ready")
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -129,29 +143,36 @@ def _start_side_server(hass: HomeAssistant, port: int) -> None:
                     acc[0] = _bounded_move(acc[0] + _bounded_move(int(dx)))
                     acc[1] = _bounded_move(acc[1] + _bounded_move(int(dy)))
                 elif msg.data == "c":
-                    await tv.send_str("type:click\n\n")
+                    await tv.send_str(CLICK_FRAME)
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("pointer side channel closed: %s", err)
         finally:
-            if pump:
-                pump.cancel()
+            tasks = [task for task in (pump, watch) if task is not None]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             if tv:
                 await tv.close()
         return ws
 
     async def main():
-        app = web.Application()
-        app["session"] = ClientSession()
-        app.router.add_get("/pointer", handler)
-        runner = web.AppRunner(app)
-        await runner.setup()
-        ctx = None
-        if cert:
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            ctx.load_cert_chain(cert, key)
-        await web.TCPSite(runner, "0.0.0.0", port, ssl_context=ctx).start()
-        SIDE["port"] = port
-        await asyncio.Event().wait()
+        async with ClientSession() as session:
+            app = web.Application()
+            app["session"] = session
+            app.router.add_get("/pointer", handler)
+            runner = web.AppRunner(app, shutdown_timeout=2)
+            await runner.setup()
+            try:
+                ctx = None
+                if cert:
+                    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                    ctx.load_cert_chain(cert, key)
+                await web.TCPSite(runner, "0.0.0.0", port, ssl_context=ctx).start()
+                SIDE["port"] = port
+                await asyncio.wrap_future(stopped)
+            finally:
+                SIDE["port"] = 0
+                await runner.cleanup()
 
     def run():
         try:
@@ -188,27 +209,43 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
     no side server); it works with any LG TV of the core webostv integration and does nothing visible without one."""
     conf = conf if conf is not None else {CONF_SIDE: False}
 
+    sockets: dict[str, PointerSocket] = {}
+
+    def socket_for(entity_id: str) -> PointerSocket:
+        if entity_id not in sockets:
+            sockets[entity_id] = PointerSocket(hass, entity_id)
+        return sockets[entity_id]
+
+    async def send_service(call: ServiceCall, frame: str) -> None:
+        entity_id = resolve_tv(hass, call.data.get("entity_id"))
+        if call.context.user_id:
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if user is None:
+                raise Unauthorized(context=call.context)
+            check_control(user, entity_id)
+        await socket_for(entity_id).send(frame, call.context)
+
     async def move(call: ServiceCall) -> None:
-        await _client(hass, call.data.get("entity_id")).move(call.data["dx"], call.data["dy"])
+        await send_service(call, move_frame(call.data["dx"], call.data["dy"]))
 
     async def click(call: ServiceCall) -> None:
-        await _client(hass, call.data.get("entity_id")).click()
+        await send_service(call, CLICK_FRAME)
 
     async def scroll(call: ServiceCall) -> None:
-        await _client(hass, call.data.get("entity_id")).scroll(call.data["dx"], call.data["dy"])
+        await send_service(call, scroll_frame(call.data["dx"], call.data["dy"]))
 
     # lightweight websocket commands for the card. Moves are summed and sent to the TV by ONE pump at a steady ~60 Hz,
     # so network jitter between phone and HA does not turn into a choppy cursor.
-    st: dict[str | None, dict] = {}   # per TV: pending move + pump task
+    st: dict[str, dict] = {}   # per TV: pending move + pump task
 
-    async def pump(key, s_):
+    async def pump(key, s_, context):
         try:
             while s_["dx"] or s_["dy"]:
                 dx, dy, s_["dx"], s_["dy"] = s_["dx"], s_["dy"], 0, 0
-                n = max(1, -(-max(abs(dx), abs(dy)) // 30))   # big moves in <=30 px steps, spread over frames
+                n = _step_count(dx, dy)   # big moves in <=30 px steps, spread over frames
                 for sx, sy in _steps(dx, dy):
                     try:
-                        await _client(hass, key).move(sx, sy)
+                        await socket_for(key).send(move_frame(sx, sy), context)
                     except Exception:  # noqa: BLE001 - a dropped cursor move is not worth an error
                         s_["dx"] = s_["dy"] = 0
                         return
@@ -220,12 +257,17 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
     @websocket_api.websocket_command({vol.Required("type"): "webos_pointer/move", vol.Required("dx"): DELTA, vol.Required("dy"): DELTA, **EID})
     @callback
     def ws_move(hass_, connection, msg):
-        key = msg.get("entity_id")
+        try:
+            key = resolve_tv(hass, msg.get("entity_id"))
+            check_control(connection.user, key)
+        except HomeAssistantError:
+            return
         s_ = st.setdefault(key, {"dx": 0, "dy": 0, "task": None})
         s_["dx"] = _bounded_move(s_["dx"] + msg["dx"])
         s_["dy"] = _bounded_move(s_["dy"] + msg["dy"])
         if s_["task"] is None:
-            s_["task"] = hass.async_create_background_task(pump(key, s_), "webos_pointer pump")
+            context = Context(user_id=connection.user.id)
+            s_["task"] = hass.async_create_background_task(pump(key, s_, context), "webos_pointer pump")
 
     @websocket_api.websocket_command({vol.Required("type"): "webos_pointer/side"})
     @callback
@@ -236,7 +278,9 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
     @websocket_api.async_response
     async def ws_click(hass_, connection, msg):
         try:
-            await _client(hass, msg.get("entity_id")).click()
+            entity_id = resolve_tv(hass, msg.get("entity_id"))
+            check_control(connection.user, entity_id)
+            await socket_for(entity_id).send(CLICK_FRAME, Context(user_id=connection.user.id))
         except Exception:  # noqa: BLE001
             pass
 
@@ -254,39 +298,41 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
     def tv(entity_id: str) -> dict:
         return data.setdefault(entity_id, {"channels": []})
 
-    def tv_channels(entity_id: str | None) -> list[dict]:
-        """The channel list the TV itself reports (names + numbers), when it has one."""
-        out: list[dict] = []
+    async def tv_channels(entity_id: str | None, context: Context | None = None) -> list[dict]:
+        """The names and numbers reported by the TV when it has a list."""
         try:
-            for c in getattr(_client(hass, entity_id).tv_state, "channels", None) or []:
-                if c.get("channelName"):
-                    out.append({"name": c["channelName"], "number": str(c["channelNumber"]) if c.get("channelNumber") is not None else ""})
-        except Exception:  # noqa: BLE001
-            pass
-        return out
+            target = resolve_tv(hass, entity_id)
+            result = await query(hass, target, GET_CHANNEL_LIST, context)
+        except HomeAssistantError:
+            return []
+        return [
+            {"name": c["channelName"], "number": str(c["channelNumber"]) if c.get("channelNumber") is not None else ""}
+            for c in result.get("channelList") or [] if c.get("channelName")
+        ]
 
     def save() -> None:
         store.async_delay_save(lambda: data, 10)
 
-    def now_channel(entity_id: str) -> tuple[str, str]:
+    async def now_channel(entity_id: str) -> tuple[str, str]:
+        try:
+            cur = await query(hass, entity_id, GET_CURRENT_CHANNEL)
+        except HomeAssistantError:
+            cur = {}
+        if name := cur.get("channelName"):
+            number = cur.get("channelNumber")
+            return name, str(number) if number is not None else ""
         st = hass.states.get(entity_id)
-        title = (st.attributes.get("media_title") if st else None) or ""
-        number = ""
-        try:   # the client knows the number of the channel on screen
-            cur = _client(hass, entity_id).tv_state.current_channel or {}
-            if cur.get("channelName") == title:
-                number = str(cur["channelNumber"]) if cur.get("channelNumber") is not None else ""
-        except Exception:  # noqa: BLE001
-            pass
-        return title, number
+        return (st.attributes.get("media_title") if st else None) or "", ""
 
     @websocket_api.websocket_command({vol.Required("type"): "webos_pointer/channels", **EID})
     @websocket_api.async_response
     async def ws_channels(hass_, connection, msg):
         entity_id = msg.get("entity_id")
         conf = data.get(entity_id, {"channels": []})
-        connection.send_result(msg["id"], {"tv_channels": tv_channels(entity_id), "list": conf["channels"]})
+        channels = await tv_channels(entity_id, Context(user_id=connection.user.id))
+        connection.send_result(msg["id"], {"tv_channels": channels, "list": conf["channels"]})
 
+    @websocket_api.require_admin
     @websocket_api.websocket_command({
         vol.Required("type"): "webos_pointer/set_channels",
         vol.Required("entity_id"): cv.entity_id,
@@ -302,6 +348,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         save()
         connection.send_result(msg["id"], {"list": conf["channels"]})
 
+    @websocket_api.require_admin
     @websocket_api.websocket_command({vol.Required("type"): "webos_pointer/sort_channels", vol.Required("entity_id"): cv.entity_id})
     @websocket_api.async_response
     async def ws_sort(hass_, connection, msg):
@@ -318,7 +365,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
                 data[key]["channels"] = sort_by_number(data[key]["channels"])
         save()
 
-    hass.services.async_register("yadash", "webos_sort_channels", sort_channels, schema=CLICK)
+    async_register_admin_service(hass, "yadash", "webos_sort_channels", sort_channels, schema=CLICK)
     websocket_api.async_register_command(hass, ws_sort)
 
     async def clear_channels(call: ServiceCall) -> None:
@@ -329,7 +376,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
                 data[key]["channels"] = []
         save()
 
-    hass.services.async_register("yadash", "webos_clear_channels", clear_channels, schema=CLICK)
+    async_register_admin_service(hass, "yadash", "webos_clear_channels", clear_channels, schema=CLICK)
     # --- scan: zap through all channels once to learn them (or import the TV's own list when it has one) ---
     scans: dict[str, dict] = {}
 
@@ -348,7 +395,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         except Exception:  # noqa: BLE001
             pass
         await asyncio.sleep(2)
-        if now_channel(entity_id)[1] != "1":
+        if (await now_channel(entity_id))[1] != "1":
             for key in ("1", "ENTER"):
                 if stopped(): return
                 try:
@@ -362,6 +409,12 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         st = hass.states.get(entity_id)
         return st is not None and st.state not in ("off", "unavailable", "unknown")
 
+    def tv_is_live(state: State) -> bool:
+        app_id = state.attributes.get("app_id")
+        if app_id:
+            return app_id == LIVE_TV_APP_ID
+        return state.attributes.get("media_content_type") == "channel"
+
     async def run_scan(entity_id: str) -> None:
         scan = scans[entity_id]
         stopped = lambda: scan["stop"]
@@ -369,18 +422,20 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         start = ("", "")
         orig = ("", "")   # the channel you were watching: the scan returns there
         orig_app = ""   # the app/input you were on when the scan had to switch to Live TV
+        orig_source = ""
         switched = False
         try:
             if stopped(): return
             st = hass.states.get(entity_id)
             if not tv_is_on(entity_id):
                 raise HomeAssistantError("The TV is off. Turn it on and try again")
-            if st.attributes.get("app_id") == LIVE_TV_APP_ID:
-                orig = now_channel(entity_id)
+            if tv_is_live(st):
+                orig = await now_channel(entity_id)
             else:
                 orig_app = st.attributes.get("app_id") or ""
-            listed = tv_channels(entity_id)
-            if not listed and st.attributes.get("app_id") != LIVE_TV_APP_ID:
+                orig_source = st.attributes.get("source") or ""
+            listed = await tv_channels(entity_id)
+            if not listed and not tv_is_live(st):
                 # the TV only keeps its channel list loaded while it is on Live TV: switch there first, then look again
                 switched = True
                 await hass.services.async_call("webostv", "command", {"entity_id": entity_id, "command": "system.launcher/launch", "payload": {"id": LIVE_TV_APP_ID}}, blocking=True)
@@ -388,11 +443,12 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
                     if stopped(): return
                     await asyncio.sleep(0.2)
                     cur = hass.states.get(entity_id)
-                    if cur and cur.attributes.get("app_id") == LIVE_TV_APP_ID and cur.attributes.get("media_title"):
+                    if cur and tv_is_live(cur) and cur.attributes.get("media_title"):
                         break
                 for _ in range(12):   # up to 6 s for the channel list to arrive
-                    if stopped(): return
-                    listed = tv_channels(entity_id)
+                    if stopped():
+                        return
+                    listed = await tv_channels(entity_id)
                     if listed:
                         break
                     await asyncio.sleep(0.5)
@@ -403,8 +459,9 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
                 return
             tuned = True
             await go_to_first(entity_id, stopped)
-            if stopped(): return
-            start = now_channel(entity_id)
+            if stopped():
+                return
+            start = await now_channel(entity_id)
             if not start[0]:
                 raise HomeAssistantError("The TV shows no channel (no signal or no channels)")
             last = start
@@ -420,13 +477,13 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
                 for _ in range(20):   # wait up to 4 s for the TV to report the new channel
                     if stopped(): return "", ""
                     await asyncio.sleep(0.2)
-                    cur = now_channel(entity_id)
+                    cur = await now_channel(entity_id)
                     if cur[0] and not same_channel(cur, last):
                         await asyncio.sleep(0.3)   # let the number settle
-                        cur = now_channel(entity_id)
+                        cur = await now_channel(entity_id)
                         break
                 else:
-                    cur = now_channel(entity_id)
+                    cur = await now_channel(entity_id)
                 last = cur
                 return cur
 
@@ -440,8 +497,9 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
             end = await read()
             if stopped(): return
             await go_to_first(entity_id, stopped)
-            if stopped(): return
-            start = now_channel(entity_id)
+            if stopped():
+                return
+            start = await now_channel(entity_id)
             last = start
             until = end if end[0] and not same_channel(end, start) else None
             await zap_scan(step, _first(start, read), should_stop=stopped, on_found=found, until=until, dup_limit=25 if until else 4, max_steps=1500)
@@ -451,9 +509,12 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
             _LOGGER.exception("channel scan failed")
             scan["error"] = str(err)
         finally:
-            if switched and orig_app:   # restore the previous source even if the scan failed
+            if switched and (orig_app or orig_source):   # restore the previous source even if the scan failed
                 try:
-                    await hass.services.async_call("webostv", "command", {"entity_id": entity_id, "command": "system.launcher/launch", "payload": {"id": orig_app}}, blocking=True)
+                    if orig_app:
+                        await hass.services.async_call("webostv", "command", {"entity_id": entity_id, "command": "system.launcher/launch", "payload": {"id": orig_app}}, blocking=True)
+                    else:
+                        await hass.services.async_call("media_player", "select_source", {"entity_id": entity_id, "source": orig_source}, blocking=True)
                 except Exception:  # noqa: BLE001
                     pass
             if tuned and orig[0]:   # back to the channel you were watching
@@ -479,6 +540,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
         s = scans.get(entity_id) or {}
         return {"running": bool(s.get("running")), "found": s.get("found", 0), "error": s.get("error", "")}
 
+    @websocket_api.require_admin
     @websocket_api.websocket_command({vol.Required("type"): "webos_pointer/scan", vol.Required("entity_id"): cv.entity_id, vol.Optional("action", default="status"): vol.In(["start", "stop", "status"])})
     @websocket_api.async_response
     async def ws_scan(hass_, connection, msg):
@@ -503,7 +565,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
             scans[entity_id] = {"running": True, "found": 0, "stop": False, "error": ""}
             hass.async_create_background_task(run_scan(entity_id), "webos_pointer channel scan")
 
-    hass.services.async_register("yadash", "webos_scan_channels", scan_service, schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}))
+    async_register_admin_service(hass, "yadash", "webos_scan_channels", scan_service, schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}))
     websocket_api.async_register_command(hass, ws_scan)
     websocket_api.async_register_command(hass, ws_channels)
     websocket_api.async_register_command(hass, ws_set_channels)
@@ -513,7 +575,7 @@ async def async_setup_backend(hass: HomeAssistant, conf: dict | None = None) -> 
     hass.services.async_register("yadash", "webos_move", move, schema=XY)
     hass.services.async_register("yadash", "webos_click", click, schema=CLICK)
     hass.services.async_register("yadash", "webos_scroll", scroll, schema=XY)
-    js = Path(__file__).parent / "frontend" / "webos-touchpad.js"
+    js = Path(__file__).parent / "frontend" / "webos-touchpad-legacy.js"
     await async_serve(hass, [(JS_URL, js)])
     if conf.get(CONF_SIDE, True):
         _start_side_server(hass, conf.get(CONF_PORT, 8124))

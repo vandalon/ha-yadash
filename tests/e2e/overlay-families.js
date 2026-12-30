@@ -484,14 +484,16 @@ const families = {
 for (const [tag, dir] of [["atv-touchpad", "apple_tv_remote"], ["webos-touchpad", "webos_pointer"]]) {
   families[tag + "-volume"] = async (page, tap) => {
     await card(page, dir, tag);
+    if (dir === "webos_pointer") await card(page, dir, "webos-touchpad-host");
     await page.evaluate(tag => {
       const el = document.createElement(tag);
       el.setConfig({ entity: "media_player.test", volume_entity: "media_player.test", volume_slider: true });
       el.hass = hassFixture;
       document.body.append(el);
-    }, tag);
-    await page.locator(`${tag} #vol`).evaluate(button => button.click());
-    const pop = page.locator(`${tag} #vpop`);
+    }, dir === "webos_pointer" ? "yadash-webos-touchpad" : tag);
+    const element = dir === "webos_pointer" ? "yadash-webos-touchpad" : tag;
+    await page.locator(`${element} #vol`).evaluate(button => button.click());
+    const pop = page.locator(`${element} #vpop`);
     await pop.waitFor();
     await tap();
     await assertQuiet(page);

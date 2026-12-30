@@ -43,19 +43,26 @@ def test_channel_scan_cancellation_and_restoration(monkeypatch, scenario):
         return connection.send_result.call_args.args[1]
 
     async def call(domain, service, data, **kwargs):
-        if scenario == "complete":
-            if service == "play_media":
-                tune(int(data["media_content_id"]))
-            elif service == "button":
-                tune(3 if data["button"] == "CHANNELDOWN" else current["channelNumber"] + 1)
-            return
-        if domain == "webostv" and service == "command":
+        assert data["entity_id"] == entity
+        if (domain, service) == ("webostv", "command"):
+            command = data["command"]
+            if command in (mod.GET_CHANNEL_LIST, mod.GET_CURRENT_CHANNEL):
+                assert kwargs["blocking"] and kwargs["return_response"]
+                result = {"channelList": []} if command == mod.GET_CHANNEL_LIST else current.copy()
+                return {entity: result}
+            assert command == "system.launcher/launch"
             state.attributes["app_id"] = data["payload"]["id"]
             if state.attributes["app_id"] != "original":
                 if scenario == "stop_during_launch":
                     await action("stop")
                 if scenario == "failed_launch":
                     raise RuntimeError("launch failed")
+            return
+        if scenario == "complete":
+            if service == "play_media":
+                tune(int(data["media_content_id"]))
+            elif service == "button":
+                tune(3 if data["button"] == "CHANNELDOWN" else current["channelNumber"] + 1)
 
     async def no_wait(_):
         return None
@@ -65,9 +72,12 @@ def test_channel_scan_cancellation_and_restoration(monkeypatch, scenario):
               async_create_background_task=lambda work, name: tasks.append(work))
     monkeypatch.setattr(mod, "asyncio", NS(sleep=no_wait))
     monkeypatch.setattr(mod, "HomeAssistantError", RuntimeError)
-    monkeypatch.setattr(mod, "_client", lambda *args: NS(tv_state=NS(channels=[], current_channel=current)))
+    registry = NS(async_get={entity: NS(entity_id=entity, platform="webostv", domain="media_player")}.get)
+    monkeypatch.setattr(mod.resolve_tv.__globals__["er"], "async_get", lambda _: registry)
+    monkeypatch.setattr(mod, "async_register_admin_service", lambda _, domain, name, handler, **kw: services.update({name: handler}))
     monkeypatch.setattr(mod, "Store", MagicMock(return_value=NS(async_load=AsyncMock(return_value={}), async_delay_save=MagicMock())))
     monkeypatch.setattr(mod, "async_serve", AsyncMock())
+    monkeypatch.setattr(mod.websocket_api, "require_admin", lambda f: f)
     monkeypatch.setattr(mod.websocket_api, "async_register_command", lambda _, handler: commands.update({handler.__name__: handler}))
 
     async def run():
@@ -93,9 +103,12 @@ def test_channel_scan_cancellation_and_restoration(monkeypatch, scenario):
     if scenario == "no_signal":
         assert status["error"] == "The TV shows no channel (no signal or no channels)"
     if scenario == "stop_during_launch":
-        assert not status["error"] and service.await_count == 2
-    launches = [c.args[2]["payload"]["id"] for c in service.await_args_list if c.args[:2] == ("webostv", "command")]
+        assert not status["error"]
+        assert all(c.args[:2] == ("webostv", "command") for c in service.await_args_list)
+    launches = [c.args[2]["payload"]["id"] for c in service.await_args_list
+                if c.args[:2] == ("webostv", "command") and c.args[2]["command"] == "system.launcher/launch"]
     assert launches == [mod.LIVE_TV_APP_ID, "original"]
+    assert state.attributes["app_id"] == "original"
 
 
 def test_apple_icon_lookup_distinguishes_failure_from_a_known_miss():
@@ -226,18 +239,39 @@ def test_webos_channel_zero_and_exact_pointer_steps(monkeypatch):
     mod = ha_stub.load("custom_components.yadash.cards.webos_pointer", websocket_handlers=True)
     entity = "media_player.tv"
     commands, services, tasks = {}, {}, []
-    client = NS(move=AsyncMock(), click=AsyncMock(), scroll=AsyncMock(),
-                tv_state=NS(channels=[{"channelName": "Zero", "channelNumber": 0}]))
-    entry = NS(entry_id="tv", runtime_data=NS(client=client))
-    hass = NS(config_entries=NS(async_entries=lambda _: [entry]),
-              services=NS(async_register=lambda _, key, f, **kw: services.update({key: f})),
-              async_create_background_task=lambda work, name: tasks.append(asyncio.create_task(work)) or tasks[-1])
-    monkeypatch.setattr(mod.er, "async_get", lambda h: NS(async_get=lambda e: NS(config_entry_id="tv")))
+    socket = NS(closed=False, send_str=AsyncMock())
+    url = "ws://lg-fixture.test/pointer"
+    session = NS(ws_connect=AsyncMock(return_value=socket))
+    payloads = {mod.GET_CHANNEL_LIST: {"channelList": [{"channelName": "Zero", "channelNumber": 0}]},
+                "com.webos.service.networkinput/getPointerInputSocket": {"socketPath": url}}
+
+    async def call_service(domain, service, data, *, blocking, return_response, context):
+        assert (domain, service, data["entity_id"]) == ("webostv", "command", entity)
+        assert blocking and return_response and context.user_id == "viewer"
+        return {entity: payloads[data["command"]]}
+
+    def background(work, name):
+        if name == "webos_pointer pump":
+            tasks.append(asyncio.create_task(work))
+            return tasks[-1]
+        assert name == f"webos_pointer socket {entity}"
+        work.close()  # The synthetic socket never closes or emits events during this test.
+
+    hass = NS(services=NS(async_register=lambda _, key, f, **kw: services.update({key: f}), async_call=call_service),
+              async_create_background_task=background)
+    registry = NS(async_get={entity: NS(entity_id=entity, platform="webostv", domain="media_player")}.get)
+    monkeypatch.setattr(mod.resolve_tv.__globals__["er"], "async_get", lambda _: registry)
+    monkeypatch.setitem(mod.PointerSocket.send.__globals__, "async_get_clientsession", lambda _: session)
+    monkeypatch.setattr(mod, "Context", NS)
+    monkeypatch.setattr(mod, "async_register_admin_service", lambda _, domain, key, f, **kw: services.update({key: f}))
     stored = {entity: {"channels": [{"name": "Zero", "number": 0}]}}
     monkeypatch.setattr(mod, "Store", MagicMock(return_value=NS(async_load=AsyncMock(return_value=stored), async_delay_save=MagicMock())))
     monkeypatch.setattr(mod, "async_serve", AsyncMock())
+    monkeypatch.setattr(mod.websocket_api, "require_admin", lambda f: f)
     monkeypatch.setattr(mod.websocket_api, "async_register_command", lambda _, f: commands.update({f.__name__: f}))
     connection = MagicMock()
+    connection.user.id = "viewer"
+    connection.user.permissions.check_entity.return_value = True
     msg = {"entity_id": entity, "id": 1}
 
     async def run():
@@ -254,18 +288,23 @@ def test_webos_channel_zero_and_exact_pointer_steps(monkeypatch):
         assert not connection.send_result.call_args.args[1]["list"]
         commands["ws_side"](hass, connection, msg)
         await commands["ws_click"](hass, connection, msg)
-        client.click.assert_awaited_once()
+        socket.send_str.assert_awaited_once_with("type:click\n\n")
         commands["ws_move"](hass, connection, dict(msg, dx=119, dy=-1))
         await tasks[0]
-        steps = [c.args for c in client.move.await_args_list]
+        steps = []
+        for sent in socket.send_str.await_args_list[1:]:
+            kind, dx, dy, down = sent.args[0].strip().splitlines()
+            assert (kind, down) == ("type:move", "down:0")
+            steps.append((int(dx.removeprefix("dx:")), int(dy.removeprefix("dy:"))))
         assert tuple(map(sum, zip(*steps))) == (119, -1)
         assert all(abs(n) <= 30 for step in steps for n in step), steps
-        call = NS(data=dict(msg, dx=8, dy=-4))
+        call = NS(data=dict(msg, dx=8, dy=-4), context=NS(user_id=None))
         for name in ("click", "scroll", "move"):
             await services["webos_" + name](call)
-        client.scroll.assert_awaited_once_with(8, -4)
-        client.move.assert_awaited_with(8, -4)
-        assert client.click.await_count == 2
+        assert [c.args[0] for c in socket.send_str.await_args_list[-3:]] == [
+            "type:click\n\n", "type:scroll\ndx:8\ndy:-4\n\n", "type:move\ndx:8\ndy:-4\ndown:0\n\n",
+        ]
+        session.ws_connect.assert_awaited_once_with(url, ssl=False)
     asyncio.run(run())
 
 

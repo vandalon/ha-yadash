@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.5.2
+
+- Fix drag and drop on the LG remote's source strip and in its settings, including when some sources are hidden.
+- Save source order and visibility to the YADASH dashboard so they survive a reload or rebuild. The managed remote also works alongside the standalone LG integration.
+
 ## 0.5.1
 
 - Move Spotify playback between Music Assistant and native Sonos while keeping the queue in order and resuming at the current track and position.

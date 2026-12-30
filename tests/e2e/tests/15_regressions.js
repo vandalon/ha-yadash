@@ -144,7 +144,7 @@ module.exports = { name: "regressions", viewports: ["desktop"], async run(t, b, 
       const m = /([\d.]+)px ([\d.]+)px/.exec(bs); return m ? +(m[1] / m[2]).toFixed(2) : "size " + bs; });
     t.ok(sh === 1.78, "player card: a 16:9 picture keeps 16:9 (not stretched to a square)", String(sh));
     // 11. Remotes: the card's rounded corner does not cut off the first tile's frame (2026-12-10: top left of the Apple TV and LG remotes)
-    for (const [h, tag] of [["#remote-atv", "atv-touchpad"], ["#remote-tv", "webos-touchpad"]]) {
+    for (const [h, tag] of [["#remote-atv", "atv-touchpad"], ["#remote-tv", "yadash-webos-touchpad"]]) {
       await L.setHash(p, h); await L.sleep(3500);
       const cut = await L.waitFor(p, (tag) => {
         const bt = window.__deep(tag).map((el) => el.shadowRoot?.querySelector(".src button")).find((b) => b && b.getBoundingClientRect().width > 0);

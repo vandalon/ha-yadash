@@ -18,7 +18,9 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-TYPES = ("custom:webos-touchpad", "custom:atv-touchpad")
+LG = "custom:webos-touchpad"
+MANAGED_LG = "custom:yadash-webos-touchpad"
+TYPES = (LG, MANAGED_LG, "custom:atv-touchpad")
 MARK = "yadash_gen"
 REMOTE_ID = "yadash_remote_id"
 _FIXED = ("type", "entity", MARK, REMOTE_ID)
@@ -31,7 +33,8 @@ def remote_cards(node: Any, popup: str = ""):
         if node.get("type") in TYPES and isinstance(node.get("entity"), str):
             layout = node.get("view_layout")
             identity = str((layout.get("yadash_id") if isinstance(layout, dict) else None) or node.get("yadash_id") or node.get("card_id") or "")
-            yield node, (popup, node["type"], node["entity"], identity)
+            kind = LG if node["type"] == MANAGED_LG else node["type"]  # Keep the existing managed ID through the LG upgrade.
+            yield node, (popup, kind, node["entity"], identity)
         for key, value in node.items():
             if key != MARK:
                 yield from remote_cards(value, popup)

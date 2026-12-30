@@ -21,7 +21,7 @@ def _cards(o):
     cards = []
     def walk(x):
         if isinstance(x, dict):
-            if x.get("type") in ("custom:webos-touchpad", "custom:atv-touchpad"): cards.append(x)
+            if x.get("type") in ("custom:yadash-webos-touchpad", "custom:atv-touchpad"): cards.append(x)
             for v in x.values(): walk(v)
         elif isinstance(x, list):
             for v in x: walk(v)
