@@ -190,12 +190,20 @@ def compiled_templates(hass: HomeAssistant, res: dict[str, Any]) -> list[Any]:
 
 
 async def energy_prefs(hass: HomeAssistant) -> dict | None:
+    """Read Energy preferences with the compatibility view used by energy/get_prefs."""
     try:
         # importlib: energy must not be in after_dependencies, that would delay the whole setup at boot
-        async_get_manager = importlib.import_module("homeassistant.components.energy.data").async_get_manager
-        return (await async_get_manager(hass)).data
+        energy = importlib.import_module("homeassistant.components.energy.data")
+        prefs = (await energy.async_get_manager(hass)).data
     except Exception:  # noqa: BLE001 - energy not set up
         return None
+    if prefs is None or "sources" not in prefs:
+        return prefs
+    # Core 2027.1 stores normalized sources. Use the same per-source conversion as its WebSocket response.
+    return {**prefs, "energy_sources": [
+        legacy for source in prefs["sources"]
+        if (legacy := energy.source_to_legacy(source)) is not None
+    ]}
 
 
 async def frontend_urls(hass: HomeAssistant) -> list[str]:
@@ -634,7 +642,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _remove_stale_entities(hass, entry)   # needs the states of the sensors, which exist only after the start
     else: entry.async_on_unload(async_at_started(hass, _make_first(entry, mgr)))   # states of other integrations are incomplete now: the stored dashboard stays until Home Assistant has started
     entry.async_on_unload(_listen_registries(hass, mgr))
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    entry.async_on_unload(entry.add_update_listener(_listen_dashboard_options(entry)))
     if running and dict(entry.options) != mgr.gen_opts:   # options saved while this setup ran (no listener yet): generate again
         hass.async_create_task(mgr.async_regenerate())
 
@@ -661,7 +669,7 @@ def _make_first(entry: ConfigEntry, mgr: Manager):
     (not a reload of the entry: that built everything a second time)."""
     async def _first(hass: HomeAssistant) -> None:
         def current() -> bool:
-            return hass.data.get(DOMAIN, {}).get(entry.entry_id) is mgr and not hass.is_stopping
+            return not mgr.unloaded and hass.data.get(DOMAIN, {}).get(entry.entry_id) is mgr and not hass.is_stopping
         if not current(): return   # unloaded or replaced meanwhile
         await mgr.async_regenerate()
         if not current(): return
@@ -799,6 +807,22 @@ async def _reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
     busy.add(entry.entry_id)
     try: await hass.config_entries.async_reload(entry.entry_id)
     finally: busy.discard(entry.entry_id)
+
+
+def _listen_dashboard_options(entry: ConfigEntry):
+    """Regenerate for options and an explicit default request, not internal entry writes."""
+    options = entry.options
+    make_default = bool(entry.data.get("make_default"))
+
+    async def updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+        nonlocal options, make_default
+        requested_default = bool(entry.data.get("make_default"))
+        changed = options is not entry.options or (requested_default and not make_default)
+        options, make_default = entry.options, requested_default
+        if changed:
+            await _async_options_updated(hass, entry)
+
+    return updated
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:

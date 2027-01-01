@@ -70,11 +70,6 @@ class MaCommandError(HomeAssistantError):
     """The authorized server refused this particular command."""
 
 
-def ma_entry(hass: HomeAssistant):
-    entries = hass.config_entries.async_entries("music_assistant", include_disabled=False)
-    return entries[0] if len(entries) == 1 and entries[0].unique_id else None
-
-
 def own_ma_connection(hass: HomeAssistant) -> MaConnection | None:
     entries = own_subentries(hass, MA_SUBENTRY)
     if len(entries) != 1:
@@ -87,9 +82,10 @@ def own_ma_connection(hass: HomeAssistant) -> MaConnection | None:
 
 
 def _validate_own_server(hass: HomeAssistant, connection: MaConnection, entry_id: str | None = None) -> None:
-    entry = ma_entry(hass)
-    if (entry is None or entry.entry_id != connection.entry_id or entry.unique_id != connection.server_id
-            or entry_id and entry_id != connection.entry_id):
+    entries = hass.config_entries.async_entries("music_assistant", include_disabled=False)
+    if (entry_id and entry_id != connection.entry_id) or not any(
+        entry.entry_id == connection.entry_id and entry.unique_id == connection.server_id for entry in entries
+    ):
         raise MaUnavailable("The selected Music Assistant server no longer matches the YADASH connection")
 
 

@@ -322,10 +322,118 @@ def geo_css(person: str, geo: dict) -> str:
              json.dumps(place_css(".bubble-state", "@@")).replace("@@", '" + String(t).replace(/[\\\\"\\\\\\\\]/g, "") + "'))
 
 
+
+# The map and its time use the active tracker. A state update is labelled separately from a fix.
+PERSON_LOCATION_DETAILS = r"""
+.bubble-name-container { min-width: 0; }
+.yadash-person-location {
+    display: flex; flex: 0 1 auto; flex-direction: column; align-items: flex-end; align-self: center;
+    min-inline-size: 0; max-inline-size: 45%; margin-inline-end: 14px; white-space: nowrap;
+    color: var(--secondary-text-color); font-size: 12px; line-height: 16px;
+}
+.yadash-person-location-heading { display: flex; max-inline-size: 100%; gap: 4px; }
+.yadash-person-location-heading[hidden] { display: none; }
+.yadash-person-location-tracker { flex: none; font-size: 11px; }
+.yadash-person-location-source { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.yadash-person-location-unknown { display: flex; align-items: center; gap: 4px; }
+.yadash-person-location-unknown[hidden] { display: none; }
+.yadash-person-location-unknown ha-icon { --mdc-icon-size: 13px; }
+${(() => {
+    const person = hass.states[entity];
+    const pos = person?.attributes;
+    const id = pos?.source;
+    const source = typeof id === 'string' && id.startsWith('device_tracker.') ? hass.states[id] : null;
+    const fix = source?.attributes;
+    const ready = s => s && !['unknown', 'unavailable', ''].includes(s.state);
+    const coordinate = value => {
+        if (typeof value === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(value.trim())) return Number(value);
+        return Number.isFinite(value) ? value : NaN;
+    };
+    const lat = coordinate(pos?.latitude), lon = coordinate(pos?.longitude);
+    const positioned = ready(person) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    const matches = positioned && ready(source) &&
+        coordinate(fix.latitude) === lat && coordinate(fix.longitude) === lon;
+    const timestamp = raw => {
+        const value = typeof raw === 'string' ? raw.trim() : raw;
+        let time;
+        if (typeof value === 'number' || (typeof value === 'string' && /^\d+(\.\d+)?$/.test(value))) {
+            const epoch = Number(value);
+            time = epoch < 1e12 ? epoch * 1000 : epoch;
+        } else if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) {
+            time = Date.parse(value);
+        }
+        return time > 0 && time <= Date.now() ? time : null;
+    };
+    const owntracks = hass.entities?.[id]?.platform === 'owntracks';
+    const fixTime = matches && ((fix.integration === 'icloud3' && timestamp(fix.last_timestamp)) ||
+        timestamp(fix.location_timestamp) || (owntracks && timestamp(fix.update_timestamp)));
+    const time = fixTime || (matches && timestamp(source.last_updated));
+    const trackerTime = !!time && !fixTime;
+    const trackers = pos?.device_trackers;
+    const sourceName = matches && Array.isArray(trackers) && trackers.length > 1 &&
+        typeof fix.friendly_name === 'string' ? fix.friendly_name.trim() : '';
+    let details = card.querySelector('.yadash-person-location');
+    if (!positioned) { details?.remove(); return ''; }
+    if (!details) {
+        const name = card.querySelector('.bubble-name-container');
+        if (!name) return '';
+        details = document.createElement('div');
+        details.className = 'yadash-person-location';
+        const heading = document.createElement('div');
+        heading.className = 'yadash-person-location-heading';
+        const tracker = document.createElement('span');
+        tracker.className = 'yadash-person-location-tracker';
+        tracker.textContent = 'Tracker';
+        const device = document.createElement('span');
+        device.className = 'yadash-person-location-source';
+        heading.append(tracker, device);
+        const unknown = document.createElement('span');
+        unknown.className = 'yadash-person-location-unknown';
+        const clock = document.createElement('ha-icon');
+        clock.setAttribute('icon', 'mdi:clock-outline');
+        clock.setAttribute('aria-hidden', 'true');
+        unknown.append(clock, document.createElement('span'));
+        details.append(heading, unknown);
+        name.after(details);
+        onTeardown(() => details.remove());
+    }
+    const heading = details.firstElementChild;
+    heading.hidden = !trackerTime && !sourceName;
+    const [tracker, device] = heading.children;
+    tracker.hidden = !trackerTime;
+    const trackerTitle = trackerTime ? 'Tracker · ' + (hass.localize?.('ui.dialogs.more_info_control.last_updated') || 'Last updated') : '';
+    tracker.title = trackerTitle;
+    device.hidden = !sourceName;
+    if (device.textContent !== sourceName) device.title = device.textContent = sourceName;
+    const unknown = details.children[1];
+    unknown.hidden = !!time;
+    let age = details.querySelector('.yadash-person-location-age');
+    if (!time) {
+        const text = hass.localize?.('state.default.unknown') || 'Unknown';
+        if (unknown.lastElementChild.textContent !== text) unknown.lastElementChild.textContent = text;
+        age?.remove();
+        return '';
+    }
+    if (!age) {
+        age = document.createElement('ha-relative-time');
+        age.className = 'yadash-person-location-age';
+        age.format = 'narrow';
+        details.append(age);
+    }
+    age.title = trackerTitle;
+    if (age.datetime?.getTime() !== time) age.datetime = new Date(time);
+    return '';
+})()}
+"""
+
 def from_person(p: dict, geo: dict | None = None) -> dict:
     """A Mushroom person card -> a Bubble button with the person's picture and state."""
     c = button(p.get("entity"), None, None, "state", None, p.get("tap_action"), p.get("hold_action"), p.get("double_tap_action"), picture=True)
     if geo and p.get("entity") in geo: c["styles"] += geo_css(p["entity"], geo[p["entity"]])   # owner 2026-12-15: where an away person is
+    if p.get("location_details"):
+        c["styles"] += PERSON_LOCATION_DETAILS
+        if p["location_details"] == "map":
+            c["styles"] += "\n@media (orientation: landscape) { .yadash-person-location { display: none; } }\n"
     _hide_infos(p, c)
     for k, v in p.items():
         if k in ("grid_options", "visibility") or k.startswith("_") or k.startswith("yadash"): c[k] = copy.deepcopy(v)

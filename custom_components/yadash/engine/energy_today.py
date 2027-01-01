@@ -22,9 +22,22 @@ def _unit_factor(unit: str | None) -> float:
     return 1.0
 
 
+def grid_export_flows(source: dict) -> list[dict]:
+    """Read old flow_to lists and unified grid sources with separate export tariffs."""
+    if flows := source.get("flow_to"):
+        return flows
+    if not source.get("stat_energy_to"):
+        return []
+    return [{
+        "stat_energy_to": source["stat_energy_to"],
+        "stat_compensation": source.get("stat_compensation"),
+        "entity_energy_price": source.get("entity_energy_price_export"),
+        "number_energy_price": source.get("number_energy_price_export"),
+    }]
+
+
 def plan(prefs: dict | None) -> dict[str, list[dict]]:
-    """The sources: {"import": [...], "export": [...], "gas": [...]}. Each item: energy (statistic id), cost (stat_cost / stat_compensation),
-    price (entity), fixed (number price). Old preferences (the grid source itself holds stat_energy_from) and the new flow_from / flow_to lists both work."""
+    """Collect every grid import, grid export and gas meter with its own cost statistic and tariff."""
     out: dict[str, list[dict]] = {"import": [], "export": [], "gas": []}
     for s in (prefs or {}).get("energy_sources", []) or []:
         t = s.get("type")
@@ -32,7 +45,7 @@ def plan(prefs: dict | None) -> dict[str, list[dict]]:
             for f in (s.get("flow_from") or ([s] if s.get("stat_energy_from") else [])):
                 if f and f.get("stat_energy_from"):
                     out["import"].append({"energy": f["stat_energy_from"], "cost": f.get("stat_cost"), "price": f.get("entity_energy_price"), "fixed": f.get("number_energy_price")})
-            for f in (s.get("flow_to") or ([s] if s.get("stat_energy_to") else [])):
+            for f in grid_export_flows(s):
                 if f and f.get("stat_energy_to"):
                     out["export"].append({"energy": f["stat_energy_to"], "cost": f.get("stat_compensation"), "price": f.get("entity_energy_price"), "fixed": f.get("number_energy_price")})
         elif t == "gas" and s.get("stat_energy_from"):

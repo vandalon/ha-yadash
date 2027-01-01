@@ -146,7 +146,9 @@ def test_simultaneous_preference_writes_compare_and_commit_per_user(monkeypatch)
                        "second": {"sonos_favorites": {"list": "Playlists"}}}
 
 
-@pytest.mark.parametrize("outcome", ["spotify", "denied", "lost_reply", "wrong_entry", "multiple", "redirect", "missing"])
+@pytest.mark.parametrize("outcome", [
+    "spotify", "denied", "lost_reply", "wrong_entry", "multiple", "other_server", "redirect", "missing",
+])
 def test_operator_music_assistant_connection_never_borrows_core_credentials(monkeypatch, outcome):
     import asyncio
     from dataclasses import asdict
@@ -170,10 +172,14 @@ def test_operator_music_assistant_connection_never_borrows_core_credentials(monk
         def runtime_data(self):
             pytest.fail("The YADASH connection accessed the Core client")
 
-    entries = [Entry()] * (2 if outcome == "multiple" else 1)
+    class OtherEntry(Entry):
+        entry_id = "other"
+        unique_id = "other-server"
+
+    entries = [OtherEntry(), Entry()] if outcome in ("multiple", "other_server") else [Entry()]
     args = {"search_query": "Underworld", "providers": ["library", "spotify"], "media_types": ["artist"]}
     command = "music/search"
-    entry_id = "wrong" if outcome == "wrong_entry" else "chosen"
+    entry_id = {"wrong_entry": "wrong", "other_server": "other"}.get(outcome, "chosen")
     payload = {"artists": [{"uri": "spotify://artist/chosen"}]}
     status = {"denied": 403, "redirect": 307}.get(outcome, 200)
     post = MagicMock()
@@ -191,14 +197,14 @@ def test_operator_music_assistant_connection_never_borrows_core_credentials(monk
     hass = NS(data={} if outcome == "missing" else {connections["OWNER"]: owner},
               config_entries=NS(async_entries=lambda *args, **kwargs: entries), services=MagicMock())
     assert "synthetic-token" not in repr(candidate)
-    if outcome == "spotify":
+    if outcome in ("spotify", "multiple"):
         assert asyncio.run(api.ma_call(hass, command, args, entry_id)) == payload
     else:
         with pytest.raises((api.MaUnavailable, api.MaCommandError)) as error:
             asyncio.run(api.ma_call(hass, command, args, entry_id))
         assert "synthetic-token" not in str(error.value)
     hass.services.async_call.assert_not_called()
-    if outcome in ("wrong_entry", "multiple", "missing"):
+    if outcome in ("wrong_entry", "other_server", "missing"):
         post.assert_not_called()
         check_server.assert_not_awaited()
     else:

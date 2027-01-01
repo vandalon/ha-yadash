@@ -23,7 +23,13 @@
       },
       "wiz_summary": {
         "title": "Summary",
-        "description": "These settings are used to create the dashboard.\n\n{summary}"
+        "description": "These settings are used to create the dashboard.\n\n{summary}{ma_setup}",
+        "data": {
+          "sonos_speakers": "Sonos speakers for queue transfers"
+        },
+        "data_description": {
+          "sonos_speakers": "Choose which detected speakers YADASH may connect. Home Assistant already knows their addresses."
+        }
       },
       "cards_pick": {
         "title": "Custom cards",
@@ -70,9 +76,13 @@
       },
       "default_dashboard": {
         "title": "Default dashboard",
-        "description": "Home Assistant opens the default dashboard first. You can change this later in Settings, then Dashboards.",
+        "description": "Home Assistant opens the default dashboard first. You can change this later in Settings, then Dashboards.{ma_setup}",
         "data": {
-          "make_default": "Make YADASH the default dashboard"
+          "make_default": "Make YADASH the default dashboard",
+          "sonos_speakers": "Sonos speakers for queue transfers"
+        },
+        "data_description": {
+          "sonos_speakers": "Choose which detected speakers YADASH may connect. Home Assistant already knows their addresses."
         }
       },
       "quick_cards": {
@@ -95,7 +105,7 @@
       "install": "Installing {cards}. This can take a minute."
     },
     "create_entry": {
-      "created": "Dashboard created with {rooms} room(s). Find it in the sidebar. To change it, open it and tap the gear at the bottom right.{hint}\n\nSome cards load only after a full page reload. {open_link} to load them all. Or reload this page yourself. On a computer, press Ctrl+Shift+R (Mac: Cmd+Shift+R). In the Home Assistant app, pull down on the page, or close and open the app again."
+      "created": "Dashboard created with {rooms} room(s). Find it in the sidebar. To change it, open it and tap the gear at the bottom right.{hint}\n\nSome cards load only after a full page reload. {open_link} to load them all. Or reload this page yourself. On a computer, press Ctrl+Shift+R (Mac: Cmd+Shift+R). In the Home Assistant app, pull down on the page, or close and open the app again.{ma_setup_link}"
     }
   },
   "options": {
@@ -248,7 +258,13 @@
       },
       "wiz_summary": {
         "title": "Summary",
-        "description": "These settings are used to create the dashboard.\n\n{summary}\n\nAfter you submit, some cards load only after a full page reload. On a computer, press Ctrl+Shift+R (Mac: Cmd+Shift+R). In the Home Assistant app, pull down on the page, or close and open the app again."
+        "description": "These settings are used to create the dashboard.\n\n{summary}{ma_setup}\n\nAfter you submit, some cards load only after a full page reload. On a computer, press Ctrl+Shift+R (Mac: Cmd+Shift+R). In the Home Assistant app, pull down on the page, or close and open the app again.",
+        "data": {
+          "sonos_speakers": "Sonos speakers for queue transfers"
+        },
+        "data_description": {
+          "sonos_speakers": "Choose which detected speakers YADASH may connect. Home Assistant already knows their addresses."
+        }
       },
       "room": {
         "title": "Room: {room}",
@@ -684,7 +700,7 @@
       },
       "default_dashboard": {
         "title": "Default dashboard",
-        "description": "Home Assistant opens the default dashboard first. You can change this later in Settings, then Dashboards.",
+        "description": "Home Assistant opens the default dashboard first. You can change this later in Settings, then Dashboards.{ma_setup}",
         "data": {
           "make_default": "Make YADASH the default dashboard"
         }
@@ -707,27 +723,27 @@
   "issues": {
     "music_assistant_connection_missing": {
       "title": "Connect Music Assistant",
-      "description": "Open Settings → Devices & services → YADASH and add a Music Assistant connection. Use a dedicated token from your Music Assistant account."
+      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Add a Music Assistant connection using a dedicated token from your Music Assistant account.\n\n[Music Assistant setup](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#music-assistant) · [Upgrade guide](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#upgrading-an-existing-setup)"
     },
     "music_assistant_connection_failed": {
       "title": "Check Music Assistant setup",
-      "description": "Open Settings → Devices & services → YADASH and reconfigure Music Assistant. Check the server address, access token, account and provider permissions."
+      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Reconfigure Music Assistant. Check the server address, access token, account and provider permissions.\n\n[Music Assistant setup](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#music-assistant) · [Upgrade guide](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#upgrading-an-existing-setup)"
     },
     "sonos_connection_missing": {
       "title": "Connect a Sonos speaker",
-      "description": "Open Settings → Devices & services → YADASH and add a Sonos speaker connection for each player that leads a queue transfer."
+      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Add a Sonos speaker connection for each player that leads a queue transfer.\n\n[Sonos setup](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#native-sonos) · [Upgrade guide](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#upgrading-an-existing-setup)"
     },
     "sonos_connection_failed": {
       "title": "Check Sonos speaker setup",
-      "description": "Open Settings → Devices & services → YADASH and check the connection for the speaker leading the transfer. Verify its LAN address and group."
+      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Check the connection for the speaker leading the transfer. Verify its LAN address and group.\n\n[Sonos setup](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#native-sonos) · [Upgrade guide](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#upgrading-an-existing-setup)"
     },
     "stale_card_entries": {
       "title": "YADASH: old card entries",
-      "description": "These standalone card integrations still have entries, but their files are missing. YADASH uses its bundled cards where needed.\n\n{entries}\n\nTo clean up, review and remove these entries in **Settings → Devices & services → Integrations**. Restart Home Assistant to clear this notice."
+      "description": "These standalone card integrations still have entries, but their files are missing. YADASH uses its bundled cards where needed.\n\n{entries}\n\nReview and remove these entries in [Devices & services](/config/integrations/dashboard). Restart Home Assistant to clear this notice."
     },
     "missing_cards": {
       "title": "YADASH: cards not set up",
-      "description": "The dashboard uses cards from integrations that are not set up: {list}. Add them in Settings, Devices and services."
+      "description": "The dashboard uses cards from integrations that are not set up: {list}. Add them in [Devices & services](/config/integrations/dashboard)."
     },
     "missing_hacs_cards": {
       "title": "YADASH: custom cards missing",
@@ -735,14 +751,14 @@
         "step": {
           "cards_pick": {
             "title": "Custom cards",
-            "description": "{intro}\n\n{links}",
+            "description": "{intro}\n\n{links}\n\n[Open dashboard resources](/config/lovelace/resources).",
             "data": {
               "cards": "Cards to install"
             }
           },
           "cards_done": {
             "title": "Custom cards",
-            "description": "{result}\n\n{reload}"
+            "description": "{result}\n\n{reload}\n\n[Open dashboard resources](/config/lovelace/resources)."
           }
         },
         "progress": {
@@ -752,7 +768,7 @@
     },
     "dashboard_not_saved": {
       "title": "YADASH: dashboard not saved",
-      "description": "YADASH created the dashboard but could not store it. This can happen after a Home Assistant update. The dashboard stays as it was. The details are in Settings, System, Logs: search for YADASH."
+      "description": "YADASH created the dashboard but could not store it. This can happen after a Home Assistant update. The dashboard stays as it was. [Open Home Assistant logs for YADASH](/config/logs?filter=yadash)."
     }
   },
   "services": {
@@ -903,6 +919,7 @@
           "title": "Connect Music Assistant",
           "description": "Create a dedicated access token in Music Assistant. Use an account that can access the intended players and music providers.",
           "data": {
+            "server": "Music Assistant integration",
             "url": "Music Assistant server URL",
             "username": "Music Assistant username",
             "token": "Dedicated access token",
@@ -914,6 +931,7 @@
           "title": "Update Music Assistant",
           "description": "Enter a token for the selected account. The saved connection stays active if this verification fails.",
           "data": {
+            "server": "Music Assistant integration",
             "url": "Music Assistant server URL",
             "username": "Music Assistant username",
             "token": "Dedicated access token",
@@ -924,10 +942,11 @@
       },
       "error": {
         "transfer_active": "Wait for the current queue transfer to finish and try again.",
-        "no_server": "Set up one enabled Music Assistant integration in Home Assistant first.",
+        "no_server": "Set up Music Assistant in Home Assistant and enable an available Music Assistant player.",
         "invalid_settings": "Check the server URL, username, token and stream port.",
         "identity_or_access": "The server, account, player or music provider could not be verified. Check the URL, token, username and provider access.",
-        "cannot_connect": "Could not connect to Music Assistant. Check its address and availability."
+        "cannot_connect": "Could not connect to Music Assistant. Check its address and availability.",
+        "invalid_server": "Choose an available Music Assistant integration."
       },
       "abort": {
         "unavailable": "The bundled Sonos cards must be active. Disable the older standalone Sonos Cards integration and restart Home Assistant before setting up these connections.",
@@ -945,24 +964,35 @@
       "step": {
         "user": {
           "title": "Connect a Sonos speaker",
-          "description": "Choose the native Sonos media player and enter its reserved LAN address.",
+          "description": "For queue transfers, choose the native Sonos media player that will lead the group. Leave the address blank to use the one Home Assistant found.",
           "data": {
             "entity_id": "Native Sonos media player",
             "address": "Sonos IPv4 address"
+          },
+          "data_description": {
+            "address": "Optional if Home Assistant knows this speaker’s local address."
           }
         },
         "reconfigure": {
           "title": "Update Sonos speaker",
-          "description": "Enter the speaker’s current LAN address. The saved address stays active if verification fails.",
+          "description": "Use the address found by Home Assistant or enter the speaker’s current local address. The saved address stays active if verification fails.",
           "data": {
             "address": "Sonos IPv4 address"
+          },
+          "data_description": {
+            "address": "Optional if Home Assistant knows this speaker’s local address."
           }
         }
       },
       "error": {
         "transfer_active": "Wait for the current queue transfer to finish and try again.",
-        "invalid_target": "Choose a registered Sonos speaker and its private IPv4 address. The address must be unique.",
-        "cannot_connect": "Could not verify this speaker or read its queue at the supplied address."
+        "cannot_connect": "Could not verify the speaker or read its queue. Check that the speaker is reachable from Home Assistant on port 1400.",
+        "invalid_speaker": "Choose an enabled media player from the Home Assistant Sonos integration.",
+        "invalid_uid": "Home Assistant has an unexpected device ID for this player. Check the speaker in the Sonos integration, then try again.",
+        "invalid_address": "Enter the speaker’s private IPv4 address without a port, for example 192.168.1.20.",
+        "duplicate_address": "This address is already assigned to another YADASH Sonos speaker. Reconfigure that connection or check the selected speaker’s address.",
+        "identity_mismatch": "The speaker at this address did not identify itself as the selected Sonos player. Check the player and address in the Sonos app.",
+        "address_not_found": "Home Assistant did not provide a local address for this speaker. Enter its private IPv4 address from the Sonos app."
       },
       "abort": {
         "unavailable": "The bundled Sonos cards must be active. Disable the older standalone Sonos Cards integration and restart Home Assistant before setting up these connections.",

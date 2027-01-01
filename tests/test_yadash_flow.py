@@ -28,13 +28,17 @@ class _FH:
     def async_show_menu(self, step_id, menu_options, description_placeholders=None): return {"type": "menu", "step_id": step_id, "menu": menu_options}
     def async_show_progress(self, **kw): return {"type": "progress"}
     def async_show_progress_done(self, next_step_id): return {"type": "progress_done", "next": next_step_id}
-    def async_create_entry(self, title=None, data=None, options=None, description=None, description_placeholders=None): return {"type": "create_entry", "data": data, "options": options, "description": description, "placeholders": description_placeholders}
+    def async_create_entry(self, title=None, data=None, options=None, description=None, description_placeholders=None, subentries=None): return {"type": "create_entry", "data": data, "options": options, "description": description, "placeholders": description_placeholders, "subentries": subentries}
     def async_abort(self, reason): return {"type": "abort", "reason": reason}
     def _async_current_entries(self): return []
 
 
 class _CF(_FH):
     def __init_subclass__(cls, domain=None, **kw): super().__init_subclass__(**kw)
+
+class _OF(_FH):
+    pass
+
 
 
 def _load():
@@ -46,11 +50,20 @@ def _load():
     sel.NumberSelectorMode = types.SimpleNamespace(BOX="box", SLIDER="slider"); sel.SelectSelectorMode = types.SimpleNamespace(DROPDOWN="dropdown", LIST="list")
     saved = {k: sys.modules.get(k) for k in ("homeassistant", "homeassistant.helpers", "homeassistant.helpers.selector", "homeassistant.config_entries", "homeassistant.core")}
     _mod("homeassistant"); _mod("homeassistant.helpers", selector=sel); sys.modules["homeassistant.helpers.selector"] = sel
-    _mod("homeassistant.config_entries", ConfigEntry=object, ConfigFlow=_CF, ConfigFlowResult=dict, OptionsFlow=_FH)
+    _mod("homeassistant.config_entries", ConfigEntry=object, ConfigFlow=_CF, ConfigFlowResult=dict, OptionsFlow=_OF)
     _mod("homeassistant.core", callback=lambda f: f, Context=lambda **kw: kw, HomeAssistant=object)
     async def energy(h): return None
     async def missing(h, P=None, config=None): return []
+    async def verify_sonos(hass, candidates, entry): return []
     pkg = _mod("hdflow", energy_prefs=energy, missing_cards=missing); pkg.__path__ = [str(D)]
+    _mod("hdflow.cards.sonos_cards.connections", OWNER="yadash_sonos_owner")
+    _mod("hdflow.cards.sonos_cards.setup_discovery",
+         YADASH_SETTINGS="/config/integrations/integration/yadash",
+         music_assistant_setup_description=lambda *args, **kw: "",
+         sonos_setup_candidates=lambda hass, entry: [], sonos_player_name=lambda hass, player: player.entity_id,
+         async_verify_sonos_candidates=verify_sonos)
+    _mod("hdflow.cards.sonos_cards.sonos_setup", SETUP_DATA="sonos_setup",
+         selected_setup_data=lambda chosen, verified: {"mode": "selected", "history": {}})
     for n in ("const", "engine", "cards_install", "config_flow"):
         path = D / ("engine/__init__.py" if n == "engine" else n + ".py")
         spec = importlib.util.spec_from_file_location("hdflow." + n, path, submodule_search_locations=[str(D / "engine")] if n == "engine" else None)
@@ -62,7 +75,8 @@ def _hass():
     async def users(): return [types.SimpleNamespace(id="u1", name="Alex", system_generated=False, is_active=True)]
     async def job(f, *a): return f(*a)
     return types.SimpleNamespace(auth=types.SimpleNamespace(async_get_users=users), data={"frontend_themes": {}}, async_add_executor_job=job,
-                                 config_entries=types.SimpleNamespace(async_entries=lambda d: []))
+                                 config=types.SimpleNamespace(components=set()),
+                                 config_entries=types.SimpleNamespace(async_entries=lambda d, **kw: []))
 
 
 def _values(form):
@@ -412,13 +426,16 @@ def test_web_address_needs_a_dash():
 
 def test_a_dashboard_without_rooms_says_what_to_do():
     cf = _load()
+    async def keep_result(result):
+        return result
+
     async def go():
         c = cf.YadashConfigFlow(); c.hass = _hass()
         c.snap = {"states": {}, "entities": [], "devices": [], "areas": [], "floors": []}
-        kw = await c._finish(lambda kw: kw)
+        kw = await c._finish(keep_result)
         assert kw["description_placeholders"]["rooms"] == "0" and "Areas, labels & zones" in kw["description_placeholders"]["hint"]
         c.snap = __import__("test_yadash").snap()
-        kw = await c._finish(lambda kw: kw)
+        kw = await c._finish(keep_result)
         assert kw["description_placeholders"]["hint"] == ""
     asyncio.run(go())
 

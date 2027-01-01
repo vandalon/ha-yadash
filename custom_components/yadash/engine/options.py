@@ -357,15 +357,18 @@ def room_groups(snap, o) -> list[dict]:
 def energy_power(energy: dict | None) -> dict:
     """Power section defaults from the Energy dashboard preferences (energy/get_prefs). Home power is not here: the
     generator derives it from grid, solar and battery power when it is not set."""
+    from .energy_today import ENTITY, grid_export_flows, has_sources
+
     out: dict[str, Any] = {}
-    for s in (energy or {}).get("energy_sources", []):
+    for s in (energy or {}).get("energy_sources") or []:
         t = s.get("type")
         if t == "grid":
-            ff = (s.get("flow_from") or [s])[0] or {}; ft = (s.get("flow_to") or [{}])[0] or {}   # new format: flow_from / flow_to lists; old: the source itself
+            ff = (s.get("flow_from") or [s])[0] or {}
+            ft = next(iter(grid_export_flows(s)), None) or {}
             for k, v in (("grid_import_total", ff.get("stat_energy_from")), ("grid_cost_total", ff.get("stat_cost")), ("price_fixed", ff.get("number_energy_price")),
                          ("grid_export_total", ft.get("stat_energy_to")), ("grid_comp_total", ft.get("stat_compensation")), ("export_price", ft.get("entity_energy_price")),
                          ("export_price_fixed", ft.get("number_energy_price"))):
-                if v: out.setdefault(k, v)
+                if v is not None and v != "": out.setdefault(k, v)
             if ff.get("entity_energy_price"): out.setdefault("price", ff["entity_energy_price"])
             pc = s.get("power_config") or {}
             inverted = pc.get("stat_rate_inverted") if not (pc.get("stat_rate_from") or pc.get("stat_rate_to") or pc.get("stat_rate")) else None
@@ -392,10 +395,9 @@ def energy_power(energy: dict | None) -> dict:
         elif t == "gas":
             if s.get("entity_energy_price"): out.setdefault("gas_price", s["entity_energy_price"])
             if s.get("stat_energy_from") and s["stat_energy_from"] not in out.setdefault("usage_gas", []): out["usage_gas"].append(s["stat_energy_from"])   # the gas meter(s): the use per day on the gas price graph
-    from .energy_today import ENTITY, has_sources
     hs = has_sources(energy)
     if hs["grid"] or hs["gas"]: out["energy_today"] = ENTITY; out["energy_today_has"] = [k for k, v in hs.items() if v]   # today's cost of ALL sources: the one sensor the integration keeps (sensor.py)
-    return {k: v for k, v in out.items() if v}
+    return out
 
 
 def battery_power(snap: dict, pw: dict) -> dict:
@@ -472,7 +474,11 @@ def _resolve(snap: dict[str, Any], opts: dict[str, Any] | None, energy: dict | N
     H = copy.deepcopy(effective_home(snap, o.get("home")))
     if "people" not in H: H["people"] = sorted(e for e in st if e.startswith("person."))
     if "weather" not in H: H["weather"] = default_weather(st)
-    pw = energy_power(energy); pw.update(daily_meters(st, pw)); pw.update({k: v if isinstance(v, bool) else (v or None) for k, v in (H.get("power") or {}).items() if v is not None})   # "" = none on purpose (the Energy dashboard sensor is not used)
+    pw = energy_power(energy)
+    pw.update(daily_meters(st, pw))
+    # An empty string clears an automatic default. Zero tariffs and false switches are explicit values.
+    pw.update({k: v if isinstance(v, (bool, int, float)) else (v or None)
+               for k, v in (H.get("power") or {}).items() if v is not None})
     pw.update({k: v for k, v in battery_power(snap, pw).items() if (H.get("power") or {}).get(k) != ""})   # a sensor cleared on purpose stays none
     H["power"] = pw
     for sec in H.get("hidden") or []:   # Home sections switched off in edit mode (Show on the dashboard)

@@ -333,6 +333,8 @@ If both EV Smart Charging and SEM can serve a car, its pop-up has an **EVSC | SE
 
 The People pop-up shows where each person is. For a person who is away, YADASH shows the town when a tracker gives it (the Companion app, or a town or address attribute of another tracker such as iCloud3 or Life360). Else it shows the distance from home. The setting **Look up the town online** in the People pop-up is off by default. When it is on and no tracker gives a town, YADASH sends the position to OpenStreetMap and shows the town. It asks again only after a move of more than 500 m, and at most once per 5 minutes per person.
 
+The People overview and the individual map show the age of the location from the active tracker. The label **Tracker** means YADASH used the tracker's last Home Assistant update because a GPS fix time was unavailable. The active device name appears when a person has more than one linked tracker.
+
 ## Services
 
 - `yadash.regenerate` builds the dashboard again.

@@ -107,29 +107,36 @@ async def async_setup_server(hass: HomeAssistant) -> None:
 
 
 def async_attach_connections(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    from .sonos_setup import async_setup_sonos_backfill
+
     hass.data[OWNER] = entry
     _update_issues(hass)
+    async_setup_sonos_backfill(hass, entry)
 
 
 def _update_issues(hass: HomeAssistant) -> None:
     has_ma = bool(hass.config_entries.async_entries("music_assistant", include_disabled=False))
     if has_ma and not own_subentries(hass, MA_SUBENTRY):
         connection_issue(hass, MA_SUBENTRY, "missing")
-    if has_ma and hass.config_entries.async_entries("sonos", include_disabled=False) and not own_subentries(hass, SONOS_SUBENTRY):
-        connection_issue(hass, SONOS_SUBENTRY, "missing")
 
 
 async def async_connections_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if hass.data.get(OWNER) is entry:
         from ... import MA_APPLE_KEY
+        from .sonos_setup import async_sonos_connections_changed
+
         hass.data.pop(MA_APPLE_KEY, None)
         _update_issues(hass)
+        async_sonos_connections_changed(hass, entry)
 
 
 def async_detach_connections(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if hass.data.get(OWNER) is entry:
         from ... import MA_APPLE_KEY
+        from .sonos_setup import AUTO_ISSUE
+
         clear_connection_issues(hass)
+        connection_issue(hass, SONOS_SUBENTRY, issue_id=AUTO_ISSUE)
         hass.data.pop(OWNER)
         hass.data.pop(MA_APPLE_KEY, None)
 

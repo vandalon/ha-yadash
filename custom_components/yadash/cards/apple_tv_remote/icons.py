@@ -1,8 +1,8 @@
 """App icons for the card's tiles: the real icon of App Store apps, looked up by bundle ID in Apple's public App Store lookup.
 
-Only a link to Apple's image server is handed to the card (nothing is stored or copied). Apple's own tvOS apps are not listed under their
-tvOS bundle IDs, but several have an iPhone version in the store (APPLE_IOS): their (square) iPhone icon is used. The rest of Apple's apps get
-the card's own tile. Results (also misses) are kept in memory for the rest of the Home Assistant run."""
+An exact bundle ID can also be listed outside the tvOS catalog. The backend stores the artwork
+locally so the card can use it without contacting Apple.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -42,15 +42,25 @@ async def lookup_icons(session, bundle_ids: list[str], country: str, cache: dict
         async with sem:
             try:
                 ios = APPLE_IOS.get(bid)
-                params = {"bundleId": ios, "country": country} if ios else {"bundleId": bid, "entity": "tvSoftware", "country": country}
-                async with session.get(LOOKUP, params=params, timeout=10) as resp:
-                    if resp.status != 200:
+                requested_id = ios or bid
+                params = {"bundleId": requested_id, "country": country}
+                queries = (params,) if ios else ({**params, "entity": "tvSoftware"}, params)
+                for query in queries:
+                    async with session.get(LOOKUP, params=query, timeout=10) as resp:
+                        if resp.status != 200:
+                            return
+                        data: Any = await resp.json(content_type=None)
+                    if not isinstance(data, dict) or not isinstance(data.get("results"), list):
                         return
-                    data: Any = await resp.json(content_type=None)
-                if not isinstance(data, dict) or not isinstance(data.get("results"), list):
-                    return
-                res = (data or {}).get("results") or []
-                cache[bid] = icon_url(res[0], SQUARE_SIZE if ios else ICON_SIZE) if res else None
+                    for result in data["results"]:
+                        bundle_id = result.get("bundleId") if isinstance(result, dict) else None
+                        if not isinstance(bundle_id, str) or bundle_id.lower() != requested_id.lower():
+                            continue
+                        url = icon_url(result, SQUARE_SIZE if ios else ICON_SIZE)
+                        if url:
+                            cache[bid] = url
+                            return
+                cache[bid] = None
             except Exception as err:   # no network, Apple busy: no icon this time, try again next run
                 _LOGGER.debug("icon lookup %s failed: %s", bid, err)
 
@@ -59,7 +69,7 @@ async def lookup_icons(session, bundle_ids: list[str], country: str, cache: dict
 
 
 # Local copies: the icons are kept on the Home Assistant server (config/apple_tv_remote_icons, outside any repository) and served from there,
-# so phones do not fetch them from Apple and a restart needs no new lookup. index.json remembers bundle ID -> file (or none).
+# so phones do not fetch them from Apple and a restart needs no new lookup. index.json remembers bundle ID -> file (or none during this run).
 ICON_DIR = "apple_tv_remote_icons"
 ICON_URL = "/apple_tv_remote/icons"
 
@@ -79,7 +89,8 @@ def load_index(folder: str) -> dict[str, str | None]:
         with open(os.path.join(folder, "index.json"), encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict): return {}
-        return {k: v for k, v in data.items() if v is None or (isinstance(v, str) and os.path.isfile(os.path.join(folder, v)))}
+        # Recheck misses once after a Core restart. They may predate the wider exact-ID lookup.
+        return {k: v for k, v in data.items() if isinstance(v, str) and os.path.isfile(os.path.join(folder, v))}
     except (OSError, ValueError):
         return {}
 

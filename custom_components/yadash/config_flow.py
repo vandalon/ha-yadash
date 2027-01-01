@@ -1424,16 +1424,54 @@ class _Base(CardsFlowMixin):
             self.to_summary = False
             return self.async_show_menu(step_id="wiz_failed", menu_options=["wiz_basics", "wiz_force"], description_placeholders={"reason": why})
         hint = "\n\n" + area_warning(self._snap()) if not n else ""   # no rooms: say why and what to do (else the page only says "0 rooms")
-        return done({"description": "created", "description_placeholders": {"rooms": str(n), "hint": hint, "open_link": f'<a href="/{self._sec("general").get("url_path") or GENERAL["url_path"]}" target="_blank">Open the dashboard in a new tab</a>'}} if not getattr(self, "force", False) else {})
+        return await done({"description": "created", "description_placeholders": {"rooms": str(n), "hint": hint, "open_link": f'<a href="/{self._sec("general").get("url_path") or GENERAL["url_path"]}" target="_blank">Open the dashboard in a new tab</a>'}} if not getattr(self, "force", False) else {})
+
+    _sonos_offered: tuple = ()
+    _sonos_chosen: tuple = ()
+
+    def _media_setup_fields(self):
+        from .cards.sonos_cards.connections import OWNER as SONOS_OWNER
+        from .cards.sonos_cards.setup_discovery import (
+            music_assistant_setup_description, sonos_player_name, sonos_setup_candidates,
+        )
+
+        installed = isinstance(self, OptionsFlow)
+        entry = self.config_entry if installed else None
+        if installed:
+            owns_sonos = self.hass.data.get(SONOS_OWNER) is entry
+        else:
+            owns_sonos = ("sonos_cards" not in self.hass.config.components and not self.hass.data.get("sonos_cards")
+                          and not self.hass.config_entries.async_entries("sonos_cards", include_disabled=False))
+        self._sonos_offered = sonos_setup_candidates(self.hass, entry) if owns_sonos else []
+        fields = {}
+        if self._sonos_offered:
+            choices = [{"value": player.entity_id, "label": sonos_player_name(self.hass, player)}
+                       for player, _ in self._sonos_offered]
+            fields[vol.Optional("sonos_speakers", default=[])] = sel.SelectSelector(sel.SelectSelectorConfig(
+                options=choices, multiple=True, mode=sel.SelectSelectorMode.LIST,
+            ))
+        return fields, music_assistant_setup_description(self.hass, installed=installed)
+
+    def _choose_sonos(self, user_input):
+        selected = set(user_input.get("sonos_speakers") or ())
+        self._sonos_chosen = tuple(candidate for candidate in self._sonos_offered if candidate[0].entity_id in selected)
 
     make_default: bool | None = None
     default_then_summary = False
 
     async def async_step_default_dashboard(self, user_input=None):   # the last question of the setup (new, and run again): never set without a yes
         if user_input is None:
-            return self.async_show_form(step_id="default_dashboard", data_schema=vol.Schema({vol.Required("make_default", default=False): bool}),
+            fields = {vol.Required("make_default", default=False): bool}
+            ma_help = ""
+            if isinstance(self, ConfigFlow) and not self.default_then_summary:
+                speaker_fields, ma_help = self._media_setup_fields()
+                fields.update(speaker_fields)
+            return self.async_show_form(step_id="default_dashboard", data_schema=vol.Schema(fields),
+                                        description_placeholders={"ma_setup": ma_help},
                                         last_step=False if self.default_then_summary else None)
         self.make_default = bool(user_input.get("make_default"))
+        if isinstance(self, ConfigFlow) and not self.default_then_summary:
+            self._choose_sonos(user_input)
         if self.default_then_summary:
             self.default_then_summary = False
             return await self.async_step_wiz_summary()
@@ -1553,7 +1591,9 @@ class _Base(CardsFlowMixin):
     cards_offered = False
 
     async def async_step_wiz_summary(self, user_input=None):   # the end of the wizard: no choices, Submit creates the dashboard
-        if user_input is not None: return await self.async_step_wiz_finish()
+        if user_input is not None:
+            self._choose_sonos(user_input)
+            return await self.async_step_wiz_finish()
         if await self._needs_default_question():
             self.default_then_summary = True
             return await self.async_step_default_dashboard()
@@ -1562,7 +1602,8 @@ class _Base(CardsFlowMixin):
         if self.cards_missing and not self.cards_offered:   # a page of its own before the summary
             self.cards_offered = True
             return await self.async_step_cards_pick()
-        return self._form("wiz_summary", {}, placeholders=self._step(3, summary=summary), last_step=True)
+        fields, ma_help = self._media_setup_fields()
+        return self._form("wiz_summary", fields, placeholders=self._step(3, summary=summary, ma_setup=ma_help), last_step=True)
 
     async def _cards_back(self):
         if getattr(self, "cards_from", None) == "init":
@@ -1622,7 +1663,19 @@ class YadashConfigFlow(_Base, ConfigFlow, domain=DOMAIN):
         self.o.setdefault("general", {}).setdefault("resume_blur", False)   # new installs start without the loading cover; existing installs keep theirs
         if self.make_default is None: return await self.async_step_default_dashboard()
         data = {"make_default": True} if self.make_default else {}
-        return await self._finish(lambda kw: self.async_create_entry(title="YADASH", data=data, options=_clean(self.o), **kw))
+        async def create(kw):
+            from .cards.sonos_cards.setup_discovery import YADASH_SETTINGS, async_verify_sonos_candidates
+            from .cards.sonos_cards.sonos_setup import SETUP_DATA, selected_setup_data
+
+            verified = await async_verify_sonos_candidates(self.hass, self._sonos_chosen, None) if self._sonos_chosen else []
+            data[SETUP_DATA] = selected_setup_data(self._sonos_chosen, verified)
+            if placeholders := kw.get("description_placeholders"):
+                placeholders["ma_setup_link"] = ""
+                if self.hass.config_entries.async_entries("music_assistant", include_disabled=False):
+                    placeholders["ma_setup_link"] = f"\n\nFor the optional Music Assistant connection, [open YADASH settings]({YADASH_SETTINGS})."
+            return self.async_create_entry(title="YADASH", data=data, options=_clean(self.o), subentries=verified, **kw)
+
+        return await self._finish(create)
 
     @classmethod
     @callback
@@ -1676,10 +1729,16 @@ class YadashOptionsFlow(_Base, OptionsFlow):
         if changed():
             return self.async_abort(reason="options_changed")
 
-        def save(kw):
+        async def save(kw):
             # Dashboard generation awaits. Check again before the flow can commit its snapshot.
             if changed():
                 return self.async_abort(reason="options_changed")
+            if self._sonos_chosen:
+                from .cards.sonos_cards.sonos_setup import async_save_selected_sonos
+
+                await async_save_selected_sonos(self.hass, self.config_entry, self._sonos_chosen, self._base)
+                if changed():
+                    return self.async_abort(reason="options_changed")
             if self.make_default:
                 self.hass.config_entries.async_update_entry(self.config_entry, data={**self.config_entry.data, "make_default": True})
             return self.async_create_entry(data=_clean(self.o), **kw)
@@ -1688,6 +1747,7 @@ class YadashOptionsFlow(_Base, OptionsFlow):
 
     async def async_step_wizard(self, user_input=None):   # the setup questions again, pre-filled; answers merge into the current options (rooms, moved / hidden items and player settings stay)
         self.single = False
+        self._sonos_chosen = ()
         return await self.async_step_wiz_basics()
 
     async def async_step_community_cards(self, user_input=None):

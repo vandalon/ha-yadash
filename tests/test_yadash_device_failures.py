@@ -129,12 +129,43 @@ def test_apple_icon_lookup_distinguishes_failure_from_a_known_miss():
         async def json(self, **kw):
             return self.result
 
-    session = NS(get=MagicMock(side_effect=[OSError("offline"), Response(429, {}), Response(200, {"results": []})]))
+    miss = Response(200, {"results": []})
+    session = NS(get=MagicMock(side_effect=[OSError("offline"), Response(429, {}), miss, miss]))
     assert asyncio.run(mod.lookup_icons(session, [app], "us", cache)) == {}
     assert asyncio.run(mod.lookup_icons(session, [app], "us", cache)) == {}
     assert asyncio.run(mod.lookup_icons(session, [app], "us", cache)) == {app: None}
     assert asyncio.run(mod.lookup_icons(session, [app], "us", cache)) == {app: None}
-    assert session.get.call_count == 3
+    assert session.get.call_count == 4
+
+
+def test_apple_icon_lookup_only_accepts_the_exact_bundle_id():
+    mod = ha_stub.load("custom_components.yadash.cards.apple_tv_remote.icons")
+    app = "org.demo.app"
+    wrong = {"bundleId": "org.demo.other", "artworkUrl512": "https://example.invalid/wrong/512x512bb.jpg"}
+    exact = {"bundleId": app, "artworkUrl512": "https://example.invalid/exact/512x512bb.jpg"}
+
+    def response(results):
+        resp = NS(status=200, json=AsyncMock(return_value={"results": results}))
+        return MagicMock(__aenter__=AsyncMock(return_value=resp))
+
+    session = NS(get=MagicMock(side_effect=[response([wrong]), response([wrong, exact])]))
+
+    def lookup():
+        return asyncio.run(mod.lookup_icons(session, [app], "nl", {}))
+
+    assert lookup() == {app: "https://example.invalid/exact/400x240bb.jpg"}
+    assert [call.kwargs["params"] for call in session.get.call_args_list] == [
+        {"bundleId": app, "country": "nl", "entity": "tvSoftware"}, {"bundleId": app, "country": "nl"},
+    ]
+
+    session.get.reset_mock()
+    session.get.side_effect = [response([exact])]
+    assert lookup() == {app: "https://example.invalid/exact/400x240bb.jpg"}
+    assert session.get.call_count == 1
+
+    session.get.side_effect = [response([]), OSError("offline")]
+    cache = {}
+    assert asyncio.run(mod.lookup_icons(session, [app], "nl", cache)) == cache == {}
 
 
 def test_apple_icon_retry_flag_only_for_transient_failures(monkeypatch, tmp_path):
@@ -355,7 +386,7 @@ def test_bad_icon_cache_entry_does_not_break_other_apps(tmp_path):
     (tmp_path / "ok.jpg").write_bytes(b"fixture")
     (tmp_path / "index.json").write_text('{"ok":"ok.jpg","bad":false,"missing":null}')
     (tmp_path / "checked.json").write_text('{"ok":123,"bad":null}')
-    assert mod.load_index(str(tmp_path)) == {"ok": "ok.jpg", "missing": None}
+    assert mod.load_index(str(tmp_path)) == {"ok": "ok.jpg"}
     assert mod.load_checked(str(tmp_path)) == {"ok": 123}
 
 

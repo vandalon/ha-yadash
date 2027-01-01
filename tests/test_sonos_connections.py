@@ -12,8 +12,8 @@ sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent.parent)]
 import ha_stub  # noqa: E402
 
 pytest.importorskip("voluptuous")
-UID = "RINCON_0011223344551400"
-OTHER = "RINCON_0011223344661400"
+UID = "RINCON_00112233445501400"
+OTHER = "RINCON_00112233446601400"
 ADDRESS = "192.168.9.4"
 SPOTIFY = "https://open.spotify.com/track/" + "A" * 22
 URI = "x-sonos-spotify:spotify%3atrack%3a" + "A" * 22
@@ -27,6 +27,12 @@ def test_sonos_binding_requires_a_private_address_and_uid(address, uid):
     c = ha_stub.load("custom_components.yadash.cards.sonos_cards.connections", websocket_handlers=True)
     with pytest.raises(ValueError):
         c.SonosBinding(address, uid)
+
+
+def test_sonos_binding_preserves_an_existing_short_uid():
+    c = ha_stub.load("custom_components.yadash.cards.sonos_cards.connections", websocket_handlers=True)
+    uid = "RINCON_0011223344551400"
+    assert c.SonosBinding(ADDRESS, uid).uid == uid
 
 
 def test_wrong_sonos_binding_never_reads_core_runtime():
@@ -62,6 +68,24 @@ def didl(*uris):
     return ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
             'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
             f'{rows}</DIDL-Lite>')
+
+
+@pytest.mark.parametrize("member", [UID, OTHER])
+def test_sonos_registration_checks_the_exact_topology_uid(monkeypatch, member):
+    pytest.importorskip("soco")
+    c = ha_stub.load("custom_components.yadash.cards.sonos_cards.connections", websocket_handlers=True)
+    ctl = c.SonosConnection(c.SonosBinding(ADDRESS, UID), {UID})
+    send = Mock(return_value={"ZoneGroupState": topology(member=member)})
+    queue = Mock()
+    monkeypatch.setattr(ctl, "_send", send)
+    monkeypatch.setattr(ctl, "get_queue", queue)
+    if member != UID:
+        with pytest.raises(c.SonosIdentityError):
+            ctl.verify_identity()
+        queue.assert_not_called()
+        return
+    ctl.verify_identity()
+    queue.assert_called_once_with(max_items=0)
 
 
 @pytest.mark.parametrize("outcome", ["ordered", "wrong_uid", "wrong_group", "redirect", "changed_queue", "stale_update"])

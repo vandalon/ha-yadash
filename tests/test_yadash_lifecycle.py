@@ -51,7 +51,7 @@ def test_four_registries_are_watched():
 
 
 def _first(result, stopping=False, monkeypatch=None):
-    mgr = MagicMock(); mgr.result = result; mgr.platforms = False
+    mgr = MagicMock(); mgr.result = result; mgr.platforms = False; mgr.unloaded = False
     calls = []
     async def regen(): calls.append("build")
     mgr.async_regenerate = regen
@@ -69,6 +69,57 @@ def test_first_generation_after_the_start_builds_once(monkeypatch):
     assert _first({"profile": {"general": {}}, "alerts": {"errors": 1}}, monkeypatch=monkeypatch) == ["build", "platforms", "stale"]
     assert _first({"profile": {"general": {}}}, monkeypatch=monkeypatch) == ["build", "platforms", "stale"]
     assert _first({}, stopping=True, monkeypatch=monkeypatch) == []
+
+
+def test_first_generation_does_not_forward_platforms_for_an_unloading_manager(monkeypatch):
+    entry = NS(entry_id="e")
+    mgr = NS(unloaded=False)
+
+    async def regenerate():
+        # A reload keeps the previous manager in hass.data until setup replaces it.
+        mgr.unloaded = True
+
+    mgr.async_regenerate = regenerate
+
+    async def forward(*_):
+        raise AssertionError("an unloaded manager cannot set up platforms")
+
+    monkeypatch.setattr(Y, "_async_platforms", forward)
+    hass = NS(data={"yadash": {"e": mgr}}, is_stopping=False)
+    asyncio.run(Y._make_first(entry, mgr)(hass))
+
+
+def test_dashboard_updates_ignore_storage_and_sonos_changes(monkeypatch):
+    entry = NS(options={}, data={})
+    hass = NS()
+    updated = Y._listen_dashboard_options(entry)
+    calls = []
+
+    async def regenerate(hass, entry):
+        calls.append((entry.options, bool(entry.data.get("make_default"))))
+
+    monkeypatch.setattr(Y, "_async_options_updated", regenerate)
+
+    async def run():
+        entry.data = {"dashboard_id": "yadash_e"}
+        await updated(hass, entry)
+        entry.data = {**entry.data, "sonos_setup": {"mode": "upgrade"}}
+        entry.subentries = {"speaker": object()}
+        await updated(hass, entry)
+        assert not calls
+
+        entry.options = {"home": {"hidden": ["weather"]}}
+        await updated(hass, entry)
+        entry.data = {**entry.data, "make_default": True}
+        await updated(hass, entry)
+        await updated(hass, entry)
+        entry.data = {k: v for k, v in entry.data.items() if k != "make_default"}
+        await updated(hass, entry)
+        entry.data = {**entry.data, "make_default": True}
+        await updated(hass, entry)
+        assert calls == [(entry.options, False), (entry.options, True), (entry.options, True)]
+
+    asyncio.run(run())
 
 
 def test_unload_before_the_first_generation_unloads_no_platform():

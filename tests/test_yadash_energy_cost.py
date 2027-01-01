@@ -49,6 +49,50 @@ def test_plan_reads_all_grid_tariffs_and_gas():
     assert E.has_sources(PREFS) == {"grid": True, "gas": True} and E.has_sources({}) == {"grid": False, "gas": False}
 
 
+def test_unified_grid_uses_separate_export_tariffs():
+    grid = {
+        "type": "grid", "stat_energy_from": "sensor.import", "stat_energy_to": "sensor.export",
+        "entity_energy_price": "sensor.import_price", "number_energy_price_export": 0.1,
+    }
+    prefs = {"energy_sources": [
+        grid, {"type": "grid", "stat_energy_to": "sensor.export_2", "entity_energy_price_export": "sensor.export_price"},
+        {"type": "gas", "stat_energy_from": "sensor.gas", "stat_cost": "sensor.gas_cost"},
+    ]}
+    p = E.plan(prefs)
+    assert p["import"] == [{"energy": "sensor.import", "cost": None, "price": "sensor.import_price", "fixed": None}]
+    assert p["export"] == [
+        {"energy": "sensor.export", "cost": None, "price": None, "fixed": 0.1},
+        {"energy": "sensor.export_2", "cost": None, "price": "sensor.export_price", "fixed": None},
+    ]
+    assert p["gas"][0]["cost"] == "sensor.gas_cost"
+    without_tariff = E.plan({"energy_sources": [{**grid, "number_energy_price_export": None}]})
+    assert without_tariff["export"] == [{"energy": "sensor.export", "cost": None, "price": None, "fixed": None}]
+    values = {"sensor.import": [(MID, 3.0)], "sensor.export": [(MID, 2.0)], "sensor.export_2": [(MID, 1.0)]}
+    result = E.compute(p, MID, None, values, {}, now_price={"sensor.import_price": 0.4, "sensor.export_price": 0.15})
+    assert (result["import_cost"], result["compensation"], result["electricity_cost"]) == (1.2, 0.35, 0.85)
+
+    defaults = T.options.energy_power(prefs)
+    assert defaults["grid_export_total"] == "sensor.export"
+    assert defaults["export_price_fixed"] == 0.1
+
+
+def test_unified_grid_zero_tariffs_and_explicit_power_overrides():
+    prefs = {"energy_sources": [{
+        "type": "grid", "stat_energy_from": "sensor.import", "stat_energy_to": "sensor.export",
+        "number_energy_price": 0.0, "number_energy_price_export": 0.0,
+        "power_config": {"stat_rate_inverted": "sensor.inverted"},
+    }]}
+    raw = T.options.energy_power(prefs)
+    assert raw["price_fixed"] == raw["export_price_fixed"] == 0
+    assert raw["grid_import_power"] == raw["grid_power_inverted"] == "sensor.inverted"
+    profile = T.options.resolve(T.snap(), {"home": {"power": {
+        "grid_import_power": "sensor.override", "grid_export_total": "", "price_fixed": 0, "use_sem": False,
+    }}}, prefs)
+    pw = profile["home"]["power"]
+    assert pw["grid_import_power"] == "sensor.override" and pw["grid_export_total"] is None
+    assert pw["price_fixed"] == 0 and pw["use_sem"] is False
+
+
 def test_cost_from_homeassistants_cost_sensors_sums_tariffs():
     cs = {"sensor.in_t1": "sensor.in_t1_cost", "sensor.in_t2": "sensor.in_t2_cost", "sensor.out_t1": "sensor.out_t1_comp", "sensor.gas": "sensor.gas_cost"}
     en = {"sensor.in_t1": [(MID, 1.0), (MID + H, 0.5)], "sensor.in_t2": [(MID + 2 * H, 2.0)], "sensor.out_t1": [(MID, 1.0)], "sensor.gas": [(MID, 0.4)]}

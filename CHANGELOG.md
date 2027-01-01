@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.5.3-beta03
+
+- Open the relevant Home Assistant settings directly from YADASH repair notices.
+- Suggest the Music Assistant server address and verify selected Sonos speakers using Home Assistant's device details. On upgrade, try to fill in missing Sonos connections for speakers already registered, while respecting saved connections and removals. Keep dashboard startup separate from Sonos connection updates.
+- Show the last location update in the People overview and the individual map. Show the active device when a person has several trackers.
+- Keep Apple TV app names readable when artwork is missing and verify App Store matches by bundle ID.
+- Read the updated Home Assistant 2027.1 Energy configuration for automatic sensors and daily energy costs.
+
 ## 0.5.3-beta02
 
 - Restore the media player's favorite star for supported Spotify and Apple Music tracks playing directly on Sonos. Keep the star tied to the current track when Music Assistant plays through Sonos.

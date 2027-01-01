@@ -18,8 +18,18 @@ TRANSFER_LOCK = "sonos_cards_takeover_lock"
 MA_SUBENTRY = "music_assistant_connection"
 SONOS_SUBENTRY = "sonos_connection"
 _LOCAL_NETWORKS = tuple(IPv4Network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+_SONOS_UID = re.compile(r"RINCON_[A-F0-9]{12}0?1400")
 _MAX_RESPONSE = 4 * 1024 * 1024
 _PORT = 1400
+
+
+def valid_sonos_uid(uid: str) -> bool:
+    """Validate the exact UID reported by the native Sonos registry."""
+    return isinstance(uid, str) and _SONOS_UID.fullmatch(uid) is not None
+
+
+class SonosIdentityError(HomeAssistantError):
+    """The address did not identify itself as the selected Sonos speaker."""
 
 
 @dataclass(frozen=True)
@@ -28,10 +38,12 @@ class SonosBinding:
     uid: str
 
     def __post_init__(self) -> None:
-        if (not isinstance(self.address, str)
-                or not any(IPv4Address(self.address) in network for network in _LOCAL_NETWORKS)
-                or not isinstance(self.uid, str) or not re.fullmatch(r"RINCON_[A-F0-9]{12}1400", self.uid)):
-            raise ValueError("A local IPv4 address and Sonos device UID are required")
+        if not valid_sonos_uid(self.uid):
+            raise ValueError("A Sonos device UID is required")
+        if not isinstance(self.address, str) or not any(
+            IPv4Address(self.address) in network for network in _LOCAL_NETWORKS
+        ):
+            raise ValueError("A local IPv4 address is required")
 
 
 @dataclass(frozen=True)
@@ -67,14 +79,15 @@ def own_subentries(hass, subentry_type):
     return tuple(s for s in owner.subentries.values() if s.subentry_type == subentry_type)
 
 
-def connection_issue(hass, subentry_type, reason=None):
+def connection_issue(hass, subentry_type, reason=None, *, issue_id=None):
     if OWNER not in hass.data:
         return
+    issue_id = issue_id or subentry_type
     if reason is None:
-        ir.async_delete_issue(hass, "yadash", subentry_type)
+        ir.async_delete_issue(hass, "yadash", issue_id)
     else:
         ir.async_create_issue(
-            hass, "yadash", subentry_type, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+            hass, "yadash", issue_id, is_fixable=False, severity=ir.IssueSeverity.WARNING,
             translation_key=f"{subentry_type}_{reason}",
         )
 
@@ -152,7 +165,7 @@ class SonosConnection:
 
     def verify_identity(self) -> None:
         if not any(self._matches(member) for group in self._groups() for member in group.findall("ZoneGroupMember")):
-            raise HomeAssistantError("The Sonos endpoint did not identify itself as the selected speaker")
+            raise SonosIdentityError("The Sonos endpoint did not identify itself as the selected speaker")
         self.get_queue(max_items=0)
 
     def require_coordinator(self) -> None:

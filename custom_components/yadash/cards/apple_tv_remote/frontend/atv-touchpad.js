@@ -93,6 +93,7 @@ const KNOWN = [   // [name regex, mdi icon, colour (null = own palette colour), 
   [/fitness|conditie/i, "mdi:run", "#b4e50d"], [/npo|nos\b|rtl|kijk|videoland|ziggo|\bard\b|zdf|arte|bbc|itv|channel\s*4|viki|f1/i, "mdi:television-play", null],
   [/game|spel/i, "mdi:controller", null], [/browser|web|safari/i, "mdi:web", null],
 ];
+const BRAND_ICONS = new Set(["mdi:netflix", "mdi:youtube", "mdi:spotify", "mdi:apple", "mdi:twitch", "mdi:plex", "mdi:kodi", "mdi:steam"]);
 // Apps without a brand colour get their own stable colour from this palette (same name = same colour; neighbours never share one).
 // Card look (option style): card = normal HA card; flat = no border / shadow; transparent = no card background either, with see-through
 // controls so the card blends into a pop-up or blurred background. --rs = control surface; a theme or card_mod can set --remote-surface.
@@ -863,8 +864,10 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;color:var
 .src.tiles.col button.on{background:color-mix(in srgb,var(--ic) 30%,var(--rs))}
 .src.tiles .appimg,.src.tiles .plate{width:58px;height:35px;border-radius:7px;object-fit:cover;flex:none;box-shadow:0 1px 3px rgba(0,0,0,.35)}.src.tiles .plate{display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,color-mix(in srgb,var(--pc) 75%,#fff),var(--pc) 55%,color-mix(in srgb,var(--pc) 70%,#000))}.src.tiles .plate ha-icon{--mdc-icon-size:22px;color:#fff}.src.tiles .plate.logo{background:var(--pc);isolation:isolate}.src.tiles .plate.logo img{isolation:isolate}   /* an image that blends its parts (mix-blend-mode) must not blend with the plate: on iOS that turned it white on a white plate */.src.tiles .plate.logo img{max-width:72%;max-height:72%;object-fit:contain}.src.tiles .plate.logo.full{overflow:hidden}.src.tiles .plate.logo.full img{width:100%;height:100%;max-width:none;max-height:none;object-fit:cover}.src.tiles .plate.sq img{height:82%;aspect-ratio:1;border-radius:22%;box-shadow:0 1px 4px rgba(0,0,0,.35)}.src.tiles .plate.dark{background:#000;gap:1px}.src.tiles .plate.dark b{color:#fff;font:600 calc(var(--tw,92px) * .2)/1 -apple-system,system-ui,sans-serif;letter-spacing:-.5px}.src.tiles .plate.dark ha-icon{--mdc-icon-size:calc(var(--tw,92px) * .22)}.src.tiles button.img{gap:5px;padding-top:7px}   /* app_icons */
 .src.tiles.tv{grid-template-columns:repeat(var(--cols,1),var(--tw,92px))}.src.tiles.tv button,.src.tiles.tv.col button{width:var(--tw,92px);height:auto;padding:0 0 2px;gap:5px;background:none;box-shadow:none}.src.tiles.tv .appimg,.src.tiles.tv .plate{width:var(--tw,92px);height:calc(var(--tw,92px) * .6);border-radius:10px}.src.tiles.tv .plate ha-icon{--mdc-icon-size:26px}.src.tiles.tv button.on .appimg,.src.tiles.tv button.on .plate{box-shadow:0 0 0 2px var(--primary-color),0 4px 12px rgba(0,0,0,.4)}.src.tiles.tv button.on{background:none;box-shadow:none}.src.tiles.tv{padding:3px;margin:-${Math.min(3, Number(c.top_padding) >= 0 && c.top_padding !== "" && c.top_padding !== null && c.top_padding !== undefined ? Number(c.top_padding) : 12)}px 0 -3px;scroll-padding-inline:3px}   /* tvOS proportions: 5:3 icons with the name under them */
-.src.tiles.nonames span:not(.plate){display:none}   /* app_names: false = icons only */
-.src.tiles span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src.tiles .app-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src.tiles.nonames button:not(.app-fallback) > .app-label{display:none}
+.src.tiles button.app-fallback > .app-label{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.15;text-align:center}
+.src.tiles:not(.tv) button.app-fallback{height:auto;min-height:64px}.src.tiles.tv button{justify-content:flex-start}
 .src button.on{background:color-mix(in srgb,var(--primary-color) 22%,var(--rs));box-shadow:inset 0 0 0 2px var(--primary-color)}
 .src.chips button.on{background:var(--primary-color);color:var(--text-primary-color,#fff);box-shadow:none}
 #pad{position:relative;flex:1 1 0;min-height:110px;border-radius:20px;background:var(--rs);touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
@@ -1322,10 +1325,10 @@ button[hidden]{display:none !important}
     connection.sendMessagePromise({ type: "apple_tv_remote/app_icons", entity_id: entity, apple }).then(r => {
       if (!current()) return;
       const normalized = obj => Object.fromEntries(Object.entries(obj || {}).map(([n, v]) => [norm(n).toLowerCase(), v]));
-      this._icons = normalized(r.icons); this._ids = normalized(r.ids);
+      const icons = normalized(r.icons), ids = normalized(r.ids);
+      this._icons = r.retry ? { ...this._icons, ...icons } : icons;
+      this._ids = r.retry ? { ...this._ids, ...ids } : ids;
       if (r.retry) retry(); else this._iconsFor = key;
-      const el = this.shadowRoot?.querySelector("#src");
-      if (el) el.dataset.k = "";
       this._refresh();
     }).catch(retry).finally(() => { if (this._iconRequest === request) this._iconRequest = null; });
   }
@@ -1466,22 +1469,61 @@ button[hidden]{display:none !important}
         const i = iconFor(n, c.source_icons, this._stockDir(), this._appId(n)), t = document.createElement("span");
         if (col) i.color = i.color || own[n];
         if (i.color) b.style.setProperty("--ic", i.color);
-        let ic;
-        const real0 = c.app_icons !== false && this._icons && this._icons[n.toLowerCase()], real = real0 && /(\d+)x\1bb\./.test(real0) && c.apple_app_icons !== true ? null : real0, plate = c.app_icons !== false && !real;   // tvOS look: every tile a 5:3 icon; without a real one a colour plate with the symbol
-        if (i.image && c.app_icons !== false) {   // source_icons with an image of your own (for example /local/app-logos/photos.svg): on a plate in the tile's shape
-          ic = document.createElement("span"); ic.className = "plate logo" + (i.fill ? " full" : ""); ic.style.setProperty("--pc", i.color || "#000");   // fill: a whole tile image (5:3) covers the plate
-          const im = document.createElement("img"); im.alt = ""; im.src = i.image; im.onerror = () => { if (i.stock) { ic.className = "plate"; ic.style.setProperty("--pc", i.color || own[n] || "#8e8e93"); im.replaceWith(Object.assign(document.createElement("ha-icon"), { icon: i.icon })); } else im.replaceWith(Object.assign(document.createElement("ha-icon"), { icon: "mdi:application-outline" })); }; ic.appendChild(im); b.classList.add("img");   // a stock tile you do not have: the card's own plate
-        }
-        else if (real && /\d+x\d+bb\.\w+$/.test(real) && /(\d+)x\1bb\./.test(real)) {   // a square (iPhone) icon, for Apple's own apps: centred on a 5:3 plate in the app's colour
-          ic = document.createElement("span"); ic.className = "plate sq"; ic.style.setProperty("--pc", i.color || own[n] || "#3a3a3c");
-          const im = document.createElement("img"); im.alt = ""; im.loading = "lazy"; im.referrerPolicy = "no-referrer"; im.src = real; im.onerror = () => { im.replaceWith(Object.assign(document.createElement("ha-icon"), { icon: i.icon })); }; ic.appendChild(im); b.classList.add("img");
-        }
-        else if (real) { ic = document.createElement("img"); ic.className = "appimg"; ic.alt = ""; ic.loading = "lazy"; ic.referrerPolicy = "no-referrer"; ic.src = real; ic.onerror = () => { ic.replaceWith(Object.assign(document.createElement("ha-icon"), { icon: i.icon })); }; b.classList.add("img"); }   // the app's real icon (App Store), shown from Apple's image server
-        else if (plate && /^(tv|apple\s*tv\+?)$/i.test(n)) { ic = document.createElement("span"); ic.className = "plate dark"; const g = document.createElement("ha-icon"); g.setAttribute("icon", "mdi:apple"); const w = document.createElement("b"); w.textContent = "tv"; ic.append(g, w); b.classList.add("img"); }   // the TV app: black plate, Apple symbol and "tv"
-        else if (plate) { ic = document.createElement("span"); ic.className = "plate"; ic.style.setProperty("--pc", i.color || own[n] || "#8e8e93"); const g = document.createElement("ha-icon"); g.setAttribute("icon", i.icon); ic.appendChild(g); b.classList.add("img"); }   // Apple's own apps: a colour plate with a symbol (the card's own design)
-        else if (i.path) { ic = document.createElementNS("http://www.w3.org/2000/svg", "svg"); ic.setAttribute("viewBox", "0 0 24 24"); ic.setAttribute("width", "28"); ic.setAttribute("height", "28"); ic.innerHTML = `<path fill="currentColor" d="${i.path}"/>`; ic.style.color = i.color || "var(--secondary-text-color)"; }
-        else { ic = document.createElement("ha-icon"); ic.setAttribute("icon", i.icon); }
-        t.textContent = lab; b.append(ic, t);
+        const tv = c.app_icons !== false;
+        const real0 = tv && this._icons?.[n.toLowerCase()];
+        const real = real0 && (c.apple_app_icons === true || !/(\d+)x\1bb\./.test(real0)) ? real0 : null;
+        const symbol = () => {
+          const el = document.createElement("ha-icon");
+          el.setAttribute("icon", i.icon);
+          return el;
+        };
+        const plate = (className = "plate", color = i.color || own[n] || "#8e8e93") => {
+          const el = document.createElement("span");
+          el.className = className; el.style.setProperty("--pc", color); b.classList.add("img");
+          return el;
+        };
+        const plain = () => {
+          if (tv && /^(tv|apple\s*tv\+?)$/i.test(n)) {
+            const el = plate("plate dark"), apple = document.createElement("ha-icon"), word = document.createElement("b");
+            apple.setAttribute("icon", "mdi:apple"); word.textContent = "tv"; el.append(apple, word);
+            return el;
+          }
+          if (tv) {
+            const el = plate(); el.appendChild(symbol()); return el;
+          }
+          if (!i.path) return symbol();
+          const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          el.setAttribute("viewBox", "0 0 24 24"); el.setAttribute("width", "28"); el.setAttribute("height", "28");
+          el.innerHTML = `<path fill="currentColor" d="${i.path}"/>`; el.style.color = i.color || "var(--secondary-text-color)";
+          return el;
+        };
+        const artwork = (url, custom) => {
+          const image = document.createElement("img");
+          let el = image;
+          if (custom) el = plate("plate logo" + (i.fill ? " full" : ""), i.color || "#000");
+          else {
+            if (/(\d+)x\1bb\.\w+$/.test(url)) el = plate("plate sq", i.color || own[n] || "#3a3a3c");
+            else image.className = "appimg";
+            image.loading = "lazy"; image.referrerPolicy = "no-referrer";
+          }
+          if (el !== image) el.appendChild(image);
+          image.alt = "";
+          image.onerror = () => {
+            if (custom && real && real !== url) {
+              el.replaceWith(artwork(real, false));
+              return;
+            }
+            b.classList.add("app-fallback");
+            el.replaceWith(plain());
+          };
+          image.src = url;
+          b.classList.add("img");
+          return el;
+        };
+        const custom = tv && i.image;
+        if (!custom && !real && !BRAND_ICONS.has(i.icon)) b.classList.add("app-fallback");
+        t.className = "app-label"; t.textContent = lab;
+        b.append(custom || real ? artwork(custom || real, !!custom) : plain(), t);
       } else b.textContent = lab;
       b.onclick = () => { if (this._panelOn()) return; this._buzz(); this._tile(it); };   // in the cogwheel (edit) mode a tap on a tile must not start the app (it would wake the TV)
       { const x = document.createElement("span"); x.className = "tx"; x.title = "Hide this app"; const g = document.createElement("ha-icon"); g.setAttribute("icon", "mdi:close"); x.appendChild(g); x.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); if (this._panelOn()) this._hideApp(b.dataset.k); }; b.appendChild(x); }   // edit mode: an x on the tile hides the app (the cogwheel list brings it back)
