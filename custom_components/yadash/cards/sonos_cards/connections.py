@@ -18,6 +18,7 @@ TRANSFER_LOCK = "sonos_cards_takeover_lock"
 MA_SUBENTRY = "music_assistant_connection"
 SONOS_SUBENTRY = "sonos_connection"
 _LOCAL_NETWORKS = tuple(IPv4Network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+_CONNECTION_GUIDE = "https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md"
 _SONOS_UID = re.compile(r"RINCON_[A-F0-9]{12}0?1400")
 _MAX_RESPONSE = 4 * 1024 * 1024
 _PORT = 1400
@@ -86,9 +87,14 @@ def connection_issue(hass, subentry_type, reason=None, *, issue_id=None):
     if reason is None:
         ir.async_delete_issue(hass, "yadash", issue_id)
     else:
+        section = "music-assistant" if subentry_type == MA_SUBENTRY else "native-sonos"
         ir.async_create_issue(
             hass, "yadash", issue_id, is_fixable=False, severity=ir.IssueSeverity.WARNING,
             translation_key=f"{subentry_type}_{reason}",
+            translation_placeholders={
+                "setup_url": f"{_CONNECTION_GUIDE}#{section}",
+                "upgrade_url": f"{_CONNECTION_GUIDE}#upgrading-an-existing-setup",
+            },
         )
 
 

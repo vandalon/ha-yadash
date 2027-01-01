@@ -723,19 +723,19 @@
   "issues": {
     "music_assistant_connection_missing": {
       "title": "Connect Music Assistant",
-      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Add a Music Assistant connection using a dedicated token from your Music Assistant account.\n\n[Music Assistant setup](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#music-assistant) · [Upgrade guide](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#upgrading-an-existing-setup)"
+      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Add a Music Assistant connection using a dedicated token from your Music Assistant account.\n\n[Music Assistant setup]({setup_url}) · [Upgrade guide]({upgrade_url})"
     },
     "music_assistant_connection_failed": {
       "title": "Check Music Assistant setup",
-      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Reconfigure Music Assistant. Check the server address, access token, account and provider permissions.\n\n[Music Assistant setup](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#music-assistant) · [Upgrade guide](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#upgrading-an-existing-setup)"
+      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Reconfigure Music Assistant. Check the server address, access token, account and provider permissions.\n\n[Music Assistant setup]({setup_url}) · [Upgrade guide]({upgrade_url})"
     },
     "sonos_connection_missing": {
       "title": "Connect a Sonos speaker",
-      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Add a Sonos speaker connection for each player that leads a queue transfer.\n\n[Sonos setup](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#native-sonos) · [Upgrade guide](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#upgrading-an-existing-setup)"
+      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Add a Sonos speaker connection for each player that leads a queue transfer.\n\n[Sonos setup]({setup_url}) · [Upgrade guide]({upgrade_url})"
     },
     "sonos_connection_failed": {
       "title": "Check Sonos speaker setup",
-      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Check the connection for the speaker leading the transfer. Verify its LAN address and group.\n\n[Sonos setup](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#native-sonos) · [Upgrade guide](https://github.com/vandalon/ha-yadash/blob/v0.5.3-beta02/docs/SONOS-CONNECTIONS.md#upgrading-an-existing-setup)"
+      "description": "[Open YADASH settings](/config/integrations/integration/yadash). Check the connection for the speaker leading the transfer. Verify its LAN address and group.\n\n[Sonos setup]({setup_url}) · [Upgrade guide]({upgrade_url})"
     },
     "stale_card_entries": {
       "title": "YADASH: old card entries",

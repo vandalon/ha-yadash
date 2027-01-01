@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.5.3-beta03
+## 0.5.3-beta04
 
 - Open the relevant Home Assistant settings directly from YADASH repair notices.
 - Suggest the Music Assistant server address and verify selected Sonos speakers using Home Assistant's device details. On upgrade, try to fill in missing Sonos connections for speakers already registered, while respecting saved connections and removals. Keep dashboard startup separate from Sonos connection updates.
