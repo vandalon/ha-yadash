@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.3-beta05
+
+- Keep the Apple TV keyboard focus border visible inside the text field on desktop and phone.
+
 ## 0.5.3-beta04
 
 - Open the relevant Home Assistant settings directly from YADASH repair notices.
